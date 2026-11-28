@@ -66,17 +66,33 @@ use super::{
 mod message;
 
 pub fn router() -> Router<AppState> {
+    mailbox_routes()
+        .route("/ui/message", get(message::page))
+        .merge(super::ui_internal_notes::router())
+}
+
+/// The mailbox shell, its fragments, its streams and its send forms, over any state that carries
+/// their use cases (the room tests mount them without the whole `AppState`).
+pub(crate) fn mailbox_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Arc<ChannelUseCases>: axum::extract::FromRef<S>,
+    Arc<CompanyUseCases>: axum::extract::FromRef<S>,
+    Arc<ThreadUseCases>: axum::extract::FromRef<S>,
+    Arc<UserUseCases>: axum::extract::FromRef<S>,
+    Arc<AppConfig>: axum::extract::FromRef<S>,
+    Arc<dyn ThreadActivityReader>: axum::extract::FromRef<S>,
+    MailboxEvents: axum::extract::FromRef<S>,
+{
     Router::new()
         .route("/ui", get(mailbox_page))
         .route("/ui/threads", get(thread_column_fragment))
         .route("/ui/threads/list", get(thread_page_fragment))
         .route("/ui/messages", get(message_pane_fragment))
-        .route("/ui/message", get(message::page))
         .route("/ui/events", get(thread_message_stream))
         .route("/ui/threads/events", get(thread_column_stream))
         .route("/ui/compose", get(compose_form).post(create_thread))
         .route("/ui/reply", get(reply_form).post(send_reply))
-        .merge(super::ui_internal_notes::router())
 }
 
 /// What the mailbox shell has selected, all optional so `/ui` alone is a valid entry point.
@@ -140,6 +156,9 @@ pub struct ComposeForm {
     pub text_body: Option<String>,
     /// Present only when the "deliver by email" toggle is on.
     pub deliver: Option<String>,
+    /// The member picker's structured mentions, a JSON array of `{start, end, principal}` byte
+    /// spans of `text_body` (plan 09 p02). Only a room accepts them.
+    pub mentions: Option<String>,
 }
 
 /// A further message in a thread that is already open; its subject comes from the thread.
@@ -153,6 +172,75 @@ pub struct ReplyForm {
     pub text_body: Option<String>,
     /// Present only when the "deliver by email" toggle is on.
     pub deliver: Option<String>,
+    /// As on [`ComposeForm`].
+    pub mentions: Option<String>,
+}
+
+/// The structured mentions a send form carried; an unreadable list refuses the send rather than
+/// dropping the mentions the sender intended.
+fn form_mentions(
+    mentions: Option<&str>,
+) -> Result<Vec<crate::entities::room_addressing::MentionSpan>, String> {
+    match mentions.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(Vec::new()),
+        Some(value) => {
+            serde_json::from_str(value).map_err(|_| "The mentions could not be read.".to_string())
+        }
+    }
+}
+
+/// What a room form starts with after the server refused a send (09R-P05-D1 D1.6): the mentions
+/// that still validate against the current roster, the reply target, and why any were dropped.
+/// `None` outside a room.
+async fn refused_room_state(
+    thread_use_cases: &ThreadUseCases,
+    viewer: &Viewer,
+    channel: &ReadableInbox,
+    text: &str,
+    mentions: Option<&str>,
+    reply_to: Option<(crate::use_cases::thread::ThreadReadScope, Uuid)>,
+) -> AppResult<Option<pages::RoomComposerState>> {
+    let Some(room) = channel.desk().filter(|desk| desk.is_room()) else {
+        return Ok(None);
+    };
+    let spans = form_mentions(mentions).unwrap_or_default();
+    let (kept, dropped) = thread_use_cases
+        .room_mentions_kept(viewer, room.company_id, room.id, text, &spans)
+        .await?;
+    let mentions = serde_json::Value::Array(
+        kept.iter()
+            .map(|mention| {
+                serde_json::json!({
+                    "start": mention.start,
+                    "end": mention.end,
+                    "principal": mention.principal_id.as_uuid(),
+                    "handle": mention.handle,
+                    "label": mention.label,
+                })
+            })
+            .collect(),
+    )
+    .to_string();
+    let reply_to = match reply_to {
+        Some((scope, id)) => thread_use_cases
+            .get_thread_message_view(viewer, scope, CanonicalMessageId::new(id))
+            .await?
+            .map(|message| (id, message.author.display().to_owned())),
+        None => None,
+    };
+    // Each dropped mention by name, and why (D1.6, 09R-P05-B1-R1-S1 item 5).
+    let dropped = (!dropped.is_empty()).then(|| {
+        dropped
+            .iter()
+            .map(crate::entities::room_timeline::RoomDroppedMention::sentence)
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+    Ok(Some(pages::RoomComposerState {
+        mentions,
+        reply_to,
+        dropped,
+    }))
 }
 
 /// How the "deliver by email" toggle arrives on both send forms.
@@ -291,6 +379,18 @@ pub(super) async fn render_message_pane(
         .principal_access_for_user(company_id, viewer.user_id)
         .await?
         .map_or(CompanyMembership::None, |access| access.membership);
+    let room = if channel.is_room() {
+        Some(
+            thread_use_cases
+                .room_thread_parts(
+                    viewer,
+                    crate::use_cases::thread::ThreadReadScope::new(channel, thread.id),
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
     thread_use_cases
         .readable_inbox(viewer, channel.scope())
         .await?;
@@ -303,6 +403,7 @@ pub(super) async fn render_message_pane(
         activity: &activity,
         error,
         viewer_membership,
+        room: room.as_ref(),
     }))
 }
 
@@ -610,6 +711,11 @@ async fn thread_message_stream(
     let mut cursor = resume_cursor(&headers, query.after.as_deref());
     let thread_id = thread.id;
     let mut wake_ups = Box::pin(thread_wake_ups(&events, "messages", thread_id));
+    let room_id = channel
+        .desk()
+        .filter(|desk| desk.is_room())
+        .map(|room| room.id);
+    let mut room_parts = super::ui_room_stream::RoomStreamParts::default();
 
     let stream = async_stream::stream! {
         // Both start true so a connect emits the reader's backlog and the current activity, rather
@@ -627,9 +733,26 @@ async fn thread_message_stream(
                     // every time, which is also what makes it correct after a reconnect. A thread
                     // with no run renders as an empty strip, clearing whatever was there.
                     Ok(activity) => {
-                        if thread_use_cases.readable_inbox(&viewer, channel.scope()).await.is_err() { return; }
+                        let room_html = match room_id {
+                            Some(room_id) => match room_parts
+                                .changed(&thread_use_cases, &viewer, crate::use_cases::thread::ThreadReadScope::new(&channel, thread_id), room_id)
+                                .await
+                            {
+                                Ok(html) => html,
+                                Err(error) => {
+                                    if super::ui_room_stream::is_refusal(&error) { yield Ok(super::ui_room_stream::access_lost(&channel)); }
+                                    warn!(%thread_id, "Room activity query failed");
+                                    return;
+                                }
+                            },
+                            None => String::new(),
+                        };
+                        if let Err(error) = thread_use_cases.readable_inbox(&viewer, channel.scope()).await {
+                            if super::ui_room_stream::is_refusal(&error) { yield Ok(super::ui_room_stream::access_lost(&channel)); }
+                            return;
+                        }
                         let run_access = pages::RunLinkAccess::Authorized(&activity.inspectable);
-                        let html = format!("{}{}", pages::thread_activity_strip(&activity, query.company_id, run_access), pages::thread_run_attribution_updates(&activity, query.company_id, run_access));
+                        let html = format!("{}{}{room_html}", pages::thread_activity_strip(&activity, query.company_id, run_access), pages::thread_run_attribution_updates(&activity, query.company_id, run_access));
                         yield Ok(Event::default()
                             .event("activity")
                             .data(html));
@@ -652,7 +775,10 @@ async fn thread_message_stream(
                             Ok(ids) => ids,
                             Err(_) => { warn!(%thread_id, "Message run visibility query failed"); return; }
                         };
-                        if thread_use_cases.readable_inbox(&viewer, channel.scope()).await.is_err() { return; }
+                        if let Err(error) = thread_use_cases.readable_inbox(&viewer, channel.scope()).await {
+                            if super::ui_room_stream::is_refusal(&error) { yield Ok(super::ui_room_stream::access_lost(&channel)); }
+                            return;
+                        }
                         for message in &messages {
                             cursor = Some(message.cursor());
                             yield Ok(Event::default()
@@ -677,7 +803,9 @@ async fn thread_message_stream(
                     }
                     // Ending the stream makes the browser reconnect with `Last-Event-ID`, which
                     // resumes from the same cursor -- the right response to a transient failure.
-                    Err(_) => {
+                    // A refusal is not transient: the page is told and stops reconnecting.
+                    Err(error) => {
+                        if super::ui_room_stream::is_refusal(&error) { yield Ok(super::ui_room_stream::access_lost(&channel)); }
                         warn!(%thread_id, "Message stream query failed");
                         return;
                     }
@@ -909,6 +1037,7 @@ async fn compose_form(
         text_body: "",
         deliver: false,
         error: None,
+        room_state: None,
     })))
 }
 
@@ -945,11 +1074,12 @@ async fn create_thread(
     let sender_email = sender_email(&user_use_cases, viewer.user_id).await?;
     let address = inbox::send_address(&channel, &company, &config.app_domain_name)?;
 
+    let form_mentions_field = form.mentions.clone();
     let subject = form.subject.unwrap_or_default();
     let text_body = form.text_body.unwrap_or_default();
     let deliver = delivery_requested(form.deliver.as_deref());
 
-    let compose_error = |message: String| {
+    let compose_error = |message: String, room_state: Option<&pages::RoomComposerState>| {
         Html(pages::compose_pane(&pages::ComposePane {
             company_id: company.id,
             inbox: &channel,
@@ -959,35 +1089,60 @@ async fn create_thread(
             text_body: &text_body,
             deliver,
             error: Some(&message),
+            room_state,
         }))
         .into_response()
     };
 
-    if subject.trim().is_empty() || text_body.trim().is_empty() {
-        return Ok(compose_error(
-            "Subject and message are both required.".to_string(),
-        ));
-    }
-
     let author = qualified_email_identity(sender_email.as_str())?;
-    let ingress = CanonicalMessageIngress::new(
-        company.id,
-        channel.target(),
-        author,
-        &text_body,
-        IngressOrigin::TrustedApplication,
-    )
-    .with_subject(&subject)
-    .with_reply_delivery(delivery_mode(deliver));
-
-    let ingest = match thread_use_cases.ingest_canonical(ingress).await {
-        Ok(ingest) => ingest,
-        Err(err) => return Ok(compose_error(format!("Failed to send message: {err}"))),
-    };
-
-    let Some(thread) = ingest.thread.clone() else {
-        let reason = ingest.reason().unwrap_or("The desk rejected this message.");
-        return Ok(compose_error(reason.to_string()));
+    let sent: Result<_, String> = async {
+        if subject.trim().is_empty() || text_body.trim().is_empty() {
+            return Err("Subject and message are both required.".to_string());
+        }
+        let mentions = form_mentions(form_mentions_field.as_deref())?;
+        let ingress = CanonicalMessageIngress::new(
+            company.id,
+            channel.target(),
+            author,
+            &text_body,
+            IngressOrigin::TrustedApplication,
+        )
+        .with_subject(&subject)
+        .with_reply_delivery(delivery_mode(deliver))
+        .with_mentions(mentions);
+        let ingest = thread_use_cases
+            .ingest_canonical(ingress)
+            .await
+            .map_err(|err| format!("Failed to send message: {err}"))?;
+        match ingest.thread.clone() {
+            Some(thread) => Ok(thread),
+            None => Err(ingest
+                .reason()
+                .unwrap_or(if channel.desk().is_some_and(|desk| desk.is_room()) {
+                    "The room refused this message."
+                } else {
+                    "The desk rejected this message."
+                })
+                .to_string()),
+        }
+    }
+    .await;
+    // Every refusal keeps what the sender wrote; in a room that includes the spans that still
+    // validate against the current roster (09R-P05-D1 D1.6).
+    let thread = match sent {
+        Ok(sent) => sent,
+        Err(message) => {
+            let state = refused_room_state(
+                &thread_use_cases,
+                &viewer,
+                &channel,
+                &text_body,
+                form_mentions_field.as_deref(),
+                None,
+            )
+            .await?;
+            return Ok(compose_error(message, state.as_ref()));
+        }
     };
 
     sent_message_response(
@@ -1041,6 +1196,7 @@ async fn reply_form(
         text_body: "",
         deliver: false,
         error: None,
+        room_state: None,
     })))
 }
 
@@ -1086,7 +1242,7 @@ async fn send_reply(
     let text_body = form.text_body.unwrap_or_default();
     let deliver = delivery_requested(form.deliver.as_deref());
 
-    let reply_error = |message: String| {
+    let reply_error = |message: String, room_state: Option<&pages::RoomComposerState>| {
         Html(pages::reply_pane(&pages::ReplyPane {
             company_id: company.id,
             inbox: &channel,
@@ -1096,42 +1252,77 @@ async fn send_reply(
             text_body: &text_body,
             deliver,
             error: Some(&message),
+            room_state,
         }))
         .into_response()
     };
 
-    if text_body.trim().is_empty() {
-        return Ok(reply_error("A message is required.".to_string()));
-    }
-
+    // A room reply answers only the message the sender chose: with none, it is a plain message
+    // with no implicit audience (plan 09 02B.1), so the latest-message fallback is a desk's alone.
+    let in_room = channel.desk().is_some_and(|desk| desk.is_room());
     let reply_to_message_id = match form.reply_to_message_id {
         Some(id) => Some(CanonicalMessageId::new(id)),
+        None if in_room => None,
         None => thread_use_cases.latest_thread_message_id(thread.id).await?,
     };
-
     let author = qualified_email_identity(sender_email.as_str())?;
-    let mut ingress = CanonicalMessageIngress::new(
-        company.id,
-        channel.target(),
-        author,
-        &text_body,
-        IngressOrigin::TrustedApplication,
-    )
-    .with_target_thread(thread.id)
-    .with_reply_delivery(delivery_mode(deliver));
-
-    if let Some(reply_to) = reply_to_message_id {
-        ingress = ingress.with_reply_to_message(reply_to);
+    let sent: Result<_, String> = async {
+        if text_body.trim().is_empty() {
+            return Err("A message is required.".to_string());
+        }
+        let mentions = form_mentions(form.mentions.as_deref())?;
+        let mut ingress = CanonicalMessageIngress::new(
+            company.id,
+            channel.target(),
+            author,
+            &text_body,
+            IngressOrigin::TrustedApplication,
+        )
+        .with_target_thread(thread.id)
+        .with_reply_delivery(delivery_mode(deliver))
+        .with_mentions(mentions);
+        if let Some(reply_to) = reply_to_message_id {
+            ingress = ingress.with_reply_to_message(reply_to);
+        }
+        let ingest = thread_use_cases
+            .ingest_canonical(ingress)
+            .await
+            .map_err(|err| format!("Failed to send message: {err}"))?;
+        match ingest.thread.clone() {
+            Some(sent_thread) => Ok(sent_thread),
+            None => Err(ingest
+                .reason()
+                .unwrap_or(if channel.desk().is_some_and(|desk| desk.is_room()) {
+                    "The room refused this message."
+                } else {
+                    "The desk rejected this message."
+                })
+                .to_string()),
+        }
     }
-
-    let ingest = match thread_use_cases.ingest_canonical(ingress).await {
-        Ok(ingest) => ingest,
-        Err(err) => return Ok(reply_error(format!("Failed to send message: {err}"))),
-    };
-
-    let Some(sent_thread) = ingest.thread.clone() else {
-        let reason = ingest.reason().unwrap_or("The desk rejected this message.");
-        return Ok(reply_error(reason.to_string()));
+    .await;
+    // As on compose: a refused room reply keeps its text, its reply target and the spans that
+    // still validate (09R-P05-D1 D1.6).
+    let sent_thread = match sent {
+        Ok(sent) => sent,
+        Err(message) => {
+            let reply_to = form.reply_to_message_id.map(|id| {
+                (
+                    crate::use_cases::thread::ThreadReadScope::new(&channel, thread.id),
+                    id,
+                )
+            });
+            let state = refused_room_state(
+                &thread_use_cases,
+                &viewer,
+                &channel,
+                &text_body,
+                form.mentions.as_deref(),
+                reply_to,
+            )
+            .await?;
+            return Ok(reply_error(message, state.as_ref()));
+        }
     };
 
     sent_message_response(
@@ -1242,4 +1433,4 @@ async fn sender_email(user_use_cases: &UserUseCases, user_id: Uuid) -> AppResult
 
 #[cfg(test)]
 #[path = "ui_stream_tests.rs"]
-pub(super) mod stream_tests;
+pub(crate) mod stream_tests;

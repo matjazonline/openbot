@@ -1,0 +1,43 @@
+# Plan coordination: 09-rooms
+
+> **No backward compatibility.** We don't need backward compatibility and will reset the database
+> when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
+> or staged rollouts for existing data.
+
+- Authority: /Users/mac02/orca/workspaces/openbot/plan08_ph1/plan/09-rooms/COORDINATION.md
+- Writer: Claude Code root session in `/Users/mac02/orca/workspaces/openbot/plan08_ph1` (branch `plan08_ph1`),
+  workflow implement-opus-reviewed-2_4, started 2026-11-25.
+- Revision: 2
+
+## Plan-wide instructions
+
+r1 (2026-11-25): No additional instructions. The plan documents and repository instructions apply. The user
+authorized running p01 and then continuing through p02–p06 in order in this worktree ("p01 then continue in
+order"). Phases run sequentially; each later phase starts from the accepted artifact of the one before. Plan 08
+is accepted in phase through p04 and committed (`5e363a06`); its unavailable gates are listed in the 08 p04
+completion record and do not block this plan.
+
+## Phase directory
+
+| Phase | Owner/session | Worktree | Authoritative TASK/HANDOFF paths |
+| --- | --- | --- | --- |
+| p01 | root (this session) | `/Users/mac02/orca/workspaces/openbot/plan08_ph1` | `plan/09-rooms/phases/p01/docs/TASK.md`, `HANDOFF.md` |
+
+## Cross-phase notices
+
+### 09R-C001 / r1
+- State: proposed (activates when gate 09R-P01-D1 passes)
+- Origin: p01, gate 09R-P01-D1 r1 D1.6 (`phases/p01/docs/TASK.md`).
+- Targets: p03.
+- Instruction/change: p01 makes the `room_members` row the single source of room membership; its deletion (use
+  case, principal demotion, root-membership cascade, room/company teardown) revokes grants in the database.
+  p03 must make that same deletion also disable the agent's room response binding, cancel its queued/active
+  turns, and stop discussions initiated under a removed human's membership, on every deletion path (not only the
+  use case). Rejoin must not revive them.
+- Dependencies/order: p01's accepted roster/grant schema. Blocks p03 batch 03A/03C acceptance.
+- Evidence/review: p01 TASK D1.6; B's gate pass (pending).
+- Verification: p03 extends `room_membership_competing_` with turn admission vs removal and `room_retirement_`
+  with binding/turn/discussion cancellation on demotion and roster removal.
+- Responses: p03 -> pending.
+
+r2 (2026-11-25): p01 registered; 09R-C001 r1 proposed by p01 gate D1.

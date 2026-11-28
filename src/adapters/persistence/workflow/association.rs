@@ -135,7 +135,7 @@ async fn authorize_channel(
                  JOIN users AS account ON account.id = principal.user_id \
                  WHERE access_grant.company_id = $1 AND access_grant.channel_id = $2 \
                    AND principal.user_id = $3 \
-                   AND (access_grant.provenance='department_membership' OR account.email_verified_at IS NOT NULL) \
+                   AND (access_grant.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL) \
                    AND access_grant.capability = 'view' \
                  FOR SHARE OF access_grant, account",
             ))

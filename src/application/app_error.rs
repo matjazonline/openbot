@@ -37,6 +37,10 @@ pub enum AppError {
     /// answer a question (agent-workflow-call AWC-P04-D1 r2 D8). Definite and terminal.
     #[error("A run answering a channel call cannot ask its requester a question")]
     InteractiveUnsupported,
+    /// A workflow reachable from a room turn has a step that cannot be held to the discussion's
+    /// token allowance (`local_agent.run`, 09R-P04-D1 D1.6). Definite: the turn is refused before it runs.
+    #[error("A room agent's workflow uses a local agent, which cannot run in a room discussion")]
+    RoomStepUnsupported,
     #[error("The destination cannot receive this run's content")]
     KnowledgeRelease {
         content: crate::entities::access_level::AccessLevel,
@@ -136,6 +140,8 @@ pub enum ExecutionFailure {
     CheckpointDenied,
     #[error("execution ownership lost")]
     OwnershipLost,
+    #[error("room discussion token allowance exhausted")]
+    RoomTokenLimit,
 }
 
 /// Prefix of the constraint name every workflow guard `RAISE` in the init schema reports
@@ -261,6 +267,7 @@ impl BudgetExhausted {
 
 impl AppError {
     pub const UNIT_ARCHIVED: &'static str = "unit.archived";
+    pub const ROOM_STEP_UNSUPPORTED: &'static str = "room.step_unsupported";
     pub const UNIT_ARCHIVE_OPEN_WORK: &'static str = "unit.archive_open_work";
 }
 
@@ -303,11 +310,11 @@ impl AppError {
 fn open_work_text(count: i64, elsewhere: i64) -> String {
     if elsewhere > 0 {
         format!(
-            "{count} unfinished run(s) for this department, {elsewhere} of them serving its goal in other departments that only those departments can end"
+            "{count} unfinished run(s) or agent discussion(s) for this department, {elsewhere} of them serving its goal in other departments that only those departments can end"
         )
     } else {
         format!(
-            "{count} unfinished run(s) on this department's desks; cancel them or let them finish first"
+            "{count} unfinished run(s) or agent discussion(s) on this department's desks and rooms; cancel them or let them finish first"
         )
     }
 }

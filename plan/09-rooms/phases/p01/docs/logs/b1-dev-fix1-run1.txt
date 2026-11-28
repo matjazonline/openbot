@@ -1,0 +1,59 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 39s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 31 tests
+test adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers ... ok
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts ... ok
+test adapters::persistence::department::tests::desks::access_mode_ownership_blocks_deletion_until_reassigned ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only ... ok
+test adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit ... ok
+test adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly ... ok
+test adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans ... ok
+test adapters::persistence::department::tests::rooms::room_management_audits_every_change ... ok
+test adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room ... ok
+test adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices ... ok
+test adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit ... ok
+test adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only ... ok
+test domain::entities::channel::tests::room_authorization_policy_admits_members_from_team_contexts_only ... ok
+test domain::entities::channel::tests::room_kind_round_trips_and_defaults_to_desk ... ok
+test adapters::persistence::thread::inbound_tests::a_settings_edit_queued_behind_a_commit_applies_after_it ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation ... ok
+test adapters::persistence::thread::inbound_tests::a_commit_queued_behind_a_settings_edit_is_refused_with_nothing_stored ... ok
+test adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_adds_at_the_bound_admit_exactly_one ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_vs_demotion ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_room_unit_and_company_deletion ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io' (52510024) panicked at src/adapters/persistence/workflow/agent_history_freeze_guard_tests.rs:435:5:
+assertion `left == right` failed
+  left: Number(9)
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io
+
+test result: FAILED. 30 passed; 1 failed; 0 ignored; 0 measured; 5223 filtered out; finished in 6.15s
+
+error: test failed, to rerun pass `--lib`

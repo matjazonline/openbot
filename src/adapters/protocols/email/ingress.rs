@@ -407,6 +407,8 @@ impl EmailIngressAdapter {
                 reply_to_message_id: None,
                 is_auto_reply: parsed.is_auto_reply,
                 is_forwarded: parsed.is_forwarded,
+                is_composed: false,
+                mentions: Vec::new(),
             },
             policy: trust.policy(),
             correlation_id: parsed.correlation_id,
@@ -429,6 +431,7 @@ fn email_metadata(parsed: &ParsedEmail) -> EmailMessageMetadata {
         )
         .thread_index(parsed.thread_index.clone())
         .raw_bodies(parsed.raw_text_body.clone(), parsed.raw_html_body.clone())
+        .mention_body(Some(parsed.mention_body()))
 }
 
 fn message_key(id: &MessageId) -> Result<ExternalMessageKey, EmailIngressError> {
@@ -569,10 +572,12 @@ mod tests {
                 EmailIngressTrust::Application,
             )
             .unwrap()
-            .draft
-            .policy;
-        assert!(composed.email().is_none());
-        assert_eq!(composed, IngressPolicyFacts::TrustedApplication);
+            .draft;
+        assert!(composed.policy.email().is_none());
+        assert_eq!(composed.policy, IngressPolicyFacts::TrustedApplication);
+        // Still mail-shaped: the channel simulator's body may quote history and is stripped as
+        // mail is; only the product composer's canonical ingress marks a body composed (09R-C006).
+        assert!(!composed.directives.is_composed);
     }
 
     /// Provider keys leave this adapter unqualified; binding them is the only way to use them.

@@ -147,7 +147,7 @@ const CANDIDATES: &str = "SELECT binding.id, configuration.revision AS configura
        AND configuration.revision = COALESCE(response.binding_revision,binding.configuration_revision) \
      WHERE binding.company_id = $1 \
        AND (response.intent_id IS NOT NULL OR (binding.active AND binding.activated_at <= intent.created_at)) \
-       AND configuration.message_trigger IS NOT NULL \
+       AND configuration.message_trigger IS NOT NULL AND binding.member_principal_id IS NULL \
        AND binding.channel_id IS NOT DISTINCT FROM intent.channel_id \
        AND binding.principal_id IS NOT DISTINCT FROM intent.principal_id \
        AND (binding.thread_id IS NULL OR binding.thread_id = intent.thread_id) \

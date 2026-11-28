@@ -1049,10 +1049,13 @@ impl DepartmentPersistence for PostgresDepartments {
             Option<String>,
             Option<String>,
             Option<String>,
+            Option<String>,
             DateTime<Utc>,
         );
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT transition_kind, actor_label, acting_role, principal_label, role, created_at \
+            "SELECT transition_kind, actor_label, acting_role, principal_label, role, \
+                    channel_label->>'prefix' || CASE WHEN (channel_label->>'truncated')::boolean \
+                        THEN '…' ELSE '' END, created_at \
              FROM department_administration_events \
              WHERE company_id = $1 AND department_id = $2 \
              ORDER BY created_at DESC, id DESC LIMIT $3",
@@ -1063,20 +1066,23 @@ impl DepartmentPersistence for PostgresDepartments {
         .fetch_all(&self.persistence.pool)
         .await?;
         rows.into_iter()
-            .map(|(kind, actor, acting_role, subject, role, created_at)| {
-                Ok(DepartmentAdministrationEntry {
-                    action: DepartmentAdministrationAction::from_str(&kind)
-                        .map_err(AppError::Internal)?,
-                    actor,
-                    acting_role,
-                    subject,
-                    role: role
-                        .map(|role| DepartmentRole::from_str(&role))
-                        .transpose()
-                        .map_err(|error| AppError::Internal(error.to_string()))?,
-                    created_at,
-                })
-            })
+            .map(
+                |(kind, actor, acting_role, subject, role, room, created_at)| {
+                    Ok(DepartmentAdministrationEntry {
+                        action: DepartmentAdministrationAction::from_str(&kind)
+                            .map_err(AppError::Internal)?,
+                        actor,
+                        acting_role,
+                        subject,
+                        role: role
+                            .map(|role| DepartmentRole::from_str(&role))
+                            .transpose()
+                            .map_err(|error| AppError::Internal(error.to_string()))?,
+                        room,
+                        created_at,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -1085,8 +1091,8 @@ impl DepartmentPersistence for PostgresDepartments {
         company: CompanyId,
         department: DepartmentId,
     ) -> AppResult<Vec<DepartmentDesk>> {
-        let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
-            "SELECT desk.id, desk.name, desk_slug.slug::text, \
+        let rows: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
+            "SELECT desk.id, desk.name, desk_slug.slug::text, desk.kind, \
                     desk_record.command_key IS NOT NULL AS own \
              FROM channels AS desk \
              JOIN addresses AS desk_slug ON desk_slug.company_id = desk.company_id \
@@ -1102,15 +1108,17 @@ impl DepartmentPersistence for PostgresDepartments {
         .bind(department_desk_key(department))
         .fetch_all(&self.persistence.pool)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name, slug, own)| DepartmentDesk {
-                id,
-                name,
-                slug,
-                own,
+        rows.into_iter()
+            .map(|(id, name, slug, kind, own)| {
+                Ok(DepartmentDesk {
+                    id,
+                    name,
+                    slug,
+                    kind: kind.parse().map_err(AppError::Internal)?,
+                    own,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn goal_rollup(

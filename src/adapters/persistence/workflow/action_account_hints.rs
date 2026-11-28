@@ -436,7 +436,7 @@ async fn call_hint_on(
          JOIN channels AS desk ON desk.company_id=settings.company_id AND desk.id=settings.channel_id \
          JOIN workflow_binding_revisions AS configuration ON configuration.company_id=settings.company_id \
            AND configuration.binding_id=settings.binding_id AND configuration.revision=settings.binding_revision \
-         WHERE settings.company_id=$1 AND settings.channel_id=$2",
+         WHERE settings.company_id=$1 AND settings.channel_id=$2 AND settings.member_principal_id IS NULL",
     )
     .bind(company.as_uuid())
     .bind(desk)

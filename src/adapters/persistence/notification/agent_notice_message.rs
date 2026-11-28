@@ -96,6 +96,7 @@ fn request(
         associations: BoundedVec::parse(
             "notice principal",
             vec![ThreadAssociation {
+                room_addressing: None,
                 address_target: crate::entities::address::AddressTarget::Principal(
                     crate::entities::transport::PrincipalId::new(route.principal_id),
                 ),

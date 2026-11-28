@@ -111,7 +111,8 @@ fn publication_failure(error: &AppError) -> &'static str {
         AppError::ResourceOutsideUnit(_) => "resource_outside_unit",
         AppError::BadRequest(_)
         | AppError::NativeMcpNotAdmitted
-        | AppError::InteractiveUnsupported => "invalid_definition",
+        | AppError::InteractiveUnsupported
+        | AppError::RoomStepUnsupported => "invalid_definition",
         AppError::Conflict(_)
         | AppError::Superseded(_)
         | AppError::UnitArchived

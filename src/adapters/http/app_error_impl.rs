@@ -15,6 +15,7 @@ impl IntoResponse for AppError {
             AppError::BudgetExhausted(_) => "budget_exhausted",
             AppError::UnitArchived => "unit_archived",
             AppError::InteractiveUnsupported => "interactive_unsupported",
+            AppError::RoomStepUnsupported => "room_step_unsupported",
             AppError::UnitArchiveOpenWork { .. } => "unit_archive_open_work",
             AppError::KnowledgeRelease { .. } => "knowledge_release",
             AppError::Execution(_) => "execution",
@@ -50,6 +51,11 @@ impl IntoResponse for AppError {
                 StatusCode::CONFLICT,
                 axum::Json(serde_json::json!({"code":AppError::UNIT_ARCHIVED,
                     "error":AppError::UnitArchived.to_string()})),
+            ).into_response(),
+            AppError::RoomStepUnsupported => (
+                StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({"code":AppError::ROOM_STEP_UNSUPPORTED,
+                    "error":AppError::RoomStepUnsupported.to_string()})),
             ).into_response(),
             AppError::InteractiveUnsupported => (
                 StatusCode::BAD_REQUEST,

@@ -7,12 +7,11 @@ pub(super) struct SourceBinding {
 }
 
 impl Deployment {
-    pub(super) async fn bind_source(&self, request: SourceBinding) -> BindingTarget {
-        let SourceBinding {
-            mut source,
-            params,
-            trigger,
-        } = request;
+    /// Publish `source` as a new company workflow through the production composition.
+    pub(super) async fn publish_company_workflow(
+        &self,
+        mut source: Value,
+    ) -> (WorkflowId, VersionId) {
         let workflow = WorkflowId::new(Uuid::new_v4());
         source["workflow_id"] = json!(workflow.to_string());
         let definitions = self
@@ -33,6 +32,16 @@ impl Deployment {
             IdempotencyKey::parse(format!("publication-{}", workflow.as_uuid().simple())).unwrap();
         let version = publication.version;
         definitions.publish(publication).await.unwrap();
+        (workflow, version)
+    }
+
+    pub(super) async fn bind_source(&self, request: SourceBinding) -> BindingTarget {
+        let SourceBinding {
+            source,
+            params,
+            trigger,
+        } = request;
+        let (_, version) = self.publish_company_workflow(source).await;
         let target = BindingTarget {
             company: self.fixture.target.company,
             actor: self.fixture.target.actor,

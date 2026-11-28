@@ -79,7 +79,7 @@ pub(super) async fn capture_on(
     super::super::unit_resources::check_agent_reach_on(
         tx,
         scope.company,
-        scope.agent.as_uuid(),
+        super::super::unit_resources::ReachFrom::Agent(scope.agent.as_uuid()),
         &tools,
         &skills,
         crate::app_error::UnitCheckStage::Publication,
@@ -88,7 +88,7 @@ pub(super) async fn capture_on(
     super::super::unit_resources::check_agent_model_reach_on(
         tx,
         scope.company,
-        scope.agent.as_uuid(),
+        super::super::unit_resources::ReachFrom::Agent(scope.agent.as_uuid()),
         model.as_ref(),
         crate::app_error::UnitCheckStage::Publication,
     )

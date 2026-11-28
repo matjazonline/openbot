@@ -1,0 +1,114 @@
+{
+ "version": 1,
+ "round": "09R-P06-B1-R1",
+ "artifact": "7a97a4268ff6ae0cfc45c240c136a429ef85779e70157fdb91d27ba5ba8b890f",
+ "checks": [
+  {
+   "criteria": [
+    "C006, C007.1-3, C005.2-3 and every affected family: room_, thread use cases, /ui routes, public desk/private agent, quoted text, channel reply, simulation, pages"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ use_cases::thread routes::ui public_desk private_agent quoted channel_reply simulation pages::",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-focused.txt",
+     "sha256": "538b61a224327f8ee9dadce83465df7af20a412e589b79efb02532cc3417fc7b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "C006 counterfactual: without the is_composed check the new test and the API test fail"
+   ],
+   "command": "support.rs check removed, two tests",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-c006-counterfactual.txt",
+     "sha256": "9812c783a774af26caf2ce368290591364ae5859f74c47cb261d54d5dbd80834"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "C007.3 counterfactual: recheck ignoring the roster fails the matrix"
+   ],
+   "command": "RoomEmailReceiver::authorized with listed=true",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-drift-counterfactual.txt",
+     "sha256": "e7d8daee94fb2042b67d9acc23638058f0dc9b5dc990e7162606c8a059a66bbd"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "C005.3 branching cycle alone"
+   ],
+   "command": "cargo test -- room_discussion_limits_a_branching_cycle",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-branching-cycle.txt",
+     "sha256": "75fd9e4e3f9596677e2413a9a4a4845700b02f8d58af6e886e7cda3a9bfa567f"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "C005.2 owner post vs archive, forced and free rounds"
+   ],
+   "command": "cargo test -- room_archive_competing_post_by --nocapture",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-owner-post-race.txt",
+     "sha256": "3db4bec354a4bf376398364a70e5f42cd9b72c817cd24588622a6fc4ba3071e7"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy -D warnings: only the 10 pre-existing errors outside B1"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-clippy.txt",
+     "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B1-R1-snapshot.txt",
+     "sha256": "eeaf9604474e80d9efa5a3b470c4f016a73194a84861a837199341e3f2120ace"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "full DB suite, migrations, check.sh, stack budget under load (C005.3/C005.4)"
+   ],
+   "command": "p06 B3 final gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate runs once after B2 (06A journeys)"
+  }
+ ]
+}

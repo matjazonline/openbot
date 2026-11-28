@@ -411,6 +411,7 @@ pub(super) struct DeskState {
     pub access_mode: ChannelAccessMode,
     pub enabled: bool,
     pub unit_archived: bool,
+    pub room: bool,
     pub settings: Option<ChannelReplySettings>,
     /// The selected responder's pinned revision, when it is a usable responder.
     pub responder: Option<crate::application::workflow::lifecycle::BindingState>,
@@ -421,6 +422,7 @@ struct DeskRow {
     access_mode: String,
     enabled: bool,
     archived: bool,
+    room: bool,
 }
 
 pub(super) async fn desk_state_on(
@@ -429,7 +431,7 @@ pub(super) async fn desk_state_on(
     desk: Uuid,
 ) -> AppResult<Option<DeskState>> {
     let row: Option<DeskRow> = sqlx::query_as(
-        "SELECT desk.access_mode, desk.enabled, unit.archived_at IS NOT NULL AS archived \
+        "SELECT desk.access_mode, desk.enabled, unit.archived_at IS NOT NULL AS archived, desk.kind = 'room' AS room \
          FROM channels AS desk JOIN departments AS unit ON unit.company_id=desk.company_id AND unit.id=desk.department_id \
          WHERE desk.company_id=$1 AND desk.id=$2 FOR SHARE OF desk FOR KEY SHARE OF unit",
     )
@@ -460,6 +462,7 @@ pub(super) async fn desk_state_on(
         access_mode,
         enabled: row.enabled,
         unit_archived: row.archived,
+        room: row.room,
         settings,
         responder,
     }))
@@ -494,6 +497,7 @@ async fn target_on(
             unit_archived: state.unit_archived,
             enabled: state.enabled,
             responder: state.responder.is_some(),
+            room: state.room,
         },
         settings: state.settings,
         responder: state.responder,
@@ -648,6 +652,7 @@ pub(super) fn destination_refusal(error: &AppError) -> bool {
             | AppError::Forbidden(_)
             | AppError::ResourceOutsideUnit(_)
             | AppError::UnitArchived
+            | AppError::RoomStepUnsupported
             | AppError::WorkflowRole(_)
     )
 }

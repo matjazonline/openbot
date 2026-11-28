@@ -32,6 +32,8 @@ pub(crate) struct PreparedChannel {
     pub reply_to: Option<CanonicalMessageId>,
     /// The handles this channel's thread gains from the message, under this channel's own policy.
     pub principals: BoundedVec<ThreadPrincipalIntent, { crate::transport::MAX_THREAD_PRINCIPALS }>,
+    /// Whom the message addresses in this channel, when it is a room (plan 09 p02).
+    pub room_addressing: Option<crate::entities::room_addressing::RoomAddressing>,
 }
 
 /// What phases 3 and 4 concluded for every channel the message reached.
@@ -79,6 +81,21 @@ impl CommitPlan {
         // Only the sender silences a message (p08 D1.3): channel settings no longer decide
         // whether it is answered, the bindings do, after the commit.
         let disposition = draft.directives.disposition;
+        // Room email follows the turn a person's received email opened: a post made in the
+        // product, through the API or by a relay is answered in the room alone, whatever the
+        // form asked (09R-P05-D2 D2.3 condition 1).
+        let reply_delivery = if !matches!(origin, IngressOrigin::ExternalTransport)
+            && prepared.channels.iter().any(|channel| {
+                channel
+                    .candidate
+                    .inbox
+                    .desk()
+                    .is_some_and(crate::entities::channel::Channel::is_room)
+            }) {
+            ReplyDelivery::InAppOnly
+        } else {
+            reply_delivery
+        };
 
         let associations: Vec<_> = prepared
             .channels
@@ -90,6 +107,7 @@ impl CommitPlan {
                 role: channel.candidate.role,
                 step: channel.candidate.step,
                 principals: channel.principals.clone(),
+                room_addressing: channel.room_addressing.clone(),
             })
             .collect();
         let intents: Vec<_> = prepared
@@ -217,6 +235,7 @@ mod tests {
     fn channel(company_id: Uuid, slug: &str) -> Channel {
         Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: false,
             id: Uuid::new_v4(),
@@ -268,6 +287,7 @@ mod tests {
     fn prepared_channel(company: &Company, slug: &str, role: RecipientRole) -> PreparedChannel {
         let channel = channel(company.id, slug);
         PreparedChannel {
+            room_addressing: None,
             candidate: ChannelCandidate {
                 company: company.clone(),
                 binding_id: ChannelBindingId::new(channel.id),

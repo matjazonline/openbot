@@ -860,14 +860,14 @@ fn lifecycle_card(section: &DepartmentSection<'_>, department: &Department) -> S
                     r##"<button type="button" id="department-archive-cancel" class="btn btn-warning btn-sm"
                     hx-post="{endpoint}/archive" hx-vals='{{"cancel_open_runs":"true"}}'
                     hx-target="#department-section" hx-swap="outerHTML"
-                    hx-confirm="Cancel the open runs of '{name}' and the departments below it, then archive?"
-                    hx-disabled-elt="this">Cancel open runs and archive</button>"##
+                    hx-confirm="Cancel the open runs and agent discussions of '{name}' and the departments below it, then archive?"
+                    hx-disabled-elt="this">Cancel open work and archive</button>"##
                 ),
                 _ => String::new(),
             };
             format!(
                 r##"{error}{open_work}<div class="flex flex-wrap items-center justify-between gap-3">
-                <p class="text-sm opacity-70">Archiving stops all work in this department and every one below it. What it holds stays readable, and a restore brings it back as it was.</p>
+                <p class="text-sm opacity-70">Archiving stops all work in this department and every one below it, its runs and the agent discussions in its rooms alike. What it holds stays readable, and a restore brings it back as it was.</p>
                 <div class="flex gap-2">{cancel}<button type="button" id="department-archive" class="btn btn-outline btn-sm"
                     hx-post="{endpoint}/archive" hx-target="#department-section" hx-swap="outerHTML"
                     hx-confirm="Archive department '{name}' and every department below it?"
@@ -961,6 +961,11 @@ fn history_card(section: &DepartmentSection<'_>) -> String {
                 .role
                 .map(|role| format!(" ({})", role.as_str()))
                 .unwrap_or_default();
+            let room = entry
+                .room
+                .as_deref()
+                .map(|room| format!(" “{}”", escape_html_text(room)))
+                .unwrap_or_default();
             let acting = entry
                 .acting_role
                 .as_deref()
@@ -973,7 +978,7 @@ fn history_card(section: &DepartmentSection<'_>) -> String {
                 })
                 .unwrap_or_default();
             format!(
-                r#"<li class="py-1 text-sm"><span class="font-medium">{actor}</span> {action}{subject}{role}{acting}
+                r#"<li class="py-1 text-sm"><span class="font-medium">{actor}</span> {action}{room}{subject}{role}{acting}
                     <span class="block text-xs opacity-60">{at}</span></li>"#,
                 actor = escape_html_text(actor),
                 action = entry.action.label(),
@@ -1240,23 +1245,66 @@ fn desks_card(
     department: DepartmentId,
     desks: &[DepartmentDesk],
 ) -> String {
+    let (rooms, desks): (Vec<&DepartmentDesk>, Vec<&DepartmentDesk>) = desks
+        .iter()
+        .partition(|desk| desk.kind == crate::entities::channel::ChannelKind::Room);
+    // The department page lists both kinds, each under its own heading (09R-P05-D1 D1.9).
+    format!(
+        r#"<div class="rounded-box border border-base-300 p-4">
+            <h4 class="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Desks</h4>
+            {desks}
+            <h4 class="mb-2 mt-4 text-xs font-semibold uppercase tracking-wider opacity-60">Rooms</h4>
+            {rooms}
+        </div>"#,
+        desks = owned_list(
+            section,
+            department,
+            &desks,
+            "department-desks",
+            "This department owns no desks."
+        ),
+        rooms = owned_list(
+            section,
+            department,
+            &rooms,
+            "department-rooms",
+            "This department owns no rooms."
+        ),
+    )
+}
+
+/// One of the department card's lists. Settings links are for the department's managers; anyone
+/// else reads the address only.
+fn owned_list(
+    section: &DepartmentSection<'_>,
+    department: DepartmentId,
+    entries: &[&DepartmentDesk],
+    list_id: &str,
+    empty: &str,
+) -> String {
     let company_id = section.company.id;
-    let rows: String = desks
+    let rows: String = entries
         .iter()
         .map(|desk| {
             let name = escape_html_text(&desk.name);
-            // Desk settings are for the department's managers; anyone else reads the address only.
             let name = if section.manages(department) {
-                format!(
-                    r#"<a class="link-hover" href="/ui/channels?company_id={company_id}&amp;channel_id={id}">{name}</a>"#,
-                    id = desk.id,
-                )
+                let href = match desk.kind {
+                    crate::entities::channel::ChannelKind::Desk => format!(
+                        "/ui/channels?company_id={company_id}&amp;channel_id={id}",
+                        id = desk.id
+                    ),
+                    crate::entities::channel::ChannelKind::Room => {
+                        format!("/ui/rooms/{id}?company_id={company_id}", id = desk.id)
+                    }
+                };
+                format!(r#"<a class="link-hover" href="{href}">{name}</a>"#)
             } else {
                 format!("<span>{name}</span>")
             };
             format!(
-                r#"<li class="py-1">{name}{own}
+                r#"<li class="py-1" data-kind="{kind}">{name}{own}
                     <span class="block font-mono text-xs opacity-60">{slug}@{company_slug}.{domain}</span></li>"#,
+                kind = desk.kind.as_str(),
                 own = if desk.own {
                     r#" <span class="badge badge-ghost badge-sm">Department desk</span>"#
                 } else {
@@ -1268,17 +1316,11 @@ fn desks_card(
             )
         })
         .collect();
-    let list = if rows.is_empty() {
-        r#"<p class="text-sm opacity-60">This department owns no desks.</p>"#.to_string()
+    if rows.is_empty() {
+        format!(r#"<p class="text-sm opacity-60">{empty}</p>"#)
     } else {
-        format!(r#"<ul id="department-desks" class="divide-y divide-base-300">{rows}</ul>"#)
-    };
-    format!(
-        r#"<div class="rounded-box border border-base-300 p-4">
-            <h4 class="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Desks</h4>
-            {list}
-        </div>"#
-    )
+        format!(r#"<ul id="{list_id}" class="divide-y divide-base-300">{rows}</ul>"#)
+    }
 }
 
 /// Said under a picker that does not list everyone.

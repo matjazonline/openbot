@@ -266,17 +266,29 @@ pub enum GrantProvenance {
     /// Derived from department membership and roles on a members-only desk, and rewritten
     /// whenever they change; never edited directly.
     DepartmentMembership,
+    /// Materialized from a room's roster row (plan 09) by the database, and the only grant a room
+    /// carries; never edited directly.
+    RoomMembership,
 }
 
 impl GrantProvenance {
     /// Every provenance, in the order `channel_principal_grants_provenance_check` lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ConfiguredAllowlist,
         Self::Manager,
         Self::ConversationMembership,
         Self::System,
         Self::DepartmentMembership,
+        Self::RoomMembership,
     ];
+
+    /// Whether the grant names its principal by id, as a manager's placement does, rather than
+    /// through an email address. Such grants stay usable while the account's email is unverified;
+    /// the SQL readers spell the same set as `provenance IN ('department_membership',
+    /// 'room_membership')` (`room_authorization_equivalence_matrix`).
+    pub const fn is_principal_bound(self) -> bool {
+        matches!(self, Self::DepartmentMembership | Self::RoomMembership)
+    }
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -285,6 +297,7 @@ impl GrantProvenance {
             Self::ConversationMembership => "conversation_membership",
             Self::System => "system",
             Self::DepartmentMembership => "department_membership",
+            Self::RoomMembership => "room_membership",
         }
     }
 }
@@ -299,6 +312,7 @@ impl FromStr for GrantProvenance {
             "conversation_membership" => Ok(Self::ConversationMembership),
             "system" => Ok(Self::System),
             "department_membership" => Ok(Self::DepartmentMembership),
+            "room_membership" => Ok(Self::RoomMembership),
             _ => Err(InvalidParticipantValue::new("grant provenance", value)),
         }
     }

@@ -1,0 +1,5 @@
+# fixtures from logs/09R-P05-B1-R2-dump.txt
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (8401.130875ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0

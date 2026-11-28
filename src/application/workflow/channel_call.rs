@@ -50,6 +50,7 @@ pub const RESPONSE_STEP_UNOWNED: &str = "channel.response_step_unowned";
 pub const DENIED: &str = "channel.denied";
 pub const DESK_DISABLED: &str = "channel_call.desk_disabled";
 pub const NO_RESPONDER: &str = "channel_call.no_responder";
+pub const ROOM_TARGET: &str = "channel_call.room_target";
 pub const DESTINATION_UNAVAILABLE: &str = "channel_call.destination_unavailable";
 
 /// The largest serialized `fields` object a call or a reply carries.
@@ -287,6 +288,8 @@ pub enum DeniedCode {
     UnitBudgetExhausted,
     /// The goal the call serves has used its `total` cap (Plan08 03C.3).
     GoalBudgetExhausted,
+    /// A room has members, not a responder: a call names a desk (09R-P05-D2 D2.5).
+    Room,
 }
 
 impl DeniedCode {
@@ -299,6 +302,7 @@ impl DeniedCode {
             Self::DestinationUnavailable => DESTINATION_UNAVAILABLE,
             Self::UnitBudgetExhausted => crate::app_error::BudgetExhausted::CODE,
             Self::GoalBudgetExhausted => crate::app_error::BudgetExhausted::GOAL_CODE,
+            Self::Room => ROOM_TARGET,
         }
     }
 
@@ -312,6 +316,7 @@ impl DeniedCode {
             Self::DestinationUnavailable => "The desk cannot take requests right now",
             Self::UnitBudgetExhausted => "The desk's unit has used its spend cap",
             Self::GoalBudgetExhausted => "The goal this work serves has used its spend cap",
+            Self::Room => "A room is not a desk: channel.call targets a desk's responder",
         }
     }
 }
@@ -428,6 +433,8 @@ pub struct DeskFacts {
     pub enabled: bool,
     /// A selected responder that is active, message-triggered and inbox-associated.
     pub responder: bool,
+    /// The target is a room, which a call never enters (09R-P05-D2 D2.5).
+    pub room: bool,
 }
 
 /// What a target check decides. A later check runs only when every earlier one passed, so no
@@ -446,6 +453,10 @@ pub fn decide_target(desk: Option<DeskFacts>) -> TargetDecision {
     let Some(desk) = desk.filter(|desk| desk.writable) else {
         return TargetDecision::Error(TARGET_UNAVAILABLE);
     };
+    // Only a caller that may write learns the target is a room.
+    if desk.room {
+        return TargetDecision::Denied(DeniedCode::Room);
+    }
     if desk.in_ancestry {
         return TargetDecision::Error(CYCLE);
     }

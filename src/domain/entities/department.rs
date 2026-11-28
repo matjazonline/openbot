@@ -225,6 +225,18 @@ pub enum RoleRefusalKind {
 }
 
 impl RoleRefusalKind {
+    /// Every kind, for readers that must word each code (the room timeline's reason table).
+    pub const ALL: [Self; 8] = [
+        Self::NoHolder,
+        Self::NoDecider,
+        Self::WrongKind,
+        Self::Ambiguous,
+        Self::DepthBound,
+        Self::TooMany,
+        Self::Unavailable,
+        Self::MissingDepartment,
+    ];
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::NoHolder => "workflow.role_no_holder",
@@ -317,12 +329,14 @@ pub struct DepartmentPrincipal {
     pub detail: String,
 }
 
-/// A desk a department owns, at its primary address slug.
+/// A desk or room a department owns, at its primary address slug.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepartmentDesk {
     pub id: Uuid,
     pub name: String,
     pub slug: String,
+    /// Whether it is a desk or a room: the department page lists the two apart (09R-P05-D1).
+    pub kind: crate::entities::channel::ChannelKind,
     /// The department's own desk, the one its `department:{id}` record names. A slug edit does
     /// not move it, so its address is this slug, not the department's.
     pub own: bool,
@@ -349,6 +363,12 @@ pub enum DepartmentAdministrationAction {
     Demoted,
     /// The system removed a role holder whose principal was deleted.
     Retired,
+    /// Plan 09: one of the department's rooms, named by [`DepartmentAdministrationEntry::room`].
+    RoomCreated,
+    RoomUpdated,
+    RoomDeleted,
+    RoomMemberAdded,
+    RoomMemberRemoved,
 }
 
 impl DepartmentAdministrationAction {
@@ -366,6 +386,11 @@ impl DepartmentAdministrationAction {
             Self::RoleCleared => "cleared a role",
             Self::Demoted => "removed a role holder who lost their standing",
             Self::Retired => "removed a deleted role holder",
+            Self::RoomCreated => "created a room",
+            Self::RoomUpdated => "edited a room",
+            Self::RoomDeleted => "deleted a room",
+            Self::RoomMemberAdded => "added a room member",
+            Self::RoomMemberRemoved => "removed a room member",
         }
     }
 }
@@ -387,6 +412,11 @@ impl FromStr for DepartmentAdministrationAction {
             "role_cleared" => Self::RoleCleared,
             "demoted" => Self::Demoted,
             "deleted" => Self::Retired,
+            "room_created" => Self::RoomCreated,
+            "room_updated" => Self::RoomUpdated,
+            "room_deleted" => Self::RoomDeleted,
+            "room_member_added" => Self::RoomMemberAdded,
+            "room_member_removed" => Self::RoomMemberRemoved,
             other => return Err(format!("unknown department administration event '{other}'")),
         })
     }
@@ -403,6 +433,8 @@ pub struct DepartmentAdministrationEntry {
     /// The member or role holder the entry is about, as labelled then.
     pub subject: Option<String>,
     pub role: Option<DepartmentRole>,
+    /// The room a room entry is about, as named then (a long name ends in "…").
+    pub room: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 

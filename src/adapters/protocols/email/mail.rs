@@ -21,6 +21,16 @@ pub struct MailHeader {
     pub value: String,
 }
 
+/// `name` as a From display name every transport may render: controls (CR and LF among them,
+/// which would inject a header or make a formatter fail) removed and the rest trimmed; an empty
+/// name is no name. Display names are untrusted header data (`src/adapters/smtp/AGENTS.md`);
+/// quoting stays with each transport's own encoder.
+pub fn display_name(name: &str) -> Option<String> {
+    let clean: String = name.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim();
+    (!clean.is_empty()).then(|| clean.to_string())
+}
+
 #[derive(Clone, Debug)]
 pub struct MailMessage {
     pub from: EmailAddress,

@@ -16,6 +16,7 @@ pub(in crate::adapters::persistence::workflow) async fn write_destination_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: ActionScope,
     destination: &PlannedDestination,
+    room: Option<&crate::entities::room_addressing::RoomAddressing>,
 ) -> AppResult<CanonicalDestinationReceipt> {
     create_thread_on(tx, scope.company, destination).await?;
     let inserted = insert_message_on(
@@ -31,6 +32,33 @@ pub(in crate::adapters::persistence::workflow) async fn write_destination_on(
         return Err(AppError::Conflict(
             "Workflow message identity already belongs to another message".into(),
         ));
+    }
+    // A room turn's reply carries its structured recipients in its one header (09R-C003 item 1);
+    // every other workflow write records a header that addresses nobody.
+    match (room, destination.target.desk_id()) {
+        (Some(addressing), Some(room_id)) => {
+            crate::adapters::persistence::room_addressing::record_on(
+                tx,
+                crate::adapters::persistence::room_addressing::AddressingKey {
+                    company_id: scope.company.as_uuid(),
+                    room_id,
+                    thread_id: destination.thread_id,
+                    message_id: inserted.canonical_id.as_uuid(),
+                },
+                crate::entities::room_addressing::AddressingOrigin::Agent,
+                addressing,
+            )
+            .await?;
+        }
+        (Some(_), None) => return Err(invalid()),
+        (None, _) => {
+            crate::adapters::persistence::room_addressing::record_workflow_message_on(
+                tx,
+                scope.company.as_uuid(),
+                inserted.canonical_id.as_uuid(),
+            )
+            .await?;
+        }
     }
     let delivery = match &destination.delivery {
         Some(delivery) => match insert_delivery_on(tx, delivery).await? {

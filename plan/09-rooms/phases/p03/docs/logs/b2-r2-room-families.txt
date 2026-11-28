@@ -1,0 +1,49 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 49s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 39 tests
+test adapters::persistence::department::tests::rooms::turns::room_binding_roster_add_provisions_a_mentioned_member_binding_and_response ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_binding_actor_is_inherited_and_chosen_only_under_the_run_as_rule ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::department::tests::rooms::turns::room_admission_addressed_agent_gets_one_turn_admitted_as_the_room_actor ... ok
+test adapters::persistence::department::tests::rooms::turns::room_retirement_agent_deletion_takes_its_member_bindings_unless_it_has_room_runs ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_binding_guards_refuse_other_triggers_foreign_workflows_and_split_actors ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_retirement_initiator_removal_stops_the_discussion ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_membership_competing_removal_and_admission_never_leave_a_removed_member_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_retirement_member_removal_cancels_turns_and_disables_the_binding ... ok
+test adapters::persistence::department::tests::rooms::turns::room_retirement_room_deletion_with_only_memberships_removes_member_bindings ... ok
+test adapters::persistence::department::tests::rooms::turns::room_retirement_removal_use_case_reaps_the_run_and_rejoin_revives_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_run_reviewer_eligibility_and_inspection_follow_the_room_read_rule ... ok
+test adapters::persistence::workflow::room_reply::tests::room_reply_recipients_resolve_by_handle_then_unique_label ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_busy_refuses_a_whole_batch_past_the_pending_cap ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_workers_admit_each_turn_once ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_enqueue_competing_messages_get_consecutive_sequences ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_order_a_paused_thread_and_an_unbound_agent_refuse_visibly ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_order_one_slot_per_thread_in_addressee_order ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_poison_a_deferred_turn_is_not_reclaimed_by_immediate_polls ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_failed_intent_settles_and_the_next_turn_runs ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_lost_claims_are_reclaimed_then_fail_visibly ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_wait_a_matched_intent_admits_no_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_binding_an_agent_that_cannot_answer_rooms_joins_without_a_binding ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_is_agent_authored_and_addresses_nobody ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_reply_wait_an_explicit_answer_resumes_the_turn_and_a_competing_answer_is_ordinary ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_turn_order_reply_addresses_the_next_agent_who_answers_in_the_same_discussion ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 5292 filtered out; finished in 137.82s
+
+exit 0

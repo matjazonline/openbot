@@ -74,6 +74,25 @@ while `create_desk_for_agent` creates a shared desk for an existing agent. Delet
 removes its owned direct binding and workflow. Retained direct threads, runs or other publication
 consumers refuse deletion, preserving history.
 
+### Joining a room
+
+Adding an agent to a room's roster gives it a **room member binding** in the same transaction. The
+binding runs the agent's own autonomous workflow at the version its direct binding runs, as the
+room's automation actor. The agent answers a room turn with that workflow's result, read through the
+room reply contract:
+
+- the reply body is the result's `body`;
+- the members it addresses are the optional `mentions` list, at most 16 names, each a member's
+  handle or display name.
+
+The shipped autonomous workflow carries both: its `output_schema` declares `mentions` as an array
+of at most 16 strings of at most 160 characters. A workflow whose `output_schema` cannot carry
+`mentions` cannot answer in a room. The agent still
+joins, without a member binding, and its turns are refused `room.unavailable`. An agent without a
+direct binding of its own workflow joins the same way. A local agent's room turn is refused
+`room.step_unsupported`. Removing the agent from the roster deactivates the binding; adding it
+again reactivates it under a new revision. See [rooms](rooms.md#agent-turns).
+
 ## Memory and knowledge scopes
 
 Memory follows departments (`unit` namespaces) and live company people and agents (`principal`
@@ -83,7 +102,9 @@ Assignments expose the tools; each call still needs its actual scope and current
 
 Admission captures each acting agent's readable unit set separately: the desk's department,
 its ancestors to root, and direct children of departments where that agent holds `lead`.
-Another agent in the same workflow does not inherit those lead reads. Knowledge searches exactly
+Another agent in the same workflow does not inherit those lead reads. A room turn captures the
+room's department in place of a desk's, whichever department the agent belongs to
+([rooms](rooms.md#scopes-billing-and-goals)). Knowledge searches exactly
 that unit set; memory can also read the acting agent's personal namespace. A person's personal
 memory is available only through the existing authenticated own-session rule.
 

@@ -1,0 +1,3 @@
+Applied 20260817000000/migrate init schema (510.963875ms)
+Applied 20260817000000/migrate init schema (480.874375ms)
+done

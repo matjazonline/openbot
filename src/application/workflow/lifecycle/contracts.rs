@@ -158,8 +158,28 @@ pub struct PreparedBinding {
     pub(super) actor: WorkflowActor,
     pub(super) expected: Option<BindingStateRevision>,
     pub(super) state: BindingState,
+    /// Set only by room provisioning and the room actor command: the agent member this room
+    /// binding responds for (gate 09R-P03-D1 D1.1/D1.3). Fixed on creation; later edits leave it
+    /// unset.
+    pub(super) room_member: Option<RoomMemberBinding>,
 }
+
+/// A room member binding's change, and whether its actor is inherited from the room or chosen
+/// (gate 09R-P03-D1 D1.4, r2 F7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoomMemberBinding {
+    pub member: crate::entities::transport::PrincipalId,
+    pub actor_chosen: bool,
+}
+
 impl PreparedBinding {
+    pub fn room_member(&self) -> Option<crate::entities::transport::PrincipalId> {
+        self.room_member.map(|room| room.member)
+    }
+    /// Whether this change names the room's actor (`set_room_agent_actor`) rather than inheriting it.
+    pub fn room_actor_chosen(&self) -> bool {
+        self.room_member.is_some_and(|room| room.actor_chosen)
+    }
     pub fn actor(&self) -> WorkflowActor {
         self.actor
     }

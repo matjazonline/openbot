@@ -904,7 +904,7 @@ CREATE TABLE public.channel_principal_grants (
     provenance text NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT channel_principal_grants_capability_check CHECK ((capability = ANY (ARRAY['participate'::text, 'view'::text]))),
-    CONSTRAINT channel_principal_grants_provenance_check CHECK ((provenance = ANY (ARRAY['configured_allowlist'::text, 'manager'::text, 'conversation_membership'::text, 'system'::text, 'department_membership'::text])))
+    CONSTRAINT channel_principal_grants_provenance_check CHECK ((provenance = ANY (ARRAY['configured_allowlist'::text, 'manager'::text, 'conversation_membership'::text, 'system'::text, 'department_membership'::text, 'room_membership'::text])))
 );
 
 
@@ -924,6 +924,12 @@ CREATE TABLE public.channels (
     description text,
     settings_revision bigint DEFAULT 0 NOT NULL,
     department_id uuid NOT NULL,
+    -- A desk receives work; a room holds a conversation among an explicit roster (plan 09).
+    -- Fixed at creation (`guard_channel_kind`).
+    kind text DEFAULT 'desk'::text NOT NULL,
+    CONSTRAINT channels_kind_check CHECK ((kind = ANY (ARRAY['desk'::text, 'room'::text]))),
+    -- A room admits its roster only: never public intake or third parties pulled in by CC.
+    CONSTRAINT channels_room_access CHECK ((kind = 'desk'::text) OR ((access_mode = 'members'::text) AND (NOT add_3rd_party))),
     CONSTRAINT channels_access_mode_check CHECK ((access_mode = ANY (ARRAY['members'::text, 'public'::text]))),
     CONSTRAINT channels_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
     CONSTRAINT channels_name_not_blank CHECK ((btrim(name) <> ''::text))
@@ -1005,7 +1011,7 @@ CREATE FUNCTION public.notification_principal_can_view(checked_company uuid, che
             member.role='owner' OR channel.access_mode='public' OR EXISTS (
                 SELECT 1 FROM public.channel_principal_grants AS permission WHERE permission.company_id=checked_company
                   AND permission.channel_id=checked_channel AND permission.principal_id=checked_principal AND permission.capability='view'
-                  AND (permission.provenance='department_membership' OR account.email_verified_at IS NOT NULL))))))
+                  AND (permission.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL))))))
 $$;
 
 
@@ -1058,6 +1064,8 @@ BEGIN
                notification.recipient_principal_id
            )
            OR (notification.source_kind='direct_message' AND NOT direct_message_notification_can_view(
+               notification.company_id,notification.source_id,notification.recipient_principal_id))
+           OR (notification.source_kind='room_mention' AND NOT room_mention_notification_can_view(
                notification.company_id,notification.source_id,notification.recipient_principal_id))
        );
     RETURN COALESCE(NEW, OLD);
@@ -4215,8 +4223,15 @@ CREATE TABLE public.notification_events (
     source_generation bigint NOT NULL,
     actor_principal_id uuid,
     direct_membership_id uuid,
+    -- The membership captured when a person was addressed: their direct message, or a room message
+    -- addressing them (plan 09 p02). A rejoin is a new membership row, so old notices stay withdrawn.
     CONSTRAINT notification_events_direct_membership_check CHECK (
-        (source_kind='direct_message') = (direct_membership_id IS NOT NULL)),
+        (source_kind IN ('direct_message','room_mention')) = (direct_membership_id IS NOT NULL)),
+    -- The room roster tenure a room mention was addressed under. No foreign key: a dangling id is
+    -- how an ended tenure shows (a cascade would delete the notice instead of withdrawing it).
+    room_member_id uuid,
+    CONSTRAINT notification_events_room_member_check CHECK (
+        (source_kind = 'room_mention') = (room_member_id IS NOT NULL)),
     status text DEFAULT 'pending'::text NOT NULL,
     attempt_count integer DEFAULT 0 NOT NULL,
     max_attempts integer DEFAULT 10 NOT NULL,
@@ -4252,7 +4267,7 @@ CREATE TABLE public.notifications (
     company_id uuid NOT NULL,
     recipient_user_id uuid NOT NULL,
     member_recipient_user_id uuid GENERATED ALWAYS AS (
-        CASE WHEN source_kind='direct_message' THEN NULL ELSE recipient_user_id END) STORED,
+        CASE WHEN source_kind IN ('direct_message','room_mention') THEN NULL ELSE recipient_user_id END) STORED,
     recipient_principal_id uuid,
     event_id uuid NOT NULL,
     source_kind text NOT NULL,
@@ -5786,6 +5801,7 @@ CREATE TABLE public.workflow_message_intents (
     reply_to_message_id uuid,
     reply_settled boolean DEFAULT false NOT NULL,
     responder_principal_id uuid,
+    responds_to_message_id uuid,
     hop_count integer NOT NULL,
     trace_targets jsonb NOT NULL,
     delivery_policy text NOT NULL,
@@ -11127,6 +11143,15 @@ ALTER TABLE ONLY public.workflow_message_intents
 
 
 --
+-- An agent's room reply records the message whose turn produced it (09R-P05-B1-R1-F6). Display only:
+-- unlike reply_to_message_id it addresses nobody and wakes no turn (02B item 2).
+--
+
+ALTER TABLE ONLY public.workflow_message_intents
+    ADD CONSTRAINT workflow_message_intent_responds_to FOREIGN KEY (company_id, responds_to_message_id) REFERENCES public.messages(company_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
 -- Name: workflow_message_intents workflow_message_intent_responder; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11502,6 +11527,8 @@ CREATE INDEX model_usage_company_time ON public.model_usage_calls(company_id,req
 CREATE INDEX model_usage_calls_unit_time ON public.model_usage_calls(company_id,unit_id,requested_at);
 -- A run's calls, for the simulation's per-run usage (p08 D4.6) and the run delete cascade.
 CREATE INDEX model_usage_calls_run ON public.model_usage_calls(company_id,run_id);
+-- 09R-P04-D1 D1.6: a room discussion's token use is summed by its turns' roots.
+CREATE INDEX model_usage_calls_root ON public.model_usage_calls(company_id,root_run_id);
 CREATE FUNCTION public.guard_model_usage_update() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF (to_jsonb(NEW) - ARRAY['input_tokens','output_tokens','usage_source','settled_at'])
@@ -13035,19 +13062,22 @@ CREATE TABLE public.channel_reply_contexts (
     CONSTRAINT channel_reply_contexts_address_target_check CHECK (num_nonnulls(channel_id, principal_id) = 1)
 );
 
--- A run's final response has exactly one owner: an ingress context (`intent_id`) or a channel call
--- (`call_source_message_id`, agent-workflow-call gate AWC-P04-D1 r2 D1). `owner_id` is whichever is set.
+-- A run's final response has exactly one owner: an ingress context (`intent_id`), a channel call
+-- (`call_source_message_id`, agent-workflow-call gate AWC-P04-D1 r2 D1) or a room turn
+-- (`room_turn_id`, plan 09 gate 09R-P03-D1). `owner_id` is whichever is set.
 CREATE TABLE public.channel_reply_runs (
     company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
-    owner_kind text NOT NULL CHECK (owner_kind IN ('ingress','call')),
+    owner_kind text NOT NULL CHECK (owner_kind IN ('ingress','call','room_turn')),
     intent_id uuid,
     call_source_message_id uuid,
-    owner_id uuid GENERATED ALWAYS AS (COALESCE(intent_id,call_source_message_id)) STORED NOT NULL,
+    room_turn_id uuid,
+    owner_id uuid GENERATED ALWAYS AS (COALESCE(intent_id,call_source_message_id,room_turn_id)) STORED NOT NULL,
     run_id uuid NOT NULL,
     binding_id uuid NOT NULL,
     binding_revision bigint NOT NULL,
-    CHECK ((owner_kind='ingress' AND intent_id IS NOT NULL AND call_source_message_id IS NULL)
-        OR (owner_kind='call' AND call_source_message_id IS NOT NULL AND intent_id IS NULL)),
+    CHECK ((owner_kind='ingress' AND intent_id IS NOT NULL AND num_nonnulls(call_source_message_id,room_turn_id)=0)
+        OR (owner_kind='call' AND call_source_message_id IS NOT NULL AND num_nonnulls(intent_id,room_turn_id)=0)
+        OR (owner_kind='room_turn' AND room_turn_id IS NOT NULL AND num_nonnulls(intent_id,call_source_message_id)=0)),
     PRIMARY KEY (company_id,owner_id),
     UNIQUE (company_id,run_id),
     UNIQUE (company_id,run_id,owner_id),
@@ -13066,6 +13096,8 @@ BEGIN
     IF TG_OP='DELETE' THEN
         IF (EXISTS (SELECT 1 FROM public.channels WHERE company_id=OLD.company_id AND id=OLD.channel_id)
             OR EXISTS (SELECT 1 FROM public.principals WHERE company_id=OLD.company_id AND id=OLD.principal_id))
+            AND (OLD.member_principal_id IS NULL
+                OR EXISTS (SELECT 1 FROM public.principals WHERE company_id=OLD.company_id AND id=OLD.member_principal_id))
             AND EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id)
         THEN
             RAISE EXCEPTION 'clear the responder without deleting its revision' USING ERRCODE='23514';
@@ -13076,12 +13108,24 @@ BEGIN
         OR NEW.revision<>OLD.revision+1) THEN
         RAISE EXCEPTION 'invalid channel response settings revision' USING ERRCODE='23514';
     END IF;
+    -- A room selects one responder per agent member, a desk or agent one per target (09R-P03-D1 D1.2).
+    IF TG_OP='UPDATE' AND NEW.member_principal_id IS DISTINCT FROM OLD.member_principal_id THEN
+        RAISE EXCEPTION 'invalid channel response settings revision' USING ERRCODE='23514';
+    END IF;
+    IF (NEW.member_principal_id IS NOT NULL) IS DISTINCT FROM EXISTS (
+        SELECT 1 FROM public.channels AS room
+        WHERE room.company_id=NEW.company_id AND room.id=NEW.channel_id AND room.kind='room'
+    ) THEN
+        RAISE EXCEPTION 'a room selects a responder per agent member' USING ERRCODE='23514',
+            CONSTRAINT='channel_reply_settings_room_member';
+    END IF;
     IF NEW.binding_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM public.workflow_bindings AS binding
         JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id=binding.company_id
             AND configuration.binding_id=binding.id AND configuration.revision=NEW.binding_revision
         WHERE binding.company_id=NEW.company_id AND binding.id=NEW.binding_id
             AND binding.channel_id IS NOT DISTINCT FROM NEW.channel_id
+            AND binding.member_principal_id IS NOT DISTINCT FROM NEW.member_principal_id
             AND binding.principal_id IS NOT DISTINCT FROM NEW.principal_id AND binding.thread_id IS NULL AND binding.active
             AND binding.configuration_revision=NEW.binding_revision AND configuration.message_trigger IS NOT NULL
     ) THEN
@@ -13120,7 +13164,7 @@ BEGIN
         JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id=settings.company_id
             AND configuration.binding_id=settings.binding_id AND configuration.revision=settings.binding_revision
         WHERE settings.company_id=NEW.company_id AND settings.channel_id IS NOT DISTINCT FROM NEW.channel_id
-            AND settings.principal_id IS NOT DISTINCT FROM NEW.principal_id
+            AND settings.principal_id IS NOT DISTINCT FROM NEW.principal_id AND settings.member_principal_id IS NULL
             AND binding.thread_id IS NULL AND configuration.message_trigger IS NOT NULL;
     END IF;
     RETURN NEW;
@@ -13149,7 +13193,7 @@ BEGIN
         SELECT 1 FROM public.workflow_message_intents AS intent
         JOIN public.channel_reply_settings AS settings ON settings.company_id=intent.company_id
             AND settings.channel_id IS NOT DISTINCT FROM intent.channel_id
-            AND settings.principal_id IS NOT DISTINCT FROM intent.principal_id
+            AND settings.principal_id IS NOT DISTINCT FROM intent.principal_id AND settings.member_principal_id IS NULL
         JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id=settings.company_id
             AND configuration.binding_id=settings.binding_id AND configuration.revision=settings.binding_revision
         WHERE intent.company_id=NEW.company_id AND intent.id=NEW.intent_id AND intent.admissible
@@ -13215,6 +13259,28 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
+    IF NEW.owner_kind='room_turn' THEN
+        -- The turn's own root run: its frozen member binding, room thread, intent and the
+        -- discussion's actor, linked while the turn holds the thread's slot (09R-P03-D1 D1.6).
+        IF NOT EXISTS (
+            SELECT 1 FROM public.room_turns AS turn
+            JOIN public.room_discussions AS discussion ON discussion.company_id=turn.company_id
+                AND discussion.id=turn.discussion_id
+            JOIN public.workflow_runs AS run ON run.company_id=turn.company_id AND run.id=NEW.run_id
+            JOIN public.workflow_admissions AS admission ON admission.company_id=run.company_id
+                AND admission.run_id=run.id AND admission.binding_id=run.binding_id
+            WHERE turn.company_id=NEW.company_id AND turn.id=NEW.room_turn_id
+                AND turn.state='active' AND turn.run_id=NEW.run_id
+                AND (NEW.binding_id,NEW.binding_revision)=(turn.binding_id,turn.binding_revision)
+                AND (run.binding_id,run.binding_revision,run.channel_id,run.thread_id,run.trigger_id,run.actor_id)
+                    =(turn.binding_id,turn.binding_revision,turn.channel_id,turn.thread_id,turn.intent_id,discussion.actor_user_id)
+                AND run.principal_id IS NULL AND run.parent_run_id IS NULL AND run.rerun_of_run_id IS NULL
+                AND substring(admission.source_key FROM 4)::jsonb=jsonb_build_array('message',turn.message_id)
+        ) THEN
+            RAISE EXCEPTION 'invalid channel response run ownership' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM public.channel_reply_contexts AS context
         JOIN public.workflow_runs AS run ON run.company_id=context.company_id AND run.id=NEW.run_id
@@ -13264,7 +13330,7 @@ CREATE TABLE public.channel_reply_proposals (
     fields jsonb CHECK (fields IS NULL OR (jsonb_typeof(fields)='object' AND octet_length(fields::text)<=262144)),
     route_snapshot jsonb NOT NULL CHECK (jsonb_typeof(route_snapshot)='object' AND octet_length(route_snapshot::text)<=16384
         AND jsonb_typeof(route_snapshot->'targets')='array' AND jsonb_array_length(route_snapshot->'targets')=1
-        AND (route_snapshot->'targets'->0->>'kind') IN ('reply_email','reply_internal')),
+        AND (route_snapshot->'targets'->0->>'kind') IN ('reply_email','reply_internal','room_reply_email')),
     recipients jsonb NOT NULL CHECK (jsonb_typeof(recipients)='array' AND jsonb_array_length(recipients) BETWEEN 1 AND 20
         AND octet_length(recipients::text)<=16384),
     approval_policy jsonb CHECK (public.valid_channel_reply_approval(approval_policy)),
@@ -13379,6 +13445,8 @@ CREATE TABLE public.channel_reply_decisions (
     delivery_id uuid,
     diagnostic_code text CHECK (diagnostic_code IN ('attempts_exhausted','authority_revoked','policy_changed',
         'source_unavailable','knowledge.audience_below_content','invalid_proposal','publication_failed')),
+    -- A room turn's staged recipients who left the room before publication (09R-P03-D1 D1.8).
+    dropped_recipients uuid[] CHECK (dropped_recipients IS NULL OR (state='published' AND cardinality(dropped_recipients) BETWEEN 1 AND 16)),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (company_id,run_id),
@@ -13578,12 +13646,39 @@ BEGIN
             AND NEW.route_snapshot->>'correlation_id'=run.correlation_id::text
             AND NEW.route_snapshot->>'company_slug'=company.slug::text
             AND ((NEW.route_snapshot->'targets'->0->>'kind'='reply_internal'
-                    AND NEW.route_snapshot->'targets'->0->'target'=public.address_target_json(context.channel_id,context.principal_id))
+                    AND NEW.route_snapshot->'targets'->0->'target'=public.address_target_json(context.channel_id,context.principal_id)
+                    AND (NEW.route_snapshot->'targets'->0->>'conversation')::boolean = EXISTS(SELECT 1 FROM public.channels AS room
+                        WHERE room.company_id=context.company_id AND room.id=context.channel_id AND room.kind='room'))
                 OR (NEW.route_snapshot->'targets'->0->>'kind'='reply_email'
+                    -- A desk's email reply; a room's is `room_reply_email` alone.
+                    AND NOT EXISTS(SELECT 1 FROM public.channels AS room
+                        WHERE room.company_id=context.company_id AND room.id=context.channel_id AND room.kind='room')
                     AND NEW.route_snapshot->'targets'->0->'sender'->'target'=public.address_target_json(context.channel_id,context.principal_id)
                     AND EXISTS(SELECT 1 FROM public.addresses AS alias WHERE alias.company_id=context.company_id AND alias.channel_id IS NOT DISTINCT FROM context.channel_id
                         AND alias.principal_id IS NOT DISTINCT FROM context.principal_id AND alias.is_primary
-                        AND alias.slug::text=NEW.route_snapshot->'targets'->0->'sender'->>'slug')))
+                        AND alias.slug::text=NEW.route_snapshot->'targets'->0->'sender'->>'slug'))
+                -- A room reply is an email only for the emailed turn's requester: this run's own
+                -- room turn, opened by a person's received email, under a delivering run
+                -- (09R-P05-D2 D2.3; replaces 09R-P03-D1 r6 G1, S2 for emailed turns).
+                OR (NEW.route_snapshot->'targets'->0->>'kind'='room_reply_email'
+                    AND EXISTS(SELECT 1 FROM public.channels AS room
+                        WHERE room.company_id=context.company_id AND room.id=context.channel_id AND room.kind='room')
+                    AND context.delivery_policy='deliver'
+                    AND NEW.route_snapshot->'targets'->0->'sender'->'target'=public.address_target_json(context.channel_id,context.principal_id)
+                    AND EXISTS(SELECT 1 FROM public.addresses AS alias WHERE alias.company_id=context.company_id AND alias.channel_id IS NOT DISTINCT FROM context.channel_id
+                        AND alias.principal_id IS NOT DISTINCT FROM context.principal_id AND alias.is_primary
+                        AND alias.slug::text=NEW.route_snapshot->'targets'->0->'sender'->>'slug')
+                    AND public.room_turn_source(context.company_id, NEW.run_id, context.message_id)
+                    AND EXISTS(SELECT 1 FROM public.messages AS source
+                        JOIN public.message_participants AS participant ON participant.company_id=source.company_id
+                            AND participant.message_id=source.id AND participant.kind='sender'
+                        JOIN public.participant_identities AS identity ON identity.company_id=participant.company_id
+                            AND identity.id=participant.participant_identity_id AND identity.transport='email'
+                        -- A person's mail: `role` is fixed at ingest, where room standing admits
+                        -- people only; the sender identity's principal moves on an email change.
+                        WHERE source.company_id=context.company_id AND source.id=context.message_id
+                            AND source.direction='inbound' AND source.audience='external_conversation'
+                            AND source.role='human')))
             AND NEW.approval_policy IS NOT DISTINCT FROM context.approval_policy
             AND ((NEW.approval_policy IS NULL AND action.policy_decision='unevaluated' AND run.state='succeeded'
                     AND EXISTS(SELECT 1 FROM public.channel_reply_decisions WHERE company_id=NEW.company_id AND run_id=NEW.run_id AND proposal_id=NEW.id))
@@ -13655,7 +13750,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
             AND message.direction='outbound' AND message.correlation_id=run.correlation_id
             AND message.access_level=run.content_level
             AND filed.channel_id IS NOT DISTINCT FROM context.channel_id AND filed.principal_id IS NOT DISTINCT FROM context.principal_id AND filed.thread_id=context.thread_id
-            AND filed.entry_kind=CASE WHEN proposal.route_snapshot->'targets'->0->>'kind'='reply_internal' THEN 'note' ELSE 'conversation' END
+            AND filed.entry_kind=CASE WHEN proposal.route_snapshot->'targets'->0->>'kind'='reply_internal'
+                AND (proposal.route_snapshot->'targets'->0->>'conversation')::boolean IS NOT TRUE THEN 'note' ELSE 'conversation' END
             AND NOT EXISTS(SELECT 1 FROM public.workflow_message_destinations AS explicit
                 WHERE explicit.company_id=tenant AND (explicit.message_id=published_message OR explicit.delivery_id=published_delivery))
             AND NOT EXISTS(SELECT 1 FROM public.message_deliveries AS other_delivery
@@ -13664,7 +13760,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
             AND ((published_delivery IS NULL AND message.audience='internal_only'
                     AND (proposal.route_snapshot->'targets'->0->>'kind'='reply_internal'
                         OR (proposal.route_snapshot->'targets'->0->>'kind'='reply_email' AND context.delivery_policy='in_app_only')))
-                OR (published_delivery IS NOT NULL AND proposal.route_snapshot->'targets'->0->>'kind'='reply_email'
+                OR (published_delivery IS NOT NULL AND proposal.route_snapshot->'targets'->0->>'kind' IN ('reply_email','room_reply_email')
                     AND context.delivery_policy='deliver' AND message.audience='external_conversation'
                     AND delivery.message_id=message.id AND delivery.channel_id IS NOT DISTINCT FROM context.channel_id AND delivery.principal_id IS NOT DISTINCT FROM context.principal_id
                     AND delivery.correlation_id=run.correlation_id AND delivery.transport='email' AND delivery.purpose='workflow_reply'
@@ -15029,13 +15125,30 @@ BEGIN
         AND (history->>'omitted_eligible')::bigint=eligible-jsonb_array_length(history->'selected')
         AND jsonb_typeof(history->'budget')='object'
         AND ((history->'budget')-ARRAY['mandatory_tokens','history_tokens','reserved_output_tokens','request_limit']::text[])='{}'::jsonb
-        AND (history->'budget'->>'request_limit')::bigint=131072
+        -- 09R-P04-D1 D1.6: a step under a room discussion, and only such a step, freezes what the
+        -- discussion had left; its history fits that (never below mandatory input with no history).
+        AND (document ? 'room_tokens_left')
+            = (public.room_discussion_of_run(owner.company_id, owner.run_id) IS NOT NULL)
+        AND CASE WHEN document ? 'room_tokens_left' THEN
+                jsonb_typeof(document->'room_tokens_left')='number'
+                AND (document->>'room_tokens_left')::numeric BETWEEN 0 AND public.room_discussion_token_allowance()
+                AND ((history->'budget'->>'request_limit')::numeric
+                        = LEAST(131072, (document->>'room_tokens_left')::numeric)
+                    OR (jsonb_array_length(history->'seed')=0
+                        AND (history->'budget'->>'request_limit')::numeric > (document->>'room_tokens_left')::numeric
+                        AND (history->'budget'->>'request_limit')::numeric
+                            = (history->'budget'->>'mandatory_tokens')::numeric
+                             +(history->'budget'->>'history_tokens')::numeric
+                             +(history->'budget'->>'reserved_output_tokens')::numeric))
+            ELSE (history->'budget'->>'request_limit')::bigint=131072 END
+        AND (history->'budget'->>'request_limit')::bigint<=131072
         AND (history->'budget'->>'mandatory_tokens')::bigint>0
         AND (history->'budget'->>'history_tokens')::bigint>=0
         AND (history->'budget'->>'reserved_output_tokens')::bigint BETWEEN 1 AND 16384
         AND (history->'budget'->>'mandatory_tokens')::numeric
             +(history->'budget'->>'history_tokens')::numeric
-            +(history->'budget'->>'reserved_output_tokens')::numeric<=131072;
+            +(history->'budget'->>'reserved_output_tokens')::numeric
+            <=(history->'budget'->>'request_limit')::numeric;
 END $$;
 
 CREATE FUNCTION public.agent_history_transition_allowed(
@@ -16406,11 +16519,300 @@ BEGIN
     )
     UPDATE public.channels AS channel SET settings_revision = channel.settings_revision + 1
      WHERE channel.company_id = NEW.company_id AND channel.id IN (SELECT channel_id FROM removed);
+    -- Room rosters go too (plan 09); `room_member_grants` revokes their grants and moves each
+    -- room's revision. A person's rows already went with their root membership above; this
+    -- removes an agent's. The roster rows are locked in room order first; the delete that
+    -- follows (and the room revisions its trigger moves) is not ordered. Retirements of one
+    -- company serialize on the company lock, so nothing depends on that order today.
+    PERFORM 1 FROM public.room_members AS member
+     WHERE member.company_id = NEW.company_id AND member.principal_id = NEW.id
+     ORDER BY member.channel_id FOR UPDATE;
+    DELETE FROM public.room_members AS member
+     WHERE member.company_id = NEW.company_id AND member.principal_id = NEW.id;
     RETURN NEW;
 END $$;
 CREATE TRIGGER department_principal_demoted AFTER UPDATE OF kind ON public.principals
     FOR EACH ROW WHEN (NEW.kind NOT IN ('person', 'agent'))
     EXECUTE FUNCTION public.department_principal_demoted();
+
+-- Plan 09 rooms. A channel's kind and a room's owning unit are fixed at creation: moving a
+-- conversation's scope and billing owner is not a room settings operation.
+CREATE FUNCTION public.guard_channel_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.kind IS DISTINCT FROM OLD.kind THEN
+        RAISE EXCEPTION 'a channel keeps the kind it was created with'
+            USING ERRCODE='23514', CONSTRAINT='channels_kind_fixed';
+    END IF;
+    IF NEW.kind = 'room' AND NEW.department_id IS DISTINCT FROM OLD.department_id THEN
+        RAISE EXCEPTION 'a room keeps the unit it was created in'
+            USING ERRCODE='23514', CONSTRAINT='channels_room_owner_fixed';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER guard_channel_kind BEFORE UPDATE OF kind, department_id ON public.channels
+    FOR EACH ROW EXECUTE FUNCTION public.guard_channel_kind();
+
+-- The roster is the single source of room membership. A person's row pins the root membership
+-- incarnation it was granted under, so leaving the company (or any re-incarnation) deletes it;
+-- rejoining revives nothing. Rows are added or removed, never rewritten.
+CREATE TABLE public.room_members (
+    -- One tenure on the roster: rows are added or removed, never rewritten, and the guard mints the
+    -- id, so a re-add is a new tenure (09R-P02-D1 r4: a room-mention notice ends with its tenure).
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    company_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    principal_id uuid NOT NULL,
+    member_kind text NOT NULL CHECK (member_kind IN ('person', 'agent')),
+    root_membership_id uuid,
+    created_by jsonb NOT NULL CHECK (public.valid_creation_provenance(created_by)),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT room_members_pkey PRIMARY KEY (company_id, channel_id, principal_id),
+    CONSTRAINT room_members_id_key UNIQUE (company_id, id),
+    -- For a reference that needs an agent (or person) member specifically.
+    CONSTRAINT room_members_kind_key UNIQUE (company_id, channel_id, principal_id, member_kind),
+    CONSTRAINT room_members_membership_shape
+        CHECK ((member_kind = 'person') = (root_membership_id IS NOT NULL)),
+    CONSTRAINT room_members_channel_fk FOREIGN KEY (company_id, channel_id)
+        REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT room_members_principal_fk FOREIGN KEY (company_id, principal_id)
+        REFERENCES public.principals(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT room_members_root_membership_fk FOREIGN KEY (company_id, root_membership_id)
+        REFERENCES public.department_members(company_id, id) ON DELETE CASCADE
+);
+CREATE INDEX room_members_principal_idx ON public.room_members (company_id, principal_id);
+CREATE INDEX room_members_root_membership_idx ON public.room_members (company_id, root_membership_id)
+    WHERE root_membership_id IS NOT NULL;
+
+-- Bounds: `MAX_ROOM_MEMBERS` (64) and `MAX_MESSAGE_BINDINGS_PER_CHANNEL` (8) agents in Rust; the
+-- `room_schema_limits_` tests fill a room to each. The room row lock serializes roster writers,
+-- including any that bypass the application.
+CREATE FUNCTION public.guard_room_member() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE room_kind text; found_kind text; found_user uuid; incarnation uuid;
+    members bigint; agents bigint;
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'a room membership is added or removed, never rewritten'
+            USING ERRCODE='23514', CONSTRAINT='room_members_immutable';
+    END IF;
+    SELECT channel.kind INTO room_kind FROM public.channels AS channel
+     WHERE channel.company_id = NEW.company_id AND channel.id = NEW.channel_id FOR UPDATE;
+    IF room_kind IS DISTINCT FROM 'room' THEN
+        RAISE EXCEPTION 'channel % is not a room of this company', NEW.channel_id
+            USING ERRCODE='23514', CONSTRAINT='room_members_room';
+    END IF;
+    -- FOR KEY SHARE waits for a demotion in flight and then reads its outcome.
+    SELECT principal.kind, principal.user_id INTO found_kind, found_user
+      FROM public.principals AS principal
+     WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id FOR KEY SHARE;
+    IF found_kind = 'person' THEN
+        SELECT member.id INTO incarnation FROM public.membership_of(found_user, NEW.company_id) AS member;
+    END IF;
+    IF found_kind IS NULL OR found_kind NOT IN ('person', 'agent')
+       OR (found_kind = 'person' AND incarnation IS NULL)
+       OR (NEW.member_kind IS NOT NULL AND NEW.member_kind IS DISTINCT FROM found_kind)
+       OR (NEW.root_membership_id IS NOT NULL AND NEW.root_membership_id IS DISTINCT FROM incarnation) THEN
+        RAISE EXCEPTION 'principal % is not a current person or agent of this company', NEW.principal_id
+            USING ERRCODE='23514', CONSTRAINT='room_members_principal';
+    END IF;
+    NEW.id := gen_random_uuid();
+    NEW.member_kind := found_kind;
+    NEW.root_membership_id := incarnation;
+    SELECT count(*), count(*) FILTER (WHERE member.member_kind = 'agent') INTO members, agents
+      FROM public.room_members AS member
+     WHERE member.company_id = NEW.company_id AND member.channel_id = NEW.channel_id;
+    IF members >= 64 OR (found_kind = 'agent' AND agents >= 8) THEN
+        RAISE EXCEPTION 'a room holds at most 64 members, of which at most 8 agents'
+            USING ERRCODE='23514', CONSTRAINT='room_members_limit';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER guard_room_member BEFORE INSERT OR UPDATE ON public.room_members
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_member();
+
+-- Each roster row materializes `view` and `participate` with provenance `room_membership`, in the
+-- same statement, and moves the room's settings revision so a message routed under the old
+-- roster is refused at its commit. Deleting the row (by any path) revokes both.
+CREATE FUNCTION public.room_member_grants() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO public.channel_principal_grants
+            (company_id, channel_id, principal_id, capability, provenance)
+        SELECT NEW.company_id, NEW.channel_id, NEW.principal_id, capability, 'room_membership'
+          FROM unnest(ARRAY['view', 'participate']) AS capability;
+        UPDATE public.channels SET settings_revision = settings_revision + 1
+         WHERE company_id = NEW.company_id AND id = NEW.channel_id;
+        RETURN NULL;
+    END IF;
+    DELETE FROM public.channel_principal_grants AS permission
+     WHERE permission.company_id = OLD.company_id AND permission.channel_id = OLD.channel_id
+       AND permission.principal_id = OLD.principal_id AND permission.provenance = 'room_membership';
+    -- No row when the room itself is being deleted.
+    UPDATE public.channels SET settings_revision = settings_revision + 1
+     WHERE company_id = OLD.company_id AND id = OLD.channel_id;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER room_member_grants AFTER INSERT OR DELETE ON public.room_members
+    FOR EACH ROW EXECUTE FUNCTION public.room_member_grants();
+
+-- A room carries roster grants only, and a roster grant needs its roster row and a room.
+CREATE FUNCTION public.guard_channel_grant_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE target_kind text;
+BEGIN
+    IF TG_OP = 'UPDATE' AND (OLD.provenance = 'room_membership' OR NEW.provenance = 'room_membership') THEN
+        RAISE EXCEPTION 'room membership grants follow the roster and are never rewritten'
+            USING ERRCODE='23514', CONSTRAINT='channel_grants_room_provenance';
+    END IF;
+    SELECT channel.kind INTO target_kind FROM public.channels AS channel
+     WHERE channel.company_id = NEW.company_id AND channel.id = NEW.channel_id;
+    IF (target_kind IS NOT NULL AND (target_kind = 'room') <> (NEW.provenance = 'room_membership'))
+       OR (NEW.provenance = 'room_membership' AND NOT EXISTS (
+            SELECT 1 FROM public.room_members AS member
+             WHERE member.company_id = NEW.company_id AND member.channel_id = NEW.channel_id
+               AND member.principal_id = NEW.principal_id)) THEN
+        RAISE EXCEPTION 'a room grants access through its roster only'
+            USING ERRCODE='23514', CONSTRAINT='channel_grants_room_provenance';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER guard_channel_grant_kind BEFORE INSERT OR UPDATE ON public.channel_principal_grants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_channel_grant_kind();
+
+-- A roster grant may only disappear with its roster row: checked at commit, so a cascade that
+-- removes both (room, principal or company deletion) passes.
+CREATE FUNCTION public.check_room_member_grants() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.room_members AS member
+        WHERE member.company_id = OLD.company_id AND member.channel_id = OLD.channel_id
+          AND member.principal_id = OLD.principal_id)
+       AND NOT EXISTS (SELECT 1 FROM public.channel_principal_grants AS permission
+        WHERE permission.company_id = OLD.company_id AND permission.channel_id = OLD.channel_id
+          AND permission.principal_id = OLD.principal_id AND permission.capability = OLD.capability
+          AND permission.provenance = 'room_membership') THEN
+        RAISE EXCEPTION 'a room member keeps both roster grants until removed from the roster'
+            USING ERRCODE='23514', CONSTRAINT='room_member_grants_consistent';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER room_member_grants_consistent AFTER DELETE ON public.channel_principal_grants
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.provenance = 'room_membership')
+    EXECUTE FUNCTION public.check_room_member_grants();
+
+-- Room addressing (plan 09 p02, gate 09R-P02-D1): whom one room message addresses, per
+-- association, since one canonical email can land in several rooms with different rosters. The
+-- header records the outcome even when nobody is addressed; addressees are at most 16, ordered by
+-- first occurrence. Both are immutable: a later rename never retargets a stored message.
+CREATE TABLE public.room_message_addressing (
+    company_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    origin text NOT NULL,
+    mention_source text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT room_message_addressing_pkey PRIMARY KEY (company_id, channel_id, thread_id, message_id),
+    CONSTRAINT room_message_addressing_origin CHECK (origin IN ('human', 'agent', 'system')),
+    CONSTRAINT room_message_addressing_source CHECK (
+        (origin = 'human' AND mention_source IN ('structured', 'text', 'text_unseparable', 'none'))
+        OR (origin = 'agent' AND mention_source IN ('structured', 'none'))
+        OR (origin = 'system' AND mention_source = 'none')),
+    CONSTRAINT room_message_addressing_association_fk
+        FOREIGN KEY (company_id, channel_id, thread_id, message_id)
+        REFERENCES public.thread_messages(company_id, channel_id, thread_id, message_id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.room_message_addressees (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    principal_id uuid NOT NULL,
+    position smallint NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT room_message_addressees_pkey
+        PRIMARY KEY (company_id, channel_id, thread_id, message_id, principal_id),
+    CONSTRAINT room_message_addressees_id_key UNIQUE (company_id, id),
+    CONSTRAINT room_message_addressees_position_key
+        UNIQUE (company_id, channel_id, thread_id, message_id, position),
+    CONSTRAINT room_message_addressees_position CHECK (position BETWEEN 0 AND 15),
+    CONSTRAINT room_message_addressees_reason CHECK (reason IN ('mention', 'reply')),
+    CONSTRAINT room_message_addressees_header_fk
+        FOREIGN KEY (company_id, channel_id, thread_id, message_id)
+        REFERENCES public.room_message_addressing(company_id, channel_id, thread_id, message_id)
+        ON DELETE CASCADE,
+    CONSTRAINT room_message_addressees_principal_fk FOREIGN KEY (company_id, principal_id)
+        REFERENCES public.principals(company_id, id) ON DELETE CASCADE
+);
+CREATE INDEX room_message_addressees_principal ON public.room_message_addressees
+    (company_id, principal_id);
+
+-- A header names a room; an addressee is a current roster member when written. No foreign key to
+-- the roster: a later removal keeps the message's history. The roster row is held `FOR KEY SHARE`
+-- so a removal in flight finishes first (the commit maps this refusal to a retryable supersession).
+CREATE FUNCTION public.guard_room_message_addressing() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'room message addressing is immutable'
+            USING ERRCODE = '23514', CONSTRAINT = 'room_message_addressing_immutable';
+    END IF;
+    IF TG_TABLE_NAME = 'room_message_addressing' THEN
+        PERFORM 1 FROM public.channels AS room
+         WHERE room.company_id = NEW.company_id AND room.id = NEW.channel_id AND room.kind = 'room';
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'only a room message carries addressing'
+                USING ERRCODE = '23514', CONSTRAINT = 'room_message_addressing_room';
+        END IF;
+        -- An agent writes into a room only while it is on the roster: relay, tool-call send and
+        -- turn publication alike (09R-C001 r2, gate 09R-P03-D1 r3 F11).
+        IF NEW.origin = 'agent' THEN
+            PERFORM 1 FROM public.messages AS message
+              JOIN public.room_members AS member ON member.company_id = message.company_id
+               AND member.channel_id = NEW.channel_id AND member.principal_id = message.author_principal_id
+             WHERE message.company_id = NEW.company_id AND message.id = NEW.message_id
+             FOR KEY SHARE OF member;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'an agent writes into a room only as a current member'
+                    USING ERRCODE = '23514', CONSTRAINT = 'room_message_addressing_author';
+            END IF;
+        END IF;
+        RETURN NEW;
+    END IF;
+    PERFORM 1 FROM public.room_members AS member
+     WHERE member.company_id = NEW.company_id AND member.channel_id = NEW.channel_id
+       AND member.principal_id = NEW.principal_id
+     FOR KEY SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'a room message addresses only current room members'
+            USING ERRCODE = '23514', CONSTRAINT = 'room_message_addressees_member';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER guard_room_message_addressing BEFORE INSERT OR UPDATE ON public.room_message_addressing
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_message_addressing();
+CREATE TRIGGER guard_room_message_addressees BEFORE INSERT OR UPDATE ON public.room_message_addressees
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_message_addressing();
+
+-- Every conversation entry in a room carries its addressing header by commit, whichever writer
+-- made it (inbound commit, workflow message writer). Notes and system events address nobody.
+CREATE FUNCTION public.check_room_message_addressing() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.thread_messages AS association
+        JOIN public.channels AS room ON room.company_id = association.company_id
+         AND room.id = association.channel_id AND room.kind = 'room'
+        WHERE association.id = NEW.id)
+       AND NOT EXISTS (SELECT 1 FROM public.room_message_addressing AS header
+        WHERE header.company_id = NEW.company_id AND header.channel_id = NEW.channel_id
+          AND header.thread_id = NEW.thread_id AND header.message_id = NEW.message_id) THEN
+        RAISE EXCEPTION 'a room conversation entry needs its addressing'
+            USING ERRCODE = '23514', CONSTRAINT = 'room_message_addressing_required';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER room_message_addressing_required AFTER INSERT ON public.thread_messages
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+    WHEN (NEW.channel_id IS NOT NULL AND NEW.entry_kind = 'conversation')
+    EXECUTE FUNCTION public.check_room_message_addressing();
 
 -- Memory service client configuration (plan/.archive/memory-service implementation-decisions E2).
 -- OpenBot stores only connection state, per-namespace client credentials and the remote
@@ -17300,14 +17702,11 @@ CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_ident
         JOIN public.users AS account ON account.id=principal.user_id
         JOIN public.companies AS tenant ON tenant.id=principal.company_id
         JOIN public.workflow_runs AS run ON run.company_id=principal.company_id AND run.id=run_identity
-        LEFT JOIN public.channels AS channel ON channel.company_id=run.company_id AND channel.id=run.channel_id
         WHERE principal.company_id=company AND principal.id=person AND principal.kind='person'
           AND ((run.principal_id IS NOT NULL AND public.principal_direct_can_view(company,run.principal_id,principal.id))
             OR (run.principal_id IS NULL AND (tenant.user_id=principal.user_id OR (run.channel_id IS NULL AND run.principal_id IS NULL AND member.role IN ('owner','admin'))
-            OR (run.channel_id IS NOT NULL AND (channel.access_mode='public'
-              OR EXISTS (SELECT 1 FROM public.channel_principal_grants AS access_grant WHERE access_grant.company_id=company
-                AND access_grant.channel_id=run.channel_id AND access_grant.principal_id=principal.id
-                AND (access_grant.provenance='department_membership' OR account.email_verified_at IS NOT NULL) AND access_grant.capability='view'))))))
+            -- The channel read rule has one SQL definition (plan 09 09R-P01-D1 r2 F4).
+            OR (run.channel_id IS NOT NULL AND public.notification_principal_can_view(company,run.channel_id,principal.id)))))
           AND (run.thread_id IS NULL OR EXISTS (SELECT 1 FROM public.threads AS thread WHERE thread.company_id=company
             AND thread.channel_id IS NOT DISTINCT FROM run.channel_id AND thread.principal_id IS NOT DISTINCT FROM run.principal_id AND thread.id=run.thread_id)))
 $$;
@@ -17605,9 +18004,9 @@ ALTER TABLE public.notifications
 CREATE FUNCTION public.guard_notification_event_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF (NEW.company_id,NEW.id,NEW.notification_id,NEW.source_kind,NEW.source_id,NEW.action_kind,
-        NEW.source_generation,NEW.occurred_at,NEW.direct_membership_id)
+        NEW.source_generation,NEW.occurred_at,NEW.direct_membership_id,NEW.room_member_id)
         IS DISTINCT FROM (OLD.company_id,OLD.id,OLD.notification_id,OLD.source_kind,OLD.source_id,OLD.action_kind,
-        OLD.source_generation,OLD.occurred_at,OLD.direct_membership_id) THEN
+        OLD.source_generation,OLD.occurred_at,OLD.direct_membership_id,OLD.room_member_id) THEN
         RAISE EXCEPTION 'notification event source identity is immutable'
             USING ERRCODE='23514',CONSTRAINT='workflow_guard:guard_notification_event_identity';
     END IF;
@@ -17704,7 +18103,12 @@ CREATE TABLE public.department_administration_events (
     transition_kind text NOT NULL CHECK (transition_kind IN ('demoted','deleted',
         'department_created','department_updated','department_moved','department_deleted',
         'department_archived','department_restored',
-        'member_added','member_removed','role_assigned','role_cleared')),
+        'member_added','member_removed','role_assigned','role_cleared',
+        'room_created','room_updated','room_deleted','room_member_added','room_member_removed')),
+    -- A room of the department the event names (plan 09), as labelled then. No reference: the
+    -- history outlives the room.
+    channel_id uuid,
+    channel_label jsonb CHECK (octet_length(channel_label::text)<=1024),
     actor_kind text NOT NULL DEFAULT 'system' CHECK (actor_kind IN ('system','person')),
     -- A person's write: who, as they were labelled then, and the role that admitted it.
     actor_principal_id uuid,
@@ -17728,7 +18132,15 @@ CREATE TABLE public.department_administration_events (
         WHEN transition_kind IN ('role_assigned','role_cleared') THEN
             principal_id IS NOT NULL AND principal_kind IS NOT NULL
             AND principal_label IS NOT NULL AND role IS NOT NULL
+        WHEN transition_kind IN ('room_created','room_updated','room_deleted') THEN
+            principal_id IS NULL AND principal_kind IS NULL AND principal_label IS NULL
+            AND role IS NULL
+        WHEN transition_kind IN ('room_member_added','room_member_removed') THEN
+            principal_id IS NOT NULL AND principal_kind IS NOT NULL
+            AND principal_label IS NOT NULL AND role IS NULL
         ELSE false END
+        AND (transition_kind LIKE 'room\_%') = (channel_id IS NOT NULL)
+        AND (channel_id IS NULL) = (channel_label IS NULL)
         AND (actor_kind='system' OR (actor_principal_id IS NOT NULL AND actor_label IS NOT NULL
             AND acting_role IS NOT NULL)))
 );
@@ -17748,7 +18160,12 @@ BEGIN
           OR (NEW.principal_id IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM public.principals AS subject
             WHERE subject.company_id=NEW.company_id AND subject.id=NEW.principal_id
-              AND subject.kind=NEW.principal_kind AND subject.display_label=NEW.principal_label)) THEN
+              AND subject.kind=NEW.principal_kind AND subject.display_label=NEW.principal_label))
+          OR (NEW.channel_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM public.channels AS room
+            WHERE room.company_id=NEW.company_id AND room.id=NEW.channel_id AND room.kind='room'
+              AND room.department_id=NEW.department_id
+              AND NEW.channel_label=public.department_audit_label(room.name))) THEN
             RAISE EXCEPTION 'administration audit must snapshot its actual same-company actor, department and subject'
                 USING ERRCODE='23514',CONSTRAINT='department_administration_audit_source';
         END IF;
@@ -18299,14 +18716,15 @@ CREATE TRIGGER workflow_escalation_progress_guard BEFORE UPDATE ON public.workfl
 
 ALTER TABLE public.notification_events DROP CONSTRAINT notification_events_source_kind_check,
     DROP CONSTRAINT notification_events_action_kind_check,
-    ADD CONSTRAINT notification_events_source_kind_check CHECK (source_kind IN ('delivery','decision_information','decision_reviewer','escalation_control','escalation_notice','direct_message')),
+    ADD CONSTRAINT notification_events_source_kind_check CHECK (source_kind IN ('delivery','decision_information','decision_reviewer','escalation_control','escalation_notice','direct_message','room_mention')),
     ADD CONSTRAINT notification_events_action_kind_check CHECK (
         (source_kind='delivery' AND action_kind='delivery_failure')
         OR (source_kind='decision_reviewer' AND action_kind='decision_review')
         OR (source_kind='decision_information' AND action_kind='decision_information')
         OR (source_kind='escalation_control' AND action_kind='escalation_control' AND source_generation BETWEEN 1 AND 3)
         OR (source_kind='escalation_notice' AND action_kind='escalation_review' AND source_generation=1)
-        OR (source_kind='direct_message' AND action_kind='direct_message_received' AND source_generation=1));
+        OR (source_kind='direct_message' AND action_kind='direct_message_received' AND source_generation=1)
+        OR (source_kind='room_mention' AND action_kind='room_mention_received' AND source_generation=1));
 CREATE TABLE public.workflow_escalation_notices (
     company_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -18401,13 +18819,14 @@ CREATE CONSTRAINT TRIGGER workflow_escalation_notice_source AFTER INSERT ON publ
 -- Person projection proof is separate from canonical agent message/intent receipts.
 ALTER TABLE public.notifications DROP CONSTRAINT notifications_source_kind_check,
     DROP CONSTRAINT notifications_action_kind_check,
-    ADD CONSTRAINT notifications_source_kind_check CHECK (source_kind IN ('delivery','decision_information','decision_reviewer','escalation_notice','direct_message')),
+    ADD CONSTRAINT notifications_source_kind_check CHECK (source_kind IN ('delivery','decision_information','decision_reviewer','escalation_notice','direct_message','room_mention')),
     ADD CONSTRAINT notifications_action_kind_check CHECK (
         (source_kind='delivery' AND action_kind='delivery_failure')
         OR (source_kind='decision_reviewer' AND action_kind='decision_review')
         OR (source_kind='decision_information' AND action_kind='decision_information')
         OR (source_kind='escalation_notice' AND action_kind='escalation_review' AND source_generation=1)
-        OR (source_kind='direct_message' AND action_kind='direct_message_received' AND source_generation=1));
+        OR (source_kind='direct_message' AND action_kind='direct_message_received' AND source_generation=1)
+        OR (source_kind='room_mention' AND action_kind='room_mention_received' AND source_generation=1));
 
 -- The same fail-closed source classification as SourceKey::payload_source; tested for equivalence.
 CREATE FUNCTION public.workflow_source_uuid(source text) RETURNS uuid LANGUAGE plpgsql IMMUTABLE STRICT AS $$
@@ -19233,7 +19652,7 @@ CREATE CONSTRAINT TRIGGER workflow_response_notification_origin_complete AFTER U
 CREATE FUNCTION public.workflow_message_sender(tenant uuid, owner_run uuid, owner_execution uuid, invocation uuid)
 RETURNS TABLE(sender_principal_id uuid, agent_required boolean) LANGUAGE sql STABLE AS $$
     WITH actual AS (
-        SELECT run.principal_id AS target_principal,
+        SELECT run.principal_id AS target_principal, member.id AS member_principal, member.agent_id AS member_agent,
             CASE WHEN action.origin_kind='agent' THEN action.agent_id
                 WHEN action.origin_kind='channel_final' THEN (
                     SELECT exchange.agent_id FROM public.agent_history_exchanges AS exchange
@@ -19241,10 +19660,21 @@ RETURNS TABLE(sender_principal_id uuid, agent_required boolean) LANGUAGE sql STA
                         AND exchange.execution_id=owner_execution AND exchange.state='completed') END AS agent_id
         FROM public.workflow_action_intents AS action
         JOIN public.workflow_runs AS run ON run.company_id=action.company_id AND run.id=action.run_id
+        -- A room member binding's final reply is its member's own (09R-P03-D1 D1.8).
+        LEFT JOIN public.workflow_bindings AS binding ON action.origin_kind='channel_final'
+            AND binding.company_id=run.company_id AND binding.id=run.binding_id
+        LEFT JOIN public.principals AS member ON member.company_id=binding.company_id
+            AND member.id=binding.member_principal_id AND member.kind='agent'
         WHERE action.company_id=tenant AND action.run_id=owner_run
             AND action.execution_id=owner_execution AND action.id=invocation
     )
-    SELECT principal.id, actual.agent_id IS NOT NULL OR actual.target_principal IS NOT NULL
+    SELECT CASE WHEN actual.member_principal IS NULL THEN principal.id
+            -- Every completed exchange of the run is the member's own (r6 F14).
+            WHEN NOT EXISTS(SELECT 1 FROM public.agent_history_exchanges AS exchange
+                WHERE exchange.company_id=tenant AND exchange.run_id=owner_run AND exchange.state='completed'
+                    AND exchange.agent_id IS DISTINCT FROM actual.member_agent)
+            THEN actual.member_principal END,
+        actual.member_principal IS NOT NULL OR actual.agent_id IS NOT NULL OR actual.target_principal IS NOT NULL
     FROM actual LEFT JOIN public.principals AS principal ON principal.company_id=tenant AND principal.kind='agent'
         AND CASE WHEN actual.agent_id IS NOT NULL THEN principal.agent_id=actual.agent_id
             ELSE principal.id=actual.target_principal END
@@ -19484,6 +19914,12 @@ CREATE FUNCTION public.check_message_internal_relay_proved() RETURNS trigger LAN
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM public.workflow_message_intents WHERE company_id=NEW.company_id AND id=NEW.id)
         OR EXISTS(SELECT 1 FROM public.message_internal_relays WHERE company_id=NEW.company_id AND message_id=NEW.message_id)
+        -- A room turn's published reply is its own proof: its successor continues the discussion
+        -- inside the room (09R-P03-D1 D1.8), it was never relayed.
+        OR EXISTS(SELECT 1 FROM public.channel_reply_decisions AS final
+            JOIN public.channel_reply_runs AS owner ON owner.company_id=final.company_id AND owner.run_id=final.run_id
+            WHERE final.company_id=NEW.company_id AND final.message_id=NEW.message_id AND final.state='published'
+                AND owner.owner_kind='room_turn')
         THEN RETURN NULL; END IF;
     RAISE EXCEPTION 'internal message must retain its exact delivery proof through creation' USING ERRCODE='23514';
 END $$;
@@ -19794,7 +20230,15 @@ ALTER TABLE public.thread_principals ALTER COLUMN channel_id DROP NOT NULL;
 ALTER TABLE public.thread_principals ADD PRIMARY KEY (company_id, thread_id, principal_id, role);
 ALTER TABLE public.channel_reply_settings DROP CONSTRAINT channel_reply_settings_pkey;
 ALTER TABLE public.channel_reply_settings ALTER COLUMN channel_id DROP NOT NULL;
-ALTER TABLE public.channel_reply_settings ADD UNIQUE (company_id, channel_id), ADD UNIQUE (company_id, principal_id);
+ALTER TABLE public.channel_reply_settings ADD UNIQUE (company_id, principal_id);
+-- One arbiter per target kind (09R-P03-D1 r2 F1): a desk's single row, a room member's row, an agent's row.
+ALTER TABLE public.channel_reply_settings ADD COLUMN member_principal_id uuid,
+    ADD CONSTRAINT channel_reply_settings_member_key UNIQUE (company_id, channel_id, member_principal_id),
+    ADD CONSTRAINT channel_reply_settings_member_shape CHECK (member_principal_id IS NULL OR channel_id IS NOT NULL),
+    ADD CONSTRAINT channel_reply_settings_member_fk FOREIGN KEY (company_id, member_principal_id)
+        REFERENCES public.principals(company_id, id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX channel_reply_settings_desk_key ON public.channel_reply_settings (company_id, channel_id)
+    WHERE channel_id IS NOT NULL AND member_principal_id IS NULL;
 CREATE INDEX threads_principal_updated_idx ON public.threads(principal_id, updated_at, id);
 ALTER TABLE public.agent_history_conversations DROP CONSTRAINT agent_history_conversations_check2;
 ALTER TABLE public.agent_history_conversations ADD CONSTRAINT agent_history_conversations_check2 CHECK ((scope_kind='thread' AND num_nonnulls(channel_id,principal_id)=1 AND thread_id IS NOT NULL AND session_id IS NULL AND child_run_id IS NULL) OR (scope_kind='private_session' AND session_id IS NOT NULL AND num_nonnulls(channel_id,principal_id)=0 AND thread_id IS NULL AND child_run_id IS NULL) OR (scope_kind='child_branch' AND child_run_id IS NOT NULL AND num_nonnulls(channel_id,principal_id)=0 AND thread_id IS NULL AND session_id IS NULL));
@@ -19976,6 +20420,10 @@ BEGIN
     WHERE notification.company_id=tenant AND notification.source_kind='direct_message' AND notification.state='active'
         AND (notification.principal_id=COALESCE(NEW.id,OLD.id) OR notification.recipient_principal_id=COALESCE(NEW.id,OLD.id))
         AND NOT public.direct_message_notification_can_view(tenant,notification.source_id,notification.recipient_principal_id);
+    UPDATE public.notifications AS notification SET state='withdrawn',state_changed_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE notification.company_id=tenant AND notification.source_kind='room_mention' AND notification.state='active'
+        AND notification.recipient_principal_id=COALESCE(NEW.id,OLD.id)
+        AND NOT public.room_mention_notification_can_view(tenant,notification.source_id,notification.recipient_principal_id);
     RETURN COALESCE(NEW,OLD);
 END $$;
 CREATE TRIGGER principals_direct_notification_recheck AFTER UPDATE OF kind,user_id ON public.principals
@@ -19989,6 +20437,128 @@ BEGIN
 END $$;
 CREATE TRIGGER thread_messages_direct_notification_deleted AFTER DELETE ON public.thread_messages
     FOR EACH ROW WHEN (OLD.principal_id IS NOT NULL) EXECUTE FUNCTION public.resolve_deleted_direct_message_notifications();
+
+-- Room mentions (plan 09 p02, 02C): a person a room message addresses gets one in-product notice per
+-- addressed association, pinned to the membership captured when the message was written. The
+-- source is the addressee row; the notice never creates a thread, an intent or a wake.
+CREATE FUNCTION public.room_mention_notification_can_view(tenant uuid, addressee_id uuid, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.room_message_addressees AS addressee
+        JOIN public.messages AS message ON message.company_id=addressee.company_id AND message.id=addressee.message_id
+        JOIN public.notification_events AS event ON event.company_id=addressee.company_id AND event.source_id=addressee.id
+            AND event.source_kind='room_mention' AND event.action_kind='room_mention_received' AND event.source_generation=1
+        JOIN public.principals AS target ON target.company_id=addressee.company_id AND target.id=addressee.principal_id
+        JOIN LATERAL public.membership_of(target.user_id, target.company_id) AS membership ON true
+        JOIN public.users AS account ON account.id=target.user_id
+        WHERE addressee.company_id=tenant AND addressee.id=addressee_id
+            AND target.kind='person' AND target.id=viewer
+            AND target.historical_person_user_id=account.id AND membership.id=event.direct_membership_id
+            AND EXISTS (SELECT 1 FROM public.room_members AS tenure
+                WHERE tenure.company_id=addressee.company_id AND tenure.id=event.room_member_id
+                  AND tenure.channel_id=addressee.channel_id AND tenure.principal_id=addressee.principal_id)
+            AND public.notification_principal_can_view(tenant,addressee.channel_id,viewer)
+            AND message.access_level<=membership.access_level
+    )
+$$;
+
+CREATE FUNCTION public.guard_room_mention_event() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.source_kind='room_mention' AND NOT EXISTS (
+        SELECT 1 FROM public.room_message_addressees AS addressee
+        JOIN public.messages AS message ON message.company_id=addressee.company_id AND message.id=addressee.message_id
+        JOIN public.principals AS target ON target.company_id=addressee.company_id AND target.id=addressee.principal_id
+        JOIN LATERAL public.membership_of(target.user_id, target.company_id) AS membership ON true
+        JOIN public.room_members AS tenure ON tenure.company_id=addressee.company_id
+            AND tenure.channel_id=addressee.channel_id AND tenure.principal_id=addressee.principal_id
+        WHERE addressee.company_id=NEW.company_id AND addressee.id=NEW.source_id
+            AND target.kind='person' AND target.user_id=target.historical_person_user_id
+            AND membership.id=NEW.direct_membership_id AND tenure.id=NEW.room_member_id
+            AND NEW.actor_principal_id IS NOT DISTINCT FROM message.author_principal_id
+    ) THEN
+        RAISE EXCEPTION 'room mention notification requires the exact addressee, membership and roster tenure'
+            USING ERRCODE='23514',CONSTRAINT='room_mention_event_source';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER room_mention_event_guard BEFORE INSERT ON public.notification_events
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_mention_event();
+
+CREATE FUNCTION public.notification_from_room_mention() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO public.notification_events(company_id,source_kind,source_id,action_kind,source_generation,
+        actor_principal_id,direct_membership_id,room_member_id)
+    SELECT NEW.company_id,'room_mention',NEW.id,'room_mention_received',1,message.author_principal_id,membership.id,
+        tenure.id
+    FROM public.messages AS message
+    JOIN public.principals AS target ON target.company_id=message.company_id AND target.id=NEW.principal_id
+    JOIN LATERAL public.membership_of(target.user_id, target.company_id) AS membership ON true
+    JOIN public.room_members AS tenure ON tenure.company_id=NEW.company_id AND tenure.channel_id=NEW.channel_id
+        AND tenure.principal_id=NEW.principal_id
+    WHERE message.company_id=NEW.company_id AND message.id=NEW.message_id
+        AND target.kind='person' AND target.user_id=target.historical_person_user_id
+    ON CONFLICT ON CONSTRAINT notification_events_identity_key DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER room_message_addressees_notification AFTER INSERT ON public.room_message_addressees
+    FOR EACH ROW EXECUTE FUNCTION public.notification_from_room_mention();
+
+CREATE FUNCTION public.guard_room_mention_notification() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND (OLD.source_kind='room_mention' OR NEW.source_kind='room_mention') AND
+        (NEW.company_id,NEW.id,NEW.recipient_user_id,NEW.event_id,NEW.source_kind,
+         NEW.source_id,NEW.action_kind,NEW.source_generation,NEW.channel_id,NEW.principal_id)
+        IS DISTINCT FROM
+        (OLD.company_id,OLD.id,OLD.recipient_user_id,OLD.event_id,OLD.source_kind,
+         OLD.source_id,OLD.action_kind,OLD.source_generation,OLD.channel_id,OLD.principal_id) THEN
+        RAISE EXCEPTION 'room mention notification identity is immutable'
+            USING ERRCODE='23514',CONSTRAINT='room_mention_notification_identity';
+    END IF;
+    IF TG_OP='UPDATE' AND OLD.source_kind='room_mention'
+        AND NEW.recipient_principal_id IS DISTINCT FROM OLD.recipient_principal_id AND NOT (
+            NEW.recipient_principal_id IS NULL AND OLD.recipient_principal_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM public.principals WHERE company_id=OLD.company_id AND id=OLD.recipient_principal_id)) THEN
+        RAISE EXCEPTION 'room mention recipient can only be cleared by principal deletion'
+            USING ERRCODE='23514',CONSTRAINT='room_mention_notification_identity';
+    END IF;
+    IF NEW.source_kind='room_mention' AND (TG_OP='INSERT' OR NEW.state='active') AND NOT EXISTS (
+        SELECT 1 FROM public.room_message_addressees AS addressee
+        JOIN public.principals AS target ON target.company_id=addressee.company_id AND target.id=addressee.principal_id
+        WHERE addressee.company_id=NEW.company_id AND addressee.id=NEW.source_id
+            AND NEW.channel_id=addressee.channel_id AND NEW.principal_id IS NULL
+            AND NEW.recipient_principal_id=target.id AND NEW.recipient_user_id=target.user_id
+            AND public.room_mention_notification_can_view(NEW.company_id,NEW.source_id,target.id)
+    ) THEN
+        RAISE EXCEPTION 'room mention notification recipient must be the addressee with the current membership'
+            USING ERRCODE='23514',CONSTRAINT='room_mention_notification_recipient';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER room_mention_notification_guard BEFORE INSERT OR UPDATE ON public.notifications
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_mention_notification();
+
+-- A roster tenure ending withdraws the notices addressed under it, owners included (09R-P02-D1 r4).
+CREATE FUNCTION public.withdraw_room_mention_notifications_on_leave() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.notifications AS notification SET state='withdrawn',state_changed_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE notification.company_id=OLD.company_id AND notification.source_kind='room_mention'
+        AND notification.channel_id=OLD.channel_id AND notification.recipient_principal_id=OLD.principal_id
+        AND notification.state='active'
+        AND NOT public.room_mention_notification_can_view(OLD.company_id,notification.source_id,OLD.principal_id);
+    RETURN OLD;
+END $$;
+CREATE TRIGGER room_members_mention_notifications AFTER DELETE ON public.room_members
+    FOR EACH ROW EXECUTE FUNCTION public.withdraw_room_mention_notifications_on_leave();
+
+-- Addressees are immutable; one goes only with its association or message, which resolves its notice.
+CREATE FUNCTION public.resolve_deleted_room_mention_notifications() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.notifications SET state='resolved',state_changed_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE company_id=OLD.company_id AND source_kind='room_mention' AND source_id=OLD.id AND state='active';
+    RETURN OLD;
+END $$;
+CREATE TRIGGER room_message_addressees_notification_deleted AFTER DELETE ON public.room_message_addressees
+    FOR EACH ROW EXECUTE FUNCTION public.resolve_deleted_room_mention_notifications();
 
 -- Principal default workflows have explicit immutable ownership; shared desks remain unowned.
 ALTER TABLE public.workflow_definitions
@@ -21136,6 +21706,7 @@ BEGIN
         JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id=NEW.company_id
             AND configuration.binding_id=NEW.binding_id AND configuration.revision=NEW.binding_revision
         JOIN public.channel_reply_settings AS settings ON settings.company_id=NEW.company_id AND settings.channel_id=NEW.channel_id
+            AND settings.member_principal_id IS NULL
         WHERE child.company_id=NEW.company_id AND child.id=NEW.child_run_id
             AND child_budget.parent_run_id=NEW.run_id AND child_budget.root_run_id=caller_budget.root_run_id
             AND child.parent_execution_id=NEW.execution_id
@@ -21175,25 +21746,7 @@ ALTER TABLE public.channel_reply_runs ADD CONSTRAINT channel_reply_run_call_fk
     FOREIGN KEY (company_id,call_source_message_id) REFERENCES public.workflow_channel_calls(company_id,source_message_id)
     DEFERRABLE INITIALLY DEFERRED;
 
--- The facts every final-response reader needs, for either owner. A call's are its immutable record's;
--- it has no ingress source document, so `source` is JSON null.
-CREATE VIEW public.channel_reply_owners AS
-    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,owned.intent_id,owned.call_source_message_id,
-        context.message_id,context.channel_id,context.principal_id,context.thread_id,context.actor_id,
-        context.delivery_policy,context.binding_id,context.binding_revision,context.settings_revision,
-        context.approval_policy,context.contract,context.source
-    FROM public.channel_reply_runs AS owned
-    JOIN public.channel_reply_contexts AS context ON context.company_id=owned.company_id AND context.intent_id=owned.intent_id
-    WHERE owned.owner_kind='ingress'
-    UNION ALL
-    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,owned.call_source_message_id,
-        call.source_message_id,call.channel_id,NULL::uuid,call.thread_id,call.run_as_user_id,
-        child.delivery_policy,call.binding_id,call.binding_revision,call.settings_revision,
-        call.approval_policy,call.contract,'null'::jsonb
-    FROM public.channel_reply_runs AS owned
-    JOIN public.workflow_channel_calls AS call ON call.company_id=owned.company_id AND call.source_message_id=owned.call_source_message_id
-    JOIN public.workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id
-    WHERE owned.owner_kind='call';
+-- `channel_reply_owners` is defined with the room turns it also reads (plan 09 p03, end of file).
 
 -- The result a caller first disclosed for a call (gate AWC-P04-D1 r2 D7): later replays return it
 -- after the live-authority check, and `channel.hand_off` reads it. `revoked` is never stored.
@@ -21352,3 +21905,612 @@ CREATE TABLE public.workflow_channel_call_refusals (
     PRIMARY KEY (company_id, run_id, execution_id, call_id),
     FOREIGN KEY (company_id, run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE CASCADE
 );
+
+-- Plan 09 rooms p03 (gate 09R-P03-D1 r3): agent turns and durable ordering.
+
+-- D1.1 A member binding targets its room and names the agent member that responds through it. An
+-- active one needs that member's live agent roster row at commit; the deferred foreign key also
+-- serializes an activation against a roster deletion. One member binding per room and member, ever:
+-- a re-add reactivates it through a new revision.
+ALTER TABLE public.workflow_bindings ADD COLUMN member_principal_id uuid,
+    ADD COLUMN member_kind text GENERATED ALWAYS AS (CASE WHEN member_principal_id IS NOT NULL THEN 'agent' END) STORED,
+    ADD COLUMN active_member_principal_id uuid GENERATED ALWAYS AS (CASE WHEN active THEN member_principal_id END) STORED,
+    ADD CONSTRAINT workflow_bindings_member_shape CHECK (member_principal_id IS NULL
+        OR (channel_id IS NOT NULL AND principal_id IS NULL AND thread_id IS NULL)),
+    ADD CONSTRAINT workflow_bindings_member_key UNIQUE (company_id, channel_id, member_principal_id),
+    ADD CONSTRAINT workflow_bindings_active_member_fk
+        FOREIGN KEY (company_id, channel_id, active_member_principal_id, member_kind)
+        REFERENCES public.room_members(company_id, channel_id, principal_id, member_kind)
+        DEFERRABLE INITIALLY DEFERRED;
+
+-- Shape only: the head is written before its revision (r2 F2). A room admits member bindings and
+-- nothing else, so no observer, schedule or thread binding opens a second admission route.
+CREATE FUNCTION public.guard_room_member_binding() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE is_room boolean;
+BEGIN
+    IF TG_OP = 'UPDATE' AND (NEW.member_principal_id IS DISTINCT FROM OLD.member_principal_id
+        OR NEW.channel_id IS DISTINCT FROM OLD.channel_id) THEN
+        RAISE EXCEPTION 'a binding keeps its room and member' USING ERRCODE = '23514',
+            CONSTRAINT = 'workflow_bindings_member_immutable';
+    END IF;
+    SELECT channel.kind = 'room' INTO is_room FROM public.channels AS channel
+     WHERE channel.company_id = NEW.company_id AND channel.id = NEW.channel_id;
+    IF COALESCE(is_room, false) <> (NEW.member_principal_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'a room binding names its responding agent member, and only a room binding does'
+            USING ERRCODE = '23514', CONSTRAINT = 'workflow_bindings_room_member';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER workflow_bindings_room_member BEFORE INSERT OR UPDATE ON public.workflow_bindings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_member_binding();
+
+-- Content, on every revision: the member's own agent workflow, addressed-only.
+CREATE FUNCTION public.guard_room_member_binding_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE member uuid;
+BEGIN
+    SELECT binding.member_principal_id INTO member FROM public.workflow_bindings AS binding
+     WHERE binding.company_id = NEW.company_id AND binding.id = NEW.binding_id;
+    IF member IS NULL THEN
+        RETURN NEW;
+    END IF;
+    IF NEW.message_trigger IS DISTINCT FROM 'mentioned' OR NOT EXISTS (
+        SELECT 1 FROM public.workflow_versions AS version
+        JOIN public.workflow_definitions AS workflow ON workflow.company_id = version.company_id
+         AND workflow.id = version.workflow_id
+        JOIN public.principals AS agent ON agent.company_id = workflow.company_id
+         AND agent.agent_id = workflow.owner_agent_id AND agent.kind = 'agent'
+        WHERE version.company_id = NEW.company_id AND version.id = NEW.version_id AND agent.id = member
+    ) THEN
+        RAISE EXCEPTION 'a member binding runs its member''s own workflow when addressed'
+            USING ERRCODE = '23514', CONSTRAINT = 'workflow_binding_revisions_room_member';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER workflow_binding_revisions_room_member BEFORE INSERT ON public.workflow_binding_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_member_binding_revision();
+
+-- D1.4 One automation actor per room: every active member binding's current revision agrees.
+CREATE FUNCTION public.check_room_actor_agreement() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (SELECT count(DISTINCT configuration.run_as_user_id) FROM public.workflow_bindings AS binding
+        JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id = binding.company_id
+         AND configuration.binding_id = binding.id AND configuration.revision = binding.configuration_revision
+        WHERE binding.company_id = NEW.company_id AND binding.channel_id = NEW.channel_id
+          AND binding.member_principal_id IS NOT NULL AND binding.active) > 1 THEN
+        RAISE EXCEPTION 'a room''s agents run as one automation actor' USING ERRCODE = '23514',
+            CONSTRAINT = 'workflow_bindings_room_actor';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER workflow_bindings_room_actor AFTER INSERT OR UPDATE ON public.workflow_bindings
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.member_principal_id IS NOT NULL)
+    EXECUTE FUNCTION public.check_room_actor_agreement();
+
+-- D1.5 The thread gate: sequence, pause and successor enqueue serialize on this row.
+CREATE TABLE public.room_threads (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    channel_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    next_sequence bigint NOT NULL DEFAULT 1 CHECK (next_sequence > 0),
+    paused boolean NOT NULL DEFAULT false,
+    pause_revision bigint NOT NULL DEFAULT 1 CHECK (pause_revision > 0),
+    paused_by uuid,
+    paused_at timestamptz,
+    PRIMARY KEY (company_id, thread_id),
+    UNIQUE (company_id, channel_id, thread_id),
+    CHECK (paused = (paused_by IS NOT NULL AND paused_at IS NOT NULL)),
+    FOREIGN KEY (company_id, channel_id, thread_id) REFERENCES public.threads(company_id, channel_id, id)
+        ON DELETE CASCADE
+);
+
+-- D1.9 One bounded discussion per authenticated human request; successors inherit it. The actor and
+-- the initiator's roster tenure are frozen (copies, no foreign keys: history outlives both).
+CREATE TABLE public.room_discussions (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    channel_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    root_message_id uuid NOT NULL,
+    initiator_principal_id uuid NOT NULL,
+    initiator_member_id uuid,
+    actor_user_id uuid NOT NULL,
+    deadline timestamptz NOT NULL,
+    turns_reserved smallint NOT NULL DEFAULT 0 CHECK (turns_reserved BETWEEN 0 AND 16),
+    state text NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed', 'expired', 'exhausted', 'cancelled')),
+    stop_reason text CHECK (stop_reason IS NULL OR char_length(stop_reason) BETWEEN 1 AND 64),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    closed_at timestamptz,
+    -- 09R-P04-D2 D2.1: the goal the discussion's first goal-bearing turn recorded; every later turn
+    -- inherits it ahead of the room's unit chain. Set once, to a live goal, never changed.
+    goal_unit_id uuid,
+    PRIMARY KEY (company_id, id),
+    UNIQUE (company_id, channel_id, root_message_id),
+    CHECK ((state = 'open') = (closed_at IS NULL)),
+    FOREIGN KEY (company_id, channel_id, thread_id) REFERENCES public.room_threads(company_id, channel_id, thread_id)
+        ON DELETE CASCADE,
+    CONSTRAINT room_discussions_goal_fk FOREIGN KEY (company_id, goal_unit_id)
+        REFERENCES public.departments(company_id, id) ON DELETE RESTRICT
+);
+CREATE INDEX room_discussions_goal_idx ON public.room_discussions (company_id, goal_unit_id)
+    WHERE goal_unit_id IS NOT NULL;
+CREATE TRIGGER room_discussions_goal_live BEFORE INSERT ON public.room_discussions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_goal_unit_insert();
+CREATE TRIGGER room_discussions_goal_set BEFORE UPDATE OF goal_unit_id ON public.room_discussions
+    FOR EACH ROW WHEN (OLD.goal_unit_id IS NULL) EXECUTE FUNCTION public.guard_goal_unit_insert();
+CREATE TRIGGER room_discussions_goal_fixed BEFORE UPDATE OF goal_unit_id ON public.room_discussions
+    FOR EACH ROW WHEN (OLD.goal_unit_id IS NOT NULL) EXECUTE FUNCTION public.guard_goal_unit_fixed();
+-- The worker's deadline sweep (D1.11) reads open discussions in deadline order.
+CREATE INDEX room_discussions_due ON public.room_discussions (deadline) WHERE state = 'open';
+
+-- D1.5 One logical turn per addressed agent per message association (the addressee row). Rows that
+-- were never queued record why (`room.busy`, `room.paused`, ...). Binding facts are frozen copies
+-- with no foreign key (r3 F10); the member's tenure likewise.
+CREATE TABLE public.room_turns (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    channel_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    intent_id uuid NOT NULL,
+    addressee_id uuid NOT NULL,
+    member_principal_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    discussion_id uuid,
+    sequence bigint,
+    binding_id uuid,
+    binding_revision bigint,
+    settings_revision bigint,
+    contract jsonb,
+    approval_policy jsonb,
+    pause_revision bigint NOT NULL,
+    state text NOT NULL CHECK (state IN ('queued', 'active', 'cancelling', 'completed', 'refused', 'failed', 'cancelled')),
+    reason text CHECK (reason IS NULL OR char_length(reason) BETWEEN 1 AND 64),
+    attempts smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+    available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    worker_id uuid,
+    claim_generation uuid,
+    lease_expires_at timestamptz,
+    run_id uuid,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id, id),
+    UNIQUE (company_id, addressee_id),
+    UNIQUE (company_id, thread_id, sequence),
+    CHECK (num_nonnulls(binding_id, binding_revision, settings_revision, contract) IN (0, 4)),
+    CHECK (num_nonnulls(worker_id, claim_generation, lease_expires_at) IN (0, 3)),
+    CHECK (state = 'queued' OR num_nonnulls(worker_id, claim_generation, lease_expires_at) = 0),
+    CHECK (state NOT IN ('queued', 'active', 'cancelling')
+        OR (sequence IS NOT NULL AND discussion_id IS NOT NULL AND binding_id IS NOT NULL AND reason IS NULL OR state = 'cancelling')),
+    CHECK ((state IN ('active', 'cancelling', 'completed')) <= (run_id IS NOT NULL)),
+    CHECK (state <> 'queued' OR run_id IS NULL),
+    CHECK ((state IN ('queued', 'active')) = (reason IS NULL)),
+    FOREIGN KEY (company_id, intent_id) REFERENCES public.workflow_message_intents(company_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, channel_id, thread_id) REFERENCES public.room_threads(company_id, channel_id, thread_id)
+        ON DELETE CASCADE,
+    FOREIGN KEY (company_id, discussion_id) REFERENCES public.room_discussions(company_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, run_id) REFERENCES public.workflow_runs(company_id, id)
+);
+
+-- Whether `message` opened `run`'s room turn: the one source a room reply may email its requester
+-- about (09R-P05-D2 D2.3/D2.7). Kept apart so the reply guards name no room table.
+CREATE FUNCTION public.room_turn_source(tenant uuid, run uuid, message uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS(SELECT 1 FROM public.room_turns
+        WHERE company_id = tenant AND run_id = run AND message_id = message)
+$$;
+-- The thread's agent slot: one turn holds it from admission until its run and reply settle.
+CREATE UNIQUE INDEX room_turns_slot ON public.room_turns (company_id, thread_id)
+    WHERE state IN ('active', 'cancelling');
+CREATE INDEX room_turns_ready ON public.room_turns (company_id, thread_id, sequence) WHERE state = 'queued';
+CREATE UNIQUE INDEX room_turns_run ON public.room_turns (company_id, run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX room_turns_member ON public.room_turns (company_id, channel_id, member_id)
+    WHERE state IN ('queued', 'active', 'cancelling');
+CREATE INDEX room_turns_discussion ON public.room_turns (company_id, discussion_id);
+
+ALTER TABLE public.channel_reply_runs ADD CONSTRAINT channel_reply_run_room_turn_fk
+    FOREIGN KEY (company_id, room_turn_id) REFERENCES public.room_turns(company_id, id)
+    DEFERRABLE INITIALLY DEFERRED;
+
+-- Terminal turns never change; a nonterminal one only moves forward. Writers outside this file's
+-- functions must keep the shapes above.
+CREATE FUNCTION public.guard_room_turn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NOT EXISTS (SELECT 1 FROM public.room_message_addressees AS addressee
+            JOIN public.workflow_message_intents AS intent ON intent.company_id = addressee.company_id
+             AND intent.message_id = addressee.message_id AND intent.channel_id = addressee.channel_id
+             AND intent.thread_id = addressee.thread_id
+            JOIN public.principals AS agent ON agent.company_id = addressee.company_id
+             AND agent.id = addressee.principal_id AND agent.kind = 'agent'
+            WHERE addressee.company_id = NEW.company_id AND addressee.id = NEW.addressee_id
+              AND intent.id = NEW.intent_id
+              AND (addressee.channel_id, addressee.thread_id, addressee.message_id, addressee.principal_id)
+                = (NEW.channel_id, NEW.thread_id, NEW.message_id, NEW.member_principal_id)) THEN
+            RAISE EXCEPTION 'a room turn answers an agent addressee of its intent' USING ERRCODE = '23514',
+                CONSTRAINT = 'room_turns_source';
+        END IF;
+        IF NEW.state NOT IN ('queued', 'refused') OR NEW.run_id IS NOT NULL OR NEW.attempts <> 0 THEN
+            RAISE EXCEPTION 'a room turn starts queued or refused' USING ERRCODE = '23514',
+                CONSTRAINT = 'room_turns_start';
+        END IF;
+        IF NEW.state = 'queued' AND (SELECT count(*) FROM public.room_turns AS pending
+            WHERE pending.company_id = NEW.company_id AND pending.thread_id = NEW.thread_id
+              AND pending.state IN ('queued', 'active', 'cancelling')) >= 64 THEN
+            RAISE EXCEPTION 'a room thread holds at most 64 pending turns' USING ERRCODE = '23514',
+                CONSTRAINT = 'room_turns_pending';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.state IN ('completed', 'refused', 'failed', 'cancelled') THEN
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+        END IF;
+        RAISE EXCEPTION 'a settled room turn is immutable' USING ERRCODE = '23514',
+            CONSTRAINT = 'room_turns_settled';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    IF (NEW.company_id, NEW.id, NEW.channel_id, NEW.thread_id, NEW.message_id, NEW.intent_id, NEW.addressee_id,
+        NEW.member_principal_id, NEW.member_id, NEW.discussion_id, NEW.sequence, NEW.binding_id,
+        NEW.binding_revision, NEW.settings_revision, NEW.contract, NEW.approval_policy, NEW.pause_revision)
+        IS DISTINCT FROM (OLD.company_id, OLD.id, OLD.channel_id, OLD.thread_id, OLD.message_id, OLD.intent_id,
+        OLD.addressee_id, OLD.member_principal_id, OLD.member_id, OLD.discussion_id, OLD.sequence, OLD.binding_id,
+        OLD.binding_revision, OLD.settings_revision, OLD.contract, OLD.approval_policy, OLD.pause_revision)
+       OR (OLD.run_id IS NOT NULL AND NEW.run_id IS DISTINCT FROM OLD.run_id)
+       OR (OLD.state IN ('active', 'cancelling') AND NEW.state = 'queued')
+       OR (OLD.state = 'cancelling' AND NEW.state NOT IN ('cancelling', 'cancelled')) THEN
+        RAISE EXCEPTION 'a room turn only moves forward' USING ERRCODE = '23514',
+            CONSTRAINT = 'room_turns_transition';
+    END IF;
+    NEW.updated_at := clock_timestamp();
+    RETURN NEW;
+END $$;
+CREATE TRIGGER room_turns_guard BEFORE INSERT OR UPDATE OR DELETE ON public.room_turns
+    FOR EACH ROW EXECUTE FUNCTION public.guard_room_turn();
+
+-- Cancels a thread's or member's open turns. A turn whose run is still live holds the slot as
+-- `cancelling` until the run settles (r2 F5); runtime cancellation is the worker's room pass.
+CREATE FUNCTION public.cancel_room_turns(tenant uuid, turn_ids uuid[], why text) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.room_turns AS turn SET state = 'cancelled', reason = why,
+        worker_id = NULL, claim_generation = NULL, lease_expires_at = NULL
+    WHERE turn.company_id = tenant AND turn.id = ANY(turn_ids) AND turn.state = 'queued';
+    UPDATE public.room_turns AS turn SET
+        state = CASE WHEN run.state IN ('queued', 'running', 'waiting') THEN 'cancelling' ELSE 'cancelled' END,
+        reason = why
+    FROM public.workflow_runs AS run
+    WHERE turn.company_id = tenant AND turn.id = ANY(turn_ids) AND turn.state = 'active'
+      AND run.company_id = turn.company_id AND run.id = turn.run_id;
+END $$;
+
+-- D1.10 Roster deletion, on every path: an agent's binding goes inactive and its open turns are
+-- cancelled; a person's discussions stop. Rejoin mints a new tenure and revives nothing.
+CREATE FUNCTION public.room_member_left_agent_work() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.member_kind = 'agent' THEN
+        UPDATE public.workflow_bindings SET active = false, activated_at = NULL, state_revision = state_revision + 1
+        WHERE company_id = OLD.company_id AND channel_id = OLD.channel_id
+          AND member_principal_id = OLD.principal_id AND active;
+        PERFORM public.cancel_room_turns(OLD.company_id, ARRAY(
+            SELECT turn.id FROM public.room_turns AS turn
+            WHERE turn.company_id = OLD.company_id AND turn.channel_id = OLD.channel_id AND turn.member_id = OLD.id
+              AND turn.state IN ('queued', 'active')), 'room.member_removed');
+    ELSE
+        PERFORM public.cancel_room_turns(OLD.company_id, ARRAY(
+            SELECT turn.id FROM public.room_turns AS turn
+            JOIN public.room_discussions AS discussion ON discussion.company_id = turn.company_id
+             AND discussion.id = turn.discussion_id
+            WHERE discussion.company_id = OLD.company_id AND discussion.channel_id = OLD.channel_id
+              AND discussion.initiator_member_id = OLD.id AND turn.state IN ('queued', 'active')),
+            'room.initiator_removed');
+        UPDATE public.room_discussions SET state = 'cancelled', stop_reason = 'room.initiator_removed',
+            closed_at = clock_timestamp()
+        WHERE company_id = OLD.company_id AND channel_id = OLD.channel_id AND initiator_member_id = OLD.id
+          AND state = 'open';
+    END IF;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER room_members_agent_work AFTER DELETE ON public.room_members
+    FOR EACH ROW EXECUTE FUNCTION public.room_member_left_agent_work();
+
+-- The agent addressees of one message association not yet turned into rows, with the member
+-- response selection each would freeze and the reason it cannot queue, if any.
+CREATE FUNCTION public.room_turn_candidates(tenant uuid, source_intent uuid, paused boolean)
+RETURNS TABLE (addressee_position smallint, addressee_id uuid, principal_id uuid, member_id uuid, binding_id uuid,
+    binding_revision bigint, settings_revision bigint, contract jsonb, approval_policy jsonb, run_as uuid,
+    reason text)
+LANGUAGE sql STABLE AS $$
+    SELECT addressee.position, addressee.id, addressee.principal_id, member.id, settings.binding_id,
+        settings.binding_revision, settings.revision, settings.contract, settings.approval_policy,
+        configuration.run_as_user_id,
+        CASE WHEN paused THEN 'room.paused'
+             WHEN settings.binding_id IS NULL OR binding.active IS NOT TRUE
+               OR binding.configuration_revision <> settings.binding_revision THEN 'room.unavailable' END
+    FROM public.workflow_message_intents AS intent
+    JOIN public.room_message_addressees AS addressee ON addressee.company_id = intent.company_id
+     AND addressee.channel_id = intent.channel_id AND addressee.thread_id = intent.thread_id
+     AND addressee.message_id = intent.message_id
+    JOIN public.principals AS agent ON agent.company_id = addressee.company_id
+     AND agent.id = addressee.principal_id AND agent.kind = 'agent'
+    JOIN public.room_members AS member ON member.company_id = addressee.company_id
+     AND member.channel_id = addressee.channel_id AND member.principal_id = addressee.principal_id
+    LEFT JOIN public.channel_reply_settings AS settings ON settings.company_id = addressee.company_id
+     AND settings.channel_id = addressee.channel_id AND settings.member_principal_id = addressee.principal_id
+    LEFT JOIN public.workflow_bindings AS binding ON binding.company_id = settings.company_id
+     AND binding.id = settings.binding_id
+    LEFT JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id = settings.company_id
+     AND configuration.binding_id = settings.binding_id AND configuration.revision = settings.binding_revision
+    WHERE intent.company_id = tenant AND intent.id = source_intent
+      AND NOT EXISTS (SELECT 1 FROM public.room_turns AS existing
+          WHERE existing.company_id = tenant AND existing.addressee_id = addressee.id)
+$$;
+
+-- D1.5 Acceptance enqueue, one owner for both callers: the inbound commit (a human request opens a
+-- discussion) and room-turn publication (successors inherit theirs). Under the thread gate, in
+-- addressee order: unavailable or paused targets are refused; past the discussion's deadline
+-- (`DISCUSSION_DEADLINE`, 15 minutes) every target is `room.deadline`, and targets beyond its
+-- allowance (`MAX_DISCUSSION_TURNS`, 16) are `room.turn_limit` (D1.11); a batch that would pass
+-- `MAX_PENDING_TURNS` (64) is refused whole as `room.busy`. The allowance is reserved here, once
+-- per logical turn: retries spend attempts, and nothing else restores it.
+CREATE FUNCTION public.room_enqueue_turns(tenant uuid, source_intent uuid, inherited uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    source public.workflow_message_intents%ROWTYPE;
+    header public.room_message_addressing%ROWTYPE;
+    gate public.room_threads%ROWTYPE;
+    author uuid;
+    initiator_tenure uuid;
+    discussion uuid := inherited;
+    discussion_actor uuid;
+    pending integer;
+    candidates integer;
+    admitted integer;
+    allowance integer := 16;
+    expired boolean := false;
+    closed_why text;
+    busy boolean;
+    rank integer := 0;
+    why text;
+    next bigint;
+    target record;
+BEGIN
+    SELECT * INTO source FROM public.workflow_message_intents WHERE company_id = tenant AND id = source_intent;
+    IF NOT FOUND OR source.channel_id IS NULL OR NOT source.admissible THEN
+        RETURN;
+    END IF;
+    SELECT * INTO header FROM public.room_message_addressing
+     WHERE company_id = tenant AND channel_id = source.channel_id AND thread_id = source.thread_id
+       AND message_id = source.message_id;
+    IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.room_message_addressees AS addressee
+        JOIN public.principals AS agent ON agent.company_id = addressee.company_id
+         AND agent.id = addressee.principal_id AND agent.kind = 'agent'
+        WHERE addressee.company_id = tenant AND addressee.channel_id = source.channel_id
+          AND addressee.thread_id = source.thread_id AND addressee.message_id = source.message_id) THEN
+        RETURN;
+    END IF;
+    IF (inherited IS NULL) <> (header.origin = 'human') THEN
+        -- Only a human request opens a discussion, and only a turn's publication continues one.
+        RETURN;
+    END IF;
+    -- 09R-P04-D2 D2.4: an archived owning unit queues no agent work. A plain read: the successor
+    -- caller holds the company row (archive's first lock); the inbound caller is fenced by the
+    -- room's gate and settings revision and must not lock units, which archive takes before gates.
+    IF EXISTS (SELECT 1 FROM public.channels AS room JOIN public.departments AS unit
+          ON unit.company_id = room.company_id AND unit.id = room.department_id
+         WHERE room.company_id = tenant AND room.id = source.channel_id AND unit.archived_at IS NOT NULL) THEN
+        closed_why := 'unit.archived';
+    END IF;
+    INSERT INTO public.room_threads (company_id, channel_id, thread_id)
+    VALUES (tenant, source.channel_id, source.thread_id) ON CONFLICT DO NOTHING;
+    SELECT * INTO gate FROM public.room_threads WHERE company_id = tenant AND thread_id = source.thread_id FOR UPDATE;
+    IF inherited IS NULL THEN
+        SELECT message.author_principal_id INTO author FROM public.messages AS message
+         WHERE message.company_id = tenant AND message.id = source.message_id;
+        SELECT member.id INTO initiator_tenure FROM public.room_members AS member
+         WHERE member.company_id = tenant AND member.channel_id = source.channel_id AND member.principal_id = author
+         FOR KEY SHARE;
+        IF initiator_tenure IS NULL AND NOT EXISTS (SELECT 1 FROM public.companies AS company
+            JOIN public.principals AS person ON person.company_id = company.id AND person.user_id = company.user_id
+             AND person.kind = 'person'
+            WHERE company.id = tenant AND person.id = author) THEN
+            RETURN;
+        END IF;
+    ELSE
+        -- 09R-P04-D1 D1.6: a stopped discussion queues nothing; its targets record why.
+        SELECT 16 - discussion.turns_reserved, discussion.deadline <= clock_timestamp(),
+               CASE WHEN discussion.state <> 'open' THEN COALESCE(discussion.stop_reason, 'room.discussion_closed')
+                    ELSE closed_why END
+          INTO allowance, expired, closed_why
+          FROM public.room_discussions AS discussion
+         WHERE discussion.company_id = tenant AND discussion.id = inherited AND discussion.thread_id = source.thread_id
+           FOR UPDATE;
+        IF NOT FOUND THEN
+            RETURN;
+        END IF;
+    END IF;
+
+    SELECT count(*) FILTER (WHERE candidate.reason IS NULL) INTO candidates
+      FROM public.room_turn_candidates(tenant, source.id, gate.paused) AS candidate;
+    admitted := CASE WHEN expired OR closed_why IS NOT NULL THEN 0 ELSE LEAST(candidates, allowance) END;
+    SELECT count(*) INTO pending FROM public.room_turns
+     WHERE company_id = tenant AND thread_id = source.thread_id AND state IN ('queued', 'active', 'cancelling');
+    busy := pending + admitted > 64;
+    IF busy THEN
+        admitted := 0;
+    END IF;
+    IF admitted > 0 AND inherited IS NULL THEN
+        SELECT candidate.run_as INTO discussion_actor
+          FROM public.room_turn_candidates(tenant, source.id, gate.paused) AS candidate
+         WHERE candidate.reason IS NULL ORDER BY candidate.addressee_position LIMIT 1;
+        INSERT INTO public.room_discussions (company_id, channel_id, thread_id, root_message_id,
+            initiator_principal_id, initiator_member_id, actor_user_id, deadline)
+        VALUES (tenant, source.channel_id, source.thread_id, source.message_id, author, initiator_tenure,
+            discussion_actor, clock_timestamp() + interval '15 minutes')
+        RETURNING id INTO discussion;
+    END IF;
+    next := gate.next_sequence;
+    FOR target IN SELECT candidate.addressee_position, candidate.addressee_id, candidate.principal_id, candidate.member_id,
+            candidate.binding_id, candidate.binding_revision, candidate.settings_revision, candidate.contract,
+            candidate.approval_policy, candidate.reason
+          FROM public.room_turn_candidates(tenant, source.id, gate.paused) AS candidate
+         ORDER BY candidate.addressee_position LOOP
+        why := target.reason;
+        IF why IS NULL THEN
+            rank := rank + 1;
+            why := CASE WHEN closed_why IS NOT NULL THEN closed_why WHEN expired THEN 'room.deadline'
+                        WHEN rank > allowance THEN 'room.turn_limit'
+                        WHEN busy THEN 'room.busy' END;
+        END IF;
+        INSERT INTO public.room_turns (company_id, channel_id, thread_id, message_id, intent_id, addressee_id,
+            member_principal_id, member_id, discussion_id, sequence, binding_id, binding_revision,
+            settings_revision, contract, approval_policy, pause_revision, state, reason)
+        VALUES (tenant, source.channel_id, source.thread_id, source.message_id, source.id, target.addressee_id,
+            target.principal_id, target.member_id,
+            CASE WHEN why IS NULL THEN discussion END,
+            CASE WHEN why IS NULL THEN next END,
+            target.binding_id, target.binding_revision, target.settings_revision, target.contract,
+            target.approval_policy, gate.pause_revision,
+            CASE WHEN why IS NULL THEN 'queued' ELSE 'refused' END, why);
+        IF why IS NULL THEN
+            next := next + 1;
+        END IF;
+    END LOOP;
+    IF admitted > 0 THEN
+        UPDATE public.room_threads SET next_sequence = next WHERE company_id = tenant AND thread_id = source.thread_id;
+        UPDATE public.room_discussions SET turns_reserved = turns_reserved + admitted
+         WHERE company_id = tenant AND id = discussion;
+    END IF;
+END $$;
+
+-- D1.7 The lifecycle owner: a turn settles from its reply decision or its run, on every path.
+CREATE FUNCTION public.settle_room_turn_from_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.room_turns SET
+        state = CASE NEW.state WHEN 'failed' THEN 'failed' ELSE 'completed' END,
+        reason = CASE NEW.state WHEN 'suppressed' THEN 'room.no_reply' WHEN 'published' THEN 'room.replied'
+            ELSE 'room.publication_failed' END
+    WHERE company_id = NEW.company_id AND run_id = NEW.run_id AND state = 'active';
+    RETURN NULL;
+END $$;
+CREATE TRIGGER room_turns_from_decision AFTER INSERT OR UPDATE OF state ON public.channel_reply_decisions
+    FOR EACH ROW WHEN (NEW.state IN ('suppressed', 'published', 'failed'))
+    EXECUTE FUNCTION public.settle_room_turn_from_decision();
+
+CREATE FUNCTION public.settle_room_turn_from_run() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.room_turns SET state = 'cancelled'
+    WHERE company_id = NEW.company_id AND run_id = NEW.id AND state = 'cancelling';
+    IF NEW.state IN ('failed', 'cancelled') THEN
+        UPDATE public.room_turns SET
+            state = CASE NEW.state WHEN 'failed' THEN 'failed' ELSE 'cancelled' END,
+            reason = CASE NEW.state WHEN 'failed' THEN 'room.run_failed' ELSE 'room.run_cancelled' END
+        WHERE company_id = NEW.company_id AND run_id = NEW.id AND state = 'active';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER room_turns_from_run AFTER UPDATE OF state ON public.workflow_runs
+    FOR EACH ROW WHEN (NEW.state IN ('succeeded', 'failed', 'cancelled') AND OLD.state IS DISTINCT FROM NEW.state)
+    EXECUTE FUNCTION public.settle_room_turn_from_run();
+
+-- S1: at commit, a succeeded turn run that left no decision still releases the slot.
+CREATE FUNCTION public.settle_room_turn_without_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.room_turns AS turn SET state = 'failed', reason = 'room.no_decision'
+    WHERE turn.company_id = NEW.company_id AND turn.run_id = NEW.id AND turn.state = 'active'
+      AND NOT EXISTS (SELECT 1 FROM public.channel_reply_decisions AS final
+          WHERE final.company_id = NEW.company_id AND final.run_id = NEW.id);
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER room_turns_without_decision AFTER UPDATE OF state ON public.workflow_runs
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.state = 'succeeded')
+    EXECUTE FUNCTION public.settle_room_turn_without_decision();
+
+-- A discussion closes when its last turn settles with nothing left open; it is checked at commit,
+-- after a publication has queued its successors.
+CREATE FUNCTION public.close_settled_room_discussion() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.room_discussions AS discussion SET state = 'closed', closed_at = clock_timestamp()
+    WHERE discussion.company_id = NEW.company_id AND discussion.id = NEW.discussion_id AND discussion.state = 'open'
+      AND NOT EXISTS (SELECT 1 FROM public.room_turns AS turn
+          WHERE turn.company_id = discussion.company_id AND turn.discussion_id = discussion.id
+            AND turn.state IN ('queued', 'active', 'cancelling'));
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER room_discussions_close AFTER UPDATE OF state ON public.room_turns
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+    WHEN (NEW.discussion_id IS NOT NULL AND NEW.state IN ('completed', 'refused', 'failed', 'cancelled'))
+    EXECUTE FUNCTION public.close_settled_room_discussion();
+
+-- 09R-P05-D1 D1.5: a room turn, pause or discussion changing state wakes the thread's live stream
+-- with the `notify_thread_activity` payload (a room is a `desk` target). Run changes already wake it
+-- through the run trigger. A separate function because these tables have no `principal_id`.
+CREATE FUNCTION public.notify_room_activity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify('thread_activity', json_build_object(
+        'thread_id', NEW.thread_id,
+        'target', json_build_object('kind', 'desk', 'id', NEW.channel_id),
+        'company_id', NEW.company_id)::text);
+    RETURN NULL;
+END $$;
+CREATE TRIGGER room_turns_activity_insert AFTER INSERT ON public.room_turns
+    FOR EACH ROW EXECUTE FUNCTION public.notify_room_activity();
+CREATE TRIGGER room_turns_activity AFTER UPDATE OF state ON public.room_turns
+    FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state)
+    EXECUTE FUNCTION public.notify_room_activity();
+CREATE TRIGGER room_threads_activity AFTER UPDATE OF paused ON public.room_threads
+    FOR EACH ROW WHEN (OLD.paused IS DISTINCT FROM NEW.paused)
+    EXECUTE FUNCTION public.notify_room_activity();
+CREATE TRIGGER room_discussions_activity AFTER UPDATE OF state ON public.room_discussions
+    FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state)
+    EXECUTE FUNCTION public.notify_room_activity();
+
+-- 09R-P04-D1 D1.6: every turn of a discussion shares one token allowance (mirrors
+-- `DISCUSSION_TOKEN_ALLOWANCE`). Use is derived from the usage ledger exactly as a root's is: settled
+-- input+output plus unsettled reservations, over the turns' roots (children share their root).
+CREATE FUNCTION public.room_discussion_token_allowance() RETURNS bigint LANGUAGE sql IMMUTABLE
+AS $$ SELECT 128000::bigint $$;
+CREATE FUNCTION public.room_discussion_of_run(tenant uuid, run uuid) RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT turn.discussion_id FROM public.workflow_run_budgets AS link
+    JOIN public.room_turns AS turn ON turn.company_id = link.company_id AND turn.run_id = link.root_run_id
+    WHERE link.company_id = tenant AND link.run_id = run
+$$;
+CREATE FUNCTION public.room_discussion_token_use(tenant uuid, discussion uuid) RETURNS bigint LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(sum(CASE WHEN usage.settled_at IS NULL THEN usage.reserved_input + usage.reserved_output
+                             ELSE usage.input_tokens + usage.output_tokens END), 0)::bigint
+    FROM public.room_turns AS turn
+    JOIN public.model_usage_calls AS usage ON usage.company_id = turn.company_id AND usage.root_run_id = turn.run_id
+    WHERE turn.company_id = tenant AND turn.discussion_id = discussion AND turn.run_id IS NOT NULL
+$$;
+
+-- The facts every final-response reader needs, for any owner. A call's are its immutable record's
+-- and a room turn's its frozen copies; neither has an ingress context. `member_principal_id` keys a
+-- room member's settings (r2 F3).
+CREATE VIEW public.channel_reply_owners AS
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,owned.intent_id,owned.call_source_message_id,
+        context.message_id,context.channel_id,context.principal_id,context.thread_id,context.actor_id,
+        context.delivery_policy,context.binding_id,context.binding_revision,context.settings_revision,
+        context.approval_policy,context.contract,context.source,owned.room_turn_id,NULL::uuid AS member_principal_id
+    FROM public.channel_reply_runs AS owned
+    JOIN public.channel_reply_contexts AS context ON context.company_id=owned.company_id AND context.intent_id=owned.intent_id
+    WHERE owned.owner_kind='ingress'
+    UNION ALL
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,owned.call_source_message_id,
+        call.source_message_id,call.channel_id,NULL::uuid,call.thread_id,call.run_as_user_id,
+        child.delivery_policy,call.binding_id,call.binding_revision,call.settings_revision,
+        call.approval_policy,call.contract,'null'::jsonb,NULL::uuid,NULL::uuid
+    FROM public.channel_reply_runs AS owned
+    JOIN public.workflow_channel_calls AS call ON call.company_id=owned.company_id AND call.source_message_id=owned.call_source_message_id
+    JOIN public.workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id
+    WHERE owned.owner_kind='call'
+    UNION ALL
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,NULL::uuid,
+        turn.message_id,turn.channel_id,NULL::uuid,turn.thread_id,discussion.actor_user_id,
+        intent.delivery_policy,turn.binding_id,turn.binding_revision,turn.settings_revision,
+        turn.approval_policy,turn.contract,public.channel_reply_source(intent),turn.id,turn.member_principal_id
+    FROM public.channel_reply_runs AS owned
+    JOIN public.room_turns AS turn ON turn.company_id=owned.company_id AND turn.id=owned.room_turn_id
+    JOIN public.room_discussions AS discussion ON discussion.company_id=turn.company_id AND discussion.id=turn.discussion_id
+    JOIN public.workflow_message_intents AS intent ON intent.company_id=turn.company_id AND intent.id=turn.intent_id
+    WHERE owned.owner_kind='room_turn';

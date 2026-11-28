@@ -56,6 +56,7 @@ fn conversations_identify_each_run_and_its_own_reply() {
             activity: &runs,
             error: None,
             viewer_membership: membership,
+            room: None,
         });
         assert!(html.contains(&format!("data-run-id=\"{first}\"")));
         assert!(html.contains(&format!("data-run-id=\"{second}\"")));

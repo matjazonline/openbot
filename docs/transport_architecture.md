@@ -7,7 +7,9 @@
 
 > **Terminology.** "Desk" is the product word for a channel: the UI and these documents say desk,
 > while the code, tables, columns, URLs, JSON fields and `X-MailAgents-Channel-*` headers keep
-> `channel` (01-departments, decision 2). Departments, which own desks, are described in
+> `channel` (01-departments, decision 2). A channel is either a desk or a room (`ChannelKind`, fixed
+> at creation): a room is a shared conversation with an explicit roster, described in
+> [rooms](rooms.md). Departments, which own desks and rooms, are described in
 > [departments](departments.md).
 
 This decision record is normative. Later domain types, migrations, use cases, and adapters must
@@ -18,13 +20,13 @@ model and an explicit amendment to this record before implementation.
 
 | Term | Meaning |
 |---|---|
-| `Channel` | The company-scoped desk that owns policy, memory configuration, desk threads and access rules, with workflow bindings selecting agents. |
+| `Channel` | The company-scoped desk or room that owns policy, memory configuration, threads and access rules. A desk's workflow bindings select its agents; a room's roster names its members, and each agent member answers through its own room member binding. |
 | `TransportKind` | The supported interface family, initially `email` or `slack`. It replaces `ChannelType`; “channel” is reserved for the business object, the product’s desk. |
 | `ChannelBinding` | One independently addressable transport interface on a desk or principal, identified by `AddressTarget`. |
 | `Principal` | A stable actor within one company: app user/person, agent, external person, or system actor. |
 | `QualifiedIdentity` | A transport-qualified name for a principal, unique by `(transport, namespace, subject)`. The persisted identity row is `participant_identities`. |
-| `AddressSelector` | Adapter-parsed addressing intent, resolved through the company address namespace to a desk or principal. |
-| `AddressTarget` | A typed desk or principal ID; each thread and binding has exactly one target. |
+| `AddressSelector` | Adapter-parsed addressing intent, resolved through the company address namespace to a desk, room or principal. |
+| `AddressTarget` | A typed channel (desk or room, `AddressTarget::Desk`) or principal ID; each thread and binding has exactly one target. |
 | External key | An opaque provider event, thread, or message key interpreted only by its adapter and qualified by the appropriate installation or binding. |
 | Delivery | A durable intent to expose one canonical message through one destination binding. |
 | Delivery part | One frozen provider request within a logical delivery, with a stable part ID and zero-based index. |
@@ -65,7 +67,8 @@ model and an explicit amendment to this record before implementation.
 `Channel` remains the policy aggregate. One desk may simultaneously have its canonical email
 binding, several Slack bindings, and later bindings for other chat providers. The binding stores
 only interface concerns: transport, namespace or installation, endpoint key, display label,
-lifecycle state, and explicit access/delivery policy selection.
+lifecycle state, and explicit access/delivery policy selection. A room uses the same canonical
+email binding and the same address namespace as a desk.
 
 ```mermaid
 flowchart LR
@@ -179,6 +182,11 @@ itself grant history reads. Tenant, identity-incarnation, hop and cycle fences r
 
 An observed external identity or membership in a provider workspace satisfies neither check.
 
+Rooms have neither access mode's audience. A room is always members-only with no allowlist, no
+public intake and no third parties; its roster rows are its only grants (provenance
+`room_membership`, view and participate), and department membership, Leads and management grant
+no room reads. The owner exemption applies. See [rooms](rooms.md#creating-a-room-and-its-roster).
+
 A provider conversation binding is a separate disclosure boundary. Slack v1 uses the explicit
 grant `conversation_members_read_and_participate`: after a company manager confirms a binding,
 every current or future human member of that private Slack conversation may read content mirrored
@@ -256,6 +264,13 @@ destinations required by the command. An agent reply is a direct delivery to its
 may additionally mirror to other policy-eligible active bindings. Quiet/context-only messages,
 system notes, approvals, schedules, outreach, replies, and mirrors each have an explicit policy
 entry; role or direction heuristics do not silently make a new category deliverable.
+
+A room adds one rule: membership never fans a message out to its members' email. An agent's answer
+is a room entry, and it is also emailed (`RouteTarget::RoomReplyEmail`) only when it answers the
+run's own turn that a person's received email opened: one delivery, to that person alone, from the
+room's address. A room's product posts are in-app only. At delivery, `room_email_refusal_on`
+re-checks that recipient's live room standing, verified bound identity and reader level against
+the message's `access_level`, else the delivery is `recipient_revoked` with no provider call.
 
 Each `message_deliveries` row identifies one canonical message and one destination binding and has
 a stable application idempotency key unique within that binding. Rendering freezes one or more
@@ -343,7 +358,9 @@ message text, but custom bot names/icons are not requested and do not create ind
 mentionable Slack agents. A message in a bound conversation routes to the position-0 active agent;
 later native Slack agent sessions require a separate product and threat-model decision.
 
-Internal addressing resolves an `AddressSelector` to a same-company canonical desk or principal target.
+Internal addressing resolves an `AddressSelector` to a same-company canonical desk, room or principal target.
+Room turns are not internal relays: an `@handle` in a room addresses that room member on the room's
+own thread, never the member's direct inbox.
 Email may parse a platform address into that selector, but tools and use cases do not manufacture
 an email address as the identity or internal routing mechanism for another desk.
 
@@ -631,7 +648,13 @@ a provider sent us is what a test is for. What the gate forbids is *production* 
    creation and maps the normalized RFC Message-ID as the external message key.
 4. **Canonical commit:** one protocol-neutral human inbound message, thread association, principal
    participation, task for the position-0 active agent, and policy-selected delivery intents commit
-   together. Email RFC/envelope fields go only to `email_message_metadata`.
+   together. Email RFC/envelope fields go only to `email_message_metadata`. For a room the commit
+   queues a turn for each addressed agent member instead of a task. Before that, two refusals
+   reject the whole message (SMTP answers 550 with the reason; the webhook transports queue a
+   bounce): mail that addresses the room together with another destination the sender may write
+   to (`RoomNotAlone`), and mail that addresses more than 16 members (`TooManyAddressees`). Routing
+   reads the first envelope recipient as `To` plus the header `Cc`; further `To` addresses are not
+   routed.
 5. **Delivery rows:** the agent answer creates one direct `reply` delivery to the source email
    binding and optional `mirror` deliveries to other eligible active bindings. Email rendering
    freezes one part with a deterministic RFC Message-ID.

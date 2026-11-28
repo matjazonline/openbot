@@ -377,6 +377,8 @@ impl NotificationPersistence for PostgresPersistence {
                   )
                   AND (notification.source_kind<>'direct_message' OR direct_message_notification_can_view(
                       notification.company_id,notification.source_id,notification.recipient_principal_id))
+                  AND (notification.source_kind<>'room_mention' OR room_mention_notification_can_view(
+                      notification.company_id,notification.source_id,notification.recipient_principal_id))
                 ORDER BY (notification.state = 'active') DESC,
                          notification.created_at DESC, notification.id DESC
                 LIMIT $5"#,
@@ -649,5 +651,6 @@ mod direct_message;
 mod projection;
 mod projection_lock;
 mod reviewer_notice;
+mod room_mention;
 pub(crate) use escalation_notice::close_assignment_on as close_escalation_assignment_on;
 use projection::{apply_projection_on, resolve_projection_on, source_href};

@@ -22,9 +22,11 @@
 //! database and no mocks, and what keeps this chain's stack frames shallow.
 
 mod canonical;
+pub(in crate::application::use_cases::thread) use canonical::canonical_subject;
 pub(crate) mod commit;
 pub(crate) mod policy;
 mod relay;
+mod room_addressing;
 mod routing;
 
 use std::{
@@ -83,8 +85,13 @@ pub struct CanonicalMessageIngress {
     pub disposition: MessageDisposition,
     /// The authenticated origin of the request.
     pub origin: IngressOrigin,
+    /// The nonce of the application Message-ID when the caller asked for an idempotent send: a
+    /// retry derives the same key and is recognised as the same message (09R-P05-D2 D2.1).
+    pub idempotency: Option<Uuid>,
     /// Optional correlation id, preserved if this is part of an existing chain.
     pub correlation_id: Option<CorrelationId>,
+    /// Structured mentions from the product composer (plan 09 p02); only a room accepts them.
+    pub mentions: Vec<crate::entities::room_addressing::MentionSpan>,
 }
 
 impl CanonicalMessageIngress {
@@ -107,8 +114,23 @@ impl CanonicalMessageIngress {
             reply_delivery: ReplyDelivery::Send,
             disposition: MessageDisposition::Answer,
             origin,
+            idempotency: None,
             correlation_id: None,
+            mentions: Vec::new(),
         }
+    }
+
+    pub fn with_idempotency(mut self, nonce: Uuid) -> Self {
+        self.idempotency = Some(nonce);
+        self
+    }
+
+    pub fn with_mentions(
+        mut self,
+        mentions: Vec<crate::entities::room_addressing::MentionSpan>,
+    ) -> Self {
+        self.mentions = mentions;
+        self
     }
 
     pub fn with_target_thread(mut self, thread_id: Uuid) -> Self {

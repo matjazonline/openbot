@@ -87,6 +87,7 @@ async fn direct_request(f: &Fixture) -> (InboundCommitRequest, Uuid) {
     request.associations = BoundedVec::parse(
         "direct association",
         vec![ThreadAssociation {
+            room_addressing: None,
             address_target: target,
             binding_id: binding,
             target: ThreadTarget::Create {

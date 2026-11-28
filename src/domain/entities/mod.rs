@@ -25,6 +25,8 @@ pub mod message_view;
 pub mod notification;
 pub mod participant;
 pub mod quoted_text;
+pub mod room_addressing;
+pub mod room_timeline;
 pub mod run_counts;
 pub mod runtime_metrics;
 pub mod schedule;

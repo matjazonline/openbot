@@ -15,7 +15,6 @@ use tokio_stream::{Stream, StreamExt};
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::adapters::http::app_state::AppState;
 use crate::adapters::http::auth::AuthenticatedUser;
 use crate::adapters::http::pages;
 use crate::adapters::protocols::email::EmailAddressParser;
@@ -51,7 +50,18 @@ use simulation::{
     simulate_channel_page, simulation_stream,
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Arc<AppConfig>: axum::extract::FromRef<S>,
+    Arc<ChannelUseCases>: axum::extract::FromRef<S>,
+    Arc<CompanyUseCases>: axum::extract::FromRef<S>,
+    Arc<crate::use_cases::department::DepartmentUseCases>: axum::extract::FromRef<S>,
+    Arc<dyn MessageOutcomeReader>: axum::extract::FromRef<S>,
+    Arc<ThreadUseCases>: axum::extract::FromRef<S>,
+    Arc<crate::use_cases::user::UserUseCases>: axum::extract::FromRef<S>,
+    MailboxEvents: axum::extract::FromRef<S>,
+{
     Router::new()
         .route(
             "/companies/{company_id}/channels",
@@ -495,6 +505,18 @@ fn channel_not_found() -> AppError {
     AppError::NotFound("Desk not found".into())
 }
 
+/// Refuse a desk-only operation on a room, pointing at where the room is configured
+/// (09R-P05-D1 D1.1 inventory).
+pub(super) fn desk_only(channel: &Channel) -> AppResult<()> {
+    if channel.is_room() {
+        return Err(AppError::BadRequest(format!(
+            "This is a room; its settings are at /ui/rooms/{}.",
+            channel.id
+        )));
+    }
+    Ok(())
+}
+
 /// GET /companies/{company_id}/channels/{id}/edit - HTMX edit channel form fragment (Protected).
 #[instrument(skip_all)]
 async fn edit_channel_form(
@@ -513,6 +535,7 @@ async fn edit_channel_form(
         channel_id,
     )
     .await?;
+    desk_only(&channel)?;
     let departments = department_use_cases
         .list_departments(
             user.id,
@@ -573,7 +596,7 @@ async fn update_channel_handler(
     Path((company_id, channel_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<ChannelForm>,
 ) -> AppResult<Html<String>> {
-    let (company, _) = managed_channel(
+    let (company, stored) = managed_channel(
         &company_use_cases,
         &channel_use_cases,
         user.id,
@@ -581,6 +604,7 @@ async fn update_channel_handler(
         channel_id,
     )
     .await?;
+    desk_only(&stored)?;
 
     let slug = form
         .slug
@@ -785,6 +809,16 @@ async fn list_inbox_threads_json(
         .get_company_channel(viewer.user_id, company_id, channel_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Desk not found".into()))?;
+    // A room's threads are its members' conversation: managing its unit is not reading it
+    // (09R-P05-D1 D1.1, 09R-P05-D2 D2.1).
+    if channel.is_room()
+        && channel_use_cases
+            .get_readable_channel(&viewer, company_id, channel_id)
+            .await?
+            .is_none()
+    {
+        return Err(AppError::NotFound("Desk not found".into()));
+    }
 
     let page = load_thread_page(&thread_use_cases, &viewer, &channel, &query).await?;
 
@@ -864,6 +898,12 @@ pub(super) async fn update_channel_json(
         .unwrap_or_else(|| slugify(&payload.name));
 
     let department_id = payload.department_id;
+    // A room never pulls third parties in, so an omitted flag means `false` there; anything that
+    // would open one is still refused by the room settings check (09R-P05-D2 D2.1).
+    let room = channel_use_cases
+        .get_company_channel(user.id, company_id, channel_id)
+        .await?
+        .is_some_and(|channel| channel.is_room());
     let write = ChannelWrite {
         name: payload.name,
         description: parse_text_form(payload.description),
@@ -871,7 +911,7 @@ pub(super) async fn update_channel_json(
         alias_slugs: payload.alias_slugs.unwrap_or_default(),
         participant_emails: payload.participant_emails,
         enabled: payload.enabled.unwrap_or(true),
-        add_3rd_party: payload.add_3rd_party.unwrap_or(true),
+        add_3rd_party: payload.add_3rd_party.unwrap_or(!room),
         created_by: None,
         department_id,
     };
@@ -951,6 +991,7 @@ mod tests {
 
         let channel = Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: Uuid::new_v4(),

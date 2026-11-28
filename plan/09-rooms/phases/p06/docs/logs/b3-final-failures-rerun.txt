@@ -1,0 +1,11 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 21s
+     Running unittests src/lib.rs (target-b3/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_competing_builder_claimants_make_one_direct_binding ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::messages::workflow_escalation_origin_native_message_keeps_origin_after_actual_producer_retention ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5423 filtered out; finished in 47.50s
+

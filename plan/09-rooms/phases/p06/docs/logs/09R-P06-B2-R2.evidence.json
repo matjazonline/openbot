@@ -1,0 +1,44 @@
+{
+ "version": 1,
+ "round": "09R-P06-B2-R2",
+ "artifact": "2fa4d9bb09ee5d83dbc622bf3e233d177172ad2651995c190d2ceb04178ff7b1",
+ "checks": [
+  {
+   "criteria": [
+    "F1-F3 new tests, S1.4 widened journey check, whole room family"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-r2-room-family.txt",
+     "sha256": "f1ebde35d0a28274d5b958c87f7de10122bbb224b6207a71e83ec638867e4deb"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B2-R2-snapshot.txt",
+     "sha256": "142993e470bcad57759077b63000353a564e7afd8c90b5e2152c8972ffb9f6e2"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "journey 7 and full gates"
+   ],
+   "command": "p06 B3",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate"
+  }
+ ]
+}

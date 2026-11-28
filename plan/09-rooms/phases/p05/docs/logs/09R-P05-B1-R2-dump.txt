@@ -1,0 +1,10 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 54.46s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5390 filtered out; finished in 9.32s
+
+dump exit 0

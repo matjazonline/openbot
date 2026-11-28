@@ -71,6 +71,8 @@ pub enum UiSection {
     Mailbox,
     Dashboard,
     Channels,
+    /// Rooms: shared conversations between people and agents (plan 09).
+    Rooms,
     Agents,
     /// Workflow authoring: library, editor, versions and bindings (p09).
     Workflows,
@@ -259,6 +261,8 @@ pub struct MessagePane<'a> {
     /// Who the reader is to the company. Only its owner is offered the simulator, which is the
     /// owner's alone (p08 D4.6).
     pub viewer_membership: CompanyMembership,
+    /// A room thread's pause state and discussions; `None` on a desk or direct thread.
+    pub room: Option<&'a crate::entities::room_timeline::RoomThreadParts>,
 }
 
 /// The detail pane showing the new-message form for a thread that is already open.
@@ -272,6 +276,8 @@ pub struct ReplyPane<'a> {
     pub text_body: &'a str,
     pub deliver: bool,
     pub error: Option<&'a str>,
+    /// A room form's starting mentions and reply target after a refused send.
+    pub room_state: Option<&'a super::RoomComposerState>,
 }
 
 /// The detail pane showing the new-thread form.
@@ -285,6 +291,8 @@ pub struct ComposePane<'a> {
     pub text_body: &'a str,
     pub deliver: bool,
     pub error: Option<&'a str>,
+    /// As on [`ReplyPane`].
+    pub room_state: Option<&'a super::RoomComposerState>,
 }
 
 /// Client-side behaviour for the mailbox: selection highlighting, and keeping an opened thread
@@ -861,7 +869,7 @@ pub(super) fn ui_layout(title: &str, body: &str) -> String {
 
 pub(crate) fn application_javascript() -> String {
     format!(
-        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}",
+        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}\n{room_composer}",
         selected = icon(Icon::Check, BUTTON_ICON),
         add = icon(Icon::Plus, BUTTON_ICON),
         replied = icon(Icon::Check, BUTTON_ICON),
@@ -884,6 +892,7 @@ pub(crate) fn application_javascript() -> String {
         workflow_agent_picker = super::workflow_authoring::WORKFLOW_AGENT_PICKER_SCRIPT,
         workflow_runs = super::workflow_runs::WORKFLOW_RUNS_SCRIPT,
         thread_history = super::thread_activity::THREAD_HISTORY_SCRIPT,
+        room_composer = super::room_composer::ROOM_COMPOSER_SCRIPT,
     )
 }
 
@@ -1047,6 +1056,9 @@ document.addEventListener('submit', function (event) {
     switch (control.dataset.submit) {
         case 'busy-once':
             if (!markSubmitBusy(control)) event.preventDefault();
+            break;
+        case 'confirm-busy':
+            if (!window.confirm(control.dataset.confirm) || !markSubmitBusy(control)) event.preventDefault();
             break;
         case 'save-library-agent': saveLibraryAgent(event, control.dataset.agentId); break;
         case 'create-library-agent': createLibraryAgent(event); break;
@@ -1606,7 +1618,7 @@ fn icon_rail(user: &MailboxUser<'_>, company: &Company, section: UiSection) -> S
     )
 }
 
-fn rail_destinations() -> [RailDestination; 11] {
+fn rail_destinations() -> [RailDestination; 12] {
     let destination = |section, path, query, glyph, title| RailDestination {
         section,
         path,
@@ -1622,6 +1634,13 @@ fn rail_destinations() -> [RailDestination; 11] {
             &[],
             Icon::Hash,
             "Desks",
+        ),
+        destination(
+            UiSection::Rooms,
+            "/ui/rooms",
+            &[],
+            Icon::CommentDiscussion,
+            "Rooms",
         ),
         destination(
             UiSection::Knowledge,
@@ -1703,7 +1722,7 @@ impl RailDestination {
 /// The rail mirrors route authorization instead of advertising workspaces the caller cannot open.
 fn rail_section_visible(user: &MailboxUser<'_>, section: UiSection) -> bool {
     match section {
-        UiSection::Mailbox | UiSection::Knowledge | UiSection::Work => {
+        UiSection::Mailbox | UiSection::Knowledge | UiSection::Work | UiSection::Rooms => {
             user.company_membership.is_team()
         }
         // Unit configuration: anyone who manages a unit (Plan06 02A).
@@ -1791,7 +1810,7 @@ pub(crate) fn sidebar_header_with_action(title: &str, subtitle: &str, action: &s
 
 /// The channel column: one menu entry per channel, channel actions at the bottom.
 fn channel_sidebar(page: &MailboxPage<'_>) -> String {
-    let header = sidebar_header("Mailbox", "Inbound desks and conversations.");
+    let header = sidebar_header("Mailbox", "Desks, rooms and conversations.");
     let items = inbox::sidebar_items(page);
 
     let menu_body = if page.inboxes.is_empty() {
@@ -1842,7 +1861,7 @@ fn compact_mailbox_header(page: &MailboxPage<'_>) -> String {
     let selected_name = page
         .selected_inbox
         .map(|inbox| inbox.name())
-        .unwrap_or("Select a desk");
+        .unwrap_or("Select a desk or room");
     let options = if page.inboxes.is_empty() {
         r##"<li class="px-3 py-4 text-center text-xs opacity-60">No desks yet.</li>"##.to_string()
     } else {
@@ -1912,7 +1931,14 @@ pub fn channel_actions(
     selected_channel: Option<&Channel>,
     swap: FragmentSwap,
 ) -> String {
+    // A room's settings live under /ui/rooms (09R-P05-D1 D1.1 inventory).
     let edit_button = match selected_channel {
+        Some(channel) if channel.is_room() => format!(
+            r##"<a href="/ui/rooms/{channel_id}?company_id={company_id}"
+                    class="btn btn-ghost btn-sm btn-block justify-start">{pencil} Edit Room</a>"##,
+            channel_id = channel.id,
+            pencil = icon(Icon::Pencil, BUTTON_ICON),
+        ),
         Some(channel) => format!(
             r##"<a href="/ui/channels?company_id={company_id}&channel_id={channel_id}"
                     class="btn btn-ghost btn-sm btn-block justify-start">{pencil} Edit Desk</a>"##,
@@ -1926,6 +1952,7 @@ pub fn channel_actions(
         r##"
             <div id="channel-actions" class="space-y-1 border-t border-base-300 p-2"{oob}>
                 <a href="/ui/channels?company_id={company_id}&new=1" class="btn btn-ghost btn-sm btn-block justify-start">{plus} New Desk</a>
+                <a href="/ui/rooms/new?company_id={company_id}" class="btn btn-ghost btn-sm btn-block justify-start">{plus} New Room</a>
                 {edit_button}
             </div>
         "##,
@@ -1945,10 +1972,12 @@ pub(crate) fn channel_filter_options(channels: &[Channel], selected: Option<Uuid
         .iter()
         .map(|channel| {
             format!(
-                r##"<option value="{id}"{selected}>{name}</option>"##,
+                r##"<option value="{id}"{selected}>{name} · {kind}</option>"##,
                 id = channel.id,
                 selected = selected_when(selected == Some(channel.id)),
                 name = escape_html_text(&channel.name),
+                // Lists of both kinds name each one's kind (09R-P05-D1 D1.1).
+                kind = if channel.is_room() { "room" } else { "desk" },
             )
         })
         .collect()
@@ -1966,12 +1995,23 @@ fn compose_button(company_id: Uuid, inbox: &ReadableInbox) -> String {
     }
     format!(
         r##"<button id="compose-button" type="button" class="btn btn-primary btn-sm"
-                    title="Start a new thread in this desk"
+                    title="Start a new thread in this {kind}"
                     hx-get="/ui/compose?company_id={company_id}&{target_query}"
                     hx-target="#detail-pane" hx-swap="outerHTML" hx-sync="#detail-pane:replace">{pencil} New Thread</button>"##,
         target_query = inbox_target_query(inbox.target()),
         pencil = icon(Icon::Pencil, BUTTON_ICON),
+        kind = inbox_kind_word(inbox),
     )
+}
+
+/// The product word for the open inbox: a room, a desk, or a direct conversation
+/// (`pages/AGENTS.md`).
+pub(crate) fn inbox_kind_word(inbox: &ReadableInbox) -> &'static str {
+    match inbox.desk() {
+        Some(channel) if channel.is_room() => "room",
+        Some(_) => "desk",
+        None => "conversation",
+    }
 }
 
 fn channel_menu_item(
@@ -2016,7 +2056,7 @@ pub fn empty_thread_column() -> String {
                 <h2 class="text-lg font-bold">Threads</h2>
             </div>
             <div class="flex flex-1 items-center justify-center p-6 text-center text-sm opacity-60">
-                Select a desk to see its threads.
+                Select a desk or room to see its threads.
             </div>
         </section>
     "##
@@ -2041,7 +2081,7 @@ pub fn thread_column(column: &ThreadColumn<'_>) -> String {
 
     format!(
         r##"
-        <section id="thread-column"{THREAD_COLUMN_SKELETON} class="flex min-h-0 w-full min-w-0 flex-1 flex-col border-r border-base-300 bg-base-100"
+        <section id="thread-column"{THREAD_COLUMN_SKELETON} data-kind="{column_kind}" class="flex min-h-0 w-full min-w-0 flex-1 flex-col border-r border-base-300 bg-base-100"
             hx-ext="sse"
             sse-connect="/ui/threads/events?company_id={company_id}&{target_query}{after}">
             <div class="flex items-center justify-between gap-2 border-b border-base-300 px-4 py-3">
@@ -2063,6 +2103,12 @@ pub fn thread_column(column: &ThreadColumn<'_>) -> String {
         "##,
         reload_glyph = icon(Icon::Sync, BUTTON_ICON),
         channel_name = escape_html_text(column.inbox.name()),
+        // The region a wording test scopes (09R-P05-B1-R1-S1 item 4).
+        column_kind = match column.inbox.desk() {
+            Some(channel) if channel.is_room() => "room",
+            Some(_) => "desk",
+            None => "direct",
+        },
         company_id = column.company_id,
         target_query = inbox_target_query(column.inbox.target()),
         after = after,
@@ -2075,10 +2121,12 @@ pub fn thread_column(column: &ThreadColumn<'_>) -> String {
 /// Thread cards plus the pagination footer, shared by the first page and every "load older" page.
 pub fn thread_list_fragment(column: &ThreadColumn<'_>, swap: FragmentSwap) -> String {
     let cards = if column.threads.is_empty() && swap == FragmentSwap::Inline {
-        r##"
-            <p class="no-threads p-6 text-center text-sm opacity-60">No threads in this desk yet. Use New Thread to start one.</p>
-        "##
-        .to_string()
+        format!(
+            r##"
+            <p class="no-threads p-6 text-center text-sm opacity-60">No threads in this {kind} yet. Use New Thread to start one.</p>
+        "##,
+            kind = inbox_kind_word(column.inbox),
+        )
     } else {
         column
             .threads
@@ -2271,7 +2319,10 @@ pub fn empty_detail_pane(message: &str, swap: FragmentSwap) -> String {
 
 /// "Open in Simulator", for the company owner only: every simulation route refuses anybody else.
 fn simulator_link(pane: &MessagePane<'_>) -> String {
-    if pane.viewer_membership != CompanyMembership::Owner || pane.inbox.desk().is_none() {
+    if pane.viewer_membership != CompanyMembership::Owner
+        || pane.inbox.desk().is_none()
+        || pane.inbox.is_room()
+    {
         return String::new();
     }
     format!(
@@ -2326,8 +2377,9 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
 
     format!(
         r##"
-        <section id="detail-pane"{PANE_SKELETON} data-thread-id="{thread_id}" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100" hx-ext="sse"
-            sse-connect="/ui/events?company_id={company_id}&{target_query}&thread_id={thread_id}{after}">
+        <section id="detail-pane"{PANE_SKELETON} data-thread-id="{thread_id}" data-pane="thread" data-kind="{kind}" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100" hx-ext="sse"
+            sse-connect="/ui/events?company_id={company_id}&{target_query}&thread_id={thread_id}{after}" sse-close="access">
+            <div hidden sse-swap="access" hx-swap="none"></div>
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-base-300 px-4 py-3 sm:px-6 sm:py-4">
                 <div class="min-w-0 grow basis-48">
                     <h2 class="truncate text-lg font-bold sm:text-xl">{subject}</h2>
@@ -2350,19 +2402,21 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
                 {messages_html}
             </div>
             <div id="thread-activity" sse-swap="activity" hx-target="this" hx-swap="innerHTML">{activity_strip}</div>
+            {room_parts}
             {note_composer}
             {composer}
             {diagnostics_dialog}
         </section>
         "##,
         new_message_button = inbox::new_message_button(pane),
+        kind = inbox_kind_word(pane.inbox),
         history_limit = crate::entities::message_view::THREAD_HISTORY_LIMIT,
         reload = icon(Icon::Sync, BUTTON_ICON),
         simulator = simulator_link(pane),
         local_agent = if let Some(desk) = pane
             .inbox
             .desk()
-            .filter(|_| pane.viewer_membership.administers_company())
+            .filter(|desk| !desk.is_room() && pane.viewer_membership.administers_company())
         {
             format!(
                 r#"<a class="btn btn-ghost btn-sm" href="/ui/companies/{}/local-agents?channel={}&amp;conversation={}">Run locally</a>"#,
@@ -2387,9 +2441,28 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
             pane.company_id,
             RunLinkAccess::Authorized(&pane.activity.inspectable)
         ),
+        room_parts = room_pane_parts(pane),
         note_composer = internal_note_composer(pane),
         composer = thread_composer(pane),
         diagnostics_dialog = DIAGNOSTICS_DIALOG,
+    )
+}
+
+/// A room thread's pause banner, discussions panel and live note (09R-P05-D1 D1.3–D1.5, D1.8).
+fn room_pane_parts(pane: &MessagePane<'_>) -> String {
+    let (Some(parts), Some(room)) = (pane.room, pane.inbox.desk()) else {
+        return String::new();
+    };
+    let scope = super::RoomPauseScope {
+        company_id: pane.company_id,
+        room_id: room.id,
+        thread_id: pane.thread.id,
+    };
+    format!(
+        "{}{}{}",
+        super::room_live_note(false, FragmentSwap::Inline),
+        super::room_discussions_panel(parts, FragmentSwap::Inline),
+        super::room_pause_banner(&scope, parts, None, FragmentSwap::Inline),
     )
 }
 
@@ -2419,10 +2492,11 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
     if pane.inbox.slug().is_none() {
         return String::new();
     }
+    let composer = room_composer(pane.company_id, pane.inbox, "thread", None, true);
     format!(
         r##"
-            <form class="border-t border-base-300 px-4 py-3 sm:px-6" hx-post="/ui/reply"
-                hx-target="#detail-pane" hx-swap="outerHTML">
+            <form id="thread-composer-form" class="border-t border-base-300 px-4 py-3 sm:px-6" hx-post="/ui/reply"
+                hx-target="#detail-pane" hx-swap="outerHTML"{room_form}>
                 <input type="hidden" name="company_id" value="{company_id}">
                 {target_input}
                 <input type="hidden" name="thread_id" value="{thread_id}">
@@ -2431,23 +2505,56 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
                         <textarea id="thread-composer" name="text_body" rows="1" required
                             placeholder="Write a message... (Enter to send, Shift+Enter for a new line)"
                             class="textarea block max-h-40 min-h-12 w-full resize-none text-sm"
-                            data-keydown="composer" data-input="auto-grow-composer"></textarea>
+                            data-keydown="composer" data-input="auto-grow-composer"{textarea_attributes}></textarea>
+                        {composer_extras}
                     </div>
                     <button type="submit" class="btn btn-primary" title="Send">
                         <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
                         <span class="[.htmx-request_&]:hidden">Send</span>
                     </button>
                 </div>
-                <label class="label mt-1 cursor-pointer justify-start gap-2 p-0">
-                    <input type="checkbox" name="deliver" value="true" class="toggle toggle-primary toggle-xs">
-                    <span class="text-xs opacity-60">Deliver the agent reply by email (off keeps it in-app)</span>
-                </label>
+                {delivery_toggle}
             </form>
         "##,
         company_id = pane.company_id,
         target_input = inbox_target_input(pane.inbox.target()),
         thread_id = pane.thread.id,
+        room_form = composer.as_ref().map_or("", |_| " data-room-form"),
+        // A room post is answered in the room; only received email is answered by email
+        // (09R-P05-D2 D2.3), so its composer offers no delivery choice.
+        delivery_toggle = if composer.is_some() {
+            ""
+        } else {
+            r#"<label class="label mt-1 cursor-pointer justify-start gap-2 p-0">
+                    <input type="checkbox" name="deliver" value="true" class="toggle toggle-primary toggle-xs">
+                    <span class="text-xs opacity-60">Deliver the agent reply by email (off keeps it in-app)</span>
+                </label>"#
+        },
+        textarea_attributes = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.textarea_attributes()),
+        composer_extras = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.extras()),
     )
+}
+
+/// The room composer contract for a form in a room (09R-P05-D1 D1.6); `None` elsewhere.
+fn room_composer<'a>(
+    company_id: Uuid,
+    inbox: &ReadableInbox,
+    key: &'a str,
+    state: Option<&'a super::RoomComposerState>,
+    replies: bool,
+) -> Option<super::RoomComposer<'a>> {
+    let room = inbox.desk().filter(|channel| channel.is_room())?;
+    Some(super::RoomComposer {
+        company_id,
+        room_id: room.id,
+        key,
+        state,
+        replies,
+    })
 }
 
 fn internal_note_composer(pane: &MessagePane<'_>) -> String {
@@ -2455,7 +2562,7 @@ fn internal_note_composer(pane: &MessagePane<'_>) -> String {
         return String::new();
     }
     format!(
-        r##"<form class="border-t border-info/40 bg-info/5 px-4 py-3 sm:px-6"
+        r##"<form id="internal-note-form" class="border-t border-info/40 bg-info/5 px-4 py-3 sm:px-6"
                 hx-post="/ui/internal-notes" hx-target="#detail-pane" hx-swap="outerHTML">
             <input type="hidden" name="company_id" value="{company_id}">
             {target_input}
@@ -2592,11 +2699,12 @@ fn unrestricted_message_bubble(
                     </div>
                     <div class="chat-bubble {bubble_class} max-w-2xl text-sm">{internal_label}{body}{attachments}</div>
                     <div class="flex flex-wrap items-center gap-2">{note_controls}</div>
-                    <div class="chat-footer font-mono text-[11px] opacity-50">{boundary} · {subject}{diagnostics}</div>{run_attribution}
+                    <div class="chat-footer font-mono text-[11px] opacity-50">{boundary} · {subject}{diagnostics}</div>{run_attribution}{room}
                 </div>
         "##,
         message_id = message.canonical_id.as_uuid(),
         run_attribution = message_run_attribution(message, scope.company_id, run_access),
+        room = super::room_entry(message, actions == MessageActions::Mailbox),
         side = if is_viewer { "chat-end" } else { "chat-start" },
         // Read by the column when a bubble streams in: only the agent's own reply answers the
         // question its row's activity mark was asking.
@@ -2796,15 +2904,22 @@ fn readonly_field(label: &str, value: &str) -> String {
     )
 }
 
-/// The delivery toggle and the Send / Cancel row, shared by both send forms.
+/// The delivery toggle and the Send / Cancel row, shared by both send forms. A room's forms have
+/// no toggle: a room post is answered in the room (09R-P05-D2 D2.3).
 ///
 /// Only Cancel differs between them, so it arrives as the htmx attributes that undo this form.
-fn send_form_footer(deliver: bool, cancel_attributes: &str) -> String {
-    format!(
-        r##"<label class="label cursor-pointer justify-start gap-3">
+fn send_form_footer(deliver: Option<bool>, cancel_attributes: &str) -> String {
+    let toggle = deliver.map_or_else(String::new, |deliver| {
+        format!(
+            r##"<label class="label cursor-pointer justify-start gap-3">
                         <input type="checkbox" name="deliver" value="true" class="toggle toggle-primary toggle-sm" {deliver_checked}>
                         <span class="text-xs opacity-70">Deliver the agent reply by email (off keeps it in-app)</span>
-                    </label>
+                    </label>"##,
+            deliver_checked = if deliver { "checked" } else { "" },
+        )
+    });
+    format!(
+        r##"{toggle}
                     <div class="flex items-center gap-3 pt-2">
                         <button type="submit" class="btn btn-primary">
                             <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
@@ -2813,21 +2928,27 @@ fn send_form_footer(deliver: bool, cancel_attributes: &str) -> String {
                         </button>
                         <button type="button" class="btn btn-ghost" {cancel_attributes}>Cancel</button>
                     </div>"##,
-        deliver_checked = if deliver { "checked" } else { "" },
     )
 }
 
 pub fn compose_pane(pane: &ComposePane<'_>) -> String {
+    let composer = room_composer(
+        pane.company_id,
+        pane.inbox,
+        "compose",
+        pane.room_state,
+        false,
+    );
     format!(
         r##"
-        <section id="detail-pane"{PANE_SKELETON} class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100">
+        <section id="detail-pane"{PANE_SKELETON} data-pane="compose" data-kind="{kind}" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100">
             <div class="border-b border-base-300 px-4 py-4 sm:px-6">
                 <h2 class="text-xl font-bold">New thread in {channel_name}</h2>
-                <p class="text-xs opacity-70">The message enters the desk as if it had been emailed in.</p>
+                <p class="text-xs opacity-70">{entry_note}</p>
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 {error_html}
-                <form hx-post="/ui/compose" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4">
+                <form hx-post="/ui/compose" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
                     <input type="hidden" name="company_id" value="{company_id}">
                     {target_input}
                     {to_field}
@@ -2840,14 +2961,28 @@ pub fn compose_pane(pane: &ComposePane<'_>) -> String {
                     <label class="form-control w-full">
                         <div class="label"><span class="text-xs opacity-70">Message</span></div>
                         <textarea name="text_body" rows="10" required placeholder="Write the first message of the thread..."
-                            class="textarea w-full">{text_body}</textarea>
+                            class="textarea w-full"{textarea_attributes}>{text_body}</textarea>
                     </label>
+                    {composer_extras}
                     {footer}
                 </form>
             </div>
         </section>
         "##,
         channel_name = escape_html_text(pane.inbox.name()),
+        kind = inbox_kind_word(pane.inbox),
+        entry_note = if pane.inbox.is_room() {
+            "The message is posted to the room's members."
+        } else {
+            "The message enters the desk as if it had been emailed in."
+        },
+        room_form = composer.as_ref().map_or("", |_| " data-room-form"),
+        textarea_attributes = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.textarea_attributes()),
+        composer_extras = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.extras()),
         company_id = pane.company_id,
         target_input = inbox_target_input(pane.inbox.target()),
         to_field = readonly_field("To", pane.channel_address),
@@ -2856,7 +2991,7 @@ pub fn compose_pane(pane: &ComposePane<'_>) -> String {
         text_body = escape_html_text(pane.text_body),
         error_html = form_error_banner(pane.error),
         footer = send_form_footer(
-            pane.deliver,
+            (!pane.inbox.is_room()).then_some(pane.deliver),
             &format!(
                 r##"hx-get="/ui/threads?company_id={company_id}&{target_query}"
                             hx-target="#thread-column" hx-swap="outerHTML" hx-sync="#thread-column:replace""##,
@@ -2872,16 +3007,17 @@ pub fn compose_pane(pane: &ComposePane<'_>) -> String {
 /// The subject is fixed to the thread's own, because the message is threaded by its `In-Reply-To`
 /// header rather than by what the sender types.
 pub fn reply_pane(pane: &ReplyPane<'_>) -> String {
+    let composer = room_composer(pane.company_id, pane.inbox, "reply", pane.room_state, true);
     format!(
         r##"
-        <section id="detail-pane"{PANE_SKELETON} class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100">
+        <section id="detail-pane"{PANE_SKELETON} data-pane="reply" data-kind="{kind}" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100">
             <div class="border-b border-base-300 px-4 py-4 sm:px-6">
                 <h2 class="text-xl font-bold">New message in {subject}</h2>
-                <p class="text-xs opacity-70">The message enters the desk as if it had been emailed in, continuing this thread.</p>
+                <p class="text-xs opacity-70">{entry_note}</p>
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 {error_html}
-                <form hx-post="/ui/reply" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4">
+                <form hx-post="/ui/reply" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
                     <input type="hidden" name="company_id" value="{company_id}">
                     {target_input}
                     <input type="hidden" name="thread_id" value="{thread_id}">
@@ -2891,14 +3027,28 @@ pub fn reply_pane(pane: &ReplyPane<'_>) -> String {
                     <label class="form-control w-full">
                         <div class="label"><span class="text-xs opacity-70">Message</span></div>
                         <textarea name="text_body" rows="10" required placeholder="Write your message..."
-                            class="textarea w-full">{text_body}</textarea>
+                            class="textarea w-full"{textarea_attributes}>{text_body}</textarea>
                     </label>
+                    {composer_extras}
                     {footer}
                 </form>
             </div>
         </section>
         "##,
         subject = escape_html_text(&pane.thread.subject),
+        kind = inbox_kind_word(pane.inbox),
+        entry_note = if pane.inbox.is_room() {
+            "The message is posted to the room, continuing this thread."
+        } else {
+            "The message enters the desk as if it had been emailed in, continuing this thread."
+        },
+        room_form = composer.as_ref().map_or("", |_| " data-room-form"),
+        textarea_attributes = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.textarea_attributes()),
+        composer_extras = composer
+            .as_ref()
+            .map_or_else(String::new, |composer| composer.extras()),
         company_id = pane.company_id,
         target_input = inbox_target_input(pane.inbox.target()),
         thread_id = pane.thread.id,
@@ -2908,7 +3058,7 @@ pub fn reply_pane(pane: &ReplyPane<'_>) -> String {
         text_body = escape_html_text(pane.text_body),
         error_html = form_error_banner(pane.error),
         footer = send_form_footer(
-            pane.deliver,
+            (!pane.inbox.is_room()).then_some(pane.deliver),
             &format!(
                 r##"hx-get="/ui/messages?company_id={company_id}&{target_query}&thread_id={thread_id}"
                             hx-target="#detail-pane" hx-swap="outerHTML" hx-sync="#detail-pane:replace""##,

@@ -132,6 +132,9 @@ impl WorkflowBinding<'_> {
             WorkflowModelAdmission::TokenRefused => {
                 Err(AppError::Execution(ExecutionFailure::CheckpointDenied))
             }
+            WorkflowModelAdmission::RoomTokenLimit => {
+                Err(AppError::Execution(ExecutionFailure::RoomTokenLimit))
+            }
             WorkflowModelAdmission::OwnershipLost => {
                 Err(AppError::Execution(ExecutionFailure::OwnershipLost))
             }
@@ -547,6 +550,7 @@ fn failure(error: &AppError) -> WorkflowFailure {
         AppError::Execution(ExecutionFailure::InvalidOutput) => (Terminal, "invalid_output"),
         AppError::Execution(ExecutionFailure::McpToolFailed) => (Terminal, "mcp_tool_failed"),
         AppError::Execution(ExecutionFailure::CheckpointDenied) => (Terminal, "tokens_refused"),
+        AppError::Execution(ExecutionFailure::RoomTokenLimit) => (Terminal, "room_token_limit"),
         AppError::Execution(ExecutionFailure::IndeterminateEffect) => (Terminal, "effect_unknown"),
         AppError::Execution(ExecutionFailure::Protocol) => (Retryable, "provider_protocol"),
         AppError::Execution(ExecutionFailure::OwnershipLost) => (Retryable, "interrupted"),
@@ -584,6 +588,19 @@ mod guard_tests {
             Some("guard guard_workflow_token_proposal")
         );
         assert_eq!(result.safety, RetrySafety::SafeToRetry);
+    }
+
+    /// 09R-P04-D1 D1.6 / I4: a room allowance refusal names its own limit, terminally.
+    #[test]
+    fn room_budget_a_room_token_refusal_fails_the_agent_step_with_its_own_code() {
+        let result = super::failure(&crate::app_error::AppError::Execution(
+            crate::app_error::ExecutionFailure::RoomTokenLimit,
+        ));
+        assert_eq!(result.failure.code().as_str(), "agent.room_token_limit");
+        assert_eq!(
+            result.failure.class(),
+            crate::domain::workflow::FailureClass::Terminal
+        );
     }
 
     #[test]

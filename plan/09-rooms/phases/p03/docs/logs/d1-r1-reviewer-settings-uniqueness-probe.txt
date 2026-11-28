@@ -1,0 +1,9 @@
+D1.2 probe: UNIQUE NULLS NOT DISTINCT (company_id, channel_id, member_principal_id) on a temp copy of the settings shape
+BEGIN
+CREATE TABLE
+direct settings row for agent A (channel_id NULL, member NULL):
+INSERT 0 1
+direct settings row for agent B in the same company:
+ERROR:  duplicate key value violates unique constraint "s_company_id_channel_id_member_principal_id_key"
+DETAIL:  Key (company_id, channel_id, member_principal_id)=(00000000-0000-0000-0000-00000000000c, null, null) already exists.
+ROLLBACK

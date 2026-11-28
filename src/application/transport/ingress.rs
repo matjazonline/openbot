@@ -185,6 +185,14 @@ pub struct IngressDirectives {
     pub is_auto_reply: bool,
     /// Whether the body is a forwarded conversation rather than one this sender wrote.
     pub is_forwarded: bool,
+    /// Whether the body is exactly what a signed-in author composed in the product (the mailbox
+    /// composer, the room API): it carries no quoted history, so nothing of it is stripped as such
+    /// (09R-C006). Mail, a simulated email included, is `false`.
+    pub is_composed: bool,
+    /// Structured mentions a trusted product caller resolved with its member picker (plan 09
+    /// p02): byte spans of the submitted body. Checked against the room's roster before commit;
+    /// empty for every transport.
+    pub mentions: Vec<crate::entities::room_addressing::MentionSpan>,
 }
 
 impl Default for IngressDirectives {
@@ -204,6 +212,8 @@ impl Default for IngressDirectives {
             reply_to_message_id: None,
             is_auto_reply: false,
             is_forwarded: false,
+            is_composed: false,
+            mentions: Vec::new(),
         }
     }
 }
@@ -538,6 +548,9 @@ pub struct ThreadAssociation {
     /// sender's trust -- and a transaction is not where policy is decided. For a thread this
     /// commit opens, it is the complete starting set.
     pub principals: BoundedVec<ThreadPrincipalIntent, MAX_THREAD_PRINCIPALS>,
+    /// Whom the message addresses in this association's room, resolved at routing and rechecked by
+    /// the commit (plan 09 p02). `None` for a desk or a principal inbox.
+    pub room_addressing: Option<crate::entities::room_addressing::RoomAddressing>,
 }
 
 /// One transport-qualified actor a message adds to a thread, in an explicit capacity.

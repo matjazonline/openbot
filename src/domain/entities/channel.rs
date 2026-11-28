@@ -81,9 +81,100 @@ pub struct Channel {
     /// and relays treat such a desk as disabled without touching `enabled`, so a restore returns
     /// the desk to exactly the state it had.
     pub unit_archived: bool,
+    /// Desk or room, fixed at creation.
+    pub kind: ChannelKind,
 }
 
+/// What a channel is for (plan 09): a desk receives work for its configured workflows; a room
+/// holds conversations among an explicit roster of people and agents. Both use the same threads,
+/// messages, addresses and transports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelKind {
+    #[default]
+    Desk,
+    Room,
+}
+
+impl ChannelKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Desk => "desk",
+            Self::Room => "room",
+        }
+    }
+}
+
+impl FromStr for ChannelKind {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "desk" => Ok(Self::Desk),
+            "room" => Ok(Self::Room),
+            _ => Err(format!("invalid channel kind '{value}'")),
+        }
+    }
+}
+
+/// One row of a room's roster: who may read and take part in it (plan 09).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomMember {
+    pub principal_id: PrincipalId,
+    pub kind: super::participant::PrincipalKind,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    /// The principal's display label.
+    pub label: String,
+    /// For an agent, whether it can answer in the room (an active member binding); `None` for a
+    /// person.
+    pub ready: Option<bool>,
+    /// For a ready agent, the person its room binding runs as (the room's automation actor).
+    pub actor_label: Option<String>,
+}
+
+/// One discussion of a room thread: the agent turns that follow one human request, with the
+/// limits they share (09R-P04-D1 D1.7). No message content, prompts or credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomDiscussion {
+    pub id: uuid::Uuid,
+    pub root_message_id: uuid::Uuid,
+    /// `open`, `closed`, `expired`, `exhausted` or `cancelled`.
+    pub state: String,
+    /// The terminal limit or stop that ended it, if any (`room.deadline`, `room.token_limit`,
+    /// `room.paused`, `room.initiator_removed`).
+    pub stop_reason: Option<String>,
+    pub deadline: chrono::DateTime<chrono::Utc>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub closed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub turns_used: i16,
+    pub turns_left: i16,
+    /// Settled input+output tokens of finished model calls.
+    pub tokens_settled: i64,
+    /// Reserved tokens of calls not yet settled (in flight, or ambiguous and kept charged).
+    pub tokens_reserved: i64,
+    /// Remaining allowance. A call needs its whole request plus its output reservation, so a
+    /// remainder can be well above zero while no further call fits.
+    pub allowance_left: i64,
+    pub turns: Vec<RoomDiscussionTurn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomDiscussionTurn {
+    pub member_principal_id: PrincipalId,
+    pub sequence: Option<i64>,
+    pub state: String,
+    pub reason: Option<String>,
+}
+
+/// A room's roster bound; at most [`crate::domain::workflow::MAX_MESSAGE_BINDINGS_PER_CHANNEL`] of
+/// its members are agents. `guard_room_member` enforces both with the same numbers.
+pub const MAX_ROOM_MEMBERS: usize = 64;
+
 impl Channel {
+    pub fn is_room(&self) -> bool {
+        self.kind == ChannelKind::Room
+    }
+
     /// Whether the desk takes traffic now: enabled, and its department is not archived.
     pub fn takes_traffic(&self) -> bool {
         self.enabled && !self.unit_archived
@@ -142,11 +233,32 @@ pub const fn participant_authorized(
     matches!(access_mode, ChannelAccessMode::Public) || listed || is_owner
 }
 
+/// Whether a principal may write to a room: the company owner, or a current team member on its
+/// roster. The one rule for room admission and for the delivery recheck of a room's email
+/// (`room_email_refusal_on`), which reads the same facts in SQL (09R-C007 item 3).
+pub fn room_participant_authorized(
+    membership: crate::entities::company_member::CompanyMembership,
+    listed: bool,
+) -> bool {
+    membership.is_owner() || (listed && membership.is_team())
+}
+
 impl Channel {
     /// Mail admission reads the owning department's materialized grants and explicit grants.
     /// Public intake accepts outsiders without trusting them; the owner always has access.
+    ///
+    /// A room admits the owner and its roster members only, and only from a sender context that
+    /// is a current company member: an unproven identity that resolves to a member's principal
+    /// does not speak for them there, although a desk allowlist accepts such a sender by design.
     pub fn participant_access(&self, context: PrincipalAccessContext) -> ParticipantAccess {
         let listed = self.has_capability(context, PrincipalCapability::Participate);
+        if self.is_room() {
+            let authorized = room_participant_authorized(context.membership, listed);
+            return ParticipantAccess {
+                authorized,
+                trusted: authorized,
+            };
+        }
         ParticipantAccess {
             authorized: participant_authorized(
                 self.access_mode,
@@ -188,8 +300,7 @@ impl Channel {
             grant.principal_id == principal
                 && grant.capability == capability
                 && (context.grant_authority == PrincipalGrantAuthority::Available
-                    || grant.provenance
-                        == super::participant::GrantProvenance::DepartmentMembership)
+                    || grant.provenance.is_principal_bound())
         })
     }
 
@@ -247,6 +358,7 @@ mod tests {
     fn channel_with_aliases(aliases: &[&str]) -> Channel {
         Channel {
             unit_archived: false,
+            kind: Default::default(),
             id: Uuid::new_v4(),
             company_id: Uuid::new_v4(),
             name: "Support".to_string(),
@@ -435,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn access_mode_unverified_account_can_use_only_its_department_grants() {
+    fn access_mode_unverified_account_can_use_only_its_principal_bound_grants() {
         let principal = PrincipalId::random();
         let mut unverified = actor(principal, CompanyMembership::Member);
         unverified.grant_authority = PrincipalGrantAuthority::WithheldUnverifiedEmail;
@@ -444,7 +556,7 @@ mod tests {
             for grant in &mut channel.principal_grants {
                 grant.provenance = provenance;
             }
-            let allowed = provenance == GrantProvenance::DepartmentMembership;
+            let allowed = provenance.is_principal_bound();
             assert_eq!(
                 channel.viewer_access(unverified),
                 allowed,
@@ -463,6 +575,59 @@ mod tests {
             assert!(!channel.viewer_access(missing));
             assert!(!channel.participant_access(missing).authorized);
         }
+    }
+
+    fn room_for(granted: &[PrincipalId]) -> Channel {
+        let mut channel = channel_for(ChannelAccessMode::Members, granted);
+        channel.kind = ChannelKind::Room;
+        for grant in &mut channel.principal_grants {
+            grant.provenance = GrantProvenance::RoomMembership;
+        }
+        channel
+    }
+
+    /// A room admits its roster and the owner, and only from a sender context that is a current
+    /// company member: an unproven identity resolving to a member's principal is refused there,
+    /// though a desk's allowlist accepts it.
+    #[test]
+    fn room_authorization_policy_admits_members_from_team_contexts_only() {
+        let member = PrincipalId::random();
+        let room = room_for(&[member]);
+        let team = actor(member, CompanyMembership::Member);
+        assert!(room.participant_access(team).authorized);
+        assert!(room.participant_access(team).trusted);
+        assert!(room.viewer_access(team));
+        let observed = PrincipalAccessContext::external(member);
+        assert!(!room.participant_access(observed).authorized);
+        assert!(!room.participant_access(observed).trusted);
+        assert!(!room.viewer_access(observed));
+        let mut desk = room.clone();
+        desk.kind = ChannelKind::Desk;
+        for grant in &mut desk.principal_grants {
+            grant.provenance = GrantProvenance::ConfiguredAllowlist;
+        }
+        assert!(desk.participant_access(observed).authorized);
+
+        let stranger = actor(PrincipalId::random(), CompanyMembership::Admin);
+        assert!(!room.participant_access(stranger).authorized);
+        assert!(!room.viewer_access(stranger));
+        let owner = actor(PrincipalId::random(), CompanyMembership::Owner);
+        assert!(room.participant_access(owner).authorized);
+        assert!(room.viewer_access(owner));
+
+        let mut unverified = team;
+        unverified.grant_authority = PrincipalGrantAuthority::WithheldUnverifiedEmail;
+        assert!(room.viewer_access(unverified));
+        assert!(room.participant_access(unverified).authorized);
+    }
+
+    #[test]
+    fn room_kind_round_trips_and_defaults_to_desk() {
+        for kind in [ChannelKind::Desk, ChannelKind::Room] {
+            assert_eq!(kind.as_str().parse(), Ok(kind));
+        }
+        assert!("lounge".parse::<ChannelKind>().is_err());
+        assert_eq!(ChannelKind::default(), ChannelKind::Desk);
     }
 
     #[test]

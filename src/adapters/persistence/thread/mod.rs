@@ -531,6 +531,77 @@ impl ThreadPersistence for PostgresPersistence {
         Ok(count as usize)
     }
 
+    async fn room_roster_handles(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::room_addressing::RosterHandle>> {
+        crate::adapters::persistence::room_addressing::roster_handles(self, company_id, room_id)
+            .await
+    }
+
+    async fn room_timeline(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        message_ids: &[Uuid],
+        viewer: Uuid,
+    ) -> AppResult<std::collections::HashMap<Uuid, crate::entities::room_timeline::RoomEntryView>>
+    {
+        self.read_room_timeline(company_id, room_id, thread_id, message_ids, viewer)
+            .await
+    }
+
+    async fn room_application_post_author(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        message: CanonicalMessageId,
+    ) -> AppResult<Option<crate::entities::transport::PrincipalId>> {
+        let author: Option<Uuid> = sqlx::query_scalar(
+            "SELECT message.author_principal_id FROM room_message_addressing AS header \
+             JOIN messages AS message ON message.company_id = header.company_id \
+               AND message.id = header.message_id \
+             WHERE header.company_id = $1 AND header.channel_id = $2 AND header.thread_id = $3 \
+               AND header.message_id = $4 AND header.origin = 'human' \
+               AND header.mention_source IN ('structured', 'none') \
+               AND message.direction = 'inbound' AND message.role = 'human'",
+        )
+        .bind(company_id)
+        .bind(room_id)
+        .bind(thread_id)
+        .bind(message.as_uuid())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(author.map(crate::entities::transport::PrincipalId::new))
+    }
+
+    async fn room_thread_state(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+    ) -> AppResult<crate::entities::room_timeline::RoomThreadState> {
+        self.read_room_thread_state(company_id, room_id, thread_id)
+            .await
+    }
+
+    async fn room_turn_messages(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        limit: usize,
+    ) -> AppResult<(
+        Vec<(Uuid, crate::entities::access_level::AccessLevel)>,
+        bool,
+    )> {
+        self.read_room_turn_messages(company_id, room_id, thread_id, limit)
+            .await
+    }
+
     async fn get_thread_message(
         &self,
         thread_id: Uuid,

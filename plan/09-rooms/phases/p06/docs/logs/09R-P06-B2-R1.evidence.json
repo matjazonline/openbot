@@ -1,0 +1,58 @@
+{
+ "version": 1,
+ "round": "09R-P06-B2-R1",
+ "artifact": "af2a6a1915450588aca41868d2ea4f732d2165acbbce299afb6217f45652e8ea",
+ "checks": [
+  {
+   "criteria": [
+    "06A journeys 1 and 2"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_journey_",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-journeys.txt",
+     "sha256": "d6720559195afded7934e54c3f63d5752b5f4a6ec912c1bb0f1beffb489caf34"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "06A journeys 3-6 mapped tests and the whole room family incl. B1"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-room-family.txt",
+     "sha256": "d4a26824876264bca72aa306021eb58d89c9f2f125c6bacc4caa9bce68f2d3d1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B2-R1-snapshot.txt",
+     "sha256": "b794c4ac4c552d5722004d5a58c54d8090be2ee116768c94926cc333a713c80e"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "journey 7 regressions; full suite and gates"
+   ],
+   "command": "p06 B3",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate"
+  }
+ ]
+}

@@ -52,30 +52,105 @@ async fn subtree_on(
     .await?)
 }
 
-/// Unfinished runs on desks of `units`, and of those the roots and the native MCP calls.
+/// The subtree's open work: unfinished runs and open room discussions, and of the runs the native
+/// MCP calls.
 #[derive(sqlx::FromRow)]
 struct OpenWorkCount {
     open: i64,
     native: i64,
 }
 
+/// Unfinished runs on the subtree's desks (rooms included) or recorded against a goal in it
+/// wherever they run (03B.5), plus open room discussions on its rooms or serving its goal
+/// (09R-P04-D2 D2.2). A pending room turn always belongs to one of those: an open discussion, or a
+/// `cancelling` turn's unfinished run.
 async fn open_work_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     units: &[Uuid],
 ) -> AppResult<OpenWorkCount> {
     Ok(sqlx::query_as(
-        // On the subtree's desks, or recorded against a goal in it wherever it runs (03B.5).
-        "SELECT count(*) AS open, count(*) FILTER (WHERE run.native_mcp_call_id IS NOT NULL) AS native \
-           FROM workflow_runs AS run LEFT JOIN channels AS desk \
-             ON desk.company_id = run.company_id AND desk.id = run.channel_id \
-          WHERE run.company_id = $1 AND run.finished_at IS NULL \
-            AND (desk.department_id = ANY($2) OR run.goal_unit_id = ANY($2))",
+        "SELECT runs.open + discussions.open AS open, runs.native \
+           FROM (SELECT count(*) AS open, \
+                        count(*) FILTER (WHERE run.native_mcp_call_id IS NOT NULL) AS native \
+                   FROM workflow_runs AS run LEFT JOIN channels AS desk \
+                     ON desk.company_id = run.company_id AND desk.id = run.channel_id \
+                  WHERE run.company_id = $1 AND run.finished_at IS NULL \
+                    AND (desk.department_id = ANY($2) OR run.goal_unit_id = ANY($2))) AS runs, \
+                (SELECT count(*) AS open FROM room_discussions AS discussion \
+                   JOIN channels AS room \
+                     ON room.company_id = discussion.company_id AND room.id = discussion.channel_id \
+                  WHERE discussion.company_id = $1 AND discussion.state = 'open' \
+                    AND (room.department_id = ANY($2) OR discussion.goal_unit_id = ANY($2))) AS discussions",
     )
     .bind(company.as_uuid())
     .bind(units)
     .fetch_one(&mut **tx)
     .await?)
+}
+
+/// Open discussions serving a goal in the subtree from a room outside it: only that room's own
+/// department (or its members, by pausing) can end them (09R-P04-D2 D2.2).
+async fn goal_discussions_elsewhere_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    units: &[Uuid],
+) -> AppResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM room_discussions AS discussion JOIN channels AS room \
+           ON room.company_id = discussion.company_id AND room.id = discussion.channel_id \
+          WHERE discussion.company_id = $1 AND discussion.state = 'open' \
+            AND discussion.goal_unit_id = ANY($2) \
+            AND NOT COALESCE(room.department_id = ANY($2), false)",
+    )
+    .bind(company.as_uuid())
+    .bind(units)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// End the room work on the subtree's rooms (09R-P04-D2 D2.3): their queued and active turns and
+/// their open discussions, `unit.archived`. `runs` (the cancel set) are locked first, in cancel
+/// order, so archive takes a run before its turn as pause and the deadline sweep do; the runs
+/// themselves are cancelled after, and `settle_room_turn_from_run` keeps the turns' reason.
+async fn cancel_room_work_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    units: &[Uuid],
+    runs: &[Uuid],
+) -> AppResult<()> {
+    sqlx::query(
+        "SELECT run.id FROM unnest($2::uuid[]) WITH ORDINALITY AS wanted(id, position) \
+           JOIN workflow_runs AS run ON run.company_id = $1 AND run.id = wanted.id \
+          ORDER BY wanted.position FOR UPDATE OF run",
+    )
+    .bind(company.as_uuid())
+    .bind(runs)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "SELECT cancel_room_turns($1, ARRAY(SELECT turn.id FROM room_turns AS turn \
+           JOIN channels AS room ON room.company_id = turn.company_id AND room.id = turn.channel_id \
+          WHERE turn.company_id = $1 AND room.department_id = ANY($2) \
+            AND turn.state IN ('queued', 'active') ORDER BY turn.id), 'unit.archived')",
+    )
+    .bind(company.as_uuid())
+    .bind(units)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE room_discussions AS discussion \
+            SET state = 'cancelled', stop_reason = 'unit.archived', closed_at = clock_timestamp() \
+           FROM channels AS room \
+          WHERE discussion.company_id = $1 AND discussion.state = 'open' \
+            AND room.company_id = discussion.company_id AND room.id = discussion.channel_id \
+            AND room.department_id = ANY($2)",
+    )
+    .bind(company.as_uuid())
+    .bind(units)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn desks_of_on(
@@ -219,13 +294,15 @@ pub(crate) async fn archive_department_on(
         .await?;
         // A native MCP call is ended by its local agent, never by a department write; a goal run
         // elsewhere that no cancelled tree reaches belongs to its own department (D1 r2 F3).
-        let elsewhere = uncovered_goal_runs_on(tx, company, &units).await?;
+        let elsewhere = uncovered_goal_runs_on(tx, company, &units).await?
+            + goal_discussions_elsewhere_on(tx, company, &units).await?;
         let cancellable = work.native == 0
             && cancellable_runs.len() as i64 <= MAX_ARCHIVE_CANCELLATIONS
             && elsewhere == 0;
         if open == OpenWork::Refuse || !cancellable {
             return Err(open_work(work.open, elsewhere, cancellable));
         }
+        cancel_room_work_on(tx, company, &units, &cancellable_runs).await?;
         for run in cancellable_runs {
             crate::adapters::persistence::workflow::cancel_for_archive_on(
                 tx,

@@ -135,6 +135,11 @@ fn mailbox(
     let address = address
         .parse::<Address>()
         .map_err(|error| AppError::Internal(format!("Invalid outbound email address: {error}")))?;
+    // lettre quotes and encodes the name, but a control character in it makes formatting the
+    // message fail (a panic in `formatted()`), so the name is cleaned first (09R-P05-D2 D2.3).
+    let name = name
+        .as_deref()
+        .and_then(crate::adapters::protocols::email::display_name);
     Ok(Mailbox::new(name, address))
 }
 
@@ -217,6 +222,49 @@ fn build_message(mail: MailMessage) -> AppResult<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 09R-P05-D2 D2.3: a room reply's name joins two member-set names. The message the SMTP
+    /// transport builds, formatted and parsed back, has one From whose address is the sender's
+    /// and no header a name could inject; a name with CR/LF used to make formatting panic.
+    #[test]
+    fn a_hostile_display_name_never_changes_the_sender_address() {
+        use crate::entities::value_objects::EmailAddress;
+        for name in [
+            "Acme <evil@elsewhere.example>",
+            "A, B",
+            "Bot (Room)",
+            r#"say "hi" \ bye"#,
+            "Line\r\nBcc: x@evil.example",
+            "Zoë",
+        ] {
+            let message = build_message(MailMessage {
+                from: EmailAddress::from("support@acme.localhost"),
+                from_name: Some(name.to_string()),
+                recipients_to: vec![EmailAddress::from("someone@example.com")],
+                recipients_cc: Vec::new(),
+                subject: "Re: a request".into(),
+                body_text: "Answered".into(),
+                message_id: None,
+                in_reply_to: None,
+                references: Vec::new(),
+                headers: Vec::new(),
+            })
+            .unwrap();
+            let bytes = message.formatted();
+            let parsed = mail_parser::MessageParser::new().parse(&bytes).unwrap();
+            let from = parsed.from().and_then(|from| from.first()).unwrap();
+            assert_eq!(
+                from.address.as_deref(),
+                Some("support@acme.localhost"),
+                "{name:?}"
+            );
+            assert!(
+                matches!(parsed.from(), Some(mail_parser::Address::List(list)) if list.len() == 1),
+                "{name:?}"
+            );
+            assert!(parsed.bcc().is_none(), "{name:?}");
+        }
+    }
 
     #[tokio::test]
     async fn plaintext_accepts_ipv4_and_ipv6_loopback_without_credentials() {

@@ -1,0 +1,19 @@
+# Reviewer measurement for gate 09R-P04-D1 r1 (2026-11-26, reviewer B, Fable 5.2/high).
+# What: model_usage_calls of the p03 e2e
+#   room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh
+# (production engine, scripted model, artifact 977fdd1f...033b, no p04 source), sampled read-only from the test's own
+# database (open_bots_own_af36debfd47142e8acf4c600b3765dd4) while it ran, grouped by room discussion through
+# room_turns.run_id = model_usage_calls.root_run_id.
+# Command: DATABASE_URL=...openbot_p09p01_mac02 TEST_DATABASE_URL=...openbot_p09p01_mac02_test \
+#   cargo +1.95.0 test --locked --offline --lib -- room_discussion_limits_a_branching_cycle
+# (a first attempt sampled nothing because the polling query looked in the wrong place; this is the second run)
+#
+# discussion state | turns_reserved | calls | min reserved_input | max reserved_input | reserved_output | sum reserved | sum settled (in+out) | unsettled | usage_source | min/max settled input | max settled output
+closed | 16 | 16 | 1769 | 20162 | 16384 | 397501 | 32 | 0 | reported | 1 | 1 | 1
+open   |  1 |  1 | 25749 | 25749 | 16384 | 42133 | 2 | 0 | reported | 1 | 1 | 1
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5330 filtered out; finished in 115.96s
+#
+# Reading: one model call per turn. The reserved input (request JSON bytes) grows with the thread: 1,769 bytes on the
+# first turn, 20,162 on the sixteenth, 25,749 on the first turn of the next discussion in the same thread. With D1.6's
+# output cap the seventeenth call would reserve 25,749 + 4,096 = 29,845 of a 32,000 allowance. The scripted model
+# reports 1 input and 1 output token, so settled use says nothing about real providers.

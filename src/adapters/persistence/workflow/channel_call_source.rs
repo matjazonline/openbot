@@ -70,7 +70,8 @@ pub(super) async fn store_on(
         recipient: None,
         check: RouteCheck::Channel { channel: desk },
     };
-    let receipt = super::message::writer::write_destination_on(tx, caller, &destination).await?;
+    let receipt =
+        super::message::writer::write_destination_on(tx, caller, &destination, None).await?;
     let input = super::message_intents::trigger_input_on(tx, caller.company, receipt.message)
         .await?
         .with_fields(request.fields.clone());

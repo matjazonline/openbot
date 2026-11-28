@@ -1,0 +1,22 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.07s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... FAILED
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained' (53896785) panicked at src/adapters/persistence/room_turn_tests.rs:1050:14:
+a lost claim on an unclaimed turn explains as nothing: Database("error occurred while decoding column \"held\": unexpected null; try decoding as an `Option`")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 2.63s
+
+error: test failed, to rerun pass `--lib`

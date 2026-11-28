@@ -1,0 +1,34 @@
+# Reviewer B (Fable 5.2, high), 09R-P04-B2-R1, 2026-11-26. Throwaway database, dropped afterwards; no project database touched.
+# Shape under test: 'archive' = row FOR UPDATE (as lock_team takes the actor's principal), then the gate exclusive (pg_advisory_xact_lock),
+# with lock_timeout 1000ms; 'inbound' = the gate shared, then an insert whose foreign key needs KEY SHARE on that row. deadlock_timeout = 1s (server default, SHOW deadlock_timeout).
+
+## inbound_waits_first
+-- archive session:
+1s
+1
+22:57:47.205309|A waits gate
+22:57:47.949384|A got gate
+COMMIT
+-- inbound session:
+22:57:46.800887|B inserts
+ERROR:  deadlock detected
+DETAIL:  Process 59939 waits for ShareLock on transaction 11111460; blocked by process 59938.
+Process 59938 waits for ExclusiveLock on advisory lock [949815967,0,4242,1]; blocked by process 59939.
+HINT:  See server log for query details.
+CONTEXT:  while locking tuple (0,1) in relation "p"
+SQL statement "SELECT 1 FROM ONLY "public"."p" x WHERE "id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x"
+
+## archive_waits_first
+-- archive session:
+1s
+1
+22:57:48.401456|A waits gate
+ERROR:  canceling statement due to lock timeout
+-- inbound session:
+22:57:48.796165|B inserts
+INSERT 0 1
+22:57:49.549285|B inserted
+COMMIT
+
+# Result: whichever session started waiting first loses. Inbound first -> inbound is the deadlock victim (40P01) and the archive proceeds;
+# archive first -> the archive reaches lock_timeout (55P03, AppError::DatabaseTimeout) and the inbound proceeds.

@@ -218,6 +218,24 @@ impl Workspace {
         company: Uuid,
         selection: &Selection,
     ) -> AppResult<Option<Thread>> {
+        if let Some(channel) = selection.channel {
+            let inbox = self
+                .threads
+                .readable_inbox(
+                    &self.viewer,
+                    crate::use_cases::thread::InboxReadScope {
+                        company_id: company,
+                        target: crate::entities::address::AddressTarget::Desk(channel),
+                    },
+                )
+                .await?;
+            // A room's agents answer in the room itself (09R-P05-D1 D1.1 inventory).
+            if inbox.is_room() {
+                return Err(AppError::BadRequest(
+                    "Running locally is for desks; a room's agents answer in the room.".into(),
+                ));
+            }
+        }
         match (selection.channel, selection.conversation) {
             (Some(channel), Some(thread)) => self
                 .threads

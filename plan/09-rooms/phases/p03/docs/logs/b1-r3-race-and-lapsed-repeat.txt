@@ -1,0 +1,12 @@
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5318 filtered out; finished in 20.75s
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5318 filtered out; finished in 20.97s
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5318 filtered out; finished in 20.65s
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5318 filtered out; finished in 20.94s

@@ -85,6 +85,78 @@ impl ChannelPersistence for NamespaceChannels {
     ) -> AppResult<()> {
         self.desks.delete(actor, company_id, id).await
     }
+
+    async fn create_room(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room: crate::application::ports::channel::RoomCreate,
+    ) -> crate::app_error::AppResult<crate::entities::channel::Channel> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn change_room_roster(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _change: crate::application::ports::channel::RoomRosterChange,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn set_room_agent_actor(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _run_as: crate::application::workflow::WorkflowActor,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn set_room_thread_paused(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _thread_id: uuid::Uuid,
+        _paused: bool,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn room_discussions(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _thread_id: uuid::Uuid,
+        _limit: usize,
+    ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+        Ok(Vec::new())
+    }
+    async fn room_members(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+    ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
+        Ok(Vec::new())
+    }
+    async fn room_member_counts(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_ids: &[uuid::Uuid],
+    ) -> crate::app_error::AppResult<std::collections::HashMap<uuid::Uuid, usize>> {
+        Ok(std::collections::HashMap::new())
+    }
 }
 
 /// The plain `support` desk fixture, with a person at `alice` in the same company.

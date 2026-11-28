@@ -90,10 +90,24 @@ async fn conversation_with(
     kind: Source,
     policy: DeliveryPolicy,
 ) -> Conversation {
+    conversation_into(step, kind, policy, false).await
+}
+
+/// `conversation_with`, whose other channel is a room when `room` is set (plan 09 p02).
+async fn conversation_into(
+    step: impl FnOnce(Uuid, Uuid, CanonicalMessageId, Uuid, Uuid) -> (&'static str, Value),
+    kind: Source,
+    policy: DeliveryPolicy,
+    room: bool,
+) -> Conversation {
     let fixture = Fixture::new().await;
     let channel = new_channel(&fixture, "runs").await;
-    let other = new_channel(&fixture, "notices").await;
     let user = member(&fixture, "member").await;
+    let other = if room {
+        new_room(&fixture, "notices", &[user]).await
+    } else {
+        new_channel(&fixture, "notices").await
+    };
     let p = &fixture.persistence;
     let thread = p
         .create_thread(
@@ -460,6 +474,75 @@ async fn workflow_message_thread_send_never_joins_the_customer_thread() {
     )
     .bind(setup.scope().run.as_uuid()).fetch_one(setup.pool()).await.unwrap();
     assert_eq!((channel, in_reply_to), (setup.channel, None));
+}
+
+/// `room_origin_workflow_writer_`: a workflow's send into a room is a conversation entry whose
+/// addressing header the writer records from the role it stored, addressing nobody (09R-P02-D1
+/// F1): the room has a person member and the body names their real handle, which a person's
+/// message would address; workflow prose mints no recipients. Notes are exempt by the trigger's
+/// `entry_kind` scope (`room_addressed_write_plain_message_and_internal_note`).
+#[tokio::test]
+async fn room_origin_workflow_writer_send_into_a_room_records_a_header_addressing_nobody() {
+    let conversation = Box::pin(conversation_into(
+        |_, _, _, room, user| {
+            (
+                "message.send",
+                json!({"content":{"literal":{"subject":"Status","body":format!("Posted for @{}.", user.simple())}},
+                       "destinations":{"literal":[{"kind":"channel","id":room.to_string()}]}}),
+            )
+        },
+        Source::Question,
+        DeliveryPolicy::Deliver,
+        true,
+    ))
+    .await;
+    let setup = &conversation.setup;
+    // The would-be addressee: a room member whose handle the body names.
+    let handle: String = sqlx::query_scalar(
+        "SELECT address.slug::text FROM room_members AS member \
+           JOIN principals AS principal ON principal.company_id = member.company_id \
+            AND principal.id = member.principal_id \
+           JOIN addresses AS address ON address.company_id = member.company_id \
+            AND address.principal_id = member.principal_id \
+          WHERE member.channel_id = $1 AND principal.user_id = $2",
+    )
+    .bind(setup.other)
+    .bind(setup.user)
+    .fetch_one(setup.pool())
+    .await
+    .unwrap();
+    assert_eq!(handle, setup.user.simple().to_string());
+    let outcome = setup.runtime().execute(&setup.kind, &setup.claim).await;
+    assert!(
+        !matches!(outcome, WorkflowHandlerOutcome::Completed(Err(_))),
+        "{outcome:?}"
+    );
+    let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT header.origin, header.mention_source, message.role, message.clean_text_body, \
+                (SELECT count(*) FROM room_message_addressees AS addressee \
+                  WHERE addressee.message_id = header.message_id) \
+           FROM workflow_message_destinations AS target \
+           JOIN room_message_addressing AS header ON header.message_id = target.message_id \
+           JOIN messages AS message ON message.id = target.message_id \
+          WHERE target.run_id = $1",
+    )
+    .bind(setup.scope().run.as_uuid())
+    .fetch_all(setup.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "one room conversation entry, one header: {rows:?}"
+    );
+    // A workflow step (no agent tool call) is the system author; the header's origin is that
+    // stored role. The agent role takes the same statement's other branch (09R-C003 r3 item 5).
+    let (origin, source, role, body, addressees) = &rows[0];
+    assert!(body.contains(&format!("@{handle}")), "{body}");
+    assert_eq!(
+        (role.as_str(), origin.as_str(), source.as_str(), *addressees),
+        ("system", "system", "none", 0)
+    );
 }
 
 /// Foreign, outbound, Slack and missing sources are refused before any write.

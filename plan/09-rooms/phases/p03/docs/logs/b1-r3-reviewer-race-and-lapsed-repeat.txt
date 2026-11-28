@@ -1,0 +1,60 @@
+== run 1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.68s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+[2m2026-11-25T21:45:14.411501Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mc66e82ed-e242-4f79-9422-c11947862848 [3mrun_id[0m[2m=[0mc4be1f99-9c6a-4a93-8c61-aed7d30df39a [3mproposal_id[0m[2m=[0m1ef6ca47-3a28-45f2-95ae-30b6de9a4876 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:45:19.885051Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mc66e82ed-e242-4f79-9422-c11947862848 [3mrun_id[0m[2m=[0m3ca9c166-02c7-4dca-b8fe-bb606fbc084b [3mproposal_id[0m[2m=[0ma2be8c3c-e08a-489b-bdcf-cade3ecd2ca4 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5317 filtered out; finished in 21.47s
+
+exit 0
+== run 2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+[2m2026-11-25T21:45:36.022988Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mcdbe4759-101f-4594-829c-d42fa051766e [3mrun_id[0m[2m=[0m3b2ca699-e277-42db-bc73-446b093769b4 [3mproposal_id[0m[2m=[0m4c727a50-5acf-4219-9218-9880d32c2fab [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:45:41.232219Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mcdbe4759-101f-4594-829c-d42fa051766e [3mrun_id[0m[2m=[0medc401e8-4048-4399-8287-aa65e80cb2e7 [3mproposal_id[0m[2m=[0m5d17597f-47e8-478a-a711-ddc58a71209c [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5317 filtered out; finished in 20.80s
+
+exit 0
+== run 3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+[2m2026-11-25T21:45:56.921533Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mb0b2194b-69e2-4daf-9f66-73be954a2e9a [3mrun_id[0m[2m=[0m23a29f6d-49f5-4b73-8343-f791dc283bcd [3mproposal_id[0m[2m=[0md0e2b836-0ea0-4f8f-b5c7-72eab34e13e4 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:46:02.099169Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mb0b2194b-69e2-4daf-9f66-73be954a2e9a [3mrun_id[0m[2m=[0m349b6c6e-4ea2-4219-a3da-aebf0c918c7d [3mproposal_id[0m[2m=[0m5437dbef-0058-48b7-b541-206edb6ab436 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5317 filtered out; finished in 20.68s
+
+exit 0
+== run 4
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+[2m2026-11-25T21:46:18.964275Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m7db031d2-d50a-4964-84d0-126798f4f52c [3mrun_id[0m[2m=[0me4793e96-cba2-4c3c-9d33-a3fe39b38abe [3mproposal_id[0m[2m=[0madea5782-1bdc-427f-a9f7-13bcb3314e6f [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:46:24.415672Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m7db031d2-d50a-4964-84d0-126798f4f52c [3mrun_id[0m[2m=[0m27fe9eea-fe19-4f75-a534-37a2fd5206c2 [3mproposal_id[0m[2m=[0m77206c23-d691-41a9-9d19-243ad57a1539 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5317 filtered out; finished in 23.12s
+
+exit 0

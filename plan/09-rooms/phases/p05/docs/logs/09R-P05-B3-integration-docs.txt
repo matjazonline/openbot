@@ -1,0 +1,2 @@
+integration docs: 3 link sets, 192 startup reset notices, configuration and CI inventory PASS
+exit=0

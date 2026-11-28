@@ -1,0 +1,17 @@
+# Reviewer B (Fable 5.2, high), 09R-P04-B2-R1, digest f782d928…4312
+# 3 sequential solo runs: cargo +1.95.0 test --locked --offline --lib -- room_discussion_limits_a_branching_cycle
+## run 1 start 23:00:51 load: 5.67 5.21 3.76
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5366 filtered out; finished in 110.26s
+## run 1 end 23:02:42
+## run 2 start 23:02:42 load: 5.40 5.28 3.96
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5366 filtered out; finished in 111.34s
+## run 2 end 23:04:33
+## run 3 start 23:04:33 load: 5.62 5.45 4.18
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5366 filtered out; finished in 109.29s
+## run 3 end 23:06:23

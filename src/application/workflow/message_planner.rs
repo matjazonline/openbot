@@ -63,14 +63,24 @@ impl MessagePlanner {
                     source,
                     thread,
                     target,
-                } => plan_internal_reply(*source, *thread, *target, content, routes),
+                    conversation,
+                } => plan_internal_reply(*source, *thread, *target, *conversation, content, routes),
+                // Chosen only for a delivering run (09R-P05-D2 D2.3): never planned in-app.
+                RouteTarget::RoomReplyEmail { .. }
+                    if routes.delivery_policy
+                        == crate::application::workflow::DeliveryPolicy::InAppOnly =>
+                {
+                    return Err(invalid_message());
+                }
                 RouteTarget::User { .. } | RouteTarget::ReplyEmail { .. }
                     if routes.delivery_policy
                         == crate::application::workflow::DeliveryPolicy::InAppOnly =>
                 {
                     plan_in_app(kind, destination_id, target, content, routes)?
                 }
-                RouteTarget::User { .. } | RouteTarget::ReplyEmail { .. } => {
+                RouteTarget::User { .. }
+                | RouteTarget::ReplyEmail { .. }
+                | RouteTarget::RoomReplyEmail { .. } => {
                     self.plan_email(
                         identity,
                         (kind, destination_id),
@@ -250,6 +260,15 @@ impl EmailPlan {
                 in_reply_to,
                 references,
                 relay,
+            }
+            | RouteTarget::RoomReplyEmail {
+                source,
+                thread,
+                sender,
+                recipient,
+                in_reply_to,
+                references,
+                relay,
             } => Ok(Self {
                 sender: sender.clone(),
                 recipient: recipient.clone(),
@@ -361,10 +380,12 @@ fn plan_internal_reply(
     source: CanonicalMessageId,
     thread: Uuid,
     target: crate::entities::address::AddressTarget,
+    conversation: bool,
     content: &CanonicalContent,
     routes: &MessageRoutes,
 ) -> PlannedDestination {
-    // A note: it neither answers a customer turn nor carries email headers.
+    // A note: it neither answers a customer turn nor carries email headers. In a room it is the
+    // thread's conversation, still in-app only.
     let message = MessageWrite::internal(
         thread,
         routes.author.message_author(),
@@ -374,7 +395,11 @@ fn plan_internal_reply(
         routes.author.role(),
         routes.correlation_id,
     )
-    .with_entry_kind(ThreadEntryKind::Note);
+    .with_entry_kind(if conversation {
+        ThreadEntryKind::Conversation
+    } else {
+        ThreadEntryKind::Note
+    });
     PlannedDestination {
         kind: DestinationKind::Reply,
         destination_id: source.as_uuid(),

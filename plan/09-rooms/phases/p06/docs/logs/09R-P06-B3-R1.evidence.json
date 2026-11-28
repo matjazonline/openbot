@@ -1,0 +1,142 @@
+{
+ "version": 1,
+ "round": "09R-P06-B3-R1",
+ "artifact": "9f656e95f494017d7f69ca2c80aaa103a4a4d07c3928106d65b89c8453efff62",
+ "checks": [
+  {
+   "criteria": [
+    "06B item 2: scripts/check.sh, every gate recorded"
+   ],
+   "command": "DATABASE_URL=postgres://mac02@localhost:5432/postgres scripts/check.sh",
+   "fixture": "openbot_check_<uuid> (throwaway)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-check-sh.txt",
+     "sha256": "074cd2972ed7becb6b08be567f87c98abd607ba3513f4b83824d0b1a8f52bb0c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "isolated failures from check.sh's DB suite rerun alone"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- <4 failures>",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-failures-rerun.txt",
+     "sha256": "a27ea008836bc78a3bc47054f9fb911c5e84fffdc39d9b3a286bc3d6b62972e5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "memory and attribution service gates with Python 3.13"
+   ],
+   "command": "scratchpad service-gates.sh",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-service-gates-py313.txt",
+     "sha256": "d893d143c8e5331815886b40d158f7db60355329a81d4dd9f849736d4f2a6d53"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget / full suite on edited code (2 MiB)"
+   ],
+   "command": "scripts/test-network-isolation.sh scripts/stack-budget.sh --offline",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-suite-rerun.txt",
+     "sha256": "76650dd243d113a659c8bd854c4ed3302745cc4410697e6267a9175811062d57"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "final-code frontend protocols, isolated DB suite writing browser fixtures, fixture producers"
+   ],
+   "command": "scratchpad final-suite.sh (browser step stopped: superseded by the composer fix)",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-final-suite.txt",
+     "sha256": "c6eef014730ee9118f9e0cfcfcdc962db7a0e3c19db35804188052bd5f38cd9d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "final-suite load failures and the room-history test alone"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- agent_address_create_competing_builder_claimants_make_one_direct_binding workflow_escalation_origin_native_message_keeps_origin_after_actual_producer_retention room_budget_history_with_little_left",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-final-failures-rerun.txt",
+     "sha256": "c5b02dacabf4c6b0e0c4c4f226eba6b49c5ce99da74fdea6e559bc6eda29bfb4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "composer paging fix: room page render tests"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_composer room_ui room_http",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-composer-fix-focused.txt",
+     "sha256": "32fb7040fab6063360383f154bfd9f7a7fddaf26d59183b42095f275da7d0bb9"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "all 14 browser protocol files on final code (rebuilt CSS, fixed composer)"
+   ],
+   "command": "node --test --test-timeout=600000 <14 browser files>",
+   "fixture": "final-run fixtures + fresh room fixtures",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-browser-protocols.txt",
+     "sha256": "aa287bbe5d0531f6cc4292972ba48f2ad230defa4c56ca080f389b9b420b2f15"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B3-R1-snapshot.txt",
+     "sha256": "5fa5a5b3b555ba7b2a2662f2cd47a6b9372f30a0505a216cc3e4ad21fbc2480a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "production images, query statistics preload, Doop Chrome, pinned plugin Node, attribution jsonschema"
+   ],
+   "command": "check.sh gates",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "unavailable prerequisites on this machine (no Docker daemon; pg_stat_statements not preloaded; DOOP_TEST_UI_CHROME unset; Node 26 vs pinned; jsonschema missing)"
+  }
+ ]
+}

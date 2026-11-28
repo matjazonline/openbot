@@ -69,6 +69,46 @@ pub struct ParsedEmail {
     pub is_context_only: bool,
 }
 
+impl ParsedEmail {
+    /// The text room mentions may be read from (plan 09 09R-P02-D1 r2 F2).
+    ///
+    /// The plain part cannot mark what the HTML part showed as code or a quote, so when there is an
+    /// HTML part its rendering is used, with code (incl. `kbd`/`samp`/`tt`), preformatted, quoted
+    /// and non-content markup removed before rendering. A forwarded or context-only message, or HTML that cannot be
+    /// rendered, has no separable authored text.
+    pub fn mention_body(&self) -> crate::entities::room_addressing::MentionBody {
+        use crate::entities::room_addressing::MentionBody;
+        if self.is_forwarded || self.is_context_only {
+            return MentionBody::Unseparable;
+        }
+        match self
+            .raw_html_body
+            .as_deref()
+            .filter(|html| !html.trim().is_empty())
+        {
+            Some(html) => HtmlToMarkdown::builder()
+                .skip_tags(vec![
+                    "pre",
+                    "code",
+                    "blockquote",
+                    "q",
+                    "kbd",
+                    "samp",
+                    "tt",
+                    "script",
+                    "style",
+                    "head",
+                ])
+                .build()
+                .convert(html)
+                .map_or(MentionBody::Unseparable, |rendered| {
+                    MentionBody::Authored(sanitize_invisible_unicode(rendered.trim()).to_string())
+                }),
+            None => MentionBody::Authored(self.clean_text_body.clone()),
+        }
+    }
+}
+
 #[derive(Default)]
 struct ParsedHeaders {
     message_id: Option<String>,

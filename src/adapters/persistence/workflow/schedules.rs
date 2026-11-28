@@ -309,6 +309,27 @@ pub(super) async fn revalidate_schedules(
     )))
 }
 
+/// A schedule runs a desk's workflow; a room has none to run (09R-P05-D1 D1.1 inventory).
+async fn refuse_room_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company: CompanyId,
+    channel_id: Uuid,
+) -> AppResult<()> {
+    let room: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM channels WHERE company_id = $1 AND id = $2 AND kind = 'room')",
+    )
+    .bind(company.as_uuid())
+    .bind(channel_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if room {
+        return Err(AppError::BadRequest(
+            "A room has no workflow to run on a schedule.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Whether this edit moves the schedule's rhythm, and so has to re-anchor the next run.
 fn cadence_changed(existing: &ChannelSchedule, write: &ScheduleWrite) -> bool {
     if existing.schedule_type != write.schedule_type {
@@ -344,6 +365,7 @@ impl SchedulePersistence for PostgresPersistence {
         let mut tx = super::management::begin(self, company, actor).await?;
         authorize_channel(&mut tx, company, actor, channel_id).await?;
         require_active_desk_on(&mut tx, company, channel_id).await?;
+        refuse_room_on(&mut tx, company, channel_id).await?;
         let binding_channel = check_binding(&mut tx, company, write.binding_id, channel_id).await?;
         let schedule = sqlx::query_as::<_, ScheduleRow>(&format!(
             "INSERT INTO channel_schedules (id, company_id, channel_id, binding_id, name, \

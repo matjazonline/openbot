@@ -187,6 +187,10 @@ pub struct PreparedAgent {
     /// froze it had the memory service configured, so nothing is captured without one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     capture: bool,
+    /// What the room discussion had left when this step was first prepared (09R-P04-D1 D1.6):
+    /// history is trimmed to fit it. Frozen and restored with the history; absent off rooms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room_tokens_left: Option<u64>,
     history: Option<FrozenAgentHistory>,
     output_schema: Value,
     mcp_error_policy: McpErrorPolicy,
@@ -246,6 +250,7 @@ impl PreparedAgent {
             history_exchange: None,
             memory: None,
             capture: false,
+            room_tokens_left: None,
             history: None,
             output_schema,
             mcp_error_policy,
@@ -312,6 +317,20 @@ impl PreparedAgent {
         self.department = department;
         Ok(self)
     }
+    /// A room discussion's remaining allowance bounds this step's history (09R-P04-D1 D1.6). A
+    /// frozen restore passes the saved value before its history, whose budget counts it.
+    pub fn with_room_tokens_left(mut self, left: Option<u64>) -> AppResult<Self> {
+        if self.history.is_some() || (left.is_some() && self.step != ModelStep::AgentRun) {
+            return Err(invalid("Room allowance differs from the model step"));
+        }
+        self.room_tokens_left = left;
+        Ok(self)
+    }
+
+    pub(super) fn room_tokens_left(&self) -> Option<u64> {
+        self.room_tokens_left
+    }
+
     /// Scope topology was sealed at admission and is mandatory input to the
     /// prompt budget. Restore the saved context before restoring selected history.
     pub fn with_scope_context(

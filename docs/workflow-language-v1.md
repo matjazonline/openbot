@@ -121,7 +121,7 @@ finite `label` enum; scalar alternatives are rejected. There is no second
 `config` authority.
 
 Registration-owned objects reject unknown fields. Scope is `{kind, id?}` where
-kind is company/agent/user and agent/user require an ID. A reviewer is a person principal `{kind: principal, id: UUID}` or a literal department role string (`lead` or `reviewer`). Human and action-review roles are frozen at admission; parameter-selected reviewers use pinned principal objects. Effective reviewers are deduplicated and limited to 16 after role expansion. Token allowance and final-response policies use pinned person principals. Destinations are `{kind, id}` with `user`, `group` or `channel` kind (a `channel` destination is a desk).
+kind is company/agent/user and agent/user require an ID. A reviewer is a person principal `{kind: principal, id: UUID}` or a literal department role string (`lead` or `reviewer`). Human and action-review roles are frozen at admission; parameter-selected reviewers use pinned principal objects. Effective reviewers are deduplicated and limited to 16 after role expansion. Token allowance and final-response policies use pinned person principals. Destinations are `{kind, id}` with `user`, `group` or `channel` kind (a `channel` destination is a desk or a room; into a room it posts a conversation entry that opens no agent turn, and a room run's `user` destination is refused — see [rooms](rooms.md#rooms-and-agent-tools)).
 Content is `{subject?, body}`. MCP content accepts bounded text (including empty text), image/audio base64, embedded
 text/blob resources and resource links, with protocol annotations, icons and `_meta`.
 Resource links and icon URIs remain data and are never automatically fetched. These fields follow
@@ -461,7 +461,7 @@ role: {literal: lead}
 ```
 
 The published procedure freezes the role requirement. At admission it resolves
-against the desk's owning department, walking to the nearest ancestor that holds
+against the desk's owning department (for a room turn, the room's), walking to the nearest ancestor that holds
 the role within depth 8, and freezes the selected principal and agent revision.
 An agent step requires exactly one agent holder; missing, ambiguous or person
 holders refuse admission. Later role changes affect later runs. Active bindings

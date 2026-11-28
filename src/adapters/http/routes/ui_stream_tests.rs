@@ -40,20 +40,20 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One parsed `text/event-stream` frame.
 #[derive(Debug)]
-pub(in crate::adapters::http::routes) struct Frame {
-    pub(in crate::adapters::http::routes) event: String,
-    pub(in crate::adapters::http::routes) data: String,
+pub(crate) struct Frame {
+    pub(crate) event: String,
+    pub(crate) data: String,
 }
 
 /// A response body being read one SSE frame at a time.
-pub(in crate::adapters::http::routes) struct Frames {
+pub(crate) struct Frames {
     body: axum::body::BodyDataStream,
     buffer: String,
     timeout: Duration,
 }
 
 impl Frames {
-    pub(in crate::adapters::http::routes) fn of(response: axum::response::Response) -> Self {
+    pub(crate) fn of(response: axum::response::Response) -> Self {
         Self {
             body: response.into_body().into_data_stream(),
             buffer: String::new(),
@@ -62,7 +62,7 @@ impl Frames {
     }
 
     /// The next frame, or a panic naming what was still buffered when time ran out.
-    async fn next(&mut self) -> Frame {
+    pub(crate) async fn next(&mut self) -> Frame {
         loop {
             if let Some(frame) = self.take_buffered() {
                 return frame;
@@ -80,7 +80,7 @@ impl Frames {
     }
 
     /// Frames until one whose event name matches, that one included.
-    pub(in crate::adapters::http::routes) async fn next_named(&mut self, event: &str) -> Frame {
+    pub(crate) async fn next_named(&mut self, event: &str) -> Frame {
         loop {
             let frame = self.next().await;
             if frame.event == event {
@@ -89,7 +89,7 @@ impl Frames {
         }
     }
 
-    pub(in crate::adapters::http::routes) async fn next_named_with_timeout(
+    pub(crate) async fn next_named_with_timeout(
         &mut self,
         event: &str,
         timeout: Duration,
@@ -102,11 +102,38 @@ impl Frames {
         frame
     }
 
-    pub(in crate::adapters::http::routes) async fn expect_closed(&mut self) {
+    pub(crate) async fn expect_closed(&mut self) {
         let next = tokio::time::timeout(FRAME_TIMEOUT, futures::StreamExt::next(&mut self.body))
             .await
             .unwrap();
         assert!(next.is_none(), "revoked stream must close");
+    }
+
+    /// A thread stream whose reader lost access (09R-P05-D1 D1.5, R3-S1.3): exactly one `access`
+    /// event, naming what was lost, and then the close.
+    pub(crate) async fn expect_access_then_closed(&mut self, what: &str) {
+        let frame = self.next().await;
+        assert_eq!(
+            frame.event, "access",
+            "the first frame after revocation: {frame:?}"
+        );
+        assert!(
+            frame
+                .data
+                .contains(&format!("You no longer have access to this {what}.")),
+            "{}",
+            frame.data
+        );
+        assert!(
+            frame
+                .data
+                .contains(r#"id="thread-composer-form" hx-swap-oob="outerHTML""#)
+        );
+        assert!(
+            self.take_buffered().is_none(),
+            "nothing after the access event"
+        );
+        self.expect_closed().await;
     }
 
     fn take_buffered(&mut self) -> Option<Frame> {

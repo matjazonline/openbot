@@ -62,9 +62,19 @@ pub struct BounceSuggestion {
     pub suggestions: Vec<ChannelSlug>,
 }
 
+/// What an address is, so the directory lists each kind under its own heading (05B.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectoryKind {
+    Desk,
+    Room,
+    Direct,
+}
+
 /// One address the sender is currently authorized to write to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddressDirectoryEntry {
+    pub kind: DirectoryKind,
     pub target: crate::entities::address::AddressTarget,
     pub address: EmailAddress,
     pub name: String,
@@ -127,6 +137,16 @@ pub struct BounceInfo {
     #[serde(default)]
     pub available_channels: Vec<AddressDirectoryEntry>,
     pub original_subject: String,
+    /// Why a room refused the message, when that is the reason (09R-P05-D2 D2.2).
+    pub cause: Option<BounceCause>,
+}
+
+/// A room's own refusal reasons, each with its sentence in [`bounce_cause`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BounceCause {
+    RoomNotAlone,
+    TooManyAddressees,
 }
 
 pub fn format_bounce_email_body(bounce: &BounceInfo, app_domain: &str) -> String {
@@ -140,6 +160,20 @@ pub fn format_bounce_email_body(bounce: &BounceInfo, app_domain: &str) -> String
     ));
 
     body.push_str(&format!("Company Domain: {domain_part}\n\n"));
+
+    // A room refusal names what to change; the sender addressed the room correctly, and the
+    // desk details below never apply to it (09R-P05-B2-R1-S1).
+    if let Some(cause) = bounce.cause {
+        body.push_str(match cause {
+            BounceCause::RoomNotAlone => {
+                "Please send the message to the room's address alone, with no other address in To or Cc.\n"
+            }
+            BounceCause::TooManyAddressees => {
+                "Please address at most 16 members in one message and send it again.\n"
+            }
+        });
+        return body;
+    }
 
     body.push_str("Details:\n");
     for s in &bounce.suggestions {
@@ -189,14 +223,14 @@ fn push_address_directory(body: &mut String, entries: &[AddressDirectoryEntry]) 
         return;
     }
 
-    let desks: Vec<_> = entries
-        .iter()
-        .filter(|entry| entry.target.desk_id().is_some())
-        .collect();
-    let principals: Vec<_> = entries
-        .iter()
-        .filter(|entry| entry.target.principal_id().is_some())
-        .collect();
+    let of = |kind: DirectoryKind| -> Vec<&AddressDirectoryEntry> {
+        entries.iter().filter(|entry| entry.kind == kind).collect()
+    };
+    let (desks, rooms, principals) = (
+        of(DirectoryKind::Desk),
+        of(DirectoryKind::Room),
+        of(DirectoryKind::Direct),
+    );
     if !desks.is_empty() {
         body.push_str("Desks you can write to:\n");
     }
@@ -221,8 +255,15 @@ fn push_address_directory(body: &mut String, entries: &[AddressDirectoryEntry]) 
             body.push_str(&format!("{indent}      {description}\n"));
         }
     }
+    if !rooms.is_empty() {
+        body.push_str("Rooms you are a member of:\n");
+        for entry in &rooms {
+            body.push_str(&format!("  - {} \u{2014} {}\n", entry.address, entry.name));
+        }
+        body.push_str("  A room takes mail addressed to it alone.\n");
+    }
     if !principals.is_empty() {
-        body.push_str("People and agents:\n");
+        body.push_str("Direct addresses (people and agents):\n");
         for entry in &principals {
             body.push_str(&format!("  - {} — {}\n", entry.address, entry.name));
         }
@@ -250,7 +291,7 @@ pub fn format_help_email_body(
     let domain_part = format!("{company_slug}.{app_domain}");
     let example = entries
         .iter()
-        .find(|entry| entry.target.desk_id().is_some())
+        .find(|entry| entry.kind == DirectoryKind::Desk)
         .map(|entry| {
             entry
                 .address
@@ -265,8 +306,8 @@ pub fn format_help_email_body(
     push_address_directory(&mut body, entries);
     if entries.is_empty() {
         body.push_str(
-            "You are not currently a participant of any desk in this company, so there is \
-             nothing to list. Ask a colleague to add you.\n\n",
+            "You cannot currently write to any desk, room or direct address in this company, so \
+             there is nothing to list. Ask a colleague to add you.\n\n",
         );
     }
 
@@ -292,6 +333,13 @@ pub fn format_help_email_body(
 
 /// The one sentence that says why a bounce happened, for both bounce renderers.
 pub fn bounce_cause(bounce: &BounceInfo) -> &'static str {
+    match bounce.cause {
+        Some(BounceCause::RoomNotAlone) => return "a room takes mail addressed to it alone",
+        Some(BounceCause::TooManyAddressees) => {
+            return "a room message can address at most 16 members";
+        }
+        None => {}
+    }
     if let Some(principal) = bounce.principals.first() {
         return if bounce.invalid_slugs.is_empty() && bounce.disabled_slugs.is_empty() {
             match principal.refusal {

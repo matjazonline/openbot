@@ -14,6 +14,8 @@ pub(super) struct GoalOrigin {
     pub rerun_of: Option<RunId>,
     /// The parent run, or a native call's source run.
     pub parent: Option<RunId>,
+    /// The room discussion a room turn's run continues (09R-P04-D2 D2.1).
+    pub discussion: Option<Uuid>,
     /// The existing thread the run is on.
     pub thread: Option<Uuid>,
     /// The run's desk and principal target, as its association names them.
@@ -33,6 +35,15 @@ impl GoalOrigin {
     }
 }
 
+/// The goals a new run's sources recorded, in resolution order.
+#[derive(sqlx::FromRow)]
+struct InheritedGoals {
+    rerun: Option<Uuid>,
+    parent: Option<Uuid>,
+    discussion: Option<Uuid>,
+    thread: Option<Uuid>,
+}
+
 #[derive(sqlx::FromRow)]
 struct UnitState {
     id: Uuid,
@@ -47,14 +58,16 @@ pub(super) async fn resolve_on(
     origin: GoalOrigin,
 ) -> AppResult<Option<DepartmentId>> {
     let goal_of_run = |run: Option<RunId>| run.map(RunId::as_uuid);
-    let inherited: (Option<Uuid>, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
-        "SELECT (SELECT goal_unit_id FROM workflow_runs WHERE company_id = $1 AND id = $2), \
-                (SELECT goal_unit_id FROM workflow_runs WHERE company_id = $1 AND id = $3), \
-                (SELECT goal_unit_id FROM threads WHERE company_id = $1 AND id = $4)",
+    let inherited: InheritedGoals = sqlx::query_as(
+        "SELECT (SELECT goal_unit_id FROM workflow_runs WHERE company_id = $1 AND id = $2) AS rerun, \
+                (SELECT goal_unit_id FROM workflow_runs WHERE company_id = $1 AND id = $3) AS parent, \
+                (SELECT goal_unit_id FROM room_discussions WHERE company_id = $1 AND id = $4) AS discussion, \
+                (SELECT goal_unit_id FROM threads WHERE company_id = $1 AND id = $5) AS thread",
     )
     .bind(company.as_uuid())
     .bind(goal_of_run(origin.rerun_of))
     .bind(goal_of_run(origin.parent))
+    .bind(origin.discussion)
     .bind(origin.thread)
     .fetch_one(&mut *db)
     .await?;
@@ -77,11 +90,16 @@ pub(super) async fn resolve_on(
     .bind(MAX_DEPARTMENT_DEPTH as i32)
     .fetch_all(&mut *db)
     .await?;
-    let mut units: Vec<Uuid> = [inherited.0, inherited.1, inherited.2]
-        .into_iter()
-        .flatten()
-        .chain(chain.iter().copied())
-        .collect();
+    let mut units: Vec<Uuid> = [
+        inherited.rerun,
+        inherited.parent,
+        inherited.discussion,
+        inherited.thread,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(chain.iter().copied())
+    .collect();
     units.sort_unstable();
     units.dedup();
     if units.is_empty() {
@@ -104,9 +122,10 @@ pub(super) async fn resolve_on(
         })
     };
     Ok(goal_of(&GoalSources {
-        rerun: candidate(inherited.0),
-        parent: candidate(inherited.1),
-        thread: candidate(inherited.2),
+        rerun: candidate(inherited.rerun),
+        parent: candidate(inherited.parent),
+        discussion: candidate(inherited.discussion),
+        thread: candidate(inherited.thread),
         chain: chain
             .iter()
             .filter_map(|unit| candidate(Some(*unit)))

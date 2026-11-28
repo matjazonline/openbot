@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "round": "09R-P02-B2-R1",
+  "artifact": "3d9f507b724cb37cb9efbefa804bca3270c10095d033a76aa8f3c5b2a194ca81",
+  "checks": [
+    {
+      "criteria": [
+        "02C.1",
+        "02C.2",
+        "F3",
+        "09R-P02-B1-R3-S5"
+      ],
+      "command": "cargo test --locked --offline --lib -- room_notification_ room_origin_ room_addressed_ room_reply_addressing_ room_mention_parse_ relay_identity message_thread tests::rooms:: notification_taxonomy",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after the B2 schema edit); notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-focused-run1.txt",
+          "sha256": "c31c04cdc8e3c4f487911d91d5f6b9edb8a486d757a11202c98f9fc932a177dd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- thread:: ui:: protocols::email notification address relay message channel_reply internal_note direct_ escalation tests::rooms smtp sendgrid resend simulation body_mentions",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after the B2 schema edit); notification tests on own_database; local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b2-affected-run1.txt",
+          "sha256": "6b31f86af4e927f35cf4ce81fe44f3e3455375e73acb9ccb3beac31a7617c452"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration"
+      ],
+      "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after the B2 schema edit); notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-db-reset-1.txt",
+          "sha256": "828bba1d36ea237c4e05901fd6178d2774d3d8557d1c94c2925ace2c19869d63"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack-budget"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- room_notification_ room_origin_ room_addressed_write_ room_reply_addressing_ room_mention_parse",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after the B2 schema edit); notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-stack-budget-run1.txt",
+          "sha256": "ac2e7400d4f970c4677becc2ca9beafb1d47e098dc3936efee77b741169aeab8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-fmt-run1.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-clippy-run1.txt",
+          "sha256": "8e777816370fa6d28f82f275961ac7074bc60586d8bd4751eddc76e68361498e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "sqlx"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after the B2 schema edit); notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-sqlx-prepare-check-run1.txt",
+          "sha256": "58c183876966bc13dbbc3b960a74a855f52884dcffa5188bc38cd4f423f9fb21"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "coordination"
+      ],
+      "command": "pin COORDINATION.md revision 12",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/coordination-r12.md",
+          "sha256": "17595c0034bf6adede5a180c16daaea330dae7d1cc8d4b1ab654916917c0bea9"
+        }
+      ]
+    }
+  ]
+}

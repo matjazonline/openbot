@@ -1,0 +1,58 @@
+# 09R-P02-B2-R2 reviewer probe: real r4 trigger on raw owner roster delete, and company teardown with live room-mention notices. Rolled back; shared scratch test DB (recreated, b2-db-reset-2) with residual fixtures; digest a94032b7…f275.
+
+## script
+\set ON_ERROR_STOP 1
+\pset footer off
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+CREATE TEMP TABLE probe AS
+SELECT e.id AS event_id, a.id AS addressee_id, a.company_id, a.channel_id AS room_id, a.principal_id, p.user_id, m.role
+  FROM notification_events e
+  JOIN room_message_addressees a ON a.company_id=e.company_id AND a.id=e.source_id
+  JOIN principals p ON p.company_id=a.company_id AND p.id=a.principal_id
+  JOIN LATERAL membership_of(p.user_id,p.company_id) m ON true
+ WHERE e.source_kind='room_mention' AND a.company_id='928a4be9-0b2a-4adb-a8da-51b7d3c2380c'
+   AND room_mention_notification_can_view(a.company_id,a.id,a.principal_id);
+SELECT role, count(*) FROM probe GROUP BY role ORDER BY role;
+INSERT INTO notifications(company_id,recipient_user_id,recipient_principal_id,event_id,source_kind,source_id,action_kind,source_generation,channel_id)
+SELECT company_id,user_id,principal_id,event_id,'room_mention',addressee_id,'room_mention_received',1,room_id FROM probe;
+\echo '== 1. raw owner roster delete (real r4 trigger room_members_mention_notifications)'
+SAVEPOINT s1;
+DELETE FROM room_members r USING probe WHERE probe.role='owner' AND r.company_id=probe.company_id AND r.channel_id=probe.room_id AND r.principal_id=probe.principal_id;
+SELECT probe.role, n.state FROM probe JOIN notifications n ON n.company_id=probe.company_id AND n.source_kind='room_mention' AND n.source_id=probe.addressee_id ORDER BY 1;
+ROLLBACK TO SAVEPOINT s1;
+\echo '== 2. company teardown with live room-mention notices (real r4 trigger)'
+DELETE FROM companies WHERE id = (SELECT DISTINCT company_id FROM probe);
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT (SELECT count(*) FROM notifications WHERE company_id=(SELECT DISTINCT company_id FROM probe)) AS notices_left,
+       (SELECT count(*) FROM room_members WHERE company_id=(SELECT DISTINCT company_id FROM probe)) AS roster_left,
+       (SELECT count(*) FROM notification_events WHERE company_id=(SELECT DISTINCT company_id FROM probe)) AS events_left;
+ROLLBACK;
+
+## output
+BEGIN
+SET
+SELECT 2
+  role  | count 
+--------+-------
+ member |     1
+ owner  |     1
+
+INSERT 0 2
+== 1. raw owner roster delete (real r4 trigger room_members_mention_notifications)
+SAVEPOINT
+DELETE 1
+  role  |   state   
+--------+-----------
+ member | active
+ owner  | withdrawn
+
+ROLLBACK
+== 2. company teardown with live room-mention notices (real r4 trigger)
+DELETE 1
+SET CONSTRAINTS
+ notices_left | roster_left | events_left 
+--------------+-------------+-------------
+            0 |           0 |           0
+
+ROLLBACK

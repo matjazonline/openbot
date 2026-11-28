@@ -25,6 +25,8 @@ pub enum NotificationSourceKind {
     EscalationControl,
     EscalationNotice,
     DirectMessage,
+    /// A room message addressing a person member (plan 09 p02).
+    RoomMention,
 }
 
 impl NotificationSourceKind {
@@ -36,6 +38,7 @@ impl NotificationSourceKind {
             Self::EscalationControl => "escalation_control",
             Self::EscalationNotice => "escalation_notice",
             Self::DirectMessage => "direct_message",
+            Self::RoomMention => "room_mention",
         }
     }
 }
@@ -51,6 +54,7 @@ impl FromStr for NotificationSourceKind {
             "escalation_control" => Ok(Self::EscalationControl),
             "escalation_notice" => Ok(Self::EscalationNotice),
             "direct_message" => Ok(Self::DirectMessage),
+            "room_mention" => Ok(Self::RoomMention),
             _ => Err(format!("invalid notification source kind '{value}'")),
         }
     }
@@ -71,16 +75,18 @@ pub enum NotificationActionKind {
     EscalationControl,
     EscalationReview,
     DirectMessageReceived,
+    RoomMentionReceived,
 }
 
 impl NotificationActionKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::DeliveryFailure,
         Self::DecisionReview,
         Self::DecisionInformation,
         Self::EscalationControl,
         Self::EscalationReview,
         Self::DirectMessageReceived,
+        Self::RoomMentionReceived,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -91,6 +97,7 @@ impl NotificationActionKind {
             Self::EscalationControl => "escalation_control",
             Self::EscalationReview => "escalation_review",
             Self::DirectMessageReceived => "direct_message_received",
+            Self::RoomMentionReceived => "room_mention_received",
         }
     }
 
@@ -102,6 +109,7 @@ impl NotificationActionKind {
             Self::EscalationControl => "Advance workflow escalation",
             Self::EscalationReview => "Workflow escalation needs your attention",
             Self::DirectMessageReceived => "New direct message",
+            Self::RoomMentionReceived => "A room message addressed to you",
         }
     }
 
@@ -111,7 +119,10 @@ impl NotificationActionKind {
             Self::DecisionReview | Self::DecisionInformation | Self::EscalationReview => {
                 preferences.decision_email_enabled
             }
-            Self::EscalationControl | Self::DirectMessageReceived => false,
+            // In-product only: no email preference for direct or room messages (02C.2).
+            Self::EscalationControl | Self::DirectMessageReceived | Self::RoomMentionReceived => {
+                false
+            }
         }
     }
 }
@@ -127,6 +138,7 @@ impl FromStr for NotificationActionKind {
             "escalation_control" => Ok(Self::EscalationControl),
             "escalation_review" => Ok(Self::EscalationReview),
             "direct_message_received" => Ok(Self::DirectMessageReceived),
+            "room_mention_received" => Ok(Self::RoomMentionReceived),
             _ => Err(format!("invalid notification action kind '{value}'")),
         }
     }
@@ -235,6 +247,10 @@ pub enum NotificationTarget {
     },
     DirectThread {
         principal_id: crate::entities::transport::PrincipalId,
+        thread_id: Uuid,
+    },
+    RoomThread {
+        room_id: Uuid,
         thread_id: Uuid,
     },
 }
@@ -398,7 +414,8 @@ mod followed_notice_tests {
                         | NotificationActionKind::DecisionInformation
                         | NotificationActionKind::EscalationReview => decision,
                         NotificationActionKind::EscalationControl
-                        | NotificationActionKind::DirectMessageReceived => false,
+                        | NotificationActionKind::DirectMessageReceived
+                        | NotificationActionKind::RoomMentionReceived => false,
                     };
                     assert_eq!(action.email_preference(preferences), expected);
                     assert_eq!(action.as_str().parse(), Ok(action));

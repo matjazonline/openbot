@@ -1193,20 +1193,20 @@ fn goal_unit_archive_refusal_names_runs_in_other_departments() {
     assert!(matches!(form, DepartmentForm::Archive));
     assert_eq!(
         message,
-        "1 run is still open for this department or a goal in it, 1 in other departments that its own work did not start. Only those departments can end it; archive once they finish."
+        "1 run or agent discussion is still open for this department or a goal in it, 1 in other departments that its own work did not start. Only those departments can end it; archive once they finish."
     );
     assert!(!message.contains("here or below"));
     let (form, message) = open_work_refusal(3, 2, false);
     assert!(matches!(form, DepartmentForm::Archive));
     assert!(message.starts_with(
-        "3 runs are still open for this department or a goal in it, 2 in other departments"
+        "3 runs or agent discussions are still open for this department or a goal in it, 2 in other departments"
     ));
     assert!(message.contains("can end them"));
     let (form, message) = open_work_refusal(2, 0, true);
     assert!(matches!(form, DepartmentForm::ArchiveOpenWork));
     assert_eq!(
         message,
-        "2 runs are still open here or below. Cancel them to archive."
+        "2 runs or agent discussions are still open here or below. Cancel them to archive."
     );
     let (form, message) = open_work_refusal(65, 0, false);
     assert!(matches!(form, DepartmentForm::Archive));

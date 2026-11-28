@@ -20,8 +20,8 @@ use crate::application::ports::channel::ChannelWrite;
 use crate::application::ports::participant::IdentityObservation;
 use crate::domain::workflow::CompanyId;
 use crate::entities::address::{AddressTarget, ResolvedAddress};
-use crate::entities::channel::Channel;
 use crate::entities::channel::ChannelAccessMode;
+use crate::entities::channel::{Channel, ChannelKind};
 use crate::entities::creation::CreationProvenance;
 use crate::entities::department::DepartmentId;
 use crate::entities::participant::IdentityClaimMetadata;
@@ -52,6 +52,7 @@ pub struct ChannelDb {
     pub created_at: DateTime<Utc>,
     pub department_id: Uuid,
     pub unit_archived: bool,
+    pub kind: String,
 }
 
 impl TryFrom<ChannelDb> for Channel {
@@ -85,6 +86,7 @@ impl TryFrom<ChannelDb> for Channel {
             created_at: db.created_at,
             department_id: DepartmentId::new(db.department_id),
             unit_archived: db.unit_archived,
+            kind: ChannelKind::from_str(&db.kind).map_err(AppError::Internal)?,
         })
     }
 }
@@ -126,11 +128,15 @@ const CHANNEL_SELECT: &str = r#"
            channel.enabled, channel.add_3rd_party, channel.settings_revision, channel.created_by, channel.created_at,
            channel.department_id,
            EXISTS (SELECT 1 FROM departments AS unit WHERE unit.company_id = channel.company_id
-               AND unit.id = channel.department_id AND unit.archived_at IS NOT NULL) AS unit_archived
+               AND unit.id = channel.department_id AND unit.archived_at IS NOT NULL) AS unit_archived,
+           channel.kind
     FROM channels AS channel
 "#;
 
-async fn load_channel(persistence: &PostgresPersistence, id: Uuid) -> AppResult<Option<Channel>> {
+pub(super) async fn load_channel(
+    persistence: &PostgresPersistence,
+    id: Uuid,
+) -> AppResult<Option<Channel>> {
     let query = format!("{CHANNEL_SELECT} WHERE channel.id = $1");
     let db = sqlx::query_as::<_, ChannelDb>(&query)
         .bind(id)
@@ -179,7 +185,7 @@ fn slug_conflict_error(err: sqlx::Error, slug: &str) -> AppError {
         && db_err.code().as_deref() == Some("23505")
     {
         return AppError::BadRequest(format!(
-            "Address '{slug}' is already in use by a desk, person or agent in this company."
+            "Address '{slug}' is already in use by a desk, room, person or agent in this company."
         ));
     }
     AppError::from(err)
@@ -510,6 +516,13 @@ impl ChannelPersistence for PostgresPersistence {
             ),
         )
         .await?;
+        let room = super::room::room_management_on(
+            &mut tx,
+            crate::domain::workflow::CompanyId::new(company_id),
+            actor,
+            id,
+        )
+        .await?;
         let channel: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM channels WHERE id=$1 AND company_id=$2 FOR UPDATE")
                 .bind(id)
@@ -517,9 +530,11 @@ impl ChannelPersistence for PostgresPersistence {
                 .fetch_optional(&mut *tx)
                 .await?;
         channel.ok_or_else(crate::use_cases::channel::channel_not_found)?;
+        // The refusals below are shown as written, so they name the kind (09R-P05-B1-R1-F5).
+        let noun = if room.is_some() { "room" } else { "desk" };
         let retained: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM threads WHERE channel_id=$1) \
-             OR EXISTS(SELECT 1 FROM workflow_bindings WHERE channel_id=$1) \
+             OR EXISTS(SELECT 1 FROM workflow_bindings WHERE channel_id=$1 AND member_principal_id IS NULL) \
              OR EXISTS(SELECT 1 FROM channel_schedules WHERE channel_id=$1) \
              OR EXISTS(SELECT 1 FROM workflow_runs WHERE channel_id=$1)",
         )
@@ -527,10 +542,38 @@ impl ChannelPersistence for PostgresPersistence {
         .fetch_one(&mut *tx)
         .await?;
         if retained {
-            return Err(AppError::Conflict(
-                "This channel has retained conversations or workflow configuration and cannot be deleted"
-                    .into(),
-            ));
+            return Err(AppError::Conflict(format!(
+                "This {noun} has retained conversations or workflow configuration and cannot be deleted"
+            )));
+        }
+        // A room with no history: its agents' member bindings are membership, not configuration
+        // (09R-P03-D1 r2 F8). Clear their response selections, then remove them.
+        sqlx::query(
+            "UPDATE channel_reply_settings SET revision=revision+1,binding_id=NULL,binding_revision=NULL, \
+             contract=NULL,approval_policy=NULL WHERE company_id=$1 AND channel_id=$2 \
+             AND member_principal_id IS NOT NULL AND binding_id IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM workflow_bindings WHERE company_id=$1 AND channel_id=$2 AND member_principal_id IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        // Written while the room still exists, so the audit row can name it.
+        if let Some(room) = room {
+            super::room::record_room_on(
+                &mut tx,
+                crate::domain::workflow::CompanyId::new(company_id),
+                actor,
+                room,
+                super::department::AdministrationEvent::RoomDeleted(id),
+            )
+            .await?;
         }
         sqlx::query("DELETE FROM channels WHERE id=$1 AND company_id=$2")
             .bind(id)
@@ -542,16 +585,114 @@ impl ChannelPersistence for PostgresPersistence {
                     .as_database_error()
                     .is_some_and(|error| error.is_foreign_key_violation())
                 {
-                    AppError::Conflict(
-                        "This channel has retained conversations or workflow configuration and cannot be deleted"
-                            .into(),
-                    )
+                    AppError::Conflict(format!(
+                        "This {noun} has retained conversations or workflow configuration and cannot be deleted"
+                    ))
                 } else {
                     AppError::from(error)
                 }
             })?;
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn create_room(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room: crate::application::ports::channel::RoomCreate,
+    ) -> AppResult<Channel> {
+        super::room::create_room(self, actor, company_id, room).await
+    }
+
+    async fn change_room_roster(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        change: crate::application::ports::channel::RoomRosterChange,
+    ) -> AppResult<()> {
+        let removal = matches!(
+            change,
+            crate::application::ports::channel::RoomRosterChange::Remove(_)
+        );
+        super::room::change_room_roster(self, actor, company_id, room_id, change).await?;
+        if removal {
+            // Best effort: the room pass would cancel them too (09R-P03-D1 r2 F5).
+            super::workflow::room_turns::reap_company_on(
+                self,
+                crate::domain::workflow::CompanyId::new(company_id),
+            )
+            .await;
+        }
+        Ok(())
+    }
+
+    async fn set_room_agent_actor(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        run_as: crate::application::workflow::WorkflowActor,
+    ) -> AppResult<()> {
+        super::room::set_room_agent_actor(self, actor, company_id, room_id, run_as).await
+    }
+
+    async fn set_room_thread_paused(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        paused: bool,
+    ) -> AppResult<()> {
+        super::workflow::room_turns::set_room_thread_paused(
+            self,
+            actor,
+            crate::domain::workflow::CompanyId::new(company_id),
+            room_id,
+            thread_id,
+            paused,
+        )
+        .await
+    }
+
+    async fn room_discussions(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        limit: usize,
+    ) -> AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+        super::workflow::room_turns::room_discussions(self, company_id, room_id, thread_id, limit)
+            .await
+    }
+
+    async fn room_members(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::channel::RoomMember>> {
+        super::room::room_members(self, company_id, room_id).await
+    }
+
+    async fn room_member_counts(
+        &self,
+        company_id: Uuid,
+        room_ids: &[Uuid],
+    ) -> AppResult<std::collections::HashMap<Uuid, usize>> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT channel_id, count(*) FROM room_members \
+             WHERE company_id = $1 AND channel_id = ANY($2) GROUP BY channel_id",
+        )
+        .bind(company_id)
+        .bind(room_ids)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(room, count)| (room, usize::try_from(count).unwrap_or(0)))
+            .collect())
     }
 }
 
@@ -567,10 +708,14 @@ pub(super) async fn write_channel_settings_on(
     department: DepartmentId,
 ) -> AppResult<()> {
     let (access_mode, participants) = channel_access(write.participant_emails.clone());
+    // Every edit moves the revision exactly once. A desk's moves with the grant re-derivation each
+    // desk edit runs (`sync_desk_grants_on`); a room derives no grants, so its write moves it here.
     sqlx::query(
         r#"UPDATE channels
                SET name = $1, description = $2, access_mode = $3, enabled = $4,
-                   add_3rd_party = $5, department_id = $8
+                   add_3rd_party = $5, department_id = $8,
+                   settings_revision = settings_revision
+                       + CASE WHEN kind = 'room' THEN 1 ELSE 0 END
                WHERE id = $6 AND company_id = $7"#,
     )
     .bind(&write.name)

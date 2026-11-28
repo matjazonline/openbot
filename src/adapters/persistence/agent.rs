@@ -678,12 +678,32 @@ async fn retire_agent_principal_on(
             "This agent has direct threads or runs and cannot be deleted.".into(),
         ));
     }
-    // Keep the settings revision; clear its selection before removing the actual binding.
+    // Its room member bindings go with it unless a room run still names one (09R-P03-D1 r2 F8).
+    let room_runs: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workflow_runs AS run JOIN workflow_bindings AS binding \
+           ON binding.company_id=run.company_id AND binding.id=run.binding_id \
+         WHERE binding.company_id=$1 AND binding.member_principal_id=$2)",
+    )
+    .bind(company)
+    .bind(principal)
+    .fetch_one(&mut **tx)
+    .await?;
+    if room_runs {
+        return Err(AppError::Conflict(
+            "This agent has room runs and cannot be deleted.".into(),
+        ));
+    }
+    // Keep the settings revision; clear its selection before removing the actual binding. A room
+    // member's settings row stays, cleared, with the demoted principal: the settings guard keeps
+    // every revision while its principal exists (09R-P03-B1-R1-F6 disposition of r2 F8).
     sqlx::query(
         "UPDATE channel_reply_settings SET revision=revision+1,binding_id=NULL,binding_revision=NULL, \
-         contract=NULL,approval_policy=NULL WHERE company_id=$1 AND principal_id=$2 AND binding_id IS NOT NULL",
+         contract=NULL,approval_policy=NULL WHERE company_id=$1 AND (principal_id=$2 OR member_principal_id=$2) \
+         AND binding_id IS NOT NULL",
     ).bind(company).bind(principal).execute(&mut **tx).await?;
-    sqlx::query("DELETE FROM workflow_bindings WHERE company_id=$1 AND principal_id=$2")
+    sqlx::query(
+        "DELETE FROM workflow_bindings WHERE company_id=$1 AND (principal_id=$2 OR member_principal_id=$2)",
+    )
         .bind(company)
         .bind(principal)
         .execute(&mut **tx)

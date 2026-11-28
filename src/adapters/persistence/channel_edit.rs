@@ -151,6 +151,8 @@ pub(crate) async fn update_channel_on(
     )
     .await?;
     lock_channel_on(tx, request).await?;
+    let room =
+        super::room::room_management_on(tx, company, request.actor, request.channel_id).await?;
     // The binding audit names who changed the desk, so its acting role is theirs (Plan06 02B).
     let write = crate::application::ports::channel::ChannelWrite {
         created_by: Some(crate::entities::creation::CreationProvenance::user(
@@ -167,6 +169,17 @@ pub(crate) async fn update_channel_on(
     )
     .await?;
     sync_desk_grants_on(tx, company, request.channel_id).await?;
+    // A room's settings edit is unit administration (plan 09 01B.2); it snapshots the new name.
+    if let Some(room) = room {
+        super::room::record_room_on(
+            tx,
+            company,
+            request.actor,
+            room,
+            super::department::AdministrationEvent::RoomUpdated(request.channel_id),
+        )
+        .await?;
+    }
     Box::pin(super::workflow::follow_reviewers::refresh_on(tx, company)).await
 }
 

@@ -1,0 +1,29 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 34s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 1 test
+test adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience ... FAILED
+
+failures:
+
+---- adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience stdout ----
+
+thread 'adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience' (52673235) panicked at src/adapters/http/routes/ui_direct_tests.rs:625:5:
+assertion `left == right` failed: no chosen message: no implicit audience
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5276 filtered out; finished in 1.57s
+
+error: test failed, to rerun pass `--lib`

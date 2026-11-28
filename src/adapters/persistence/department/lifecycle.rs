@@ -289,7 +289,8 @@ async fn guard_department_delete_on(
     // A goal with recorded work keeps it (Plan08 03B.1); the foreign keys refuse the same.
     let recorded_goal: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM workflow_runs WHERE company_id = $1 AND goal_unit_id = $2) \
-             OR EXISTS (SELECT 1 FROM threads WHERE company_id = $1 AND goal_unit_id = $2)",
+             OR EXISTS (SELECT 1 FROM threads WHERE company_id = $1 AND goal_unit_id = $2) \
+             OR EXISTS (SELECT 1 FROM room_discussions WHERE company_id = $1 AND goal_unit_id = $2)",
     )
     .bind(company.as_uuid())
     .bind(department.as_uuid())

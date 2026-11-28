@@ -97,7 +97,7 @@ async fn plain_desk_on(
         department_id: Some(department.id),
         ..ChannelWrite::default()
     };
-    write.normalize()?;
+    write.normalize(crate::entities::channel::ChannelKind::Desk)?;
     let desk = Uuid::new_v4();
     // In a savepoint: a desk created meanwhile by a writer that takes no company lock claims the
     // address with a unique violation, which is then the conflict (as `provision_guarded`).

@@ -1,0 +1,4 @@
+docs/custom_tools.md: missing anchor rooms.md#no-such-anchor
+rooms.md: `room.no_such_code` not found in src/ or migrations/
+b3 doc checks: 11 docs, 80 local links, 54 rooms.md names, 15 constants, FAIL
+exit=1

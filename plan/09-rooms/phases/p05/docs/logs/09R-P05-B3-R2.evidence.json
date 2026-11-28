@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "round": "09R-P05-B3-R2",
+ "artifact": "ff5ea581364a6632f1182b60a11093661bd720faddaf4dce16e06b6086bf31c2",
+ "checks": [
+  {
+   "criteria": [
+    "05C local links/anchors of touched docs; rooms.md names exist in source; constant values; API and UI routes (after F1-F4/S1 corrections)"
+   ],
+   "command": "python3 plan/09-rooms/phases/p05/docs/logs/b3-doc-checks.py",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-R2-doc-checks.txt",
+     "sha256": "9e50a788eff818e5914c240d744b2329781218ff2f42016bebcce5a0d44cfebb"
+    },
+    {
+     "path": "logs/b3-doc-checks.py",
+     "sha256": "d25120883b4967408956699eb14ed300294396d4293f799930d2c130008d0bb5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "existing integration-docs check"
+   ],
+   "command": "python3 scripts/check-integration-docs.py",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-R2-integration-docs.txt",
+     "sha256": "e793d8c8229a11a4dadf25bbdf7ab1415abbd47a70396108798f5d40e296a547"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "checker counterfactual: unknown code and missing anchor are caught (checker unchanged since R1)"
+   ],
+   "command": "b3-doc-checks.py with a planted unknown code and wrong anchor",
+   "fixture": "working tree, restored",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-doc-checks-counterfactual.txt",
+     "sha256": "446f1cd5c1a805ec86375a50eb01cf0998b0880686875f45b9e3636916b629ed"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-R2-snapshot.txt",
+     "sha256": "17984b48b70114ca9092265bc5018981698c953725cfbc892f8665da481e9708"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "Rust and DB suites; full gate"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "documentation-only batch (root AGENTS.md); full gate at p06"
+  }
+ ]
+}

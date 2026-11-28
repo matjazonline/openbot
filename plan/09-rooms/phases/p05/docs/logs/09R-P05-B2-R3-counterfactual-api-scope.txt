@@ -1,0 +1,25 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 34s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_an_email_carrying_an_api_message_id_is_never_a_replay ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_an_email_carrying_an_api_message_id_is_never_a_replay stdout ----
+[2m2026-11-28T00:22:40.539022Z[0m [31mERROR[0m [2mopen_bots::adapters::http::app_error_impl[0m[2m:[0m Request failed [3merror_kind[0m[2m=[0m"conflict"
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_an_email_carrying_an_api_message_id_is_never_a_replay' (61182337) panicked at src/adapters/persistence/workflow/room_api_e2e_tests.rs:712:5:
+assertion `left == right` failed: {"message_id":"9ac90d62-8786-4bbb-8a78-df54b8a99506","thread_id":"5fe78dee-eeba-46fe-8ec6-294e483cdf57"}
+  left: 200
+ right: 409
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_an_email_carrying_an_api_message_id_is_never_a_replay
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5415 filtered out; finished in 2.49s
+
+error: test failed, to rerun pass `--lib`

@@ -168,3 +168,50 @@ async fn tenant_fk_small_settled_reply_intent_survives_channel_and_company_delet
         .unwrap();
     assert_eq!(intents_left(&s).await, 0);
 }
+
+/// The sibling key `workflow_message_intent_responds_to` (an agent room reply's display link,
+/// 09R-P05-B1 F6) has the same shape: deleting the message it names alone is refused at commit,
+/// and deleting the channel or the company succeeds.
+#[tokio::test]
+async fn tenant_fk_small_responding_intent_survives_channel_and_company_deletion() {
+    async fn responding(s: &Intents) -> Uuid {
+        let intent = s.intent(TO).await;
+        let answered = s.message().await;
+        sqlx::query(
+            "UPDATE workflow_message_intents SET responds_to_message_id = $2 WHERE id = $1",
+        )
+        .bind(intent)
+        .bind(answered.as_uuid())
+        .execute(s.pool())
+        .await
+        .unwrap();
+        answered.as_uuid()
+    }
+    let s = Intents::new().await;
+    let answered = responding(&s).await;
+    let refused = sqlx::query("DELETE FROM messages WHERE company_id = $1 AND id = $2")
+        .bind(s.fixture.target.company.as_uuid())
+        .bind(answered)
+        .execute(s.pool())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.as_database_error().unwrap().constraint(),
+        Some("workflow_message_intent_responds_to"),
+        "{refused}"
+    );
+    sqlx::query("DELETE FROM channels WHERE company_id = $1 AND id = $2")
+        .bind(s.fixture.target.company.as_uuid())
+        .bind(s.channel)
+        .execute(s.pool())
+        .await
+        .unwrap();
+    assert_eq!(intents_left(&s).await, 0);
+
+    let s = Intents::new().await;
+    responding(&s).await;
+    CompanyPersistence::delete(s.p(), s.fixture.target.company.as_uuid())
+        .await
+        .unwrap();
+    assert_eq!(intents_left(&s).await, 0);
+}

@@ -1,0 +1,16 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 05s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 8 tests
+test application::local_agents::lifecycle::tests::cloudroom_lifecycle_retention_shutdown_cancels_the_actual_pending_port_future ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room ... ok
+test adapters::persistence::local_agents::retention_tests::cloudroom_lifecycle_mapping_retirement_is_bounded_read_only_and_current_installation_fenced ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_discussion_in_another_department_is_not_cancellable ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_cancel_and_the_sweep_or_a_pause_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_admission_and_publication_never_queue_work_on_an_archived_room ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 5359 filtered out; finished in 52.30s
+

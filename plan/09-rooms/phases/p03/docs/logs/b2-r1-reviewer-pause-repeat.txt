@@ -1,0 +1,200 @@
+== run 1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 28 tests
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+[2m2026-11-26T02:01:42.285117Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m7d928185-5431-4f4d-be15-77ece4987518 [3mrun_id[0m[2m=[0mdcb49903-5c4f-4229-aedc-1d0d1a0865c3 [3mproposal_id[0m[2m=[0mf428ab85-33ab-4752-acf7-748417a5ada1 [3mcode[0m[2m=[0m"authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+[2m2026-11-26T02:01:49.648419Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m7d928185-5431-4f4d-be15-77ece4987518 [3mrun_id[0m[2m=[0m188aa92c-173f-429a-bdb9-6c80d24092c7 [3mproposal_id[0m[2m=[0mf50335af-8afb-45d3-9534-c646af5b328c [3mcode[0m[2m=[0m"authority_revoked"
+room pause race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.paused")), (1, 0, "cancelled", Some("room.paused")), (2, 0, "cancelled", Some("room.paused")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 5301 filtered out; finished in 23.18s
+
+exit 0
+== run 2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.73s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 28 tests
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+[2m2026-11-26T02:02:05.745723Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m506c06bb-af07-4692-90d8-92537ce501e4 [3mrun_id[0m[2m=[0m5b20ee9e-0c97-4a34-8c0f-c68e302df6c2 [3mproposal_id[0m[2m=[0m81d90ec9-6bd3-4ddd-801c-2ce115ccf352 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-26T02:02:10.963034Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m506c06bb-af07-4692-90d8-92537ce501e4 [3mrun_id[0m[2m=[0md460f096-784b-44c7-888d-f7111fc5b45c [3mproposal_id[0m[2m=[0m52b23180-95a5-41e8-ba8d-e66d66eda2d8 [3mcode[0m[2m=[0m"authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+room pause race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.paused")), (1, 0, "cancelled", Some("room.paused")), (2, 0, "cancelled", Some("room.paused")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 5301 filtered out; finished in 22.44s
+
+exit 0
+== run 3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 28 tests
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+[2m2026-11-26T02:02:29.566035Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m0afc7e73-6a8d-4f7f-bdcd-e452e7a8c48e [3mrun_id[0m[2m=[0maf5d5e6d-1166-4f13-8fea-786dbb34f31b [3mproposal_id[0m[2m=[0m2bf44663-3524-4893-8a85-cea99825e490 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-26T02:02:34.772717Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m0afc7e73-6a8d-4f7f-bdcd-e452e7a8c48e [3mrun_id[0m[2m=[0m7cc84ff5-c288-4c78-beee-3ebcb4eda56b [3mproposal_id[0m[2m=[0m0686c339-062c-482e-8583-afde8dd97df0 [3mcode[0m[2m=[0m"authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+room pause race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.paused")), (1, 0, "cancelled", Some("room.paused")), (2, 0, "cancelled", Some("room.paused")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 5301 filtered out; finished in 23.55s
+
+exit 0
+== run 4
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 28 tests
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+[2m2026-11-26T02:02:55.625635Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mf8526cd1-cfa4-4ac3-abde-eec37daa113c [3mrun_id[0m[2m=[0ma9f365c9-49bd-429d-9fe8-450c514e80f2 [3mproposal_id[0m[2m=[0m585c8039-16ba-4a24-82d0-5b994ca47776 [3mcode[0m[2m=[0m"authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+[2m2026-11-26T02:03:00.883466Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mf8526cd1-cfa4-4ac3-abde-eec37daa113c [3mrun_id[0m[2m=[0m47862b77-da5c-4e04-a471-2414be29c8dc [3mproposal_id[0m[2m=[0m1ed406c3-f0d9-493f-b526-fb4b2dc9f12d [3mcode[0m[2m=[0m"authority_revoked"
+room pause race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.paused")), (1, 0, "cancelled", Some("room.paused")), (2, 0, "cancelled", Some("room.paused")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 5301 filtered out; finished in 24.83s
+
+exit 0
+== run 5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 28 tests
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_admission_never_leave_a_turn_running ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_cancels_queued_and_running_work_and_resume_restarts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pauses_and_the_sweep_in_one_company_all_finish ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+[2m2026-11-26T02:03:19.797130Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m8ac0e9fa-2307-4b2f-8720-01062bdf011d [3mrun_id[0m[2m=[0m75fd788e-fa2b-47a5-b7c4-ca599697fbba [3mproposal_id[0m[2m=[0mf5ecff7f-57bf-4cbf-a199-7fbf81d67e4c [3mcode[0m[2m=[0m"authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+[2m2026-11-26T02:03:25.039829Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m8ac0e9fa-2307-4b2f-8720-01062bdf011d [3mrun_id[0m[2m=[0m0656c5e6-d8f7-4038-9d57-c1372ad5f809 [3mproposal_id[0m[2m=[0md8092903-725c-43c6-a258-b89de050466b [3mcode[0m[2m=[0m"authority_revoked"
+room pause race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.paused")), (1, 0, "cancelled", Some("room.paused")), (2, 0, "cancelled", Some("room.paused")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 5301 filtered out; finished in 24.17s
+
+exit 0

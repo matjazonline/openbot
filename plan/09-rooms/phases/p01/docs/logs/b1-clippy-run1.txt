@@ -1,0 +1,45 @@
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+error: match expression looks like `matches!` macro
+   --> src/adapters/persistence/room_tests.rs:814:28
+    |
+814 |               let expected = match (label, provenance) {
+    |  ____________________________^
+815 | |                 ("owner", _) => true,
+816 | |                 (_, "room_membership") => true,
+817 | |                 ("verified member", "configured_allowlist" | "manager") => true,
+818 | |                 _ => false,
+819 | |             };
+    | |_____________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#match_like_matches_macro
+    = note: `-D clippy::match-like-matches-macro` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::match_like_matches_macro)]`
+help: use `matches!` directly
+    |
+814 -             let expected = match (label, provenance) {
+815 -                 ("owner", _) => true,
+816 -                 (_, "room_membership") => true,
+817 -                 ("verified member", "configured_allowlist" | "manager") => true,
+818 -                 _ => false,
+819 -             };
+814 +             let expected = matches!((label, provenance), ("owner", _) | (_, "room_membership") | ("verified member", "configured_allowlist" | "manager"));
+    |
+
+error: very complex type used. Consider factoring parts into `type` definitions
+    --> src/adapters/persistence/room_tests.rs:1158:15
+     |
+1158 |       let rows: Vec<(
+     |  _______________^
+1159 | |         String,
+1160 | |         Option<Uuid>,
+1161 | |         Option<Uuid>,
+1162 | |         Option<String>,
+1163 | |         Option<bool>,
+1164 | |     )> = sqlx::query_as(
+     | |______^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#type_complexity
+     = note: `-D clippy::type-complexity` implied by `-D warnings`
+     = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: could not compile `open_bots` (lib test) due to 2 previous errors

@@ -1,0 +1,11 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 37s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_audience_a_lower_level_member_who_never_posted_bounds_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_scopes_one_agent_in_rooms_of_two_units_works_in_each_rooms_unit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5335 filtered out; finished in 14.88s
+

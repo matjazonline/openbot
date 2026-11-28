@@ -1,0 +1,249 @@
+# 09R-P02-B1-R3 reviewer probe: header-block normalisation edges on the htmd 0.1.6 rendering (same skip_tags as ParsedEmail::mention_body at digest 1da09267…);
+# strip_quote_markers, authored_mention_tokens, unemphasized_field, opens_header_block, outside_code_spans, segment_tokens copied verbatim. command: cargo run --offline -q (scratchpad crate)
+
+## output
+=== owa ===
+Thanks @alice
+
+* * *
+
+**From:** Bob  
+**Sent:** Monday  
+**To:** Room
+
+Hey @carol
+--- tokens: Tokens(["alice"])
+
+=== colon-outside-bold ===
+Thanks @alice
+
+* * *
+
+**From**: Bob  
+**Sent**: Monday
+
+Hey @carol
+--- tokens: Tokens(["alice", "carol"])
+
+=== german-outlook ===
+Danke @alice
+
+* * *
+
+**Von:** Bob  
+**Gesendet:** Montag  
+**An:** Raum
+
+Hey @carol
+--- tokens: Tokens(["alice", "carol"])
+
+=== german-outlook-plain-text ===
+Danke @alice
+
+________________________________
+Von: Bob
+Gesendet: Montag
+
+Hey @carol
+--- tokens: Tokens(["alice"])
+
+=== authored-bold-from ===
+**From:** the team, @alice please
+
+**To:** @dave
+--- tokens: Tokens(["alice", "dave"])
+
+
+## src/main.rs
+use htmd::HtmlToMarkdown;
+use std::borrow::Cow;
+mod quoted_text {
+/// Everything before the first line that announces quoted text.
+pub fn strip_quote_markers(text: &str) -> String {
+    let mut kept = Vec::new();
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_lowercase();
+
+        let announces_quote = trimmed.starts_with('>')
+            || lower.contains("-----original message-----")
+            || lower.contains("-----forwarded message-----")
+            || lower.starts_with("___________")
+            // "On <date>, <someone> wrote:", in the three languages seen in the wild.
+            || ((lower.starts_with("on ") || lower.starts_with("am ") || lower.starts_with("le "))
+                && lower.ends_with("wrote:"))
+            // The header block a forward or an Outlook reply pastes above the quoted body.
+            || (lower.starts_with("from:")
+                && (lower.contains("sent:") || lower.contains("date:") || lower.contains("to:")));
+
+        if announces_quote {
+            break;
+        }
+        kept.push(line);
+    }
+
+    kept.join("\n").trim().to_string()
+}
+}
+mod dom {
+use std::borrow::Cow;
+pub const MAX_MENTION_CANDIDATES: usize = 64;
+#[derive(Debug)] pub enum MentionBody { Authored(String), Unseparable }
+#[derive(Debug)] pub enum AuthoredMentions { Tokens(Vec<String>), Unseparable }
+use super::quoted_text;
+pub fn authored_mention_tokens(body: &MentionBody) -> AuthoredMentions {
+    let MentionBody::Authored(text) = body else {
+        return AuthoredMentions::Unseparable;
+    };
+    let unemphasized: Vec<Cow<'_, str>> = text.lines().map(unemphasized_field).collect();
+    let authored = quoted_text::strip_quote_markers(&unemphasized.join("\n"));
+    let mut tokens: Vec<String> = Vec::new();
+    let mut candidates = 0usize;
+    let mut fenced = false;
+    let lines: Vec<&str> = authored.lines().collect();
+    for (number, line) in lines.iter().copied().enumerate() {
+        if opens_header_block(line, lines.get(number + 1).copied()) {
+            break;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if line.trim_end() == "--" && line.starts_with("--") {
+            break;
+        }
+        if trimmed.starts_with('>') {
+            continue;
+        }
+        for segment in outside_code_spans(line) {
+            for token in segment_tokens(segment) {
+                candidates += 1;
+                if candidates > MAX_MENTION_CANDIDATES {
+                    return AuthoredMentions::Unseparable;
+                }
+                if !tokens.contains(&token) {
+                    tokens.push(token);
+                }
+            }
+        }
+    }
+    AuthoredMentions::Tokens(tokens)
+}
+
+/// The header fields a quoting client pastes above the original message.
+const HEADER_FIELDS: [&str; 6] = ["from:", "sent:", "date:", "to:", "cc:", "subject:"];
+
+/// A header field line with its Markdown emphasis removed (`**From:** Ann` → `From: Ann`), as the
+/// HTML rendering writes Outlook's `<b>From:</b>`; any other line unchanged.
+fn unemphasized_field(line: &str) -> Cow<'_, str> {
+    let trimmed = line.trim_start();
+    let bare = trimmed.trim_start_matches(['*', '_']);
+    if bare.len() == trimmed.len() {
+        return Cow::Borrowed(line);
+    }
+    let lower = bare.to_lowercase();
+    let Some(field) = HEADER_FIELDS
+        .iter()
+        .find(|field| lower.starts_with(**field))
+    else {
+        return Cow::Borrowed(line);
+    };
+    let (name, rest) = bare.split_at(field.len());
+    Cow::Owned(format!("{name}{}", rest.trim_start_matches(['*', '_'])))
+}
+
+/// A pasted header block spread over lines (`From:` then `Sent:`/`Date:`/`To:`/`Subject:`), as
+/// Outlook quotes; the shared one-line marker rule only sees it when the fields share a line.
+fn opens_header_block(line: &str, next: Option<&str>) -> bool {
+    let field = |text: &str, names: &[&str]| {
+        let lower = text.trim().to_lowercase();
+        names.iter().any(|name| lower.starts_with(name))
+    };
+    field(line, &["from:"])
+        && next.is_some_and(|next| field(next, &["sent:", "date:", "to:", "subject:"]))
+}
+
+/// The parts of `line` outside inline code spans: a run of N backticks opens a span that the next
+/// run of exactly N backticks closes (CommonMark); an unclosed run is literal text. Linear: each run
+/// learns the next run of its length in one backward pass.
+fn outside_code_spans(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'`' {
+            let length = bytes[index..].iter().take_while(|b| **b == b'`').count();
+            runs.push((index, length));
+            index += length;
+        } else {
+            index += 1;
+        }
+    }
+    let mut next_same = vec![None; runs.len()];
+    let mut latest: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for (position, (_, length)) in runs.iter().enumerate().rev() {
+        next_same[position] = latest.insert(*length, position);
+    }
+    let mut parts = Vec::new();
+    let (mut start, mut run) = (0usize, 0usize);
+    while run < runs.len() {
+        match next_same[run] {
+            Some(close) => {
+                parts.push(&line[start..runs[run].0]);
+                start = runs[close].0 + runs[close].1;
+                run = close + 1;
+            }
+            None => run += 1,
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+
+/// `@token` runs in one segment, with `body_mentions_slug`'s boundary rule: the `@` must not follow
+/// a slug character (so `a@b` is an address, not a mention) and the token is the maximal run.
+fn segment_tokens(segment: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut previous: Option<char> = None;
+    for (index, ch) in segment.char_indices() {
+        if ch == '@' && !previous.is_some_and(is_slug_token_char) {
+            let rest = &segment[index + 1..];
+            let length = rest
+                .char_indices()
+                .find(|(_, next)| !is_slug_token_char(*next))
+                .map_or(rest.len(), |(end, _)| end);
+            if length > 0 {
+                found.push(rest[..length].to_ascii_lowercase());
+            }
+        }
+        previous = Some(ch);
+    }
+    found
+}
+
+const fn is_slug_token_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
+}
+}
+fn render(html: &str) -> String {
+    HtmlToMarkdown::builder().skip_tags(vec!["pre","code","blockquote","q","kbd","samp","tt","script","style","head"]).build().convert(html).unwrap().trim().to_string()
+}
+fn main() {
+    let _ = Cow::Borrowed("");
+    let cases: Vec<(&str, &str)> = vec![
+        ("owa", r##"<div>Thanks @alice</div><hr><div id="divRplyFwdMsg"><font><b>From:</b> Bob<br><b>Sent:</b> Monday<br><b>To:</b> Room</font></div><div>Hey @carol</div>"##),
+        ("colon-outside-bold", r##"<div>Thanks @alice</div><hr><div><b>From</b>: Bob<br><b>Sent</b>: Monday</div><div>Hey @carol</div>"##),
+        ("german-outlook", r##"<div>Danke @alice</div><hr><div id="divRplyFwdMsg"><b>Von:</b> Bob<br><b>Gesendet:</b> Montag<br><b>An:</b> Raum</div><div>Hey @carol</div>"##),
+        ("german-outlook-plain-text", "Danke @alice\n\n________________________________\nVon: Bob\nGesendet: Montag\n\nHey @carol"),
+        ("authored-bold-from", r##"<p><b>From:</b> the team, @alice please</p><p><b>To:</b> @dave</p>"##),
+    ];
+    for (name, html) in cases {
+        let rendered = if html.starts_with('<') { render(html) } else { html.to_string() };
+        println!("=== {name} ===\n{rendered}\n--- tokens: {:?}\n", dom::authored_mention_tokens(&dom::MentionBody::Authored(rendered.clone())));
+    }
+}

@@ -96,6 +96,10 @@ impl ReadableInbox {
             Self::Direct(_) => None,
         }
     }
+    /// A room-kind channel (plan 09): it reads like a desk and renders room parts.
+    pub fn is_room(&self) -> bool {
+        self.desk().is_some_and(Channel::is_room)
+    }
     pub fn scope(&self) -> super::InboxReadScope {
         super::InboxReadScope {
             company_id: self.company_id(),

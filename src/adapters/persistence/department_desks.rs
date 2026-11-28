@@ -59,20 +59,7 @@ pub(crate) async fn prelock_ownership_on(
         None => super::company::root_on(tx, company).await?,
     };
     let target = requested.unwrap_or(current);
-    // Plan08 02B.4 and decision U4: a desk may be created in, moved into or edited in an active
-    // unit only. Moving a desk out of an archived unit names an active target, so it passes;
-    // every other write on an archived unit's desk keeps the archived unit as its target.
-    let archived = sqlx::query_scalar::<_, bool>(
-        "SELECT archived_at IS NOT NULL FROM departments WHERE company_id=$1 AND id=$2 FOR SHARE",
-    )
-    .bind(company.as_uuid())
-    .bind(target.as_uuid())
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(department_not_found)?;
-    if archived {
-        return Err(AppError::UnitArchived);
-    }
+    require_active_owner_on(tx, company, target).await?;
     let eligible = eligible_on(
         tx,
         company,
@@ -84,6 +71,40 @@ pub(crate) async fn prelock_ownership_on(
     .await?;
     lock_principals_on(tx, company, &eligible).await?;
     Ok(target)
+}
+
+/// Plan08 02B.4 and decision U4: a channel may be created in, moved into or edited in an active
+/// unit only. Moving a desk out of an archived unit names an active target, so it passes; every
+/// other write on an archived unit's channel keeps the archived unit as its target. Holds the
+/// unit `FOR SHARE` so it cannot be archived or deleted under the write.
+async fn require_active_owner_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    unit: DepartmentId,
+) -> AppResult<()> {
+    let archived = sqlx::query_scalar::<_, bool>(
+        "SELECT archived_at IS NOT NULL FROM departments WHERE company_id=$1 AND id=$2 FOR SHARE",
+    )
+    .bind(company.as_uuid())
+    .bind(unit.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(department_not_found)?;
+    if archived {
+        return Err(AppError::UnitArchived);
+    }
+    Ok(())
+}
+
+/// A room write's prefix (plan 09): the company row, then the owning unit, active. A room has no
+/// derived audience to lock; its writer locks the roster principals it touches next, in id order.
+pub(crate) async fn prelock_room_owner_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    unit: DepartmentId,
+) -> AppResult<()> {
+    lock_company_row_on(tx, company).await?;
+    require_active_owner_on(tx, company, unit).await
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -233,23 +254,29 @@ async fn reconcile_grants_on(
     Ok(())
 }
 
-/// Caller holds the company lock. A desk deleted before its gate is obtained is skipped.
+/// Caller holds the company lock. A desk deleted before its gate is obtained is skipped, and a
+/// room is never a desk here: its grants come from its roster alone (plan 09 01A.4).
 async fn rederive_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    desks: &[Uuid],
+    channels: &[Uuid],
 ) -> AppResult<()> {
-    if desks.is_empty() {
+    if channels.is_empty() {
         return Ok(());
     }
     let owned: Vec<DeskDepartment> = sqlx::query_as(
         "SELECT id AS channel_id, department_id FROM channels \
-          WHERE company_id=$1 AND id=ANY($2)",
+          WHERE company_id=$1 AND id=ANY($2) AND kind='desk' ORDER BY id",
     )
     .bind(company.as_uuid())
-    .bind(desks)
+    .bind(channels)
     .fetch_all(&mut **tx)
     .await?;
+    let desks: Vec<Uuid> = owned.iter().map(|desk| desk.channel_id).collect();
+    let desks = &desks[..];
+    if desks.is_empty() {
+        return Ok(());
+    }
     let eligible = eligible_on(tx, company, &owned).await?;
     let current = lock_principals_on(tx, company, &eligible).await?;
     acquire_channel_gates_on(
@@ -283,7 +310,8 @@ async fn rederive_on(
     Ok(())
 }
 
-/// All desks of these departments carry derived grants, including Public and root desks.
+/// All desks of these departments carry derived grants, including Public and root desks; their
+/// rooms carry none.
 pub(crate) async fn sync_department_grants_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
@@ -291,7 +319,8 @@ pub(crate) async fn sync_department_grants_on(
 ) -> AppResult<()> {
     let ids: Vec<_> = departments.iter().map(|id| id.as_uuid()).collect();
     let desks: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM channels WHERE company_id=$1 AND department_id=ANY($2) ORDER BY id",
+        "SELECT id FROM channels WHERE company_id=$1 AND department_id=ANY($2) AND kind='desk' \
+          ORDER BY id",
     )
     .bind(company.as_uuid())
     .bind(&ids)

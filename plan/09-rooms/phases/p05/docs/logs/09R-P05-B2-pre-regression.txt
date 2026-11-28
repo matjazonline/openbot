@@ -1,0 +1,80 @@
+test application::workflow::sample::tests::channel_reply_preview_tests::channel_reply_authoring_sample_missing_human_script_has_typed_wait_preview ... ok
+test application::workflow::sample::tests::channel_reply_preview_tests::channel_reply_authoring_sample_seals_mapping_and_policy_and_previews_output ... ok
+test application::workflow::sample::tests::channel_reply_preview_tests::channel_reply_authoring_sample_suppression_skips_projection_for_valid_empty_values ... ok
+test application::workflow::sample::tests::channel_reply_terminal_tests::channel_reply_terminal_sample_returns_business_value_without_a_script ... ok
+test application::workflow::templates::agent_workflow::tests::channel_call_authoring_template_accepts_response_ends ... ok
+test application::workflow::templates::agent_workflow::tests::channel_reply_authoring_custom_end_requires_terminal_no_reply ... ok
+test domain::entities::channel::tests::room_authorization_policy_admits_members_from_team_contexts_only ... ok
+test domain::entities::channel::tests::room_kind_round_trips_and_defaults_to_desk ... ok
+test domain::entities::company_resend_api::tests::a_base_url_with_a_trailing_slash_does_not_double_it ... ok
+test domain::entities::company_resend_api::tests::every_credential_kind_has_its_own_context_name ... ok
+test domain::entities::company_resend_api::tests::the_webhook_url_is_the_served_path_with_the_token_appended ... ok
+test domain::entities::delivery::tests::every_part_contributes_its_own_provider_key ... ok
+test domain::entities::delivery::tests::paging_clamps_what_a_request_asks_for ... ok
+test domain::entities::delivery::tests::paging_to_another_page_keeps_what_was_filtered ... ok
+test domain::entities::delivery::tests::probe_row_reports_a_next_page_without_being_shown ... ok
+test domain::entities::knowledge::tests::knowledge_upload_existing_newtypes_keep_raw_comparison_and_canonical_helpers ... ok
+test domain::entities::notification::tests::a_delivery_failure_emails_only_when_its_preference_is_on ... ok
+test domain::entities::notification::tests::only_the_delivery_source_and_action_parse ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_duplicates_keep_first_order ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_excludes_quotes_signatures_and_code ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_known_limits_are_read_as_authored ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_mentions_take_precedence_over_reply ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_overflow_refuses_never_truncates ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_all_or_nothing ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_follow_the_stored_body ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_token_boundaries_punctuation_and_case ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unicode_text_around_handles ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unknown_handles_stay_text_and_self_is_dropped ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unseparable_and_candidate_bound ... ok
+test domain::entities::room_timeline::tests::room_dropped_mention_names_the_mention_and_the_reason ... ok
+test domain::entities::room_timeline::tests::room_turn_reason_fallback_is_by_state ... ok
+test domain::entities::room_timeline::tests::room_turn_review_link_is_only_on_a_readable_message ... ok
+test domain::entities::room_timeline::tests::room_turn_state_mapping ... ok
+test domain::entities::transport::delivery::tests::a_cancelled_parent_never_relabels_uncertainty_as_unsent ... ok
+test domain::entities::transport::delivery::tests::a_parent_is_delivered_only_when_every_part_is ... ok
+test domain::entities::transport::delivery::tests::a_reply_only_interface_carries_every_purpose_but_new_conversations ... ok
+test domain::entities::transport::delivery::tests::every_vocabulary_round_trips_through_its_stored_string ... ok
+test domain::entities::transport::delivery::tests::only_sending_holds_a_lease_and_only_unfinished_rows_are_claimable ... ok
+test infra::config::tests::security_email_identity_smtp_bypass_is_explicit_and_strict ... ok
+test infra::config::tests::security_email_identity_smtp_bypass_rejects_invalid_value - should panic ... ok
+test infra::config::tests::smtp_plaintext_local_is_an_explicit_opt_in ... ok
+test adapters::persistence::workflow::tests::message_tests::reconcile_tests::veto_tests::workflow_message_reconcile_model_tool_delivery_reopen_never_reopens_the_job ... ok
+test application::services::delivery_worker::tests::lifecycle::channel_reply_delivery_shutdown_bounds_stuck_known_settlement ... ok
+test adapters::persistence::workflow::tests::message_tests::recovery_tests::workflow_message_model_tool_failed_delivery_continues_the_agent_job ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::room_origin_workflow_writer_send_into_a_room_records_a_header_addressing_nobody ... ok
+test adapters::persistence::workflow::tests::message_tests::workflow_message_receipt_failed_delivery_takes_final_error_and_never_resends ... ok
+test adapters::smtp::server::tests::address_external_ingress_smtp_does_not_confirm_a_members_address ... ok
+test adapters::smtp::server::tests::smtp_sender_trust_matches_routing_aliases_and_distinguishes_strangers ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_step_email_and_fanout_refuse_before_any_effect ... ok
+test adapters::persistence::workflow::tests::message_tests::sql_tests::workflow_message_sql_delivery_provenance_rejects_unproven_exits ... ok
+test adapters::persistence::workflow::tests::message_tests::reconcile_tests::workflow_message_reconcile_not_applied_exhausted_or_ended_never_resends ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::correlation_tests::workflow_message_invalid_frozen_correlation_creates_no_message_or_delivery ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::addressing::room_addressed_write_two_rooms_and_redelivery stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::addressing::room_addressed_write_two_rooms_and_redelivery' (59453831) panicked at src/adapters/persistence/room_addressing_tests.rs:89:5:
+Some(RoomNotAlone(BounceInfo { source_message_key: ExternalMessageKey("<two-rooms@sender.test>"), recipient_to: EmailAddress("member-0765f433313044509f7496208a63cc12@example.com"), company_id: 1d06b087-bb15-4309-9fee-a04e3ad93813, company_slug: CompanySlug("dept-1d06b087bb1543099feea04e3ad93813"), invalid_slugs: [], disabled_slugs: [], principals: [], suggestions: [], available_channels: [], original_subject: "Mail subject", cause: Some(RoomNotAlone) }))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::room_reason_coverage_tests::room_reason_codes_from_every_producer_have_words stdout ----
+
+thread 'adapters::persistence::workflow::room_reason_coverage_tests::room_reason_codes_from_every_producer_have_words' (59462857) panicked at src/adapters/persistence/workflow/room_reason_coverage_tests.rs:163:5:
+reason codes with no row in room_reason_text: ["decision"]
+
+---- application::use_cases::thread::tests::the_help_body_still_teaches_the_syntax_when_there_is_nothing_to_list stdout ----
+
+thread 'application::use_cases::thread::tests::the_help_body_still_teaches_the_syntax_when_there_is_nothing_to_list' (59510274) panicked at src/application/use_cases/thread/tests.rs:3540:5:
+assertion failed: body.contains("not currently a participant of any desk")
+
+
+failures:
+    adapters::persistence::department::tests::rooms::addressing::room_addressed_write_two_rooms_and_redelivery
+    adapters::persistence::workflow::room_reason_coverage_tests::room_reason_codes_from_every_producer_have_words
+    application::use_cases::thread::tests::the_help_body_still_teaches_the_syntax_when_there_is_nothing_to_list
+
+test result: FAILED. 1421 passed; 3 failed; 16 ignored; 0 measured; 3951 filtered out; finished in 1013.77s
+
+error: test failed, to rerun pass `--lib`

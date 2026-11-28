@@ -21,10 +21,10 @@ pub(super) async fn lock_run_on(
 ) -> AppResult<RunAuthority> {
     let actor = action_authority::prelock_reply_on(db, row.scope(), None).await?;
     let succeeded: Option<bool> = sqlx::query_scalar(
-        // The response owner is a root run for ingress and the call's child for a call
-        // (AWC-P04-D1 D1); the guard on `channel_reply_runs` holds the call arm's shape.
+        // The response owner is a root run for ingress and a room turn, and the call's child for
+        // a call (AWC-P04-D1 D1); the guard on `channel_reply_runs` holds each arm's shape.
         "SELECT run.state='succeeded' AND run.terminal_execution_id=$3 \
-           AND (run.parent_run_id IS NULL)=(owner.owner_kind='ingress') \
+           AND (run.parent_run_id IS NULL)=(owner.owner_kind<>'call') \
          FROM workflow_runs AS run JOIN channel_reply_runs AS owner ON owner.company_id=run.company_id AND owner.run_id=run.id \
          WHERE run.company_id=$1 AND run.id=$2 FOR SHARE OF run",
     )

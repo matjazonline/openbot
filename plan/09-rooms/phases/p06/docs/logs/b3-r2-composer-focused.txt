@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.56s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 5 tests
+test adapters::http::pages::tests::department_ui::room_ui_department_page_lists_desks_and_rooms_under_their_own_headings ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::wording::room_ui_wording_room_regions_say_room_and_desk_regions_say_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_awaiting_review_links_the_decision_for_its_reviewer_only ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_refusals_pause_and_the_discussions_panel ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_turn_states_from_engine_runs_and_the_timeline_linkage ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5421 filtered out; finished in 27.69s
+

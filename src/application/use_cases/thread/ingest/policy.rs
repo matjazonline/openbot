@@ -52,6 +52,12 @@ pub enum IngestRejection {
     ThreadTurnLimit,
     /// The message named only a reserved address, and that address was answered.
     SystemAddressAnswered,
+    /// A room message named more members than one message may address (plan 09 p02); refused
+    /// rather than truncated, with a bounce (09R-P05-D2 D2.2).
+    TooManyAddressees(Box<BounceInfo>),
+    /// A room was addressed together with another destination the sender may write to: a room
+    /// takes mail addressed to it alone (09R-P05-D2 D2.2).
+    RoomNotAlone(Box<BounceInfo>),
 }
 
 /// A bounce, and which of the two undeliverable cases produced it.
@@ -94,6 +100,8 @@ impl IngestRejection {
             }
             Self::ThreadTurnLimit => "Thread turn limit exceeded",
             Self::SystemAddressAnswered => "System address answered",
+            Self::TooManyAddressees(_) => "A room message addresses at most 16 members",
+            Self::RoomNotAlone(_) => "A room takes mail addressed to it alone",
         }
     }
 
@@ -101,7 +109,9 @@ impl IngestRejection {
     pub fn bounce(&self) -> Option<&BounceInfo> {
         match self {
             Self::Undeliverable(reason) => Some(&reason.bounce),
-            Self::ThreadInjection(bounce) => Some(bounce),
+            Self::ThreadInjection(bounce)
+            | Self::TooManyAddressees(bounce)
+            | Self::RoomNotAlone(bounce) => Some(bounce),
             _ => None,
         }
     }
@@ -319,6 +329,7 @@ impl UndeliverableSlugs {
             suggestions: self.suggestions,
             available_channels,
             original_subject,
+            cause: None,
         }
     }
 }

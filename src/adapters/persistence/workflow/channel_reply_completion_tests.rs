@@ -500,6 +500,7 @@ async fn channel_reply_completion_invalid_projection_fails_or_uses_original_erro
             body: ReplyText::Reference {
                 r#ref: ReplyReference::try_from("/input/body".to_owned()).unwrap(),
             },
+            recipients: None,
         };
         let mut f = FinalFixture::configured(Intents::new().await, source, contract, false).await;
         assert_eq!(f.advance().await.disposition, BatchDisposition::Failed);

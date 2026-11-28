@@ -351,7 +351,7 @@ pub fn channel_row_fragment(
 
     format!(
         r##"
-        <div id="channel-{channel_id}" class="bg-base-100 border border-base-300 rounded-xl p-4 md:p-5 flex flex-col gap-3 hover:border-base-content/30 transition shadow-sm">
+        <div id="channel-{channel_id}" data-kind="{kind}" class="bg-base-100 border border-base-300 rounded-xl p-4 md:p-5 flex flex-col gap-3 hover:border-base-content/30 transition shadow-sm">
             <div class="flex items-center justify-between">
                 <div>
                     <div class="flex items-center gap-3">
@@ -367,15 +367,8 @@ pub fn channel_row_fragment(
                         class="px-3 py-1.5 text-xs font-medium bg-success/10 hover:bg-success/20 text-base-content border border-success/40 rounded-lg transition">
                         Threads
                     </a>
-                    <a href="/companies/{company_id}/channels/{channel_id}/simulate"
-                        class="px-3 py-1.5 text-xs font-medium bg-primary/10 hover:bg-primary/20 text-primary border border-primary/40 rounded-lg transition">
-                        New Thread
-                    </a>
-                    <button hx-get="/companies/{company_id}/channels/{channel_id}/edit" hx-target="#channel-{channel_id}" hx-swap="outerHTML"
-                        class="px-3 py-1.5 text-xs font-medium bg-base-300 hover:bg-base-content/15 text-base-content rounded-lg transition cursor-pointer">
-                        Edit
-                    </button>
-                    <button hx-delete="/companies/{company_id}/channels/{channel_id}" hx-target="#channel-{channel_id}" hx-swap="outerHTML" hx-confirm="Are you sure you want to delete desk '{name}'?"
+                    {desk_actions}
+                    <button hx-delete="/companies/{company_id}/channels/{channel_id}" hx-target="#channel-{channel_id}" hx-swap="outerHTML" hx-confirm="Are you sure you want to delete {kind} '{name}'?"
                         class="px-3 py-1.5 text-xs font-medium bg-error/10 hover:bg-error/20 text-base-content border border-error/40 rounded-lg transition cursor-pointer">
                         Delete
                     </button>
@@ -399,6 +392,30 @@ pub fn channel_row_fragment(
             .unwrap_or_default(),
         created_at_str = created_at_str,
         emails_str = escape_html_text(&emails_str),
+        kind = if channel.is_room() { "room" } else { "desk" },
+        desk_actions = channel_row_actions(company.id, channel),
+    )
+}
+
+/// A desk's row offers the simulator and the desk edit form; a room's row links to its own
+/// settings instead (09R-P05-D1 D1.1 inventory). Both keep Threads and Delete.
+fn channel_row_actions(company_id: Uuid, channel: &Channel) -> String {
+    if channel.is_room() {
+        return format!(
+            r#"<a href="/ui/rooms/{channel_id}?company_id={company_id}" class="px-3 py-1.5 text-xs font-medium bg-base-300 hover:bg-base-content/15 text-base-content rounded-lg transition">Settings</a>"#,
+            channel_id = channel.id,
+        );
+    }
+    format!(
+        r##"<a href="/companies/{company_id}/channels/{channel_id}/simulate"
+                        class="px-3 py-1.5 text-xs font-medium bg-primary/10 hover:bg-primary/20 text-primary border border-primary/40 rounded-lg transition">
+                        New Thread
+                    </a>
+                    <button hx-get="/companies/{company_id}/channels/{channel_id}/edit" hx-target="#channel-{channel_id}" hx-swap="outerHTML"
+                        class="px-3 py-1.5 text-xs font-medium bg-base-300 hover:bg-base-content/15 text-base-content rounded-lg transition cursor-pointer">
+                        Edit
+                    </button>"##,
+        channel_id = channel.id,
     )
 }
 

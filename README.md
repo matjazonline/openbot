@@ -11,6 +11,7 @@ binding; canonical channels, actors, messages, threads, and deliveries are not e
 
 ### Key Capabilities
 - ✅ **Workflow-Driven Channels:** Each addressed channel's workflow bindings admit their own runs by message trigger (`direct`, `any`, `mentioned`, `mentioned_or_reply`), `@slug` mentions count as addressing a channel, quiet messages are filed without starting anything, and channel schedules admit binding runs on a cadence.
+- ✅ **Rooms:** A room is a shared conversation of a chosen roster of people and agents; an `@` mention addresses a member, each agent answers under its own identity on the same thread, and discussions are bounded by turns, tokens and time. See [rooms](docs/rooms.md).
 - ✅ **Human-in-the-Loop Decisions:** A `decision.human` step parks a run for its named reviewers, who settle it on the decision page (`/ui/workflow-decisions/{id}`), and actions can require approval before they dispatch.
 - ✅ **Enterprise Security & Anti-Loop Defenses:** 2-stage inbound spam filtering (Rust heuristics, Rspamd/SpamAssassin daemon scoring), fenced untrusted content in agent prompts, participant ACLs, cycle detection, and strict turn/hop rate limits.
 - ✅ **Governance:** Multi-tier RBAC (Owner/Admin/Member) and versioned AES-256-GCM BYOK credential management.
@@ -38,7 +39,8 @@ limits, [custom tools](docs/custom_tools.md) for the current tool model, and the
 ## Architecture Glossary
 
 - **Channel:** The company-scoped business object that owns its threads, access rules and the
-  workflow bindings that automate it. It is not an email mailbox or chat conversation.
+  workflow bindings that automate it. It is not an email mailbox or chat conversation. A channel
+  is a desk or a room ([rooms](docs/rooms.md)).
 - **Transport kind:** An interface family such as email or Slack.
 - **Channel binding:** One independently enabled, addressable transport interface on a channel.
 - **Principal:** A stable company-scoped actor: person, agent, external person, or system actor.

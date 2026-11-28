@@ -1,0 +1,43 @@
+# B2 delta since B1 (accepted 76338968…a627b). Approximate: the snapshot records names, not per-file hashes.
+## Changed vs HEAD only since B1
+  src/adapters/http/routes/rooms_api.rs
+  src/adapters/persistence/workflow/channel_reply_e2e_tests.rs
+  src/adapters/persistence/workflow/message_receipts.rs
+  src/adapters/persistence/workflow/room_api_e2e_tests.rs
+  src/adapters/persistence/workflow/room_transport_e2e_tests.rs
+  src/adapters/persistence/workflow/tenant_fk_intent_tests.rs
+  src/adapters/protocols/email/mail.rs
+  src/adapters/protocols/email/mod.rs
+  src/adapters/resend_api/transport_tests.rs
+  src/adapters/resend_api/transport.rs
+  src/adapters/smtp/transport.rs
+  src/application/use_cases/thread/notices.rs
+  src/application/use_cases/thread/room_api.rs
+  src/application/workflow/channel_call_tests.rs
+  src/application/workflow/channel_call.rs
+  src/application/workflow/sample/tools.rs
+## Already changed in B1, edited again in B2 (author's record)
+  migrations/20260817000000_init_schema.sql
+  src/application/workflow/message.rs
+  src/adapters/persistence/workflow/message.rs
+  src/application/workflow/message_planner.rs
+  src/adapters/persistence/workflow/channel_reply_completion.rs
+  src/adapters/persistence/workflow/channel_reply_publish_plan.rs
+  src/application/use_cases/thread/ingest/commit.rs
+  src/application/use_cases/thread/ingest/routing.rs
+  src/application/use_cases/thread/ingest/policy.rs
+  src/application/use_cases/thread/ingest/room_addressing.rs
+  src/application/use_cases/thread/ingest/mod.rs
+  src/application/use_cases/thread/ingest/canonical.rs
+  src/application/use_cases/thread/mod.rs
+  src/application/use_cases/thread/tests.rs
+  src/adapters/smtp/server.rs
+  src/adapters/http/pages/mailbox.rs
+  src/adapters/http/pages/room_composer.rs
+  src/adapters/http/routes/ui.rs
+  src/adapters/http/routes/channel.rs
+  src/adapters/http/routes/mod.rs
+  src/adapters/persistence/workflow/channel_call_target.rs
+  src/adapters/persistence/room_addressing_tests.rs
+  src/adapters/persistence/workflow/room_turn_e2e_tests.rs
+  src/adapters/persistence/workflow/room_http_e2e_tests.rs

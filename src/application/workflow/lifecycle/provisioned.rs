@@ -79,13 +79,101 @@ pub fn provisioned_binding(
             actor: target.actor,
             expected: None,
             state: configured,
+            room_member: None,
         },
         PreparedBinding {
             actor: target.actor,
             expected: Some(BindingStateRevision::new(1).expect("first state")),
             state: activated,
+            room_member: None,
         },
     ])
+}
+
+/// A room member binding (gate 09R-P03-D1 D1.1/D1.3): `provisioned_binding` on the room for
+/// `member`, admitted only when addressed (`Mentioned`) and running as the room's automation actor
+/// `run_as`, which persistence checks is the room's agreed actor or the requester itself.
+pub fn provisioned_room_binding(
+    target: BindingTarget,
+    run_as: WorkflowActor,
+    room: crate::application::workflow::RelatedChannelId,
+    member: crate::entities::transport::PrincipalId,
+    bundle: Arc<PublishedBundle>,
+) -> LifecycleResult<[PreparedBinding; 2]> {
+    let [mut configured, mut activated] = provisioned_binding(
+        target,
+        RelatedAssociation::Channel(room),
+        serde_json::json!({}),
+        crate::domain::workflow::MessageTrigger::Mentioned,
+        bundle,
+    )?;
+    for change in [&mut configured, &mut activated] {
+        change.state.configuration = running_as(&change.state.configuration, run_as)?;
+        change.room_member = Some(RoomMemberBinding {
+            member,
+            actor_chosen: false,
+        });
+    }
+    Ok([configured, activated])
+}
+
+/// An existing room member binding re-selected for a re-added member: reconfigured onto the
+/// agent's current `bundle` as `run_as`, then activated (gate 09R-P03-D1 D1.3, r2 F7).
+pub fn provisioned_room_readdition(
+    actor: WorkflowActor,
+    run_as: WorkflowActor,
+    member: crate::entities::transport::PrincipalId,
+    current: &BindingState,
+    bundle: Arc<PublishedBundle>,
+) -> LifecycleResult<[PreparedBinding; 2]> {
+    let mut reconfigured = provisioned_reconfiguration(actor, current, bundle)?;
+    reconfigured.state.configuration = running_as(&reconfigured.state.configuration, run_as)?;
+    let room = RoomMemberBinding {
+        member,
+        actor_chosen: false,
+    };
+    reconfigured.room_member = Some(room);
+    let mut activated = provisioned_activation(actor, &reconfigured.state, true)?;
+    activated.room_member = Some(room);
+    Ok([reconfigured, activated])
+}
+
+/// An active room member binding moved to the room's newly chosen actor `run_as`, on its own
+/// bundle, with everything else unchanged (`set_room_agent_actor`, gate 09R-P03-D1 D1.4).
+pub fn provisioned_room_actor(
+    actor: WorkflowActor,
+    run_as: WorkflowActor,
+    member: crate::entities::transport::PrincipalId,
+    current: &BindingState,
+) -> LifecycleResult<PreparedBinding> {
+    let bundle = current.configuration.bundle().clone();
+    let mut reconfigured = provisioned_reconfiguration(actor, current, bundle)?;
+    reconfigured.state.configuration = running_as(&reconfigured.state.configuration, run_as)?;
+    reconfigured.room_member = Some(RoomMemberBinding {
+        member,
+        actor_chosen: true,
+    });
+    Ok(reconfigured)
+}
+
+/// The same revision acting as `run_as`.
+fn running_as(
+    configured: &ConfiguredBinding,
+    run_as: WorkflowActor,
+) -> LifecycleResult<Arc<ConfiguredBinding>> {
+    Ok(Arc::new(ConfiguredBinding::new(
+        BindingConfiguration {
+            id: configured.id(),
+            revision: configured.revision(),
+            company_id: configured.company_id(),
+            params: configured.params().clone(),
+            resources: configured.resources().clone(),
+            run_as,
+            message_trigger: configured.message_trigger(),
+            escalation: configured.escalation(),
+        },
+        configured.bundle().clone(),
+    )?))
 }
 
 /// `current` reconfigured onto `bundle` -- its own bundle, or a re-pointed version -- to run as
@@ -126,6 +214,7 @@ pub fn provisioned_reconfiguration(
             revision: next_state(current.revision)?,
             active: current.active,
         },
+        room_member: None,
     })
 }
 
@@ -144,6 +233,7 @@ pub fn provisioned_activation(
             active,
             ..current.clone()
         },
+        room_member: None,
     })
 }
 

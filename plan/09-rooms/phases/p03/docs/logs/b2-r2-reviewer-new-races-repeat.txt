@@ -1,0 +1,83 @@
+## repeat 1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+[2m2026-11-26T02:41:20.257389Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mc9a50f06-8b39-4d15-97a8-0fa2e2170d9f [3mrun_id[0m[2m=[0mcc4570bc-3aa8-47dd-bf29-d0208c0cfa6a [3mproposal_id[0m[2m=[0m90bfe4e1-354c-4b29-8ac2-65962b2bbb0b [3mcode[0m[2m=[0m"authority_revoked"
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 1, "closed", Some("refused")), (2, 0, "expired", None), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 24.61s
+
+exit 0
+## repeat 2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+[2m2026-11-26T02:41:38.872245Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0ma1b6f6f4-d116-443d-8f97-3e4e878376c7 [3mrun_id[0m[2m=[0mbce3d3d4-c908-40c4-90e8-cb449b2c1d8e [3mproposal_id[0m[2m=[0ma1c440b5-6051-482e-a98a-40ee1ae81468 [3mcode[0m[2m=[0m"authority_revoked"
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 0, "expired", None), (2, 1, "closed", Some("refused")), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 23.75s
+
+exit 0
+## repeat 3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+[2m2026-11-26T02:42:03.071556Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m47c6dd1f-b0de-4f09-8f33-9d89dd4ab0e7 [3mrun_id[0m[2m=[0me510fb04-4a31-4fa0-a3c3-cb79ca5fc173 [3mproposal_id[0m[2m=[0m4adc7b22-3b56-4c33-9669-90a77977dd3b [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-26T02:42:08.750567Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m47c6dd1f-b0de-4f09-8f33-9d89dd4ab0e7 [3mrun_id[0m[2m=[0me7652bb8-bbf6-49f3-a5b3-37aca0814b37 [3mproposal_id[0m[2m=[0m65f7235f-1386-4967-b52f-da947298fc29 [3mcode[0m[2m=[0m"authority_revoked"
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 0, "expired", None), (2, 0, "expired", None), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 24.09s
+
+exit 0
+## repeat 4
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+[2m2026-11-26T02:42:27.266257Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mc45b735d-d98d-4b5b-a59c-262496b37e32 [3mrun_id[0m[2m=[0mf42289a6-c432-4bb7-8de4-a52d1648cbf6 [3mproposal_id[0m[2m=[0mcfbdc210-2b1e-4dd1-b7fa-2a89714bf5de [3mcode[0m[2m=[0m"authority_revoked"
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 0, "expired", None), (2, 1, "closed", Some("refused")), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 23.80s
+
+exit 0
+## repeat 5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 1, "closed", Some("refused")), (2, 1, "closed", Some("refused")), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 23.20s
+
+exit 0
+## repeat 6
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_is_never_swept ... ok
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+room deadline race outcomes (round, published, discussion, successor): [(0, 0, "expired", None), (1, 1, "closed", Some("refused")), (2, 1, "closed", Some("refused")), (3, 1, "expired", Some("cancelled"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5328 filtered out; finished in 22.79s
+
+exit 0

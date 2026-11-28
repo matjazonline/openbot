@@ -1,0 +1,79 @@
+== run 1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:12:40.332691Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m3978ec54-bb4f-4335-ba3b-fe8c6a076e7f [3mrun_id[0m[2m=[0m750ae039-41aa-4576-9f5f-480365073c66 [3mproposal_id[0m[2m=[0md45a554e-d532-4c18-a103-b43dbc00eb64 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:12:45.557434Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m3978ec54-bb4f-4335-ba3b-fe8c6a076e7f [3mrun_id[0m[2m=[0mf6ff4e31-a311-4d09-a7e7-c037a2ef04ff [3mproposal_id[0m[2m=[0m517aa73e-0dc6-4d13-803b-73b76d2f0ebd [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 23.52s
+
+exit 0
+== run 2
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:13:02.872298Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0md8e41c04-3dfd-4792-800f-96c2dda682ea [3mrun_id[0m[2m=[0m28f97078-c582-42a1-b344-bc5806463eb4 [3mproposal_id[0m[2m=[0m6c650eb4-a507-463d-a5b9-bbee2ca1296c [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:13:08.264248Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0md8e41c04-3dfd-4792-800f-96c2dda682ea [3mrun_id[0m[2m=[0me64764ba-6407-4134-9a53-2d19ceaef7df [3mproposal_id[0m[2m=[0m635c8355-54d6-4f91-8855-1c459070df75 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 22.39s
+
+exit 0
+== run 3
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:13:25.702062Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m2f62e0bc-7e55-443f-ac2d-30ea3f106d72 [3mrun_id[0m[2m=[0m4d0ee0e2-a182-46d3-bbb4-3911667db3be [3mproposal_id[0m[2m=[0mdca0cde3-78ee-4615-87fa-6a9f32caf024 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:13:31.147160Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m2f62e0bc-7e55-443f-ac2d-30ea3f106d72 [3mrun_id[0m[2m=[0mdff9af77-3840-4a02-b379-20f32fc57857 [3mproposal_id[0m[2m=[0mdd698003-d416-4e0d-9c58-1a027015769e [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 22.58s
+
+exit 0
+== run 4
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:13:49.162665Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mfb0b07b3-fc22-4e9b-9a55-f614a5c6faf9 [3mrun_id[0m[2m=[0mc59fa7a8-03ec-47b6-b086-51944e94a6ae [3mproposal_id[0m[2m=[0m0c006f6d-814e-48b6-9288-580520560972 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:13:54.527571Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0mfb0b07b3-fc22-4e9b-9a55-f614a5c6faf9 [3mrun_id[0m[2m=[0mfc4f63d1-b62b-4870-b324-0c2839ab1b22 [3mproposal_id[0m[2m=[0mc8c94c13-5111-4a99-bb7f-e91cb1720eca [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 22.58s
+
+exit 0
+== run 5
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.58s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:14:12.074805Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m9df427fb-4b96-4ef5-9414-07e38774ef60 [3mrun_id[0m[2m=[0m61653b3d-cc9c-4695-908f-617010669199 [3mproposal_id[0m[2m=[0m36d2e49d-0f0f-454a-a4be-c06d9bb11762 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:14:17.457145Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m9df427fb-4b96-4ef5-9414-07e38774ef60 [3mrun_id[0m[2m=[0m77bd9535-5b20-484d-8b87-789d3699ad87 [3mproposal_id[0m[2m=[0mdf89fe4a-c104-47bf-acdd-a77ec15e7202 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 22.65s
+
+exit 0
+== run 6
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-25T21:14:36.584942Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m2363bc39-4777-4536-8b14-0fc3d4ffdca4 [3mrun_id[0m[2m=[0mc0e62eac-b6ca-4bf2-ab0b-5c3bd6720fe5 [3mproposal_id[0m[2m=[0m0915d210-51a5-49c4-9589-3b57bb2f6512 [3mcode[0m[2m=[0m"authority_revoked"
+[2m2026-11-25T21:14:42.078538Z[0m [33m WARN[0m [2mopen_bots::application::workflow::channel_reply::publisher[0m[2m:[0m Final reply refused [3mcompany_id[0m[2m=[0m2363bc39-4777-4536-8b14-0fc3d4ffdca4 [3mrun_id[0m[2m=[0m6bfc75b4-73ad-4d60-83f2-5b0e91efaf13 [3mproposal_id[0m[2m=[0m6bf11bdc-e15d-4bb2-a133-6fb0d6d41955 [3mcode[0m[2m=[0m"authority_revoked"
+room membership race outcomes (round, published, turn state, reason): [(0, 0, "cancelled", Some("room.member_removed")), (1, 0, "cancelled", Some("room.member_removed")), (2, 0, "cancelled", Some("room.member_removed")), (3, 1, "completed", Some("room.replied"))]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5319 filtered out; finished in 23.30s
+
+exit 0

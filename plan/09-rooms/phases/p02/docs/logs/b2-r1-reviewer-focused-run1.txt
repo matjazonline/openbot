@@ -1,0 +1,72 @@
+# 09R-P02-B2-R1 reviewer focused run, digest 3d9f507b…ca81, HEAD a2884c8d
+# selected by --list: 57 (room_notification 5, room_reply_addressing 4, room_addressed 9, room_origin 5, room_mention_parse 13, direct_thread_notification 10, room_retirement 3, room_membership_competing 6, taxonomy 1, direct_message 1)
+# command: TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02_test DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 cargo test --locked --offline --lib -- room_notification_ room_reply_addressing_ room_addressed_ room_origin_ room_mention_parse_ notification_taxonomy direct_thread_notification_ direct_message room_retirement_ room_membership_competing_
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 57 tests
+test adapters::persistence::address_tests::direct::ingress::notifications::direct_thread_notification_unprocessed_retirement_and_rejoin_never_revive_an_old_source ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::direct_thread_notification_real_self_ingress_worker_list_open_and_read_state ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::direct_thread_notification_source_deletion_resolves_without_an_actionable_link ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::authority::direct_thread_notification_account_deletion_and_verified_replacement_never_transfer_receipts ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::direct_thread_notification_projected_retirement_withdraws_before_open_and_stays_hidden_on_rejoin ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_deleted_source_resolves_and_guards_refuse_forgeries ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::direct_thread_notification_competing_mixed_redelivery_emits_only_each_persons_exact_event ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::authority::direct_thread_notification_native_guards_refuse_wrong_membership_retargeting_and_receipt_owner ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::authority::direct_thread_notification_content_clearance_loss_withdraws_before_list_and_open ... ok
+test adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_exact_recipients_dedupe_and_no_direct_copy ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_level_drop_withdraws ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::races::direct_thread_notification_competing_projection_and_retirement_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_origin_structured_spans_on_email_and_relay_ingress_are_refused ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_plain_message_and_internal_note ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_origin_person_messages_are_human ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_reply_addressing_foreign_and_unreadable_parents_are_refused ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_reply_addressing_email_in_reply_to ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_reply_addressing_explicit_reply_mentions_and_removed_author ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_roster_and_company_removal_withdraw_without_revival ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_mentions_store_header_and_ordered_addressees ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_spans_survive_emoji_before_the_mention ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_refusals_store_nothing ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_schema_guards ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_two_rooms_and_redelivery ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_text_overflow_refuses_the_email ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_mention_parse_email_multipart_reads_the_html_rendering ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_mention_parse_email_outlook_replies_cut_the_quoted_original ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices ... ok
+test adapters::persistence::department::tests::rooms::addressing::replies::room_origin_sender_retired_before_commit_supersedes ... ok
+test adapters::persistence::address_tests::direct::ingress::notifications::races::direct_thread_notification_competing_open_and_retirement_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_mentioned_member_retired_before_commit_supersedes ... ok
+test domain::entities::notification::followed_notice_tests::workflow_reviewer_follow_notification_taxonomy_uses_only_its_own_preference ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_duplicates_keep_first_order ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_excludes_quotes_signatures_and_code ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_known_limits_are_read_as_authored ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_mentions_take_precedence_over_reply ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_overflow_refuses_never_truncates ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_all_or_nothing ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_follow_the_stored_body ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_token_boundaries_punctuation_and_case ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unicode_text_around_handles ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unknown_handles_stay_text_and_self_is_dropped ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unseparable_and_candidate_bound ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_rename_between_routing_and_commit_supersedes ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_vs_demotion ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_adds_at_the_bound_admit_exactly_one ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_room_unit_and_company_deletion ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::room_origin_workflow_writer_send_into_a_room_records_a_header_addressing_nobody ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::agent_address_create_actual_default_binding_answers_a_direct_message ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::room_origin_relay_agent_member_relay_records_an_agent_header ... ok
+
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 5233 filtered out; finished in 26.17s
+

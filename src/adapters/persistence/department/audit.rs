@@ -16,6 +16,13 @@ pub(crate) enum AdministrationEvent {
     MemberRemoved(PrincipalId),
     RoleAssigned(PrincipalId, DepartmentRole),
     RoleCleared(PrincipalId, DepartmentRole),
+    /// Plan 09: a room the department owns, by channel id. Written after the room row changed,
+    /// except a deletion, which is written while the room still exists.
+    RoomCreated(Uuid),
+    RoomUpdated(Uuid),
+    RoomDeleted(Uuid),
+    RoomMemberAdded(Uuid, PrincipalId),
+    RoomMemberRemoved(Uuid, PrincipalId),
 }
 
 impl AdministrationEvent {
@@ -31,6 +38,11 @@ impl AdministrationEvent {
             Self::MemberRemoved(_) => "member_removed",
             Self::RoleAssigned(..) => "role_assigned",
             Self::RoleCleared(..) => "role_cleared",
+            Self::RoomCreated(_) => "room_created",
+            Self::RoomUpdated(_) => "room_updated",
+            Self::RoomDeleted(_) => "room_deleted",
+            Self::RoomMemberAdded(..) => "room_member_added",
+            Self::RoomMemberRemoved(..) => "room_member_removed",
         }
     }
 
@@ -39,13 +51,29 @@ impl AdministrationEvent {
             Self::MemberAdded(principal)
             | Self::MemberRemoved(principal)
             | Self::RoleAssigned(principal, _)
-            | Self::RoleCleared(principal, _) => Some(principal),
+            | Self::RoleCleared(principal, _)
+            | Self::RoomMemberAdded(_, principal)
+            | Self::RoomMemberRemoved(_, principal) => Some(principal),
             Self::Created
             | Self::Updated
             | Self::Moved
             | Self::Deleted
             | Self::Archived
-            | Self::Restored => None,
+            | Self::Restored
+            | Self::RoomCreated(_)
+            | Self::RoomUpdated(_)
+            | Self::RoomDeleted(_) => None,
+        }
+    }
+
+    fn room(self) -> Option<Uuid> {
+        match self {
+            Self::RoomCreated(room)
+            | Self::RoomUpdated(room)
+            | Self::RoomDeleted(room)
+            | Self::RoomMemberAdded(room, _)
+            | Self::RoomMemberRemoved(room, _) => Some(room),
+            _ => None,
         }
     }
 
@@ -70,18 +98,22 @@ pub(crate) async fn record_on(
     let inserted = sqlx::query(
         "INSERT INTO department_administration_events (company_id, operation_id, principal_id, \
            principal_kind, principal_label, department_id, department_label, role, \
-           transition_kind, actor_kind, actor_principal_id, actor_label, acting_role) \
+           transition_kind, actor_kind, actor_principal_id, actor_label, acting_role, \
+           channel_id, channel_label) \
          SELECT $1, COALESCE(NULLIF(current_setting('openbot.administration_operation', true), ''), \
              set_config('openbot.administration_operation', gen_random_uuid()::text, true))::uuid, \
            subject.id, subject.kind, subject.display_label, department.id, \
            department_audit_label(department.name), $4, $5, 'person', actor.id, \
-           actor.display_label, $6 \
+           actor.display_label, $6, room.id, department_audit_label(room.name) \
          FROM departments AS department \
          JOIN principals AS actor \
            ON actor.company_id = $1 AND actor.user_id = $7 AND actor.kind = 'person' \
          LEFT JOIN principals AS subject ON subject.company_id = $1 AND subject.id = $3 \
+         LEFT JOIN channels AS room ON room.company_id = $1 AND room.id = $8 \
+           AND room.kind = 'room' AND room.department_id = department.id \
          WHERE department.company_id = $1 AND department.id = $2 \
-           AND ($3::uuid IS NULL OR subject.id IS NOT NULL)",
+           AND ($3::uuid IS NULL OR subject.id IS NOT NULL) \
+           AND ($8::uuid IS NULL OR room.id IS NOT NULL)",
     )
     .bind(company.as_uuid())
     .bind(department.as_uuid())
@@ -90,6 +122,7 @@ pub(crate) async fn record_on(
     .bind(event.kind())
     .bind(role.to_string())
     .bind(actor.user_id())
+    .bind(event.room())
     .execute(&mut **tx)
     .await?
     .rows_affected();

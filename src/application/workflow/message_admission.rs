@@ -439,7 +439,7 @@ where
     }
 }
 
-pub(super) enum Classified {
+pub(crate) enum Classified {
     Settled(BindingOutcome),
     Stale,
     Transient,
@@ -447,7 +447,7 @@ pub(super) enum Classified {
 
 /// By producing condition (p08 F005): a concurrent reconfiguration is `Stale`, a refusal of
 /// this binding or input is permanent, and anything else may succeed later.
-pub(super) fn classify(result: AppResult<AdmissionResult>) -> Classified {
+pub(crate) fn classify(result: AppResult<AdmissionResult>) -> Classified {
     match result {
         Err(AppError::WorkflowRole(refusal)) => {
             Classified::Settled(BindingOutcome::RoleRefused(refusal))
@@ -477,6 +477,9 @@ pub(super) fn classify(result: AppResult<AdmissionResult>) -> Classified {
         // Reported the way a disabled desk is: a definite refusal naming why (Plan08 02B.2).
         Err(AppError::UnitArchived) => {
             Classified::Settled(BindingOutcome::Refused(AppError::UNIT_ARCHIVED))
+        }
+        Err(AppError::RoomStepUnsupported) => {
+            Classified::Settled(BindingOutcome::Refused(AppError::ROOM_STEP_UNSUPPORTED))
         }
         Err(AppError::KnowledgeTrigger { content, ceiling }) => {
             tracing::warn!(
@@ -536,6 +539,8 @@ pub struct MessageAdmissionWorker<Q, A, W> {
     pub admissions: MessageAdmissions<Q, A, W>,
     pub worker: MessageIntentWorkerId,
     pub poll: Duration,
+    /// Room turns queue behind their message's intent, so the same loop drains them (plan 09 p03).
+    pub rooms: Option<Arc<dyn super::room_turns::RoomTurnPass>>,
 }
 
 impl<Q, A, W> MessageAdmissionWorker<Q, A, W>
@@ -573,6 +578,13 @@ where
                 Err(error) => {
                     tracing::warn!(error = %error, "Workflow message intent claim failed");
                 }
+            }
+            if let Some(rooms) = &self.rooms {
+                let rooms_full = tokio::select! { biased;
+                    _ = shutdown.cancelled() => return,
+                    full = rooms.pass(self.worker) => full,
+                };
+                full |= rooms_full;
             }
             if full {
                 continue;
@@ -644,6 +656,11 @@ mod tests {
         assert!(matches!(
             classify(Err(AppError::UnitArchived)),
             Classified::Settled(BindingOutcome::Refused("unit.archived"))
+        ));
+        // 09R-P04-D1 D1.6: a room turn reaching a local agent is refused by name.
+        assert!(matches!(
+            classify(Err(AppError::RoomStepUnsupported)),
+            Classified::Settled(BindingOutcome::Refused("room.step_unsupported"))
         ));
         assert!(matches!(
             classify(Err(AppError::Database("down".into()))),

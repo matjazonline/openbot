@@ -1,0 +1,33 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_an_identical_product_post_is_stored_whole_in_a_room_and_a_desk ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_repeated_line_a_quote_or_a_self_mention_repeats_as_itself_and_is_stored_as_written ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_an_identical_product_post_is_stored_whole_in_a_room_and_a_desk stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_an_identical_product_post_is_stored_whole_in_a_room_and_a_desk' (61433213) panicked at src/adapters/persistence/workflow/room_integration_e2e_tests.rs:35:9:
+assertion `left == right` failed: channel 74d9990e-1358-4f80-bde1-2c4dcbe0f6f3: every post is stored as written
+  left: ["Thanks\nplease look", "", "", ""]
+ right: ["Thanks\nplease look", "Thanks\nplease look", "Thanks", "> please look\nmy answer"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_repeated_line_a_quote_or_a_self_mention_repeats_as_itself_and_is_stored_as_written stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_repeated_line_a_quote_or_a_self_mention_repeats_as_itself_and_is_stored_as_written' (61433212) panicked at src/adapters/persistence/workflow/room_api_e2e_tests.rs:590:13:
+assertion `left == right` failed: s-2: stored as written
+  left: ""
+ right: "Thanks"
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_repeated_line_a_quote_or_a_self_mention_repeats_as_itself_and_is_stored_as_written
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_an_identical_product_post_is_stored_whole_in_a_room_and_a_desk
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5415 filtered out; finished in 2.39s
+
+error: test failed, to rerun pass `--lib`

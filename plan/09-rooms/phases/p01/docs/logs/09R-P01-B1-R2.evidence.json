@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "round": "09R-P01-B1-R2",
+  "artifact": "9de20481aebb23d6d94dc00f17275d50a9fa6d9cf2d706c078f6d3eccdcaca6e",
+  "checks": [
+    {
+      "criteria": [
+        "01B.1",
+        "09R-P01-B1-R1-F1"
+      ],
+      "command": "cargo test --locked --offline --lib -- tests::rooms:: channel::tests::room_",
+      "fixture": "dev DB openbot_p09p01_mac02 and test DB openbot_p09p01_mac02_test, both recreated fresh; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-room-run2.txt",
+          "sha256": "55eb6855c62047964776ac3bab5aef2cd5bc5ea3ec00b39f5e78097878a72faa"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "09R-P01-B1-R1-S1"
+      ],
+      "command": "cargo test --locked --offline --lib -- tests::rooms:: channel::tests::room_ (stale DB after migration comment edit)",
+      "fixture": "test DB before reset",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-r2-room-run1.txt",
+          "sha256": "172b11df37ad33ee05237af74fbd28dca920ee37f9a85e69bf7dbe0173210a2f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "09R-P01-B1-R1-F1",
+        "reviewer-eligibility"
+      ],
+      "command": "cargo test --locked --offline --lib -- workflow_reviewer_follow_ follow_visibility",
+      "fixture": "dev DB openbot_p09p01_mac02 and test DB openbot_p09p01_mac02_test, both recreated fresh; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-follow-run1.txt",
+          "sha256": "1a77e065b8b817b195539245006864bcde1a01b9fcbfa3a24eb1f9beb9dd988b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration"
+      ],
+      "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+      "fixture": "dev DB openbot_p09p01_mac02 and test DB openbot_p09p01_mac02_test, both recreated fresh; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-db-reset.txt",
+          "sha256": "6625f6b34255a657af9cc74775deddf16121b584d5bdd6ef7b517d258aa42444"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "offline-compilation"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-sqlx-prepare-check.txt",
+          "sha256": "acdd1961cdbc800f783c07a0f0cba5dbd780a319638ea462455599e5685779e4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-clippy.txt",
+          "sha256": "bc478af2ba4b0db86e7a0b8d843605a72230cfcec8cf32fb1d446d6c33cd4327"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "09R-P01-B1-R1-F1"
+      ],
+      "command": "room-run reviewer eligibility, inspectable_runs and removal-vs-notification race",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no workflow run, turn or room notice can exist on a room before p03; owned by p03 under 09R-C001 r2"
+    }
+  ]
+}

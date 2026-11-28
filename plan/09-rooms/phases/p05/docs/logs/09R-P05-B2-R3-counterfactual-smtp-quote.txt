@@ -1,0 +1,24 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.35s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_member_is_accepted_and_mixed_or_foreign_mail_answers_550 ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_member_is_accepted_and_mixed_or_foreign_mail_answers_550 stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_member_is_accepted_and_mixed_or_foreign_mail_answers_550' (61215809) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:1163:5:
+assertion `left == right` failed: a quoted @handle opens no turn
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_member_is_accepted_and_mixed_or_foreign_mail_answers_550
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5415 filtered out; finished in 2.62s
+
+error: test failed, to rerun pass `--lib`

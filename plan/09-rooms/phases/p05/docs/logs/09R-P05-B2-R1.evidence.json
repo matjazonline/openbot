@@ -1,0 +1,160 @@
+{
+ "version": 1,
+ "round": "09R-P05-B2-R1",
+ "artifact": "2c9f845c4ac2314ffc96f3ec23e637de9c7f5c08b4c881088fdd5e9a5bf01af1",
+ "checks": [
+  {
+   "criteria": [
+    "pre-B2 regression baseline on the B2 tree (3 expected failures, all fixed)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- <B2 families>",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-pre-regression.txt",
+     "sha256": "4fc694c5b1a35b63be523a84950ca3071dc6240c2f6559123324e9f39952ecef"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "focused B2 iterations (inbound, outbound, API; fixed)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_ room_api_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-focused-1.txt",
+     "sha256": "c393c9459209949bdf37d40bd743ade335009ee6bb7737639d46d535d45c623e"
+    },
+    {
+     "path": "logs/09R-P05-B2-focused-2.txt",
+     "sha256": "b6a3c29916e6921891b0b61417aa8eef6b4241922797dc7fde396b48c79e00e5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D2.1 API idempotency and competing keys"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_api_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-focused-3.txt",
+     "sha256": "e846ce232d67b7b679ed9496f9e651bf1b28fdc28f4e04cfd75ad4ef6ae46cfa"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "room_transport_ family run together: 9 passed; 3 failed (two test-expectation fixes rerun PASS; C003 item 3 test load timeout, passes alone)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-focused-4.txt",
+     "sha256": "dcc814d1b9dfbb430ee81e6ca65ac5d98e7d034bd3f35cfc189693288edb3b25"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "every B2 mapping row and the affected families (1442 passed)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ channel_call help bounce resend smtp channel_reply knowledge_message delivery message_ingress ui_direct adapters::http::routes tenant_fk_small_ display_name",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-regression.txt",
+     "sha256": "cb83a6d31e3042de11bda3f0d9b79bba9623cb0340e812f635a6d765d70b54ca"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget room_ at 2 MiB after the display_name and address_room changes (318 passed)"
+   ],
+   "command": "scripts/stack-budget.sh room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-stack-budget.txt",
+     "sha256": "2f15679c62e98e312d66aaa24ee2d429dc254abb67612af9f567b7fa53a77bbc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "counterfactual: D2.4 check and D2.5 refusal disabled fail their 3 tests (restored byte-identical)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_a_requester_who_lost room_transport_competing_removal room_origin_tool_call_send_to_a_person (mutated)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-counterfactual.txt",
+     "sha256": "9300b65e428a6ecc88d6b394c69f47048a7b3fa19624091ee276f5e5c2d037e5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: only the 10 pre-existing errors, none in B2 files"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-clippy.txt",
+     "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx offline metadata"
+   ],
+   "command": "cargo +1.95.0 sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-sqlx-check.txt",
+     "sha256": "fdbec6e659156abf2109fc2856d389719d7693075008b2ebacb2c6434e2da91e"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "SMTP hostile name, display_name, Resend, SMTP 550 for the new causes (78 passed); fmt --check clean"
+   ],
+   "command": "cargo fmt --check; cargo +1.95.0 test --offline --lib -- a_hostile_display_name_never_changes display_name resend smtp::transport a_message_refused_on_its_merits",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (reset after the D2.7 migration edit); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-transport.txt",
+     "sha256": "11fd0f1414c519f80d0dacbe6a29447e5c0fa742404a149f4263e0044a3cae8b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "full DB suite, scripts/check.sh, browsers, real Resend acceptance of a quoted name, schema counterfactual"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "focused verification per AGENTS.md; full gate at p06; fake provider only"
+  }
+ ]
+}

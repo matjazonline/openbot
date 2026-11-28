@@ -1,0 +1,30 @@
+# counterfactual: is_refusal returns true for every error (ui_room_stream.rs:17), restored after this run
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 17s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::http::routes::ui_room_stream::tests::room_stream_only_not_found_and_forbidden_are_refusals ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event ... FAILED
+
+failures:
+
+---- adapters::http::routes::ui_room_stream::tests::room_stream_only_not_found_and_forbidden_are_refusals stdout ----
+
+thread 'adapters::http::routes::ui_room_stream::tests::room_stream_only_not_found_and_forbidden_are_refusals' (58341919) panicked at src/adapters/http/routes/ui_room_stream.rs:118:13:
+Database("down")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event' (58341920) panicked at src/adapters/http/routes/ui_stream_tests.rs:109:9:
+revoked stream must close
+
+
+failures:
+    adapters::http::routes::ui_room_stream::tests::room_stream_only_not_found_and_forbidden_are_refusals
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5388 filtered out; finished in 2.32s
+
+error: test failed, to rerun pass `--lib`

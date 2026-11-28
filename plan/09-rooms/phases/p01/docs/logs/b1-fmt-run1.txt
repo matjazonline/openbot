@@ -1,0 +1,294 @@
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/department_tests.rs:1118:
+ mod archive_tests;
+ #[path = "delegated_administration_tests.rs"]
+ mod delegated_administration;
+[31m-#[path = "room_tests.rs"]
+(B[m[31m-mod rooms;
+(B[m #[path = "department_goal_tests.rs"]
+ mod goal_units;
+[32m+#[path = "room_tests.rs"]
+(B[m[32m+mod rooms;
+(B[m #[path = "department_sponsor_tests.rs"]
+ mod sponsors;
+ 
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_competing_tests.rs:75:
+     blocker.commit().await.unwrap();
+     remove.await.unwrap().unwrap();
+     add_agent.await.unwrap().unwrap();
+[31m-    assert_eq!(roster(&f, lounge.id).await, vec![f.agent_principal.as_uuid()]);
+(B[m     assert_eq!(
+[32m+        roster(&f, lounge.id).await,
+(B[m[32m+        vec![f.agent_principal.as_uuid()]
+(B[m[32m+    );
+(B[m[32m+    assert_eq!(
+(B[m         grants(&f, lounge.id).await,
+         roster_grants(&[f.agent_principal])
+     );
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_competing_tests.rs:213:
+         "superseded, nothing stored: {refused:?}"
+     );
+     let retried = post_as(&f, lounge.id, f.member, None).await;
+[31m-    assert!(!retried.accepted, "routed again, the former member is refused");
+(B[m[32m+    assert!(
+(B[m[32m+        !retried.accepted,
+(B[m[32m+        "routed again, the former member is refused"
+(B[m[32m+    );
+(B[m }
+ 
+ /// Retirement does not take the gate (09R-P01-D1 r2 F3): a teammate removed while a routed
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_competing_tests.rs:263:
+         matches!(refused, Err(AppError::Superseded(_))),
+         "superseded by the retirement's revision: {refused:?}"
+     );
+[31m-    assert!(!roster(&f, lounge.id).await.contains(&leaver_principal.as_uuid()));
+(B[m[32m+    assert!(
+(B[m[32m+        !roster(&f, lounge.id)
+(B[m[32m+            .await
+(B[m[32m+            .contains(&leaver_principal.as_uuid())
+(B[m[32m+    );
+(B[m     assert_eq!(
+         grants(&f, lounge.id).await,
+         roster_grants(&[f.member_principal, stayer])
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:98:
+     let mut expected: Vec<_> = members
+         .iter()
+         .flat_map(|member| {
+[31m-            ["participate", "view"]
+(B[m[31m-                .map(|capability| (member.as_uuid(), capability.into(), "room_membership".into()))
+(B[m[32m+            ["participate", "view"].map(|capability| {
+(B[m[32m+                (
+(B[m[32m+                    member.as_uuid(),
+(B[m[32m+                    capability.into(),
+(B[m[32m+                    "room_membership".into(),
+(B[m[32m+                )
+(B[m[32m+            })
+(B[m         })
+         .collect();
+     expected.sort();
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:626:
+     let desk_grants = grants(&f, support_desk.id).await;
+     for principal in [f.member_principal, f.agent_principal] {
+         assert!(
+[31m-            desk_grants.iter().any(|(holder, capability, provenance)| *holder
+(B[m[31m-                == principal.as_uuid()
+(B[m[31m-                && capability == "view"
+(B[m[31m-                && provenance == "department_membership"),
+(B[m[32m+            desk_grants
+(B[m[32m+                .iter()
+(B[m[32m+                .any(
+(B[m[32m+                    |(holder, capability, provenance)| *holder == principal.as_uuid()
+(B[m[32m+                        && capability == "view"
+(B[m[32m+                        && provenance == "department_membership"
+(B[m[32m+                ),
+(B[m             "the desk still derives {principal:?}: {desk_grants:?}"
+         );
+     }
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:753:
+         let channel = if kind == "room" {
+             room(&f, "matrix-room", root, &[]).await.id
+         } else {
+[31m-            desk(&f, &format!("matrix-{}", provenance.replace('_', "-")), empty_unit)
+(B[m[31m-                .await
+(B[m[31m-                .id
+(B[m[32m+            desk(
+(B[m[32m+                &f,
+(B[m[32m+                &format!("matrix-{}", provenance.replace('_', "-")),
+(B[m[32m+                empty_unit,
+(B[m[32m+            )
+(B[m[32m+            .await
+(B[m[32m+            .id
+(B[m         };
+         for (user, principal, label) in people {
+             if provenance == "room_membership" {
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:782:
+                     .await
+                     .unwrap();
+             let mut tx = f.pool().begin().await.unwrap();
+[31m-            let association = crate::adapters::persistence::workflow::association::authorize_association(
+(B[m[31m-                &mut tx,
+(B[m[31m-                CompanyId::new(f.company),
+(B[m[31m-                WorkflowActor::authenticated(user).unwrap(),
+(B[m[31m-                crate::application::workflow::RelatedAssociation::Channel(
+(B[m[31m-                    crate::application::workflow::RelatedChannelId::new(channel),
+(B[m[31m-                ),
+(B[m[31m-            )
+(B[m[31m-            .await
+(B[m[31m-            .is_ok();
+(B[m[32m+            let association =
+(B[m[32m+                crate::adapters::persistence::workflow::association::authorize_association(
+(B[m[32m+                    &mut tx,
+(B[m[32m+                    CompanyId::new(f.company),
+(B[m[32m+                    WorkflowActor::authenticated(user).unwrap(),
+(B[m[32m+                    crate::application::workflow::RelatedAssociation::Channel(
+(B[m[32m+                        crate::application::workflow::RelatedChannelId::new(channel),
+(B[m[32m+                    ),
+(B[m[32m+                )
+(B[m[32m+                .await
+(B[m[32m+                .is_ok();
+(B[m             tx.rollback().await.unwrap();
+             assert_eq!(
+                 (rust, notification, association),
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:845:
+     }
+     let lounge = room(&f, "ingest", root, &[member]).await;
+     let accepted = post_as(&f, lounge.id, member_user, None).await;
+[31m-    assert!(accepted.accepted, "a member posts: {:?}", accepted.rejection);
+(B[m[32m+    assert!(
+(B[m[32m+        accepted.accepted,
+(B[m[32m+        "a member posts: {:?}",
+(B[m[32m+        accepted.rejection
+(B[m[32m+    );
+(B[m     let thread = accepted.thread.unwrap().id;
+     let owner = post_as(&f, lounge.id, f.owner, Some(thread)).await;
+     assert!(owner.accepted, "the owner posts: {:?}", owner.rejection);
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:852:
+     let outsider = post_as(&f, lounge.id, f.member, None).await;
+     assert!(!outsider.accepted, "a non-member is refused");
+     channels(&f)
+[31m-        .change_room_roster(f.owner, f.company, lounge.id, RoomRosterChange::Remove(member))
+(B[m[32m+        .change_room_roster(
+(B[m[32m+            f.owner,
+(B[m[32m+            f.company,
+(B[m[32m+            lounge.id,
+(B[m[32m+            RoomRosterChange::Remove(member),
+(B[m[32m+        )
+(B[m         .await
+         .unwrap();
+     let removed = post_as(&f, lounge.id, member_user, Some(thread)).await;
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:898:
+             .fetch_one(f.pool())
+             .await
+             .unwrap();
+[31m-    assert!(verified.is_none(), "the fixture member's email is unverified");
+(B[m[32m+    assert!(
+(B[m[32m+        verified.is_none(),
+(B[m[32m+        "the fixture member's email is unverified"
+(B[m[32m+    );
+(B[m     let posted = post_as(&f, lounge.id, f.member, None).await;
+     assert!(posted.accepted, "{:?}", posted.rejection);
+     assert!(
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:981:
+         (f.admin, "by-admin"),
+         (lead_user, "by-lead"),
+     ] {
+[31m-        create(user, slug).await.expect("a manager of the unit creates a room");
+(B[m[32m+        create(user, slug)
+(B[m[32m+            .await
+(B[m[32m+            .expect("a manager of the unit creates a room");
+(B[m     }
+     for (user, slug) in [(f.member, "by-member"), (sibling_user, "by-sibling")] {
+         assert!(create(user, slug).await.is_err(), "{slug}");
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1039:
+             .is_err()
+     );
+     // A created room includes its creator only when listed.
+[31m-    assert_eq!(roster(&f, lounge.id).await, vec![f.member_principal.as_uuid()]);
+(B[m[32m+    assert_eq!(
+(B[m[32m+        roster(&f, lounge.id).await,
+(B[m[32m+        vec![f.member_principal.as_uuid()]
+(B[m[32m+    );
+(B[m }
+ 
+ /// The generic channel edit keeps a room a room: no allowlist, public intake, third parties or
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1076:
+     renamed.name = "Renamed room".into();
+     let saved = edit(renamed).await.unwrap();
+     assert_eq!(saved.kind, ChannelKind::Room);
+[31m-    assert!(revision(&f, lounge.id).await > before, "a room edit moves the revision");
+(B[m[32m+    assert!(
+(B[m[32m+        revision(&f, lounge.id).await > before,
+(B[m[32m+        "a room edit moves the revision"
+(B[m[32m+    );
+(B[m     assert_eq!(
+         grants(&f, lounge.id).await,
+         roster_grants(&[f.member_principal])
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1121:
+         .delete_channel(f.owner, f.company, lounge.id)
+         .await
+         .unwrap();
+[31m-    let rows: Vec<(String, Option<Uuid>, Option<Uuid>, Option<String>, Option<bool>)> =
+(B[m[31m-        sqlx::query_as(
+(B[m[31m-            "SELECT transition_kind, channel_id, principal_id, acting_role, \
+(B[m[32m+    let rows: Vec<(
+(B[m[32m+        String,
+(B[m[32m+        Option<Uuid>,
+(B[m[32m+        Option<Uuid>,
+(B[m[32m+        Option<String>,
+(B[m[32m+        Option<bool>,
+(B[m[32m+    )> = sqlx::query_as(
+(B[m[32m+        "SELECT transition_kind, channel_id, principal_id, acting_role, \
+(B[m                     (channel_label->>'truncated')::boolean \
+                FROM department_administration_events \
+               WHERE company_id = $1 AND department_id = $2 AND transition_kind LIKE 'room%' \
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1130:
+               ORDER BY created_at, transition_kind",
+[31m-        )
+(B[m[31m-        .bind(f.company)
+(B[m[31m-        .bind(unit.id.as_uuid())
+(B[m[31m-        .fetch_all(f.pool())
+(B[m[31m-        .await
+(B[m[31m-        .unwrap();
+(B[m[32m+    )
+(B[m[32m+    .bind(f.company)
+(B[m[32m+    .bind(unit.id.as_uuid())
+(B[m[32m+    .fetch_all(f.pool())
+(B[m[32m+    .await
+(B[m[32m+    .unwrap();
+(B[m     let kinds: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+     assert_eq!(
+         kinds,
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1150:
+     assert_eq!(rows[2].2, Some(f.agent_principal.as_uuid()));
+     assert_eq!(rows[2].3.as_deref(), Some("admin"));
+     assert_eq!(rows[3].3.as_deref(), Some("owner"));
+[31m-    assert_eq!(rows[4].4, Some(true), "a long name is truncated in the label");
+(B[m[32m+    assert_eq!(
+(B[m[32m+        rows[4].4,
+(B[m[32m+        Some(true),
+(B[m[32m+        "a long name is truncated in the label"
+(B[m[32m+    );
+(B[m     let history = f
+         .use_cases
+         .administration_history(f.owner, f.company, unit.id)
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1157:
+         .await
+         .unwrap();
+[31m-    assert!(history.iter().any(|entry| entry.action
+(B[m[31m-        == crate::entities::department::DepartmentAdministrationAction::RoomDeleted
+(B[m[31m-        && entry.room.as_deref().is_some_and(|room| room.ends_with('…'))));
+(B[m[32m+    assert!(history.iter().any(|entry| {
+(B[m[32m+        entry.action == crate::entities::department::DepartmentAdministrationAction::RoomDeleted
+(B[m[32m+            && entry
+(B[m[32m+                .room
+(B[m[32m+                .as_deref()
+(B[m[32m+                .is_some_and(|room| room.ends_with('…'))
+(B[m[32m+    }));
+(B[m }
+ 
+ // ---- room_retirement_ -----------------------------------------------------------------------
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1231:
+         return;
+     };
+     let draft = agent_principal(f.pool(), f.company, "room-draft").await;
+[31m-    let lounge = room(&f, "leavers", f.root_id().await, &[f.member_principal, draft]).await;
+(B[m[32m+    let lounge = room(
+(B[m[32m+        &f,
+(B[m[32m+        "leavers",
+(B[m[32m+        f.root_id().await,
+(B[m[32m+        &[f.member_principal, draft],
+(B[m[32m+    )
+(B[m[32m+    .await;
+(B[m     let before = revision(&f, lounge.id).await;
+     CompanyInvitePersistence::remove_member(
+         &f.persistence,
+Diff in /Users/mac02/orca/workspaces/openbot/plan08_ph1/src/adapters/persistence/room_tests.rs:1266:
+         .fetch_one(f.pool())
+         .await
+         .unwrap();
+[31m-    AgentPersistence::delete(&f.persistence, agent).await.unwrap();
+(B[m[32m+    AgentPersistence::delete(&f.persistence, agent)
+(B[m[32m+        .await
+(B[m[32m+        .unwrap();
+(B[m     assert!(roster(&f, lounge.id).await.is_empty());
+     assert!(grants(&f, lounge.id).await.is_empty());
+ }

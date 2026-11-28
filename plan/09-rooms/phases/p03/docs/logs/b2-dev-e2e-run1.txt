@@ -1,0 +1,409 @@
+
+running 6 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_reply_past_the_deadline_publishes_and_records_its_successor ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_reply_past_the_deadline_publishes_and_records_its_successor stdout ----
+[2m2026-11-25T22:15:52.065041Z[0m [33m WARN[0m [2mopen_bots::adapters::persistence::workflow::persistence_bound[0m[2m:[0m Workflow persistence bound [3mop[0m[2m=[0m"checkpoint.model.settle" [3moutcome[0m[2m=[0m"not_applied" [3macquire_ms[0m[2m=[0mSome(0) [3mbody_ms[0m[2m=[0mSome(2002) [3mcommit_ms[0m[2m=[0mNone [3mresolution_ms[0m[2m=[0mNone [3mtotal_ms[0m[2m=[0m2002 [3mattempt_bound_ms[0m[2m=[0m2000
+[2m2026-11-25T22:15:54.068485Z[0m [33m WARN[0m [2mopen_bots::adapters::persistence::workflow::persistence_bound[0m[2m:[0m Workflow persistence bound [3mop[0m[2m=[0m"lease.release" [3moutcome[0m[2m=[0m"not_applied" [3macquire_ms[0m[2m=[0mSome(0) [3mbody_ms[0m[2m=[0mSome(2003) [3mcommit_ms[0m[2m=[0mNone [3mresolution_ms[0m[2m=[0mNone [3mtotal_ms[0m[2m=[0m2003 [3mattempt_bound_ms[0m[2m=[0m2000
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_reply_past_the_deadline_publishes_and_records_its_successor' (54097492) panicked at src/adapters/persistence/workflow/room_turn_e2e_tests.rs:1529:9:
+the late answer was published
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh' (54097491) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:319:13:
+the engine never reached: the discussion used its allowance
+pool size 5 idle 5
+{
+  "decisions": [
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "state": "published"
+    }
+  ],
+  "events": null,
+  "executions": [
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:15:49.760824Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"95761af7-2cc2-43e7-ac30-415dc6c8b23d\"}, {\"at\": \"2026-11-25T22:15:55.816703Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"16e26c04-ab86-44e9-ad8d-2cdbe9f6b3a4\"}, {\"at\": \"2026-11-25T22:16:02.944439Z\", \"body\"",
+      "run": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:15:49.760824Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"95761af7-2cc2-43e7-ac30-415dc6c8b23d\"}, {\"at\": \"2026-11-25T22:15:55.816703Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"16e26c04-ab86-44e9-ad8d-2cdbe9f6b3a4\"}, {\"at\": \"2026-11-25T22:16:02.944439Z\", \"body\"",
+      "run": "899486a4-7e0e-47a3-bc10-a83b44c97918",
+      "step": "context"
+    },
+    {
+      "output": null,
+      "run": "899486a4-7e0e-47a3-bc10-a83b44c97918",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:15:49.760824Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"95761af7-2cc2-43e7-ac30-415dc6c8b23d\"}, {\"at\": \"2026-11-25T22:15:55.816703Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"16e26c04-ab86-44e9-ad8d-2cdbe9f6b3a4\"}, {\"at\": \"2026-11-25T22:16:02.944439Z\", \"body\"",
+      "run": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:15:49.760824Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"95761af7-2cc2-43e7-ac30-415dc6c8b23d\"}, {\"at\": \"2026-11-25T22:15:55.816703Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"16e26c04-ab86-44e9-ad8d-2cdbe9f6b3a4\"}], \"omitted\": 0, \"token_count\": 507}",
+      "run": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:15:49.760824Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"95761af7-2cc2-43e7-ac30-415dc6c8b23d\"}], \"omitted\": 0, \"token_count\": 259}",
+      "run": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "step": "reply"
+    }
+  ],
+  "intents": [
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:15:55.849007+00:00",
+      "id": "9123b7ff-a392-4156-96ae-c0ac4a557b9b",
+      "lease": null,
+      "now": "2026-11-25T22:16:19.814276+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:15:56.030286+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:15:49.765414+00:00",
+      "id": "b37c5720-b773-41d3-8e58-a484163aaa1e",
+      "lease": null,
+      "now": "2026-11-25T22:16:19.814316+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:15:49.794351+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:16:17.185332+00:00",
+      "id": "14a28c5a-c2e4-40c5-be97-4b828d0b3f1c",
+      "lease": null,
+      "now": "2026-11-25T22:16:19.814332+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:16:17.90779+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:16:02.968929+00:00",
+      "id": "43200229-ac0d-4dcb-aa33-600dc220f71c",
+      "lease": null,
+      "now": "2026-11-25T22:16:19.814342+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:16:03.40019+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:16:10.072018+00:00",
+      "id": "6b5f0c08-f1f6-48c3-81c1-b063a47f2c8a",
+      "lease": null,
+      "now": "2026-11-25T22:16:19.814352+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:16:10.674884+00:00",
+      "worker": null
+    }
+  ],
+  "jobs": [
+    {
+      "id": "dfdab7de-d145-42b2-b7ad-fd6f46e6c1e2",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:49.834361+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "9b763a21-419b-42d9-a9b7-81512877970f",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:50.083708+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "21e3b797-9f27-4f13-b970-2162152dcd63",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:52.54078+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "714b70c5-a1c9-45b3-a639-ccb00d16b524",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:56.122597+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "b15eb1bc-a273-4049-88ae-bca7849aa685",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:57.402023+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "789c318c-f172-4562-a0e0-1e832ebc788e",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:15:59.914486+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "fe45ef10-26c6-422c-b92d-adb6c4f5d0d8",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:03.454284+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "635dedb4-ddf6-457c-b2e1-2e39a01962b6",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:04.801293+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "826aed87-cc87-4392-963b-bed7b0f2fac7",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:07.234621+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "982cb222-14c8-46ef-bea7-21d8abcf0e35",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:10.707844+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "8a59da50-7703-4ee3-a5bb-2bf1481e8158",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:12.024328+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "f60b0207-04f1-4fcc-8618-1b2b4560833e",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:14.533189+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "5aa4cc7e-cd42-45c3-893f-3b056e030516",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:19.236118+00:00",
+      "status": "pending"
+    },
+    {
+      "id": "47337b7b-05d5-4b33-be83-1fd00d3c7bab",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:16:17.944273+00:00",
+      "status": "completed"
+    }
+  ],
+  "room_turns": [
+    {
+      "attempts": 0,
+      "id": "d07c8ad7-c746-4926-a4c7-a6f10c8a38ec",
+      "reason": null,
+      "run": null,
+      "sequence": 6,
+      "state": "queued"
+    },
+    {
+      "attempts": 1,
+      "id": "bda084e1-9781-4c9b-8ae5-be0bc5ce0b23",
+      "reason": "room.replied",
+      "run": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "sequence": 1,
+      "state": "completed"
+    },
+    {
+      "attempts": 0,
+      "id": "c322c2f3-adca-4f1c-9ad6-a2bec7532ba7",
+      "reason": null,
+      "run": null,
+      "sequence": 7,
+      "state": "queued"
+    },
+    {
+      "attempts": 1,
+      "id": "46f8b03e-9b4a-4e58-84f9-4863dfe324e1",
+      "reason": "room.replied",
+      "run": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "sequence": 2,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "3d5f8903-96bd-44b7-9396-00c21f9cd66c",
+      "reason": "room.replied",
+      "run": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "sequence": 4,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "012a1d9b-6c33-401c-a1af-d59d7a362af5",
+      "reason": "room.replied",
+      "run": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "sequence": 3,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "82fa700b-b066-4859-bc59-b7a24e2f0b83",
+      "reason": null,
+      "run": "899486a4-7e0e-47a3-bc10-a83b44c97918",
+      "sequence": 5,
+      "state": "active"
+    }
+  ],
+  "runs": [
+    {
+      "id": "5f83a40d-d26b-4ef4-8f13-102341bd2469",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "899486a4-7e0e-47a3-bc10-a83b44c97918",
+      "state": "running",
+      "waiting": null
+    },
+    {
+      "id": "ac3a585d-c8b3-4efa-a18a-ebabffbe688f",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "d6f067c1-1ac1-462b-af8a-1fecd77626e0",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "e8f89c94-3c05-4cac-836a-c9a253422573",
+      "state": "succeeded",
+      "waiting": null
+    }
+  ],
+  "sessions": [
+    {
+      "blocked_by": [],
+      "pid": 5634,
+      "query": "WITH bounds AS (\n    SELECT transaction_timestamp() AS now, transaction_timestamp() - INTERVAL '24 hours' AS since\n), runs AS (\n    SELECT count(*) FILTER (WHER",
+      "state": "active",
+      "wait": null,
+      "xact_start": "2026-11-25T22:16:19.789581+00:00"
+    },
+    {
+      "blocked_by": [],
+      "pid": 5601,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 5636,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 5635,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 5637,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    }
+  ],
+  "waits": null
+}
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_reply_past_the_deadline_publishes_and_records_its_successor
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 5323 filtered out; finished in 36.22s
+

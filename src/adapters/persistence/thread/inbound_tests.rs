@@ -222,6 +222,7 @@ async fn request(fixture: &Fixture, rfc: &str, body: &str) -> InboundCommitReque
         associations: BoundedVec::parse(
             "thread associations",
             vec![ThreadAssociation {
+                room_addressing: None,
                 address_target: crate::entities::address::AddressTarget::Desk(fixture.channel_id),
                 binding_id,
                 target: ThreadTarget::Create {
@@ -260,6 +261,7 @@ async fn request_on(
     request.associations = BoundedVec::parse(
         "thread associations",
         vec![ThreadAssociation {
+            room_addressing: None,
             address_target: crate::entities::address::AddressTarget::Desk(channel_id),
             binding_id,
             target: ThreadTarget::Create {
@@ -927,6 +929,7 @@ async fn inconsistent_multi_binding_message_mappings_are_a_typed_collision() {
         vec![
             combined.associations[0].clone(),
             ThreadAssociation {
+                room_addressing: None,
                 address_target: crate::entities::address::AddressTarget::Desk(second_channel),
                 binding_id: second_binding,
                 target: ThreadTarget::Create {
@@ -983,6 +986,7 @@ async fn slack_participant_intents_persist_with_explicit_roles_and_no_email_proj
     request.associations = BoundedVec::parse(
         "thread associations",
         vec![ThreadAssociation {
+            room_addressing: None,
             address_target: crate::entities::address::AddressTarget::Desk(fixture.channel_id),
             binding_id: binding,
             target: ThreadTarget::Create {
@@ -1203,6 +1207,7 @@ async fn a_commit_that_fails_at_the_threads_writes_nothing_either() {
     // threads are still being resolved, before the message exists at all.
     let foreign_channel = fixture.extra_channel("billing").await;
     associations.push(ThreadAssociation {
+        room_addressing: None,
         address_target: crate::entities::address::AddressTarget::Desk(foreign_channel),
         binding_id: fixture.email_binding_of(foreign_channel).await,
         target: ThreadTarget::Existing(fixture.thread.id),
@@ -1261,6 +1266,7 @@ async fn an_association_through_another_channels_binding_names_the_first_bad_pai
     // A real, active binding -- of some other channel than the one it is paired with.
     let misbound =
         |channel_id: Uuid, binding_id: ChannelBindingId, index: usize| ThreadAssociation {
+            room_addressing: None,
             address_target: crate::entities::address::AddressTarget::Desk(channel_id),
             binding_id,
             target: ThreadTarget::Create {
@@ -1307,6 +1313,7 @@ async fn a_message_addressed_to_two_channels_is_stored_once_and_mapped_on_each_b
     let mut request = request(&fixture, &rfc, "Anyone there?").await;
     let mut associations = request.associations.into_inner();
     associations.push(ThreadAssociation {
+        room_addressing: None,
         address_target: crate::entities::address::AddressTarget::Desk(second_channel),
         binding_id: second_binding,
         target: ThreadTarget::Create {

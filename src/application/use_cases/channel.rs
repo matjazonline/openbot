@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
-use crate::application::ports::channel::{ChannelPersistence, ChannelUpdate, ChannelWrite};
+use crate::application::ports::channel::{
+    ChannelPersistence, ChannelUpdate, ChannelWrite, RoomCreate, RoomRosterChange,
+};
 
 #[cfg(test)]
 use async_trait::async_trait;
+
+use crate::entities::channel::ChannelKind;
 use tracing::{info, instrument};
 use uuid::Uuid;
 
@@ -15,6 +19,7 @@ use crate::{
         },
         company::Company,
         creation::CreationProvenance,
+        department::DepartmentId,
         participant::{IdentityProvenance, PrincipalAccessContext},
         transport::QualifiedIdentity,
         user::Viewer,
@@ -28,23 +33,29 @@ use crate::{
 impl ChannelWrite {
     /// Trim and lower-case the fields that have canonical forms, and drop the blanks. Runs once,
     /// in the use case, so every entry point stores the same shape. A channel needs no agent: its
-    /// automation is a workflow binding (P08-D4 §D4.7).
-    pub(crate) fn normalize(&mut self) -> AppResult<()> {
+    /// automation is a workflow binding (P08-D4 §D4.7). Refusals name the channel's kind, since
+    /// they are shown as written (09R-P05-B1-R1-F5).
+    pub(crate) fn normalize(&mut self, kind: ChannelKind) -> AppResult<()> {
         self.name = self.name.trim().to_string();
         self.slug = self.slug.trim().to_lowercase().replace(' ', "-");
+        let (noun, address, alias) = match kind {
+            ChannelKind::Desk => ("desk", SlugKind::ChannelAddress, SlugKind::ChannelAlias),
+            ChannelKind::Room => ("room", SlugKind::RoomAddress, SlugKind::RoomAlias),
+        };
 
         if self.name.is_empty() {
-            return Err(AppError::BadRequest(
-                "The desk name cannot be empty.".into(),
-            ));
+            return Err(AppError::BadRequest(format!(
+                "The {noun} name cannot be empty."
+            )));
         }
         if self.slug.is_empty() {
-            return Err(AppError::BadRequest(
-                "The desk address cannot be empty.".into(),
-            ));
+            return Err(AppError::BadRequest(format!(
+                "The {noun} address cannot be empty."
+            )));
         }
-        validate_slug(&self.slug, SlugKind::ChannelAddress)?;
-        self.normalize_alias_slugs()?;
+        validate_slug(&self.slug, address)?;
+        address_shape(&self.slug, address)?;
+        self.normalize_alias_slugs(alias)?;
 
         if let Some(emails) = self.participant_emails.as_mut() {
             emails.retain_mut(|email| {
@@ -59,7 +70,7 @@ impl ChannelWrite {
     /// Aliases go through the same canonicalization and reserved-suffix rules as the primary
     /// slug, then lose blanks, duplicates and any repeat of the primary slug — the database
     /// would reject that last one as a self-collision.
-    fn normalize_alias_slugs(&mut self) -> AppResult<()> {
+    fn normalize_alias_slugs(&mut self, kind: SlugKind) -> AppResult<()> {
         let mut seen = std::collections::HashSet::new();
         let mut aliases = Vec::with_capacity(self.alias_slugs.len());
 
@@ -68,7 +79,8 @@ impl ChannelWrite {
             if alias.is_empty() || alias == self.slug {
                 continue;
             }
-            validate_slug(&alias, SlugKind::ChannelAlias)?;
+            validate_slug(&alias, kind)?;
+            address_shape(&alias, kind)?;
             if seen.insert(alias.clone()) {
                 aliases.push(alias);
             }
@@ -85,6 +97,34 @@ impl ChannelWrite {
             .as_ref()
             .is_some_and(|emails| emails.iter().any(|e| e == PUBLIC_PARTICIPANT))
     }
+}
+
+/// What a room's settings may never say (plan 09 01A.4): its roster is its only audience, and its
+/// owning unit is the one it was created in. Shared by creation and by the generic edit, so a room
+/// cannot be turned into a public or allowlisted desk through either.
+fn check_room_settings(write: &ChannelWrite, owner: Option<DepartmentId>) -> AppResult<()> {
+    if write
+        .participant_emails
+        .as_ref()
+        .is_some_and(|emails| !emails.is_empty())
+    {
+        return Err(AppError::BadRequest(
+            "A room admits its members only; it has no email allowlist or public intake.".into(),
+        ));
+    }
+    if write.add_3rd_party {
+        return Err(AppError::BadRequest(
+            "A room never adds third parties copied on a message.".into(),
+        ));
+    }
+    if let (Some(owner), Some(requested)) = (owner, write.department_id)
+        && owner != requested
+    {
+        return Err(AppError::BadRequest(
+            "A room stays in the department it was created in.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// A channel open to `@public` must not be saved while the server has no spam scanning at all,
@@ -173,6 +213,17 @@ pub struct WorkspaceChannel {
     pub managed: bool,
 }
 
+/// One row of the rooms list (09R-P05-D1 D1.1): a room the viewer may read or whose unit they
+/// manage. A managed room the viewer cannot read shows configuration only.
+#[derive(Debug, Clone)]
+pub struct RoomRow {
+    pub channel: Channel,
+    pub managed: bool,
+    pub readable: bool,
+    /// The roster's size, read for every listed room at once.
+    pub members: usize,
+}
+
 #[derive(Clone)]
 pub struct ChannelUseCases {
     company_persistence: Arc<dyn CompanyPersistence>,
@@ -230,7 +281,7 @@ impl ChannelUseCases {
             .await?;
         write.created_by = Some(CreationProvenance::user(user_id));
 
-        write.normalize()?;
+        write.normalize(ChannelKind::Desk)?;
         self.check_spam_interlock(&write, confirm_spam_disabled)?;
 
         info!(%company_id, "Creating channel");
@@ -338,6 +389,56 @@ impl ChannelUseCases {
         Ok(managed_desks)
     }
 
+    /// The rooms list (09R-P05-D1 D1.1): the rooms the viewer may read, and those in units they
+    /// manage, each marked. Requires nothing beyond reading the company: a member who manages
+    /// nothing sees the rooms they belong to.
+    #[instrument(skip_all)]
+    pub async fn list_room_rows(
+        &self,
+        viewer: &Viewer,
+        company_id: Uuid,
+    ) -> AppResult<Vec<RoomRow>> {
+        let company = crate::domain::workflow::CompanyId::new(company_id);
+        let managed: std::collections::HashSet<_> = self
+            .participant_persistence
+            .managed_units(viewer.user_id, company)
+            .await?
+            .into_iter()
+            .collect();
+        let readable: std::collections::HashSet<Uuid> = self
+            .list_readable_channels(viewer, company_id)
+            .await?
+            .into_iter()
+            .filter(Channel::is_room)
+            .map(|channel| channel.id)
+            .collect();
+        let mut rows: Vec<RoomRow> = self
+            .channel_persistence
+            .list_by_company_id(company_id)
+            .await?
+            .into_iter()
+            .filter(Channel::is_room)
+            .filter_map(|channel| {
+                let row = RoomRow {
+                    managed: managed.contains(&channel.department_id),
+                    readable: readable.contains(&channel.id),
+                    members: 0,
+                    channel,
+                };
+                (row.managed || row.readable).then_some(row)
+            })
+            .collect();
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.channel.id).collect();
+        let counts = self
+            .channel_persistence
+            .room_member_counts(company_id, &ids)
+            .await?;
+        for row in &mut rows {
+            row.members = counts.get(&row.channel.id).copied().unwrap_or(0);
+        }
+        Ok(rows)
+    }
+
     /// Manager-only reads use the same visibility decision as the mailbox.
     pub async fn list_managed_readable_channels(
         &self,
@@ -436,7 +537,10 @@ impl ChannelUseCases {
                 .await?;
         }
 
-        write.normalize()?;
+        write.normalize(channel.kind)?;
+        if channel.is_room() {
+            check_room_settings(&write, Some(channel.department_id))?;
+        }
         self.check_spam_interlock(&write, confirm_spam_disabled)?;
 
         info!(%channel_id, %company_id, enabled = write.enabled, "Updating channel");
@@ -448,6 +552,204 @@ impl ChannelUseCases {
                 channel_id,
                 write,
             })
+            .await
+    }
+
+    /// Create a room (plan 09 01B.2): a manager of the owning unit names it and chooses its
+    /// people and agents. Persistence rechecks management under the company lock, and the
+    /// database guards the roster.
+    #[instrument(skip_all)]
+    pub async fn create_room(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        mut room: RoomCreate,
+    ) -> AppResult<Channel> {
+        let Some(unit) = room.settings.department_id else {
+            return Err(AppError::BadRequest(
+                "A room needs an owning department.".into(),
+            ));
+        };
+        self.verify_unit_manager(user_id, company_id, Some(unit))
+            .await?;
+        room.settings.created_by = Some(CreationProvenance::user(user_id));
+        room.settings.normalize(ChannelKind::Room)?;
+        check_room_settings(&room.settings, None)?;
+        let mut seen = std::collections::HashSet::new();
+        room.members.retain(|member| seen.insert(*member));
+        if room.members.len() > crate::entities::channel::MAX_ROOM_MEMBERS {
+            return Err(AppError::BadRequest(format!(
+                "A room holds at most {} members.",
+                crate::entities::channel::MAX_ROOM_MEMBERS
+            )));
+        }
+        info!(%company_id, members = room.members.len(), "Creating room");
+        self.channel_persistence
+            .create_room(
+                crate::application::workflow::WorkflowActor::authenticated(user_id)?,
+                company_id,
+                room,
+            )
+            .await
+    }
+
+    /// Add or remove one room member. Management of the room's unit is rechecked in persistence;
+    /// a desk or another company's channel is reported as not found.
+    #[instrument(skip_all)]
+    pub async fn change_room_roster(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        room_id: Uuid,
+        change: RoomRosterChange,
+    ) -> AppResult<()> {
+        let room = self
+            .channel_persistence
+            .get_by_id(room_id)
+            .await?
+            .filter(|channel| channel.company_id == company_id && channel.is_room())
+            .ok_or_else(channel_not_found)?;
+        self.verify_unit_manager(user_id, company_id, Some(room.department_id))
+            .await?;
+        info!(%company_id, %room_id, ?change, "Changing room roster");
+        self.channel_persistence
+            .change_room_roster(
+                crate::application::workflow::WorkflowActor::authenticated(user_id)?,
+                company_id,
+                room_id,
+                change,
+            )
+            .await
+    }
+
+    /// Name the room's automation actor. Management of the room's unit, and the run-as rule (only
+    /// the owner names someone else), are rechecked in persistence.
+    #[instrument(skip_all)]
+    pub async fn set_room_agent_actor(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        room_id: Uuid,
+        run_as: Uuid,
+    ) -> AppResult<()> {
+        let room = self
+            .channel_persistence
+            .get_by_id(room_id)
+            .await?
+            .filter(|channel| channel.company_id == company_id && channel.is_room())
+            .ok_or_else(channel_not_found)?;
+        self.verify_unit_manager(user_id, company_id, Some(room.department_id))
+            .await?;
+        info!(%company_id, %room_id, "Setting the room's automation actor");
+        self.channel_persistence
+            .set_room_agent_actor(
+                crate::application::workflow::WorkflowActor::authenticated(user_id)?,
+                company_id,
+                room_id,
+                crate::application::workflow::WorkflowActor::authenticated(run_as)?,
+            )
+            .await
+    }
+
+    /// Pause agent work on one room thread (plan 09 p03 D1.12): its queued and running agent turns
+    /// end `room.paused` and new agent requests are refused until a person resumes it. Room reading
+    /// and human posts continue. A person room participant or the owner may pause; the authority
+    /// is checked in persistence under the company lock, and anyone else gets not found.
+    #[instrument(skip_all)]
+    pub async fn pause_room_thread(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+    ) -> AppResult<()> {
+        info!(%company_id, %room_id, %thread_id, "Pausing agent work on a room thread");
+        self.channel_persistence
+            .set_room_thread_paused(
+                crate::application::workflow::WorkflowActor::authenticated(user_id)?,
+                company_id,
+                room_id,
+                thread_id,
+                true,
+            )
+            .await
+    }
+
+    /// Resume agent work on a paused room thread: new requests are accepted again; turns the
+    /// pause cancelled never restart. Same authority as [`Self::pause_room_thread`].
+    #[instrument(skip_all)]
+    pub async fn resume_room_thread(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+    ) -> AppResult<()> {
+        info!(%company_id, %room_id, %thread_id, "Resuming agent work on a room thread");
+        self.channel_persistence
+            .set_room_thread_paused(
+                crate::application::workflow::WorkflowActor::authenticated(user_id)?,
+                company_id,
+                room_id,
+                thread_id,
+                false,
+            )
+            .await
+    }
+
+    /// A room thread's discussions with their turns and shared limits (09R-P04-D1 D1.7), for
+    /// someone who may read the room; nobody else learns whether it exists.
+    #[instrument(skip_all)]
+    pub async fn room_discussions(
+        &self,
+        viewer: &Viewer,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        limit: usize,
+    ) -> AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+        match self
+            .get_readable_channel(viewer, company_id, room_id)
+            .await?
+        {
+            Some(room) if room.is_room() => {}
+            _ => return Err(channel_not_found()),
+        }
+        self.channel_persistence
+            .room_discussions(company_id, room_id, thread_id, limit)
+            .await
+    }
+
+    /// A room's roster, for someone who may read the room or manage its unit; nobody else learns
+    /// whether it exists.
+    #[instrument(skip_all)]
+    pub async fn room_members(
+        &self,
+        viewer: &Viewer,
+        company_id: Uuid,
+        room_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::channel::RoomMember>> {
+        let room = match self
+            .get_readable_channel(viewer, company_id, room_id)
+            .await?
+        {
+            Some(room) => room,
+            None => match self
+                .get_company_channel(viewer.user_id, company_id, room_id)
+                .await
+            {
+                Ok(Some(room)) => room,
+                Ok(None) | Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {
+                    return Err(channel_not_found());
+                }
+                Err(error) => return Err(error),
+            },
+        };
+        if !room.is_room() {
+            return Err(channel_not_found());
+        }
+        self.channel_persistence
+            .room_members(company_id, room_id)
             .await
     }
 
@@ -532,6 +834,8 @@ pub struct InboundRoutePreview {
 pub enum SlugKind {
     ChannelAddress,
     ChannelAlias,
+    RoomAddress,
+    RoomAlias,
     AgentSlug,
     DepartmentAddress,
     PersonAddress,
@@ -542,6 +846,8 @@ impl SlugKind {
         match self {
             SlugKind::ChannelAddress => "desk address",
             SlugKind::ChannelAlias => "desk alias",
+            SlugKind::RoomAddress => "room address",
+            SlugKind::RoomAlias => "room alias",
             SlugKind::AgentSlug => "agent slug",
             SlugKind::DepartmentAddress => "department address",
             SlugKind::PersonAddress => "address",
@@ -584,6 +890,18 @@ pub fn person_address_base(username: &str) -> String {
     }
 }
 
+/// Refuse, as the person's input, an address the `addresses_slug_format` constraint would reject
+/// as a database error.
+fn address_shape(slug: &str, kind: SlugKind) -> AppResult<()> {
+    if is_address_slug(slug) {
+        return Ok(());
+    }
+    Err(AppError::BadRequest(format!(
+        "Invalid {} '{slug}': use lowercase letters, digits and inner hyphens.",
+        kind.noun()
+    )))
+}
+
 /// The shape `addresses_slug_format` enforces: lowercase ASCII letters, digits and inner `-`,
 /// starting and ending with a letter or digit.
 pub fn is_address_slug(slug: &str) -> bool {
@@ -614,7 +932,7 @@ pub fn validate_slug(slug: &str, kind: SlugKind) -> AppResult<()> {
             return Err(AppError::BadRequest(format!(
                 "Invalid {} '{}': it cannot be, or end with, one of the reserved suffixes {} \
                  (optionally preceded by '.', '+', '-' or '_'). Those mark an address as \
-                 context-only, so a channel named after one could never be replied to.",
+                 context-only, so an address named after one could never be replied to.",
                 kind.noun(),
                 slug_clean,
                 RESERVED_SLUG_SUFFIXES.join(", ")
@@ -821,6 +1139,77 @@ mod tests {
             self.channels.lock().unwrap().retain(|w| w.id != id);
             Ok(())
         }
+
+        async fn create_room(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room: crate::application::ports::channel::RoomCreate,
+        ) -> crate::app_error::AppResult<crate::entities::channel::Channel> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn change_room_roster(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _change: crate::application::ports::channel::RoomRosterChange,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+        async fn set_room_agent_actor(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _run_as: crate::application::workflow::WorkflowActor,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn set_room_thread_paused(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _thread_id: uuid::Uuid,
+            _paused: bool,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn room_discussions(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _thread_id: uuid::Uuid,
+            _limit: usize,
+        ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+            Ok(Vec::new())
+        }
+        async fn room_members(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+        ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
+            Ok(Vec::new())
+        }
+        async fn room_member_counts(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_ids: &[uuid::Uuid],
+        ) -> crate::app_error::AppResult<std::collections::HashMap<uuid::Uuid, usize>> {
+            Ok(std::collections::HashMap::new())
+        }
     }
 
     fn channel_from_write(id: Uuid, company_id: Uuid, write: ChannelWrite) -> Channel {
@@ -833,6 +1222,7 @@ mod tests {
             email_allowlist_policy(company_id, participant_emails.as_deref());
         Channel {
             unit_archived: false,
+            kind: Default::default(),
             id,
             company_id,
             name: write.name,
@@ -1323,7 +1713,7 @@ mod tests {
             ..ChannelWrite::default()
         };
 
-        write.normalize().unwrap();
+        write.normalize(ChannelKind::Desk).unwrap();
 
         // Lower-cased and space-hyphenated, blanks and duplicates dropped, and the alias that
         // repeats the canonical slug removed — the database would reject that as a self-collision.
@@ -1340,7 +1730,7 @@ mod tests {
             ..ChannelWrite::default()
         };
 
-        let err = write.normalize().unwrap_err().to_string();
+        let err = write.normalize(ChannelKind::Desk).unwrap_err().to_string();
         assert!(err.contains("sales-quiet"), "unexpected error: {err}");
     }
 
@@ -1400,6 +1790,7 @@ mod tests {
         let available = vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: false,
                 add_3rd_party: true,
                 id: uuid::Uuid::new_v4(),
@@ -1418,6 +1809,7 @@ mod tests {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: false,
                 add_3rd_party: true,
                 id: uuid::Uuid::new_v4(),

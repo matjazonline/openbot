@@ -9,7 +9,7 @@ _help@{company}.{application-domain}
 
 System addresses are email-adapter routes, not business desks, principals, or desk
 identities. Likewise, an ordinary platform email address is adapter syntax that resolves to a
-transport-neutral address selector and then to a canonical desk or principal and its email binding. See the
+transport-neutral address selector and then to a canonical desk, room or principal and its email binding. See the
 [Transport Architecture Contract](transport_architecture.md).
 
 ## Why the underscore
@@ -32,19 +32,25 @@ already hold that slug.
 
 ## `_help`
 
-Replies with the desks the sender may write to, grouped by department, followed by a
-**People and agents** section and the addressing syntax. Principal entries include only currently
+Replies with the addresses the sender may write to, in three sections: **Desks you can write to**
+(grouped by department), **Rooms you are a member of** (with the note "A room takes mail addressed
+to it alone."), and **Direct addresses (people and agents)**, followed by the addressing syntax. A
+section with nothing in it is left out; with nothing at all the reply says there is no desk, room or
+direct address to list. Its examples always use a desk, never a room. Principal entries include only currently
 writable addresses; another person's private address is not a directory entry for an ordinary
 teammate. `_help` answers only a member of the company's team; anyone else is ignored. Unknown
 address bounces use the same access-filtered directory and disclose no entries to outsiders.
 
-`ThreadUseCases::writable_channel_directory` applies current desk and principal policy before
-listing either kind. Desks and principals share the company-scoped `addresses` namespace, so a
+`ThreadUseCases::writable_address_directory` applies current desk, room and principal policy before
+listing each kind (`DirectoryKind::Desk`, `Room`, `Direct`): a room is listed only to its members.
+Bounces that list addresses label them the same way. Desks, rooms and principals share the
+company-scoped `addresses` namespace, so a
 slug cannot name both. Company agents use their agent slug; people receive a company-local slug
 when they join and can edit it in their profile. A rename updates the canonical endpoint while
 preserving the principal's lifetime binding and history. External and system principals have no
 address. Desk pipelines and context suffixes remain desk syntax; a principal in a pipeline or
-with a context suffix is refused.
+with a context suffix is refused. A room takes mail addressed to it alone, so it is never part of a
+pipeline with another address ([rooms](rooms.md#email)).
 
 ## Rules
 

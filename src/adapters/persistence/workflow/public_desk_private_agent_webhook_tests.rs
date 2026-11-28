@@ -32,7 +32,7 @@ use secrecy::SecretString;
 use tower::ServiceExt;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
-const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+pub(in super::super::super) const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const OTHER_SECRET: &str = "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 struct Account(Uuid);
@@ -60,20 +60,26 @@ impl CompanyResendApiAccounts for Account {
     }
 }
 
-enum ProviderAuth {
+pub(in super::super::super) enum ProviderAuth {
     ReceivingMta,
     ForgedTopHeader,
 }
-struct Mail {
+pub(in super::super::super) struct Mail {
     id: Uuid,
-    recipient: EmailAddress,
-    auth: ProviderAuth,
+    pub(in super::super::super) recipient: EmailAddress,
+    pub(in super::super::super) auth: ProviderAuth,
     score: f64,
-    sender: EmailAddress,
-    cc: Option<EmailAddress>,
+    pub(in super::super::super) sender: EmailAddress,
+    /// A `Cc` header address. The provider received the mail for `recipient` only.
+    pub(in super::super::super) cc: Option<EmailAddress>,
+    /// The text body, when not the default request.
+    pub(in super::super::super) body: Option<String>,
+    /// Further addresses the provider received the mail for, each also in the `To` header
+    /// (09R-C007).
+    pub(in super::super::super) also_to: Vec<EmailAddress>,
 }
 impl Mail {
-    fn to(recipient: EmailAddress) -> Self {
+    pub(in super::super::super) fn to(recipient: EmailAddress) -> Self {
         Self {
             id: Uuid::new_v4(),
             recipient,
@@ -81,7 +87,15 @@ impl Mail {
             score: 0.0,
             sender: CUSTOMER.into(),
             cc: None,
+            body: None,
+            also_to: Vec::new(),
         }
+    }
+    fn to_list(&self) -> Vec<String> {
+        std::iter::once(&self.recipient)
+            .chain(&self.also_to)
+            .map(ToString::to_string)
+            .collect()
     }
     fn raw(&self) -> Vec<u8> {
         let prefix = match self.auth {
@@ -96,11 +110,15 @@ impl Mail {
             .as_ref()
             .map(|address| format!("Cc: {address}\r\n"))
             .unwrap_or_default();
-        format!("{prefix}Authentication-Results: resend.com; spf=pass smtp.mailfrom={domain}; dkim=pass header.d={domain}; dmarc=pass header.from={domain}\r\nMessage-ID: <{}@provider.test>\r\nFrom: {}\r\nTo: {}\r\n{cc}Subject: Signed webhook desk mail\r\n\r\nPlease answer this message.\r\n", self.id, self.sender, self.recipient).into_bytes()
+        let body = self
+            .body
+            .as_deref()
+            .unwrap_or("Please answer this message.");
+        format!("{prefix}Authentication-Results: resend.com; spf=pass smtp.mailfrom={domain}; dkim=pass header.d={domain}; dmarc=pass header.from={domain}\r\nMessage-ID: <{}@provider.test>\r\nFrom: {}\r\nTo: {}\r\n{cc}Subject: Signed webhook desk mail\r\n\r\n{body}\r\n", self.id, self.sender, self.to_list().join(", ")).into_bytes()
     }
 }
 
-struct Webhook {
+pub(in super::super::super) struct Webhook {
     router: Router,
     worker: Arc<InboundEventWorker>,
     persistence: PostgresPersistence,
@@ -110,7 +128,7 @@ struct Webhook {
 }
 
 impl Webhook {
-    fn new(d: &Deployment, mail: Mail) -> Self {
+    pub(in super::super::super) fn new(d: &Deployment, mail: Mail) -> Self {
         let company = d.fixture.target.company.as_uuid();
         let p = Arc::new(d.p().clone());
         let config = Arc::new(AppConfig {
@@ -122,8 +140,8 @@ impl Webhook {
             .retrieving(Ok(ReceivedEmail {
                 id: mail.id.to_string(),
                 from: mail.sender.to_string(),
-                to: vec![mail.recipient.to_string()],
-                received_for: vec![mail.recipient.to_string()],
+                to: mail.to_list(),
+                received_for: mail.to_list(),
                 raw: Some(RawReference {
                     download_url: "https://inbound-cdn.resend.com/fixture".into(),
                     expires_at: None,
@@ -167,7 +185,7 @@ impl Webhook {
                 post(resend_api_inbound_webhook),
             )
             .with_state(state);
-        let body = json!({"type":"email.received","data":{"email_id":mail.id,"received_for":[mail.recipient]}}).to_string();
+        let body = json!({"type":"email.received","data":{"email_id":mail.id,"received_for":mail.to_list()}}).to_string();
         Self {
             router,
             worker,
@@ -178,7 +196,7 @@ impl Webhook {
         }
     }
 
-    async fn post(&self, key: &ring::hmac::Key) -> StatusCode {
+    pub(in super::super::super) async fn post(&self, key: &ring::hmac::Key) -> StatusCode {
         let id = format!("msg_{}", Uuid::new_v4());
         let timestamp = chrono::Utc::now().timestamp().to_string();
         let signed = format!("{id}.{timestamp}.{}", self.body);
@@ -200,7 +218,7 @@ impl Webhook {
             .status()
     }
 
-    async fn process(&self) -> String {
+    pub(in super::super::super) async fn process(&self) -> String {
         let (shutdown, receiver) = tokio::sync::broadcast::channel(1);
         let mut tasks = tokio::task::JoinSet::new();
         tasks.spawn(self.worker.clone().run(receiver));
@@ -224,7 +242,7 @@ impl Webhook {
     }
 }
 
-fn key(secret: &str) -> ring::hmac::Key {
+pub(in super::super::super) fn key(secret: &str) -> ring::hmac::Key {
     ring::hmac::Key::new(
         ring::hmac::HMAC_SHA256,
         &crate::adapters::resend_api::decode_signing_secret(secret).unwrap(),

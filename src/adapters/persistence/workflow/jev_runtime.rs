@@ -207,6 +207,19 @@ async fn admit_on(
     {
         return Ok(End::Rollback(JevAdmissionResult::TokenLimit));
     }
+    let reservation = u64::try_from(request.reserved_input() + request.reserved_output())
+        .map_err(|_| invalid())?;
+    match token_budget::discussion_on(tx, claim.fence.scope, reservation).await? {
+        token_budget::DiscussionTokens::Unbound | token_budget::DiscussionTokens::Fits => {}
+        token_budget::DiscussionTokens::Refused => {
+            return Ok(End::Commit(JevAdmissionResult::RoomTokenLimit));
+        }
+        token_budget::DiscussionTokens::Stopped => {
+            return Err(AppError::Execution(
+                crate::app_error::ExecutionFailure::OwnershipLost,
+            ));
+        }
+    }
     let request_id = Uuid::new_v4();
     let receipt = BudgetReservation::new(
         claim.fence,

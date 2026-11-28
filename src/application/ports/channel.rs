@@ -3,7 +3,7 @@ use crate::{
     app_error::AppResult,
     entities::{
         address::ResolvedAddress,
-        channel::Channel,
+        channel::{Channel, RoomMember},
         creation::CreationProvenance,
         department::DepartmentId,
         value_objects::{ChannelSlug, CompanySlug},
@@ -43,6 +43,24 @@ pub struct ChannelUpdate {
     pub company_id: Uuid,
     pub channel_id: Uuid,
     pub write: ChannelWrite,
+}
+
+/// A new room (plan 09): ordinary channel settings plus its initial roster.
+///
+/// The settings carry the required owning unit and no allowlist, public intake or third parties;
+/// [`crate::use_cases::channel::ChannelUseCases::create_room`] refuses anything else before
+/// persistence, and the schema refuses it again. A creator is a member only if listed.
+#[derive(Debug, Clone)]
+pub struct RoomCreate {
+    pub settings: ChannelWrite,
+    pub members: Vec<crate::entities::transport::PrincipalId>,
+}
+
+/// One change to a room's roster, the only source of its access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoomRosterChange {
+    Add(crate::entities::transport::PrincipalId),
+    Remove(crate::entities::transport::PrincipalId),
 }
 
 #[async_trait]
@@ -96,4 +114,67 @@ pub trait ChannelPersistence: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> AppResult<()>;
+
+    /// Create a room and its roster in one transaction, rechecking that the actor manages the
+    /// owning unit under the company lock.
+    async fn create_room(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room: RoomCreate,
+    ) -> AppResult<Channel>;
+
+    /// Add or remove one roster member under the room's settings gate, rechecking management of
+    /// the owning unit. Grants follow the roster in the same transaction.
+    async fn change_room_roster(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        change: RoomRosterChange,
+    ) -> AppResult<()>;
+
+    /// Name the room's automation actor: every agent member's binding runs as `run_as` from now
+    /// on, under the room's settings gate and the ordinary run-as rule (plan 09 p03 D1.4).
+    async fn set_room_agent_actor(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        run_as: crate::application::workflow::WorkflowActor,
+    ) -> AppResult<()>;
+
+    /// Pause or resume agent work on one room thread (plan 09 p03 D1.12). Authority (a person room
+    /// participant or the owner) is rechecked under the company lock; anyone else gets not found.
+    /// Pausing cancels the thread's open turns, their discussions and the active run in one commit.
+    async fn set_room_thread_paused(
+        &self,
+        actor: crate::application::workflow::WorkflowActor,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        paused: bool,
+    ) -> AppResult<()>;
+
+    /// A room thread's discussions, open ones first and then newest first, at most `limit`, with
+    /// their turns and shared limits (09R-P04-D1 D1.7); empty for a desk thread or another
+    /// tenant's room.
+    async fn room_discussions(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        limit: usize,
+    ) -> AppResult<Vec<crate::entities::channel::RoomDiscussion>>;
+
+    /// The room's roster in the order members joined; empty for a desk or another tenant's room.
+    async fn room_members(&self, company_id: Uuid, room_id: Uuid) -> AppResult<Vec<RoomMember>>;
+
+    /// How many members each of these rooms has, in one read (the rooms list); a room with none,
+    /// or not in this company, is absent.
+    async fn room_member_counts(
+        &self,
+        company_id: Uuid,
+        room_ids: &[Uuid],
+    ) -> AppResult<std::collections::HashMap<Uuid, usize>>;
 }

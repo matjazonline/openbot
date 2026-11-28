@@ -59,6 +59,7 @@ pub mod registry;
 pub(crate) mod reviewer_assignment;
 pub mod reviewers;
 pub mod roles;
+pub mod room_turns;
 pub mod run_views;
 pub mod sample;
 pub mod sample_capture;

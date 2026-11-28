@@ -1,0 +1,11 @@
+# Reviewer measurement for gate 09R-P04-D1 r2 (2026-11-26, reviewer B, Fable 5.2/high).
+# model_usage_calls of one p03 room e2e whose agent has one tool (message.send), sampled read-only from the test's
+# own database (open_bots_own_9a4c827e0e914db7893ecfdd941d699c) while it ran; artifact 977fdd1f...033b, no p04 source.
+# Command: DATABASE_URL=...openbot_p09p01_mac02 TEST_DATABASE_URL=...openbot_p09p01_mac02_test \
+#   cargo +1.95.0 test --locked --offline --lib -- room_pause_competing_pause_before_a_tool_call \
+#   room_origin_tool_call_send room_reply_wait_an_explicit --test-threads=1   (3 passed; one database was sampled)
+# reserved_input | reserved_output | settled input | settled | requested_at
+2479 | 16384 | 1 | t | 08:27:55.688
+3205 | 16384 | 1 | t | 08:27:56.078
+# Reading: a scripted agent with no tools starts at 1,769 bytes (logs/d1-r1-reviewer-reservation-sizes.txt); one
+# tool declaration brings the first request to 2,479, and one tool call with its result adds 726 bytes to the next.

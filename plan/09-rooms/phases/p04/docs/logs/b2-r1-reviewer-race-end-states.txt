@@ -1,0 +1,40 @@
+# Reviewer B (Fable 5.2, high), 09R-P04-B2-R1, 2026-11-26. Last sample (0.3 s poll) of each per-test database during logs/b2-r1-reviewer-focused-run.txt.
+# Columns: unit slug | turn sequence | turn state | turn reason | admitted (run_id set) | run state | reply decision | decision diagnostic | turn created after archive | discussion state | stop reason | discussion has goal
+# A sample can precede the test's last statements; rows marked queued/active/open were mid-test.
+
+## open_bots_own_13f02957f3ac4f97ae45d67eb50ac60c
+adm-0 | 1 | cancelled | unit.archived | f |  |  |  | f | cancelled | unit.archived | f
+adm-1 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+adm-2 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+adm-3 | 1 | queued |  | f |  |  |  |  | open |  | f
+pub-0 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+pub-1 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+pub-2 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+pub-3 | 1 | cancelled | unit.archived | t | cancelled |  |  | f | cancelled | unit.archived | f
+
+## open_bots_own_43cf379adb4b47f4bf080c58dfcdc82b
+team | 1 | cancelled | unit.archived | t | succeeded | published |  |  | cancelled | unit.archived | f
+team | 1 | cancelled | unit.archived | t | cancelled |  |  |  | cancelled | unit.archived | f
+team | 2 | cancelled | unit.archived | f |  |  |  |  | cancelled | unit.archived | f
+team | 1 | active |  | t | running |  |  |  | open |  | f
+
+## open_bots_own_8980f8ca369c440ab1cdba8a01495805
+team | 1 | completed | room.replied | t | succeeded | published |  |  | closed |  | t
+
+## open_bots_own_97b2fa7c0145478c9fff0774d29a64cb
+archive-first | 1 | completed | room.replied | t | succeeded | published |  | f | cancelled | unit.archived | f
+archive-then-pause | 1 | completed | room.replied | t | succeeded | published |  |  | open |  | f
+pause-first | 1 | completed | room.replied | t | succeeded | published |  | f | cancelled | room.paused | f
+sweep-first | 1 | completed | room.replied | t | succeeded | published |  | f | expired | room.deadline | f
+
+## open_bots_own_9f560a1bdc044bdea9fd567f131f5d0f
+first-in | 1 | cancelled | unit.archived | f |  |  |  | f | cancelled | unit.archived | f
+
+## open_bots_own_ce87a170b44a4aba8c8ca1dd602e11b1
+team | 1 | completed | room.replied | t | succeeded | published |  |  | open |  | t
+team | 2 | active |  | t | succeeded | pending |  |  | open |  | t
+
+## open_bots_own_e2d7aaf2ddc64614bc8ac521ebd2998f
+team | 1 | completed | room.replied | t | succeeded | published |  |  | closed |  | t
+team | 2 | completed | room.replied | t | succeeded | published |  |  | closed |  | t
+team | 3 | active |  | t | succeeded | pending |  |  | open |  | t

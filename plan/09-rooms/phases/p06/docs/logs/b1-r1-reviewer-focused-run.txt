@@ -1,0 +1,18 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 51s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 9 tests
+test application::use_cases::thread::tests::test_quote_stripping_rules_for_first_in_thread_and_forwarded_emails ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_second_to_address_is_not_routed_over_smtp_or_resend ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_routes_follow_who_may_reach_them_and_their_bounds ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_an_identical_product_post_is_stored_whole_in_a_room_and_a_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_the_room_email_recheck_and_room_admission_agree_over_roles_and_roster ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_repeated_line_a_quote_or_a_self_mention_repeats_as_itself_and_is_stored_as_written ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_room_and_another_address_is_refused_only_when_the_sender_may_write_there ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requesters_email_reply_to_the_answer_is_answered_by_email_again ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 5412 filtered out; finished in 18.43s
+
+exit=0

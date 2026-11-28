@@ -1,0 +1,251 @@
+# 09R-P02-B1-R2 reviewer probe (scratch crate, htmd =0.1.6 offline, same skip_tags as ParsedEmail::mention_body;
+# strip_quote_markers (quoted_text.rs:21-47) and authored_mention_tokens..segment_tokens (room_addressing.rs:96-212) copied verbatim)
+# command: cargo run --offline -q   (in a scratchpad crate; no project file edited)
+
+## output
+=== outlook-owa ===
+Thanks @alice, see below.
+
+* * *
+
+**From:** Bob <bob@x.com>  
+**Sent:** Monday, November 24, 2026 10:00 AM  
+**To:** Room <room@acme.example.test>  
+**Subject:** Plan
+
+ 
+
+Hey @carol please check the numbers.
+--- tokens: Tokens(["alice", "carol"])
+
+=== outlook-desktop ===
+Thanks @alice
+
+**From:** Bob <bob@x.com>  
+**Sent:** Monday, November 24, 2026 10:00 AM  
+**To:** Room  
+**Subject:** Plan
+
+Hey @carol please check.
+--- tokens: Tokens(["alice", "carol"])
+
+=== gmail ===
+Thanks @alice
+
+  
+
+On Mon, Nov 24, 2026 at 10:00 AM Bob <[bob@x.com](mailto:bob@x.com)\> wrote:
+--- tokens: Tokens(["alice"])
+
+=== gmail-unquoted-attr ===
+Thanks @alice
+
+On Mon, Nov 24, 2026 at 10:00 AM Bob wrote:
+
+Hey @carol (no blockquote)
+--- tokens: Tokens(["alice"])
+
+=== code-and-tt ===
+Run and @erin and @frank and @gina
+--- tokens: Tokens(["erin", "frank", "gina"])
+
+=== table-quote ===
+hi @alice
+
+@carol quoted by style only
+--- tokens: Tokens(["alice", "carol"])
+
+
+## Cargo.toml
+[package]
+name = "htmdprobe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+htmd = "=0.1.6"
+
+## src/main.rs
+use htmd::HtmlToMarkdown;
+mod quoted_text {
+/// Everything before the first line that announces quoted text.
+pub fn strip_quote_markers(text: &str) -> String {
+    let mut kept = Vec::new();
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_lowercase();
+
+        let announces_quote = trimmed.starts_with('>')
+            || lower.contains("-----original message-----")
+            || lower.contains("-----forwarded message-----")
+            || lower.starts_with("___________")
+            // "On <date>, <someone> wrote:", in the three languages seen in the wild.
+            || ((lower.starts_with("on ") || lower.starts_with("am ") || lower.starts_with("le "))
+                && lower.ends_with("wrote:"))
+            // The header block a forward or an Outlook reply pastes above the quoted body.
+            || (lower.starts_with("from:")
+                && (lower.contains("sent:") || lower.contains("date:") || lower.contains("to:")));
+
+        if announces_quote {
+            break;
+        }
+        kept.push(line);
+    }
+
+    kept.join("\n").trim().to_string()
+}
+}
+mod dom {
+pub const MAX_MENTION_CANDIDATES: usize = 64;
+#[derive(Debug)]
+pub enum MentionBody { Authored(String), Unseparable }
+#[derive(Debug)]
+pub enum AuthoredMentions { Tokens(Vec<String>), Unseparable }
+use super::quoted_text;
+pub fn authored_mention_tokens(body: &MentionBody) -> AuthoredMentions {
+    let MentionBody::Authored(text) = body else {
+        return AuthoredMentions::Unseparable;
+    };
+    let authored = quoted_text::strip_quote_markers(text);
+    let mut tokens: Vec<String> = Vec::new();
+    let mut candidates = 0usize;
+    let mut fenced = false;
+    let lines: Vec<&str> = authored.lines().collect();
+    for (number, line) in lines.iter().copied().enumerate() {
+        if opens_header_block(line, lines.get(number + 1).copied()) {
+            break;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        if line.trim_end() == "--" && line.starts_with("--") {
+            break;
+        }
+        if trimmed.starts_with('>') {
+            continue;
+        }
+        for segment in outside_code_spans(line) {
+            for token in segment_tokens(segment) {
+                candidates += 1;
+                if candidates > MAX_MENTION_CANDIDATES {
+                    return AuthoredMentions::Unseparable;
+                }
+                if !tokens.contains(&token) {
+                    tokens.push(token);
+                }
+            }
+        }
+    }
+    AuthoredMentions::Tokens(tokens)
+}
+
+/// A pasted header block spread over lines (`From:` then `Sent:`/`Date:`/`To:`/`Subject:`), as
+/// Outlook quotes; the shared one-line marker rule only sees it when the fields share a line.
+fn opens_header_block(line: &str, next: Option<&str>) -> bool {
+    let field = |text: &str, names: &[&str]| {
+        let lower = text.trim().to_lowercase();
+        names.iter().any(|name| lower.starts_with(name))
+    };
+    field(line, &["from:"])
+        && next.is_some_and(|next| field(next, &["sent:", "date:", "to:", "subject:"]))
+}
+
+/// The parts of `line` outside inline code spans: a run of N backticks opens a span that the next
+/// run of exactly N backticks closes (CommonMark); an unclosed run is literal text.
+fn outside_code_spans(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let run_at = |from: usize| bytes[from..].iter().take_while(|b| **b == b'`').count();
+    let mut parts = Vec::new();
+    let (mut start, mut index) = (0usize, 0usize);
+    while index < bytes.len() {
+        if bytes[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let open = run_at(index);
+        let mut close = index + open;
+        let mut closed = None;
+        while close < bytes.len() {
+            if bytes[close] == b'`' {
+                let run = run_at(close);
+                if run == open {
+                    closed = Some(close + run);
+                    break;
+                }
+                close += run;
+            } else {
+                close += 1;
+            }
+        }
+        match closed {
+            Some(end) => {
+                parts.push(&line[start..index]);
+                start = end;
+                index = end;
+            }
+            None => index += open,
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+
+/// `@token` runs in one segment, with `body_mentions_slug`'s boundary rule: the `@` must not follow
+/// a slug character (so `a@b` is an address, not a mention) and the token is the maximal run.
+fn segment_tokens(segment: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut previous: Option<char> = None;
+    for (index, ch) in segment.char_indices() {
+        if ch == '@' && !previous.is_some_and(is_slug_token_char) {
+            let rest = &segment[index + 1..];
+            let length = rest
+                .char_indices()
+                .find(|(_, next)| !is_slug_token_char(*next))
+                .map_or(rest.len(), |(end, _)| end);
+            if length > 0 {
+                found.push(rest[..length].to_ascii_lowercase());
+            }
+        }
+        previous = Some(ch);
+    }
+    found
+}
+
+const fn is_slug_token_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
+}
+}
+fn render(html: &str) -> String {
+    HtmlToMarkdown::builder()
+        .skip_tags(vec!["pre","code","blockquote","q","script","style","head"])
+        .build().convert(html).unwrap().trim().to_string()
+}
+fn main() {
+    let cases: Vec<(&str, &str)> = vec![
+        ("outlook-owa", r##"<html><body><div dir="ltr">Thanks @alice, see below.</div>
+<hr style="display:inline-block;width:98%" tabindex="-1">
+<div id="divRplyFwdMsg" dir="ltr"><font face="Calibri, sans-serif" style="font-size:11pt" color="#000000"><b>From:</b> Bob &lt;bob@x.com&gt;<br>
+<b>Sent:</b> Monday, November 24, 2026 10:00 AM<br>
+<b>To:</b> Room &lt;room@acme.example.test&gt;<br>
+<b>Subject:</b> Plan</font>
+<div>&nbsp;</div></div>
+<div>Hey @carol please check the numbers.</div></body></html>"##),
+        ("outlook-desktop", r##"<html><body><div class="WordSection1"><p class="MsoNormal">Thanks @alice<o:p></o:p></p>
+<div><div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in"><p class="MsoNormal"><b>From:</b> Bob &lt;bob@x.com&gt; <br><b>Sent:</b> Monday, November 24, 2026 10:00 AM<br><b>To:</b> Room<br><b>Subject:</b> Plan<o:p></o:p></p></div></div>
+<p class="MsoNormal">Hey @carol please check.<o:p></o:p></p></div></body></html>"##),
+        ("gmail", r##"<div dir="ltr">Thanks @alice</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">On Mon, Nov 24, 2026 at 10:00 AM Bob &lt;<a href="mailto:bob@x.com">bob@x.com</a>&gt; wrote:<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex">Hey @carol please check.</blockquote></div>"##),
+        ("gmail-unquoted-attr", r##"<div dir="ltr">Thanks @alice</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Nov 24, 2026 at 10:00 AM Bob wrote:</div><div>Hey @carol (no blockquote)</div></div>"##),
+        ("code-and-tt", r##"<p>Run <code>@dave</code> and <tt>@erin</tt> and <kbd>@frank</kbd> and <samp>@gina</samp></p>"##),
+        ("table-quote", r##"<p>hi @alice</p><div style="border-left:2px solid #ccc;padding-left:8px">@carol quoted by style only</div>"##),
+    ];
+    for (name, html) in cases {
+        let rendered = render(html);
+        println!("=== {name} ===\n{rendered}\n--- tokens: {:?}\n", dom::authored_mention_tokens(&dom::MentionBody::Authored(rendered.clone())));
+    }
+}

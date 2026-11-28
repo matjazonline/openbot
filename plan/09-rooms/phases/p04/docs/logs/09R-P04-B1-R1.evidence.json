@@ -1,0 +1,155 @@
+{
+ "version": 1,
+ "round": "09R-P04-B1-R1",
+ "artifact": "ca7bcc2ce9853d11e78b2e163ba65f415ec8cfbc55700def541c7065d465adc1",
+ "checks": [
+  {
+   "criteria": [
+    "04A.1",
+    "04A.2",
+    "04A.3",
+    "04B.1",
+    "D1.2",
+    "D1.3",
+    "D1.6",
+    "D1.7",
+    "stack budget"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- room_ (255 room tests at 2 MiB, incl. every new room_scopes_/room_resources_/room_audience_/room_budget_ test, on the final tree)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/stack-budget.txt",
+     "sha256": "4c7c446e64a502c164dc22bca1cc3aff8d1055a3b9e846d8691e59a9cbf3b021"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "regression (broad focused) \u2014 997 passed; 1 known unrelated failure doop_agent_current_preparation_reaches_ready_before_model_io (9 vs 7, since p01); run before the two clippy-only test edits (type alias, auto-deref)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ unit_resource_selection_ memory_scope_admission_ agent_history knowledge_ jev local_agent run_scope token channel_call message_admission",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1/regression-2.txt",
+     "sha256": "a056d30dc6ada47cbc72ea53921b590428884930ccc7968ad83a4dcb621f36bc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "regression run 1 \u2014 57 failures from the stale shared test DB (VersionMismatch), superseded by run 2 after the reset"
+   ],
+   "command": "same as regression-2",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1/regression-1.txt",
+     "sha256": "92b7bd709c92bdbf92f923b00da26c6c32c09ce63dcee3fe0f1e8975be5baa7a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "migration"
+   ],
+   "command": "drop/create both scratch DBs; sqlx migrate run",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/migrate.txt",
+     "sha256": "4b079738788dae333d8458675a0ab2a6f53581c73a72da3c096c5198b581cd3a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline-compilation"
+   ],
+   "command": "cargo +1.95.0 sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/sqlx-prepare-check.txt",
+     "sha256": "d0a94c2001e0b39c0bba8d9ac5af92f4644928428853fb218dc2ed0b07ac812d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/fmt.txt",
+     "sha256": "95b5d824575729046eaa7e40e2e09d635c85b893ea380bdbfcb54229fecdfcf7"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint \u2014 12 pre-existing errors in 9 files p04 does not touch (same set as p03 logs/b1-r1-reviewer-clippy-ci-flags.txt); p04 adds none"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --all-targets -- -D warnings",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1/clippy.txt",
+     "sha256": "373959d501f953f2c0164f0a1268bd3f7c89141cb60641f57722a01435a24982"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint (lib) \u2014 1 pre-existing error in src/adapters/http/attribution/mod.rs (untouched)"
+   ],
+   "command": "cargo +1.95.0 clippy --offline -- -D warnings",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1/clippy-lib.txt",
+     "sha256": "e4a643a481e200cc021175543e514c6e3752faa26ba475ea81c31687a93a5608"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D1.6 rig stop e2e, first run with fixes (with p03 room_turn_order regression)"
+   ],
+   "command": "cargo test -- room_turn_order_reply_addresses room_budget_a_call_that_cannot_fit",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/e2e-2.txt",
+     "sha256": "05e0a3fcddbe7d2db72f736caa5c7fe40953541f99672385923e327d3f3967b6"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "04A.1 04A.2 04A.3 e2e"
+   ],
+   "command": "cargo test -- room_scopes_one_agent room_resources_an_agent_resource room_audience_a_lower_level",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated (logs/b1/migrate.txt); e2e and room turn tests on own_database; local Postgres; cargo +1.95.0; disk near full (target/debug/incremental removed once)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1/e2e-3.txt",
+     "sha256": "584fd73ccf9017dcfe06d2fa62c1e57ae0abb2d90421453716c460ecd1ff097f"
+    }
+   ]
+  }
+ ]
+}

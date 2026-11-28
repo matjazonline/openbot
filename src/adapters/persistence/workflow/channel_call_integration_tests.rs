@@ -60,6 +60,7 @@ fn edited_contract() -> ChannelReplyContract {
         body: ReplyText::Reference {
             r#ref: ReplyReference::try_from("/input/data/body".to_owned()).unwrap(),
         },
+        recipients: None,
     }
 }
 

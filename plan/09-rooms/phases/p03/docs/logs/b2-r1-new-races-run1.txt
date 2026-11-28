@@ -1,0 +1,10 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::persistence::department::tests::rooms::turns::room_pause_competing_pause_and_an_operator_cancel_of_the_same_run_both_finish ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5329 filtered out; finished in 22.99s
+

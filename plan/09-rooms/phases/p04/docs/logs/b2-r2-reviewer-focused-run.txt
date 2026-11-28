@@ -1,0 +1,122 @@
+# Reviewer B (Fable 5.2, high), 09R-P04-B2-R2, 2026-11-26 23:37:37, digest 727dabd7…5c58, load: 5.55 6.82 6.96
+# cargo +1.95.0 test --locked --offline --lib -- room_goal_ room_lifecycle_ room_archive_competing_ goal_of_ --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+running 24 tests
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test application::local_agents::lifecycle::tests::cloudroom_lifecycle_retention_shutdown_cancels_the_actual_pending_port_future ... ok
+test application::workflow::goals::tests::goal_of_archived_candidate_falls_through ... ok
+test application::workflow::goals::tests::goal_of_depth_bound_ignores_units_past_the_tree_limit ... ok
+test application::workflow::goals::tests::goal_of_discussion_comes_after_parent_and_before_thread_and_desk ... ok
+test application::workflow::goals::tests::goal_of_discussion_goal_no_longer_live_falls_through ... ok
+test application::workflow::goals::tests::goal_of_nested_goals_pick_the_nearest ... ok
+test application::workflow::goals::tests::goal_of_non_goal_candidate_falls_through ... ok
+test application::workflow::goals::tests::goal_of_none_without_sources ... ok
+test application::workflow::goals::tests::goal_of_parent_wins_over_thread_and_desk ... ok
+test application::workflow::goals::tests::goal_of_rerun_comes_first ... ok
+test application::workflow::goals::tests::goal_of_rerun_falls_through_when_original_goal_closed ... ok
+test application::workflow::goals::tests::goal_of_thread_wins_over_desk ... ok
+room archive inbound race outcomes: [InboundRound { round: 0, superseded: true, accepted: false }, InboundRound { round: 1, superseded: true, accepted: false }, InboundRound { round: 2, superseded: true, accepted: false }, InboundRound { round: 3, superseded: true, accepted: false }, InboundRound { round: 4, superseded: true, accepted: false }, InboundRound { round: 5, superseded: true, accepted: false }]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_discussion_in_another_department_is_not_cancellable ... ok
+2026-11-26T22:37:53.081403Z  WARN open_bots::application::workflow::channel_reply::publisher: Final reply refused company_id=ea248faa-66db-443c-b910-5e2729abb582 run_id=5b9a9ef3-4157-43a4-be62-aefadc985cf2 proposal_id=8fd1b2d8-d443-4c1e-bd5f-e59550987395 code="authority_revoked"
+test adapters::persistence::local_agents::retention_tests::cloudroom_lifecycle_mapping_retirement_is_bounded_read_only_and_current_installation_fenced ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once ... ok
+2026-11-26T22:37:59.920048Z  WARN open_bots::application::workflow::channel_reply::publisher: Final reply refused company_id=ea248faa-66db-443c-b910-5e2729abb582 run_id=985f139e-9ced-476e-88ad-0073c70ac29d proposal_id=151ada08-6786-4e23-a15d-a2cf1e63ea1d code="authority_revoked"
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_recorded_by_a_discussion_cannot_be_deleted ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_enqueue_on_an_archived_unit_refuses_a_request_and_a_successor ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_with_no_goal_takes_the_first_goal_a_later_turn_resolves ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_keeps_its_first_goal_and_a_new_request_resolves_afresh ... ok
+room archive publication race outcomes: [
+    PublicationRound {
+        round: 0,
+        replies: 0,
+        turn: TurnEnd {
+            state: "cancelled",
+            reason: Some(
+                "unit.archived",
+            ),
+        },
+        decision: Some(
+            (
+                "failed",
+                Some(
+                    "authority_revoked",
+                ),
+            ),
+        ),
+        successors: [],
+    },
+    PublicationRound {
+        round: 1,
+        replies: 0,
+        turn: TurnEnd {
+            state: "cancelled",
+            reason: Some(
+                "unit.archived",
+            ),
+        },
+        decision: Some(
+            (
+                "failed",
+                Some(
+                    "authority_revoked",
+                ),
+            ),
+        ),
+        successors: [],
+    },
+    PublicationRound {
+        round: 2,
+        replies: 1,
+        turn: TurnEnd {
+            state: "completed",
+            reason: Some(
+                "room.replied",
+            ),
+        },
+        decision: Some(
+            (
+                "published",
+                None,
+            ),
+        ),
+        successors: [
+            TurnEnd {
+                state: "cancelled",
+                reason: Some(
+                    "unit.archived",
+                ),
+            },
+        ],
+    },
+    PublicationRound {
+        round: 3,
+        replies: 1,
+        turn: TurnEnd {
+            state: "completed",
+            reason: Some(
+                "room.replied",
+            ),
+        },
+        decision: Some(
+            (
+                "published",
+                None,
+            ),
+        ),
+        successors: [
+            TurnEnd {
+                state: "cancelled",
+                reason: Some(
+                    "unit.archived",
+                ),
+            },
+        ],
+    },
+]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_admission_and_publication_never_queue_work_on_an_archived_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_cancel_and_the_sweep_or_a_pause_end_the_discussion_once ... ok
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 5345 filtered out; finished in 42.14s
+# finished 23:38:20

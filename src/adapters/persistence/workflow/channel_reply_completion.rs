@@ -23,6 +23,8 @@ pub(super) struct RootReply {
     pub source: Value,
     pub deadline: DateTime<Utc>,
     binding_id: Uuid,
+    /// The room member a room turn's response answers for (09R-P03-D1 D1.6).
+    pub member_principal_id: Option<Uuid>,
 }
 
 impl RootReply {
@@ -46,7 +48,7 @@ pub(super) async fn root_on(
     scope: ActivationRequest,
 ) -> AppResult<Option<RootReply>> {
     Ok(sqlx::query_as("SELECT owner.owner_id,owner.owner_kind,owner.message_id,owner.channel_id,owner.principal_id,owner.thread_id,owner.actor_id, \
-        owner.contract,owner.approval_policy,owner.source,run.deadline,run.binding_id \
+        owner.contract,owner.approval_policy,owner.source,run.deadline,run.binding_id,owner.member_principal_id \
         FROM channel_reply_owners AS owner \
         JOIN workflow_runs AS run ON run.company_id=owner.company_id AND run.id=owner.run_id \
         WHERE owner.company_id=$1 AND owner.run_id=$2")
@@ -126,11 +128,13 @@ pub(super) async fn policy_current_on(
     let current: Option<Option<Value>> = sqlx::query_scalar(
         "SELECT approval_policy FROM channel_reply_settings \
         WHERE company_id=$1 AND channel_id IS NOT DISTINCT FROM $2::uuid \
-            AND principal_id IS NOT DISTINCT FROM $3::uuid AND binding_id IS NOT NULL FOR SHARE",
+            AND principal_id IS NOT DISTINCT FROM $3::uuid AND member_principal_id IS NOT DISTINCT FROM $4::uuid \
+            AND binding_id IS NOT NULL FOR SHARE",
     )
     .bind(scope.company.as_uuid())
     .bind(root.channel_id)
     .bind(root.principal_id)
+    .bind(root.member_principal_id)
     .fetch_optional(&mut *db)
     .await?;
     Ok(current.as_ref() == Some(&root.approval_policy))
@@ -200,6 +204,8 @@ struct ReplyProjection {
     closure: ReplyClosure,
     fields: Option<Value>,
     recipients: Vec<knowledge_release::MessageRecipient>,
+    /// A room turn's addressed members, resolved from its structured `mentions` (D1.8, r4).
+    room: Option<super::room_reply::RoomRecipients>,
 }
 
 async fn project_on(
@@ -239,6 +245,9 @@ async fn project_on(
             .filter(|fields| fields.is_object())
             .cloned()
     };
+    let mut room = root
+        .member_principal_id
+        .map(|_| super::room_reply::RoomRecipients::default());
     let (content, fields) = match closure {
         ReplyClosure::Done => {
             let contract: ChannelReplyContract =
@@ -248,8 +257,22 @@ async fn project_on(
                 .as_ref()
                 .unwrap_or(&Value::Bool(true));
             let content = contract.project(schema, &completion.output)?;
+            let mut body = content.body_text().to_owned();
+            if let (Some(member), Some(room_id)) = (root.member_principal_id, root.channel_id) {
+                let names = contract.recipients(&completion.output)?;
+                let resolved = super::room_reply::resolve_on(
+                    db,
+                    scope.company.as_uuid(),
+                    room_id,
+                    member,
+                    names,
+                )
+                .await?;
+                body = resolved.render(&body);
+                room = Some(resolved);
+            }
             (
-                json!({"subject":content.subject(),"body":content.body_text()}),
+                json!({"subject":content.subject(),"body":body}),
                 output_fields(),
             )
         }
@@ -291,7 +314,9 @@ async fn project_on(
     let route_snapshot = serde_json::to_value(&route).map_err(|_| invalid())?;
     let address = match route.targets.into_iter().next().ok_or_else(invalid)? {
         RouteTarget::ReplyEmail { recipient, .. } => Some(recipient),
-        RouteTarget::ReplyInternal { .. } => None,
+        // The room entry's release is the room's (in-room internal clearance); the requester's
+        // copy is cleared at delivery (09R-P05-D2 D2.3/D2.4).
+        RouteTarget::RoomReplyEmail { .. } | RouteTarget::ReplyInternal { .. } => None,
         _ => return Err(invalid()),
     };
     let recipients = vec![knowledge_release::MessageRecipient::reply(
@@ -315,6 +340,7 @@ async fn project_on(
         fields,
         recipients,
         route_snapshot,
+        room,
     })
 }
 
@@ -332,6 +358,7 @@ async fn stage_on(
         fields,
         recipients,
         route_snapshot,
+        room,
     } = project_on(db, scope, root, completion).await?;
     let action_scope = ActionScope {
         company: scope.company,
@@ -351,7 +378,7 @@ async fn stage_on(
     let document = json!({"company":scope.company.as_uuid(),"run":scope.run.as_uuid(),"execution":scope.execution.as_uuid(),
         "proposal":proposal,"owner":root.owner_id,"owner_kind":root.owner_kind,"source":root.source,"source_message":root.message_id,
         "actor":root.actor_id,"target":root.target()?,"thread":root.thread_id,"output":completion.output,
-        "content":content,"closure":closure.as_str(),"handed_off_run_id":closure.handed_off_run().map(|run|run.as_uuid()),"fields":fields,"recipients":recipients,"route_snapshot":route_snapshot,"approval_policy":root.approval_policy,"approval_deadline":approval.as_ref().map(|a|a.deadline)});
+        "content":content,"closure":closure.as_str(),"handed_off_run_id":closure.handed_off_run().map(|run|run.as_uuid()),"fields":fields,"recipients":recipients,"room_recipients":room,"route_snapshot":route_snapshot,"approval_policy":root.approval_policy,"approval_deadline":approval.as_ref().map(|a|a.deadline)});
     let integrity = integrity_on(db, &document).await?;
     let action = final_action(action_scope, root, proposal, integrity, content.clone())?;
     let levels =

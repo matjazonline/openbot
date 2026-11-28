@@ -26,6 +26,10 @@ pub struct EmailMessageMetadata {
     pub thread_index: Option<ThreadIndex>,
     pub raw_text_body: Option<String>,
     pub raw_html_body: Option<String>,
+    /// The authored text room mentions may be read from, as the adapter that still saw the
+    /// message's parts rendered it (plan 09 p02). Transient: never stored or serialized.
+    #[serde(skip)]
+    pub mention_body: Option<crate::entities::room_addressing::MentionBody>,
 }
 
 impl EmailMessageMetadata {
@@ -38,6 +42,7 @@ impl EmailMessageMetadata {
             thread_index: None,
             raw_text_body: None,
             raw_html_body: None,
+            mention_body: None,
         }
     }
 
@@ -72,6 +77,14 @@ impl EmailMessageMetadata {
     pub fn raw_bodies(mut self, text: Option<String>, html: Option<String>) -> Self {
         self.raw_text_body = text;
         self.raw_html_body = html;
+        self
+    }
+
+    pub fn mention_body(
+        mut self,
+        body: Option<crate::entities::room_addressing::MentionBody>,
+    ) -> Self {
+        self.mention_body = body;
         self
     }
 

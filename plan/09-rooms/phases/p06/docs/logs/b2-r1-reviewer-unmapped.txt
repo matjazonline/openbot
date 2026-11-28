@@ -1,0 +1,14 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 7 tests
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_a_model_connection_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_refusals_pause_and_the_discussions_panel ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_scopes_one_agent_in_rooms_of_two_units_works_in_each_rooms_unit ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_with_no_goal_takes_the_first_goal_a_later_turn_resolves ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_keeps_its_first_goal_and_a_new_request_resolves_afresh ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5416 filtered out; finished in 21.68s
+

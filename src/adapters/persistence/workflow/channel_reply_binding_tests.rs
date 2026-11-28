@@ -17,6 +17,7 @@ pub(super) fn literal_contract(body: &str) -> ChannelReplyContract {
         body: ReplyText::Literal {
             literal: body.into(),
         },
+        recipients: None,
     }
 }
 

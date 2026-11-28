@@ -4,6 +4,7 @@ use super::channel_reply_publication::{
 };
 use super::channel_reply_publish_authority::{FinalAuthority, RunAuthority};
 use super::channel_reply_publish_read::{PublicationRow, PublicationState, ReadLock, read_on};
+use super::room_reply::{RoomFence, RoomPublication};
 use super::*;
 use crate::application::workflow::actions::ActionScope;
 use crate::application::workflow::channel_reply::*;
@@ -107,13 +108,23 @@ impl PostgresPersistence {
         }
         message::writer::recheck_routes_on(&mut tx, claim.company, plan).await?;
         // The artifact validator requires exactly one destination before any write.
-        Box::pin(write_publication(
-            tx,
-            row.scope(),
-            claim,
-            &plan.destinations[0],
-        ))
-        .await
+        let destination = &plan.destinations[0];
+        let room = match super::room_reply::fence_on(
+            &mut tx,
+            claim.company,
+            claim.run,
+            claim.proposal.as_uuid(),
+            &destination.message.author,
+        )
+        .await?
+        {
+            RoomFence::NotRoom => None,
+            RoomFence::Refused => {
+                return refuse(tx, claim, ReplyPublicationFailure::AuthorityRevoked).await;
+            }
+            RoomFence::Holds(publication) => Some(publication),
+        };
+        Box::pin(write_publication(tx, row.scope(), claim, destination, room)).await
     }
 }
 
@@ -122,6 +133,7 @@ async fn write_publication(
     scope: ActionScope,
     claim: ReplyPublicationClaim,
     destination: &PlannedDestination,
+    room: Option<RoomPublication>,
 ) -> AppResult<ReplyPublicationOutcome> {
     if let Some(delivery) = &destination.delivery {
         let binding = channel_reply_binding_authority::BindingScope {
@@ -138,13 +150,22 @@ async fn write_publication(
         &mut tx,
         scope,
         destination,
+        room.as_ref().map(|room| &room.addressing),
     ))
     .await?;
+    if let Some(room) = &room {
+        super::room_reply::continue_on(&mut tx, scope.company, room, written.message).await?;
+    }
+    let dropped = room
+        .as_ref()
+        .map(|room| room.dropped.clone())
+        .filter(|dropped| !dropped.is_empty());
     let query=format!("UPDATE channel_reply_decisions SET state='published',message_id=$9,delivery_id=$10,
-        generation=NULL,worker_id=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE {CLAIM_FILTER}");
+        dropped_recipients=$11,generation=NULL,worker_id=NULL,lease_expires_at=NULL,updated_at=clock_timestamp() WHERE {CLAIM_FILTER}");
     let changed = bind_claim(sqlx::query(&query), claim)
         .bind(written.message.as_uuid())
         .bind(written.delivery.map(|id| id.as_uuid()))
+        .bind(dropped)
         .execute(&mut *tx)
         .await?
         .rows_affected();

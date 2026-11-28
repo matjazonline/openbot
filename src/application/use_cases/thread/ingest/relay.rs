@@ -112,6 +112,8 @@ impl ThreadUseCases {
                 // exempts the internal path precisely because this is expected here.
                 is_auto_reply: true,
                 is_forwarded: false,
+                is_composed: false,
+                mentions: Vec::new(),
             },
             // The relay is trusted because of who ran it, not because of a verdict it could
             // fabricate. There is no `AuthVerdict` on this path at all.

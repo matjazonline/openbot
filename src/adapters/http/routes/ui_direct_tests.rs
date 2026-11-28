@@ -124,6 +124,7 @@ async fn direct_thread_ui_compose_reply_and_sidebar_keep_the_exact_person_target
         State(h.config.clone()),
         actor.clone(),
         Form(ComposeForm {
+            mentions: None,
             company_id: h.company_id,
             inbox,
             subject: Some("Composed direct".into()),
@@ -153,6 +154,7 @@ async fn direct_thread_ui_compose_reply_and_sidebar_keep_the_exact_person_target
         State(h.config.clone()),
         actor.clone(),
         Form(ReplyForm {
+            mentions: None,
             company_id: h.company_id,
             inbox,
             thread_id: thread.id,
@@ -209,7 +211,7 @@ async fn direct_thread_ui_compose_reply_and_sidebar_keep_the_exact_person_target
     .await
     .unwrap()
     .0;
-    assert!(shell.contains("menu-title\">Direct</li>"));
+    assert!(shell.contains(r#"<li class="menu-title" data-sidebar-group="direct">Direct</li>"#));
     assert!(shell.contains(&format!("principal_id={}", inbox.principal_id.unwrap())));
     assert!(shell.contains("Composed private body") && shell.contains("Continued private body"));
     let html = pane(&h, actor.clone(), inbox, thread.id).await.unwrap();
@@ -369,7 +371,7 @@ async fn direct_thread_ui_live_streams_reconcile_then_close_before_revoked_activ
         target: thread.target,
         thread_id: thread.id,
     }));
-    messages.expect_closed().await;
+    messages.expect_access_then_closed("conversation").await;
     column.expect_closed().await;
     assert!(
         thread_message_stream(
@@ -522,3 +524,104 @@ async fn direct_thread_ui_notes_preserve_target_pin_and_recheck_lifecycle_even_o
 
 #[path = "ui_direct_asset_tests.rs"]
 mod assets;
+
+/// `room_reply_addressing_ui_`: a room reply sent without a chosen message is a plain message (no
+/// implicit audience); choosing the message addresses its author (plan 09 p02, 02B.1).
+#[tokio::test]
+async fn room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience() {
+    let Some(h) = Harness::isolated().await else {
+        return;
+    };
+    let actor = member(&h, "roomie").await;
+    let actor_principal = selection(&h, &actor).await.principal_id.unwrap();
+    let owner_principal = selection(&h, &h.owner).await.principal_id.unwrap();
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+            .bind(h.company_id)
+            .fetch_one(h.persistence.pool())
+            .await
+            .unwrap();
+    let room = h
+        .channels
+        .create_room(
+            h.owner.user_id,
+            h.company_id,
+            crate::application::ports::channel::RoomCreate {
+                settings: crate::application::ports::channel::ChannelWrite {
+                    name: "UI room".into(),
+                    slug: format!("ui-room-{}", &Uuid::new_v4().simple().to_string()[..6]),
+                    enabled: true,
+                    department_id: Some(crate::entities::department::DepartmentId::new(root)),
+                    ..Default::default()
+                },
+                members: vec![owner_principal, actor_principal],
+            },
+        )
+        .await
+        .unwrap();
+    let inbox = InboxSelection {
+        channel_id: Some(room.id),
+        principal_id: None,
+    };
+    let opened = h
+        .threads
+        .ingest_canonical(
+            CanonicalMessageIngress::new(
+                h.company_id,
+                AddressTarget::Desk(room.id),
+                qualified_email_identity(h.owner.email.as_str()).unwrap(),
+                "Kickoff",
+                IngressOrigin::TrustedApplication,
+            )
+            .with_subject("Room thread"),
+        )
+        .await
+        .unwrap();
+    assert!(opened.accepted, "{:?}", opened.rejection);
+    let thread = opened.thread.unwrap();
+    let root_message = opened.inbound_message.unwrap().canonical_id;
+    let companies = Arc::new(CompanyUseCases::new(h.persistence.clone()));
+    for reply_to in [None, Some(root_message.as_uuid())] {
+        send_reply(
+            State(companies.clone()),
+            State(h.channels.clone()),
+            State(h.threads.clone()),
+            State(h.reader()),
+            State(users(&h)),
+            State(h.config.clone()),
+            actor.clone(),
+            Form(ReplyForm {
+                mentions: None,
+                company_id: h.company_id,
+                inbox,
+                thread_id: thread.id,
+                reply_to_message_id: reply_to,
+                text_body: Some(format!("reply {reply_to:?}")),
+                deliver: None,
+            }),
+        )
+        .await
+        .unwrap();
+    }
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT message.clean_text_body, count(addressee.principal_id) \
+           FROM thread_messages AS association \
+           JOIN messages AS message ON message.id = association.message_id \
+           LEFT JOIN room_message_addressees AS addressee \
+             ON addressee.message_id = association.message_id \
+            AND addressee.channel_id = association.channel_id \
+            AND addressee.principal_id = $2 AND addressee.reason = 'reply' \
+          WHERE association.thread_id = $1 AND message.author_principal_id = $3 \
+          GROUP BY message.clean_text_body, association.created_at \
+          ORDER BY association.created_at",
+    )
+    .bind(thread.id)
+    .bind(owner_principal.as_uuid())
+    .bind(actor_principal.as_uuid())
+    .fetch_all(h.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].1, 0, "no chosen message: no implicit audience");
+    assert_eq!(rows[1].1, 1, "the chosen message's author is addressed");
+}

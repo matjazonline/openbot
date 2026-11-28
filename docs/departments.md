@@ -1,9 +1,10 @@
 # Departments
 
-A department is a named group inside one company. It owns desks, has people and agents as members,
+A department is a named group inside one company. It owns desks and rooms, has people and agents as members,
 gives one of them the `lead` role, carries a charter, and may sit under a parent department. Desks
 are what the code calls channels: an address where work arrives, with workflow bindings deciding
-who handles it. Departments nest; desks do not.
+who handles it. A room is the other kind of channel: a shared conversation among a chosen roster
+of people and agents ([rooms](rooms.md)). Departments nest; desks and rooms do not.
 
 Every company has exactly one root department, created in the company's transaction. Company
 membership is membership of that root. Company access levels live on root member rows; admin
@@ -61,9 +62,15 @@ select is required. The JSON create API may omit the owner to select root; a PUT
 preserve the current owner. Explicit `null`, a missing stored owner or an owner from another
 company is refused. Reassign a desk to another department instead of clearing its owner.
 
+A room also belongs to one department, chosen when a manager of that department creates it, and it
+never moves. Its roster may include people and agents from any department; joining a room does not
+make them members of the owning department, and none of the grants below applies to a room. See
+[rooms](rooms.md#creating-a-room-and-its-roster).
+
 ### Members and Public
 
-Every desk carries department-derived `participate` and `view` grants for:
+Every desk carries department-derived `participate` and `view` grants for (a room carries none;
+only its roster grants access):
 
 - the department's members and all its role holders;
 - the holder of its parent department's `lead` role; and
@@ -209,9 +216,12 @@ needs to be able to see the run to act on it.
   charts stay the whole company's.
 - **Model usage**: "Group by Department" shows spend by the department that owns each run's desk
   now. Archived usage keeps no run and counts under "No department".
-- **`_help` replies and undeliverable-address bounces** list writable desks
-  under their department headings, followed by **People and agents** with writable principal addresses.
-- **JSON**: desk responses carry required `department_id` and `access_mode` (`members` or `public`); agent responses carry
+- **Rooms**: the department page lists the department's rooms under their own heading, apart from
+  its desks, and **Rooms** (`/ui/rooms`) lists the rooms a person reads or manages.
+- **`_help` replies and undeliverable-address bounces** list writable desks under their department
+  headings, then **Rooms you are a member of**, then **Direct addresses (people and agents)**
+  ([system addresses](system_addresses.md#_help)).
+- **JSON**: desk responses carry required `department_id`, `kind` (`desk` or `room`) and `access_mode` (`members` or `public`); agent responses carry
   `departments` (`id`, `name`, `slug`, `roles`) and `more_departments`.
 
 Owners and admins see every department in these filters and headings. Anyone else sees the
@@ -285,6 +295,10 @@ The knowledge JSON routes are under `/api/companies/{company_id}/knowledge`:
 These routes recheck current company, unit and level authority. A filtered search refuses an
 unreadable unit before embedding and checks authority again when reading the results.
 
+A room turn reads and writes like a run on a desk of the room's department, whichever department
+the answering agent comes from; a room owns no namespace of its own
+([rooms](rooms.md#scopes-billing-and-goals)).
+
 ## Administration
 
 A person **manages** a department when they are the company owner, hold `admin` on the root, or
@@ -301,6 +315,7 @@ desk only through its own desk grants.
 | Members of a department | Whoever manages the department. Removing a person from the root removes them from the company and is the owner's; removing an agent from the root takes the owner or a root admin. |
 | Roles (`lead`, `reviewer`) | Whoever manages the department's parent. The root's roles are the owner's. |
 | A desk, its settings, bindings and schedules | Whoever manages the desk's department (both departments when moving it). |
+| A room, its settings and roster | Whoever manages the room's department. A room never moves. Managing it grants no reading: only the roster (and the owner) reads a room. |
 | An agent: authoring, publication, tools, skills, deletion | Whoever manages any department the agent belongs to; an agent in none is the root's. |
 | A workflow definition | Whoever manages a department of one of its active bindings; an unbound definition, its creating department (chosen at creation, the root by default). |
 | Knowledge documents | See "The knowledge library". |
@@ -354,6 +369,10 @@ sharing means moving it up:
   model connection once it has one, and the root exactly one default while it has any; the company
   settings page edits the root's model connections and a department's page edits its own.
 
+A room turn is admitted under the room's department, so an agent invited from another department
+must reach its tools, skills and model from there, and its usage counts against the room's
+department and its ancestors; [rooms](rooms.md#scopes-billing-and-goals) has a worked example.
+
 Moving a resource takes managing both departments and lists the agents and bindings that use it.
 Skills, MCP connections and HTTP connections have a move form on their pages; every kind moves
 with `POST /api/companies/{company_id}/{skills|mcp-connections|http-connections|model-connections}/{id}/move`
@@ -404,8 +423,9 @@ is still an active goal:
 1. the goal of the run it reruns;
 2. its parent run's goal, for a child run; a local-agent call started from a workflow takes that
    workflow run's goal;
-3. its thread's goal;
-4. the nearest goal at or above its desk.
+3. for a room turn, the goal its discussion recorded at its first goal-bearing turn;
+4. its thread's goal;
+5. the nearest goal at or above its desk or room.
 
 A `channel.call` from a goal's run records the goal on the thread it opens, so a later reply on
 that thread serves the goal too. A plain `message.send` thread records none. Once the goal is
@@ -490,9 +510,12 @@ archives and restores; a department's own lead does not. While it is archived:
   no longer place an agent there. Its caps and counted spend are kept. An agent placed only in
   archived departments is managed by the root's managers.
 
-A department with unfinished runs here or below cannot be archived. The refusal says how many,
-and the department page offers to cancel them and archive; each cancellation is recorded with who
-asked for it. More than 64 open runs must finish or be cancelled first.
+Its rooms take no new turns (`unit.archived`), and their threads can be neither paused nor resumed.
+
+A department with unfinished runs or open room discussions here or below cannot be archived. The
+refusal says how many, and the department page offers to cancel them and archive ("Cancel open
+work and archive"); each cancellation is recorded with who asked for it. Cancelling also ends the
+rooms' queued and running turns and open discussions (`unit.archived`). More than 64 open runs must finish or be cancelled first.
 An archive is also refused while an active binding addressed to an agent placed only there has
 roles to resolve, since the agent would be left in no department; a restore is refused when it
 would place such an agent in two. Deactivate the binding first, as for removing the agent.

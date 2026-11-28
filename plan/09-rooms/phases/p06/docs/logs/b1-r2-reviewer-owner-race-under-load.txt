@@ -1,0 +1,90 @@
+run 1 5.57 5.89 6.07
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.54s
+
+run 2 5.94 5.96 6.09
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.49s
+
+run 3 6.04 5.98 6.10
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.24s
+
+run 4 5.94 5.96 6.09
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.24s
+
+run 5 5.80 5.93 6.08
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.43s
+
+run 6 5.21 5.80 6.03
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.47s
+
+run 7 4.79 5.69 5.99
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.48s
+
+run 8 4.44 5.59 5.94
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "both failed"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.49s
+
+run 9 4.22 5.50 5.91
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "both failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.27s
+
+run 10 4.11 5.44 5.88
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.50s
+
+run 11 3.87 5.34 5.84
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.48s
+
+run 12 3.88 5.29 5.82
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.52s
+
+run 13 3.75 5.22 5.79
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.34s
+
+run 14 3.81 5.18 5.76
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.52s
+
+run 15 3.69 5.11 5.73
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.44s
+

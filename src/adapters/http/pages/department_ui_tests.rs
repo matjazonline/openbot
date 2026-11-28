@@ -156,6 +156,7 @@ fn department_ui_pane_indents_the_tree_and_shows_the_selected_department() {
         id: Uuid::new_v4(),
         name: "Sales desk".into(),
         slug: "sales-desk".into(),
+        kind: crate::entities::channel::ChannelKind::Desk,
         own: true,
     };
     let view = DepartmentView {
@@ -312,6 +313,7 @@ fn department_ui_member_sees_their_departments_without_forms() {
             id: Uuid::new_v4(),
             name: "Inside desk".into(),
             slug: "inside-sales".into(),
+            kind: crate::entities::channel::ChannelKind::Desk,
             own: true,
         }],
         ..view.clone()
@@ -429,6 +431,7 @@ fn department_ui_company_pane_has_a_departments_tab_and_count() {
         app_domain_name: "example.com",
         counts: CompanyCounts {
             channels: 3,
+            rooms: 0,
             departments: 2,
             agents: 1,
             skills: 0,
@@ -913,6 +916,7 @@ fn plain_view(department: &Department, members: &[DepartmentPrincipal]) -> Depar
             id: Uuid::new_v4(),
             name: "Unit desk".into(),
             slug: "unit-desk".into(),
+            kind: crate::entities::channel::ChannelKind::Desk,
             own: true,
         }],
     }
@@ -1052,6 +1056,7 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
             subject: Some("Closer <agent>".into()),
             role: None,
             created_at: Utc::now(),
+            room: None,
         },
         DepartmentAdministrationEntry {
             action: DepartmentAdministrationAction::Demoted,
@@ -1060,6 +1065,7 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
             subject: Some("Former".into()),
             role: Some(DepartmentRole::Lead),
             created_at: Utc::now(),
+            room: None,
         },
     ];
     let view = plain_view(&tree.inside, &[]);
@@ -1219,4 +1225,74 @@ fn goal_unit_create_form_offers_kind_target_date_and_sponsor() {
         None,
     );
     assert!(html.contains(r#"<option value="standing" selected>Standing department</option>"#));
+}
+
+/// 09R-P05-D1 D1.9: the department page lists desks and rooms apart, each under its own heading;
+/// a manager reaches a room's settings at `/ui/rooms/{id}`.
+#[test]
+fn room_ui_department_page_lists_desks_and_rooms_under_their_own_headings() {
+    let tree = tree();
+    let all = tree.all();
+    let desk = DepartmentDesk {
+        id: Uuid::new_v4(),
+        name: "Sales desk".into(),
+        slug: "sales-desk".into(),
+        kind: crate::entities::channel::ChannelKind::Desk,
+        own: true,
+    };
+    let room = DepartmentDesk {
+        id: Uuid::new_v4(),
+        name: "Deal room".into(),
+        slug: "deal-room".into(),
+        kind: crate::entities::channel::ChannelKind::Room,
+        own: false,
+    };
+    let view = DepartmentView {
+        desks: vec![desk.clone(), room.clone()],
+        ..plain_view(&tree.sales, &[])
+    };
+    let html = section(
+        &tree,
+        &all,
+        DepartmentDetailPane::Department {
+            view: &view,
+            draft: None,
+        },
+        &[],
+        true,
+        None,
+    );
+    let desks = between_markers(&html, r#"id="department-desks""#, "</ul>");
+    assert!(desks.contains("Sales desk") && !desks.contains("Deal room"));
+    let rooms = between_markers(&html, r#"id="department-rooms""#, "</ul>");
+    assert!(rooms.contains("Deal room") && !rooms.contains("Sales desk"));
+    assert!(rooms.contains(r#"data-kind="room""#));
+    assert!(rooms.contains(&format!(
+        "/ui/rooms/{}?company_id={}",
+        room.id, tree.company.id
+    )));
+    assert!(html.contains(">Desks</h4>") && html.contains(">Rooms</h4>"));
+    // With no rooms the heading stays, with its empty state.
+    let view = DepartmentView {
+        desks: vec![desk],
+        ..plain_view(&tree.sales, &[])
+    };
+    let html = section(
+        &tree,
+        &all,
+        DepartmentDetailPane::Department {
+            view: &view,
+            draft: None,
+        },
+        &[],
+        true,
+        None,
+    );
+    assert!(html.contains("This department owns no rooms."));
+}
+
+fn between_markers<'h>(html: &'h str, start: &str, end: &str) -> &'h str {
+    let from = html.find(start).unwrap_or_else(|| panic!("{start}"));
+    let rest = &html[from..];
+    &rest[..rest.find(end).map_or(rest.len(), |to| to + end.len())]
 }

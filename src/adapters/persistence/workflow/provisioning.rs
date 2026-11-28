@@ -20,9 +20,12 @@ pub(crate) use department::{
 };
 #[path = "provisioning_native.rs"]
 mod native;
+#[path = "provisioning_room.rs"]
+mod room;
 pub(crate) use native::NativeWorkflow as AgentWorkflow;
 use native::provision_on;
 pub(crate) use native::{AgentWorkflowOwner, ProvisionedAssistant, provision_agent_workflow_on};
+pub(crate) use room::{provision_room_member_on, set_room_actor_on};
 
 use super::action_dispatch::{LockedActionAuthority, SqlActionAuthority, SqlLocalAction};
 use super::http::begin_http;
@@ -435,6 +438,20 @@ impl ProvisioningKey {
         Self(
             Sha256::digest([b"principal.default.workflow:".as_slice(), agent.as_bytes()].concat())
                 .into(),
+        )
+    }
+    /// One member binding per agent and room, reused on every re-add (09R-P03-D1 D1.3).
+    fn room_member(agent: Uuid, room: Uuid) -> Self {
+        Self(
+            Sha256::digest(
+                [
+                    b"p09.room.member.binding:".as_slice(),
+                    agent.as_bytes(),
+                    room.as_bytes(),
+                ]
+                .concat(),
+            )
+            .into(),
         )
     }
     fn invocation(invocation: Uuid) -> Self {

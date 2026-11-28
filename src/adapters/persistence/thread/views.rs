@@ -167,6 +167,7 @@ impl ThreadMessageDb {
                 .map_err(|error| AppError::Internal(error.to_string()))?,
             internal_note,
             created_at: self.created_at,
+            room: None,
         })
     }
 }

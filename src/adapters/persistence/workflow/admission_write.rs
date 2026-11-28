@@ -15,11 +15,25 @@ pub(super) async fn create(
     )
     .await?;
     let knowledge = super::knowledge::admission_levels_on(tx, command).await?;
+    // A room turn continues its discussion's goal (09R-P04-D2 D2.1). Every admission holds the
+    // company row, so the discussion's goal is read and frozen by one admission at a time.
+    let discussion: Option<Uuid> = match command.admission_claim() {
+        Some(AdmissionClaim::RoomTurn(claim)) => sqlx::query_scalar(
+            "SELECT discussion_id FROM room_turns WHERE company_id = $1 AND id = $2",
+        )
+        .bind(claim.company.as_uuid())
+        .bind(claim.turn)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten(),
+        _ => None,
+    };
     let goal = super::goals::resolve_on(
         tx,
         command.company_id(),
         super::goals::GoalOrigin {
             rerun_of: command.rerun_of(),
+            discussion,
             ..super::goals::GoalOrigin::of(command.association())
         },
     )
@@ -46,6 +60,18 @@ pub(super) async fn create(
         },
     )
     .await?;
+    if let (Some(discussion), Some(goal)) = (discussion, goal) {
+        // The first goal-bearing turn freezes it; the run insert's guard has just accepted it.
+        sqlx::query(
+            "UPDATE room_discussions SET goal_unit_id = $3 \
+              WHERE company_id = $1 AND id = $2 AND goal_unit_id IS NULL",
+        )
+        .bind(command.company_id().as_uuid())
+        .bind(discussion)
+        .bind(goal.as_uuid())
+        .execute(&mut **tx)
+        .await?;
+    }
     super::agent_manifest::persist_on(tx, &manifest).await?;
     insert_first_job(
         tx,

@@ -1,0 +1,115 @@
+{
+ "version": 1,
+ "round": "09R-P03-B1-R1",
+ "artifact": "f729a29e5c47410b3031b6de07b82b3571a811a99cfb670ad0fd56025733d9f1",
+ "checks": [
+  {
+   "criteria": [
+    "03A",
+    "03B",
+    "D1.1-D1.10",
+    "r2-r7 amendments",
+    "09R-C001",
+    "09R-C002",
+    "09R-C003 items 1-5"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- room_ rooms:: templates:: reviewed_delivery authoring provisioning lease_tests channel_reply message_admission relay",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-focused-final-run1.txt",
+     "sha256": "5755beb240d8e06f23b80a83dae4b2130ec1d8b8855d1a62b3048a16bc0dff40"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "regression"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib (full lib suite, before the reviewed-support fixture fix and the last four tests)",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-lib-suite-run2.txt",
+     "sha256": "627f4986711b36b486d8da8980856b957c48c541a6286d48cb6ecd6fa2a4b0f3"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "migration"
+   ],
+   "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-migrate-openbot_p09p01_mac02.txt",
+     "sha256": "a874b732018c4587dc912dec0191a546325ee82ec8071f66fc409b929fdbe897"
+    },
+    {
+     "path": "logs/b1-migrate-openbot_p09p01_mac02_test.txt",
+     "sha256": "363f2c3115fb6b79d657a2a9c241775e4bf659eca6a9fdbe4252ce6b2bd4cdf4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline-compilation"
+   ],
+   "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-sqlx-prepare-check.txt",
+     "sha256": "797dd4c2938173613efe6fb143731c2051d91969234b5d3a0936886da6e738d8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-clippy.txt",
+     "sha256": "33390e02b09ebbdbbb6c38e8edafa19b3c97d30e46e49697cbdc4e24092a0938"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack-budget"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- room_",
+   "fixture": "dev/test scratch DBs openbot_p09p01_mac02{,_test} recreated from the init migration; room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-stack-budget.txt",
+     "sha256": "02c0506070a9700715633cfde46d81bff31dac70ddd74f23d1a8ea97d8e11e3c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "format"
+   ],
+   "command": "cargo fmt --all -- --check",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-fmt.txt",
+     "sha256": "937ed138211fcfe2607cc25fa4c0da31f249413a292db30573c518858c5a3916"
+    }
+   ]
+  }
+ ]
+}

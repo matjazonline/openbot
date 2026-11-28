@@ -1,0 +1,25 @@
+# reviewer B run, 09R-P05-B2-R1, digest 2c9f845c…1af1, Fri Nov 27 17:15:41 CET 2026
+# cargo +1.95.0 test --locked --offline --lib -- room_transport_ room_api_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.49s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 15 tests
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_non_member_is_refused_silently_and_learns_nothing_about_the_room ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_room_with_another_destination_is_refused_whole_with_a_bounce ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_members_reply_by_email_into_any_thread_and_removed_members_cannot ... ok
+test application::use_cases::thread::tests::room_transport_help_lists_desks_rooms_and_direct_addresses_by_kind ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_competing_requests_with_one_key_store_one_message ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_messages_are_idempotent_by_key_and_bounded ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_routes_follow_who_may_reach_them_and_their_bounds ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_racing_cancel_and_archive_never_deadlocks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_request_is_answered_by_one_email_to_the_requester_alone ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_product_post_is_never_emailed_even_when_it_asks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 5393 filtered out; finished in 15.74s
+
+# exit 0

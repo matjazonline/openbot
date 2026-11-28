@@ -1,0 +1,57 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 37s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 31 tests
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_spans_survive_emoji_before_the_mention ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_mentions_store_header_and_ordered_addressees ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_structured_refusals_store_nothing ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_plain_message_and_internal_note ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_two_rooms_and_redelivery ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_mention_parse_email_outlook_replies_cut_the_quoted_original ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_mention_parse_email_multipart_reads_the_html_rendering ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_text_overflow_refuses_the_email ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_origin_structured_spans_on_email_and_relay_ingress_are_refused ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_duplicates_keep_first_order ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_excludes_quotes_signatures_and_code ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_known_limits_are_read_as_authored ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_mentions_take_precedence_over_reply ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_overflow_refuses_never_truncates ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_all_or_nothing ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_structured_spans_follow_the_stored_body ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_token_boundaries_punctuation_and_case ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unicode_text_around_handles ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unknown_handles_stay_text_and_self_is_dropped ... ok
+test domain::entities::room_addressing::tests::room_mention_parse_unseparable_and_candidate_bound ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_schema_guards ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_origin_person_messages_are_human ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_foreign_and_unreadable_parents_are_refused ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_email_in_reply_to ... FAILED
+test adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_explicit_reply_mentions_and_removed_author ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_rename_between_routing_and_commit_supersedes ... ok
+test adapters::http::routes::ui::stream_tests::direct_tests::room_reply_addressing_ui_reply_without_a_target_has_no_implicit_audience ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_mentioned_member_retired_before_commit_supersedes ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_origin_sender_retired_before_commit_supersedes ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::room_origin_workflow_writer_send_into_a_room_records_a_header_addressing_nobody ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::room_origin_relay_agent_member_relay_records_an_agent_header ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_email_in_reply_to stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_email_in_reply_to' (52887481) panicked at src/adapters/persistence/room_addressing_tests.rs:89:5:
+Some(ThreadInjection(BounceInfo { source_message_key: ExternalMessageKey("<member-1@sender.test>"), recipient_to: EmailAddress("member-398602d91e0e45d5b373ec2ab2f886a1@example.com"), company_id: e8d91150-1964-466b-9de3-eab0414a4c02, company_slug: CompanySlug("dept-e8d911501964466b9de3eab0414a4c02"), invalid_slugs: [ChannelSlug("Thread 0ee01c67-b2ad-417e-a06a-d98f8cbce2a2 (Unauthorized Sender: member-398602d91e0e45d5b373ec2ab2f886a1@example.com)")], disabled_slugs: [], principals: [], suggestions: [], available_channels: [], original_subject: "Mail subject" }))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::department::tests::rooms::addressing::room_reply_addressing_email_in_reply_to
+
+test result: FAILED. 30 passed; 1 failed; 0 ignored; 0 measured; 5254 filtered out; finished in 13.37s
+
+error: test failed, to rerun pass `--lib`

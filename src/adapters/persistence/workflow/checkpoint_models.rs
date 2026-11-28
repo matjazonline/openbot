@@ -103,6 +103,21 @@ async fn reserve_on(
     if root.refusal.is_some() {
         return Ok(End::Rollback(Admission::TokenRefused));
     }
+    // A room discussion's shared allowance, before any charge or approval park (09R-P04-D1 D1.6).
+    let reservation = request
+        .reservation
+        .input_tokens
+        .checked_add(request.reservation.output_tokens)
+        .ok_or_else(invalid)?;
+    match token_budget::discussion_on(tx, write.fence.scope, reservation).await? {
+        token_budget::DiscussionTokens::Unbound | token_budget::DiscussionTokens::Fits => {}
+        token_budget::DiscussionTokens::Refused => {
+            return Ok(End::Commit(Admission::RoomTokenLimit));
+        }
+        token_budget::DiscussionTokens::Stopped => {
+            return Ok(End::Rollback(Admission::OwnershipLost));
+        }
+    }
     if root.model_exhausted {
         charge(tx, write, request, bound).await?;
         return Ok(End::Commit(Admission::BudgetExhausted));

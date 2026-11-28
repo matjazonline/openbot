@@ -1,0 +1,155 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 29s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 27 tests
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers ... FAILED
+test adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone ... FAILED
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts ... FAILED
+test adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit ... FAILED
+test adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly ... FAILED
+test adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans ... FAILED
+test adapters::persistence::department::tests::rooms::room_management_audits_every_change ... FAILED
+test adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room ... FAILED
+test adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit ... FAILED
+test adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing ... FAILED
+test adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices ... FAILED
+test domain::entities::channel::tests::room_authorization_policy_admits_members_from_team_contexts_only ... ok
+test domain::entities::channel::tests::room_kind_round_trips_and_defaults_to_desk ... ok
+test adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only ... FAILED
+test adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents ... FAILED
+test adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites ... FAILED
+test adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation ... FAILED
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_vs_demotion ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_room_unit_and_company_deletion ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_adds_at_the_bound_admit_exactly_one ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only' (52575368) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers' (52575370) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone' (52575372) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster' (52575371) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix' (52575367) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts' (52575369) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit' (52575402) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly' (52575405) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans' (52575408) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_management_audits_every_change stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_management_audits_every_change' (52575411) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room' (52575414) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit' (52575417) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing' (52575420) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices' (52575423) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only' (52575429) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents' (52575432) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites' (52575435) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+---- adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation' (52575440) panicked at src/adapters/persistence/test_support.rs:247:18:
+the test database accepts this checkout's migrations: VersionMismatch(20260817000000)
+
+
+failures:
+    adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix
+    adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only
+    adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts
+    adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers
+    adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster
+    adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone
+    adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit
+    adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly
+    adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans
+    adapters::persistence::department::tests::rooms::room_management_audits_every_change
+    adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room
+    adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit
+    adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing
+    adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices
+    adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only
+    adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents
+    adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites
+    adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation
+
+test result: FAILED. 9 passed; 18 failed; 0 ignored; 0 measured; 5227 filtered out; finished in 5.54s
+
+error: test failed, to rerun pass `--lib`

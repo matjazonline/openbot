@@ -1,0 +1,20 @@
+# Reviewer B (Fable 5.2, high), 09R-P04-B2-R2, 2026-11-26 23:38:36, digest 727dabd7…5c58, load: 6.46 6.94 7.00
+# scripts/stack-budget.sh --offline -- room_
+running the test suite with a 2048 KiB thread stack
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_text_overflow_refuses_the_email ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry ... FAILED
+test domain::entities::room_addressing::tests::room_mention_parse_overflow_refuses_never_truncates ... ok
+failures:
+thread 'adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry' (57396003) panicked at src/adapters/persistence/workflow/local_agent_e2e_tests.rs:282:14:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+failures:
+    adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry
+test result: FAILED. 281 passed; 1 failed; 5 ignored; 0 measured; 5082 filtered out; finished in 395.77s
+tests failed for a reason unrelated to the stack budget
+# exit see result line; finished 23:46:13, load: 7.72 9.32 8.22
+
+# 23:46:59 the failing test alone at 2 MiB: scripts/stack-budget.sh --offline -- cloudroom_e2e_cut_points, load: 6.87 8.95 8.14
+running the test suite with a 2048 KiB thread stack
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5368 filtered out; finished in 34.58s
+# finished 23:47:35

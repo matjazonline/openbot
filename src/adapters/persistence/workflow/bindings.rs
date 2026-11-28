@@ -183,9 +183,10 @@ async fn write_head(
     let configuration = &state.configuration;
     let association = association_columns(state.association);
     let count = match command.expected() {
-        None => sqlx::query("INSERT INTO workflow_bindings (company_id, id, state_revision, configuration_revision, active, channel_id, thread_id, principal_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
+        None => sqlx::query("INSERT INTO workflow_bindings (company_id, id, state_revision, configuration_revision, active, channel_id, thread_id, principal_id, member_principal_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
             .bind(configuration.company_id().as_uuid()).bind(configuration.id().as_uuid()).bind(revision(state.revision.get())?)
             .bind(revision(configuration.revision().get())?).bind(state.active).bind(association.channel_id).bind(association.thread_id).bind(association.principal_id)
+            .bind(command.room_member().map(|member| member.as_uuid()))
             .execute(&mut **tx).await.map_err(write_error)?.rows_affected(),
         // `activated_at` marks when the current activation began; configuring an active binding
         // keeps it, so message eligibility (`activated_at <= accepted`) is unchanged (p08 D1.2).
@@ -232,6 +233,11 @@ async fn check_run_as(
         }
         other => other,
     };
+    // An inherited room actor is not a choice; `set_room_agent_actor` chooses one under the
+    // ordinary rule below.
+    if command.room_member().is_some() && !command.room_actor_chosen() {
+        return check_room_run_as(tx, command, run_as).await;
+    }
     management::authorize_association_on(&mut *tx, company, run_as, state.association)
         .await
         .map_err(refused)?;
@@ -250,6 +256,76 @@ async fn check_run_as(
         ));
     }
     Ok(())
+}
+
+/// Room provisioning (gate 09R-P03-D1 D1.4, r2 F7): the binding runs as the room's agreed actor,
+/// which is inherited rather than chosen, or, with no other active member binding, as the
+/// requester itself. Either way the actor must still manage the room's unit; an inherited actor
+/// that no longer does refuses the roster add until `set_room_agent_actor` names another.
+async fn check_room_run_as(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PreparedBinding,
+    run_as: WorkflowActor,
+) -> AppResult<()> {
+    let state = command.state();
+    let company = state.configuration.company_id();
+    let agreed = room_actor_on(
+        tx,
+        company,
+        state.association,
+        Some(state.configuration.id()),
+    )
+    .await?;
+    match agreed {
+        Some(actor) if actor != run_as => {
+            return Err(AppError::BadRequest(
+                "A room's agents run as the room's automation actor".into(),
+            ));
+        }
+        None if run_as != command.actor() => {
+            return Err(AppError::BadRequest(
+                "Only the company owner may make a binding run as somebody else".into(),
+            ));
+        }
+        _ => {}
+    }
+    management::authorize_association_on(&mut *tx, company, run_as, state.association)
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => AppError::BadRequest(
+                "The room's automation actor no longer manages its unit; set a new actor first"
+                    .into(),
+            ),
+            other => other,
+        })?;
+    Ok(())
+}
+
+/// The run-as every active member binding of the room agrees on, other than `except`.
+pub(super) async fn room_actor_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    association: RelatedAssociation,
+    except: Option<WorkflowBindingId>,
+) -> AppResult<Option<WorkflowActor>> {
+    let Some(AddressTarget::Desk(room)) = association.target() else {
+        return Err(invalid());
+    };
+    let actor: Option<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT configuration.run_as_user_id FROM workflow_bindings AS binding \
+         JOIN workflow_binding_revisions AS configuration ON configuration.company_id=binding.company_id \
+           AND configuration.binding_id=binding.id AND configuration.revision=binding.configuration_revision \
+         WHERE binding.company_id=$1 AND binding.channel_id=$2 AND binding.member_principal_id IS NOT NULL \
+           AND binding.active AND binding.id IS DISTINCT FROM $3::uuid",
+    )
+    .bind(company.as_uuid())
+    .bind(room)
+    .bind(except.map(|id| id.as_uuid()))
+    .fetch_optional(&mut *db)
+    .await?;
+    actor
+        .map(|user| WorkflowActor::authenticated(user).map_err(|_| invalid()))
+        .transpose()
 }
 
 /// One channel admits at most `MAX_MESSAGE_BINDINGS_PER_CHANNEL` message-triggered bindings at

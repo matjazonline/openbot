@@ -1,0 +1,107 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.73s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 98 tests
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_non_member_is_refused_silently_and_learns_nothing_about_the_room ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_room_with_another_destination_is_refused_whole_with_a_bounce ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_members_reply_by_email_into_any_thread_and_removed_members_cannot ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_poison_a_deferred_turn_is_not_reclaimed_by_immediate_polls ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_a_lapsed_lease_is_reclaimed_and_a_moved_pause_is_explained ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_workers_admit_each_turn_once ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_competing_a_late_worker_after_reclaim_changes_nothing ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_order_a_paused_thread_and_an_unbound_agent_refuse_visibly ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_enqueue_competing_messages_get_consecutive_sequences ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_busy_refuses_a_whole_batch_past_the_pending_cap ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_order_one_slot_per_thread_in_addressee_order ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_failed_intent_settles_and_the_next_turn_runs ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_recovery_lost_claims_are_reclaimed_then_fail_visibly ... ok
+test adapters::persistence::department::tests::rooms::turns::room_turn_wait_a_matched_intent_admits_no_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::public_desk_private_agent_real_runtime_replies_on_the_desk_and_keeps_direct_policy_independent ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::public_desk_private_agent_smtp_uses_real_dns_authentication_spam_policy_and_desk_reply ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::webhook::public_desk_private_agent_signed_webhook_claims_real_inbox_and_preserves_auth_spam_and_reply_scope ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_product_post_is_never_emailed_even_when_it_asks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_mail_with_its_cause ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_planner_never_plans_a_room_email_in_app ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_smtp_a_member_is_accepted_and_mixed_or_foreign_mail_answers_550 ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_racing_cancel_and_archive_never_deadlocks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_account_email_change_while_a_question_waits_publishes_in_the_room_only ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_request_is_answered_by_one_email_to_the_requester_alone ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_lower_level_member_added_after_preparation_refuses_the_next_call ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requesters_email_reply_to_the_answer_is_answered_by_email_again ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_reply_above_public_in_an_owner_only_room_is_published ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_reply_prepared_before_a_lower_member_joined_is_restricted_to_them ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_an_over_level_attachment_is_neither_in_the_room_runs_context_nor_delivered_to_the_lower_member ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::knowledge_e2e::races::public_desk_private_agent_entrypoints_refuse_external_egress_after_actual_audience_change ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_member_removed_after_preparation_reads_nothing_and_their_notice_is_withdrawn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::knowledge_e2e::races::public_desk_private_agent_entrypoints_external_cc_has_public_ceiling_before_search ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_discussion_in_another_department_is_not_cancellable ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_removed_member_who_took_part_keeps_lowering_that_threads_audience ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_with_no_goal_takes_the_first_goal_a_later_turn_resolves ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_a_remainder_between_the_real_reservation_and_the_estimate_still_runs_the_call ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_recorded_by_a_discussion_cannot_be_deleted ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_keeps_its_first_goal_and_a_new_request_resolves_afresh ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_a_crashed_reservation_stays_charged_and_a_retry_reserves_anew ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_competing_refusal_and_pause_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_competing_refusal_and_deadline_sweep_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_enqueue_on_an_archived_unit_refuses_a_request_and_a_successor ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_competing_reservers_for_the_last_allowance_admit_exactly_one ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_audience_a_lower_level_member_who_never_posted_bounds_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_a_model_connection_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_cancel_and_the_sweep_or_a_pause_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_admission_and_publication_never_queue_work_on_an_archived_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_post_the_ingest_shortens_or_self_addresses_still_repeats_as_itself ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_a_sibling_rooms_thread_or_message_is_never_reached_through_this_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_an_email_carrying_an_api_message_id_is_never_a_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ignored, browser protocol fixture: write the room page, its scripts and the real responses
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_competing_requests_with_one_key_store_one_message ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_jev_desk_child_under_a_room_root_is_refused_before_its_provider ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_messages_are_idempotent_by_key_and_bounded ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::api::room_api_routes_follow_who_may_reach_them_and_their_bounds ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_another_companys_room_and_thread_are_not_found_and_unchanged ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_competing_membership_and_publication_keep_every_message_to_its_readers ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_deletion_from_settings_and_the_older_route_is_audited_and_outsiders_find_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_desk_only_routes_refuse_a_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_scopes_one_agent_in_rooms_of_two_units_works_in_each_rooms_unit ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_list_filter_create_form_and_settings_refusals ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_settings_roster_actor_and_directory_follow_who_may_reach_them ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_the_browser_composers_request_is_accepted ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_failure_that_is_not_a_refusal_ends_without_an_access_event_and_a_desk_says_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::wording::room_ui_wording_room_regions_say_room_and_desk_regions_say_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_binding_an_agent_that_cannot_answer_rooms_joins_without_a_binding ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_turn_transitions_and_a_pause_arrive_and_unchanged_parts_are_not_resent ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_workflow_call_child_under_a_room_root_counts_toward_and_is_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_refusals_pause_and_the_discussions_panel ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_awaiting_review_links_the_decision_for_its_reviewer_only ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_channel_call_child_under_a_room_root_counts_toward_and_is_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_to_a_person_is_refused_because_email_follows_the_turn ... ok
+test application::use_cases::thread::tests::room_transport_help_lists_desks_rooms_and_direct_addresses_by_kind ... ok
+test domain::entities::room_timeline::tests::room_turn_reason_fallback_is_by_state ... ok
+test domain::entities::room_timeline::tests::room_turn_review_link_is_only_on_a_readable_message ... ok
+test domain::entities::room_timeline::tests::room_turn_state_mapping ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_turn_states_from_engine_runs_and_the_timeline_linkage ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_before_a_tool_call_send_stops_the_effect ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_is_agent_authored_and_addresses_nobody ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_model_only_steps_under_a_room_root_count_toward_and_are_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_reply_wait_an_explicit_answer_resumes_the_turn_and_a_competing_answer_is_ordinary ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_turn_order_reply_addresses_the_next_agent_who_answers_in_the_same_discussion ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_competing_deadline_and_publication_settle_one_way ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_membership_competing_removal_and_publication_never_publish_for_a_removed_member ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_pause_competing_pause_and_publication_never_publish_past_the_fence ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... ok
+
+test result: ok. 97 passed; 0 failed; 1 ignored; 0 measured; 5318 filtered out; finished in 184.66s
+
+exit=0

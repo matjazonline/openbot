@@ -663,6 +663,7 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         | AppError::UnitArchived
         | AppError::UnitArchiveOpenWork { .. }
         | AppError::InteractiveUnsupported
+        | AppError::RoomStepUnsupported
         | AppError::KnowledgeTrigger { .. }
         | AppError::KnowledgeRelease { .. }
         | AppError::Execution(_)

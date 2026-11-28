@@ -1,0 +1,2 @@
+b3 doc checks: 11 docs, 81 local links, 53 rooms.md names, 15 constants, PASS
+exit=0

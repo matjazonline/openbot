@@ -1,0 +1,5 @@
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_channel_call_child_under_a_room_root_counts_toward_and_is_refused_by_the_allowance ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5355 filtered out; finished in 22.27s
+

@@ -56,6 +56,9 @@ mod channel_reply_e2e;
 #[path = "unit_archive_ingress_tests.rs"]
 mod unit_archive_ingress;
 
+#[path = "room_turn_e2e_tests.rs"]
+mod room_turn_e2e;
+
 const CUSTOMER: &str = "customer@partner.test";
 
 /// The production engine and ingest over one company: a `support` channel the customer may
@@ -100,13 +103,12 @@ impl Deployment {
             .with_env_filter("open_bots=warn")
             .try_init();
         let mut fixture = Fixture::new().await;
-        if memory.is_some() {
-            // Namespace credentials are sealed envelopes the delivery worker opens.
-            fixture.persistence = PostgresPersistence::with_credential_cipher(
-                fixture.persistence.pool().clone(),
-                crate::adapters::persistence::credentials::CredentialCipher::for_test(),
-            );
-        }
+        // Credentials are sealed envelopes, as in production: memory namespace credentials the
+        // delivery worker opens, and Jev connections admission opens.
+        fixture.persistence = PostgresPersistence::with_credential_cipher(
+            fixture.persistence.pool().clone(),
+            crate::adapters::persistence::credentials::CredentialCipher::for_test(),
+        );
         let p = fixture.persistence.clone();
         let company = fixture.target.company.as_uuid();
         CompanyPersistence::replace_model_connections_for_user(
@@ -341,6 +343,17 @@ impl Deployment {
                'waits', (SELECT jsonb_agg(jsonb_build_object('run', run_id, 'reason', reason, \
                  'state', state, 'deadline', deadline, 'settled_at', settled_at, \
                  'consumed', consumed_event_id)) FROM workflow_waits WHERE company_id = $1), \
+               'room_turns', (SELECT jsonb_agg(jsonb_build_object('id', id, 'state', state, 'reason', reason, \
+                 'sequence', sequence, 'attempts', attempts, 'run', run_id)) FROM room_turns WHERE company_id = $1), \
+               'executions', (SELECT jsonb_agg(jsonb_build_object('run', run_id, 'step', step_id, \
+                 'output', left(committed_output::text, 600))) FROM workflow_executions WHERE company_id = $1), \
+               'model_usage', (SELECT jsonb_agg(jsonb_build_object('root', root_run_id, 'run', run_id, \
+                 'execution', execution_id, 'request', request_id, 'reserved_input', reserved_input, \
+                 'reserved_output', reserved_output, 'input', input_tokens, 'output', output_tokens, \
+                 'requested_at', requested_at, 'settled_at', settled_at) ORDER BY requested_at) \
+                 FROM model_usage_calls WHERE company_id = $1), \
+               'decisions', (SELECT jsonb_agg(jsonb_build_object('run', run_id, 'state', state, \
+                 'diagnostic', diagnostic_code, 'attempts', attempts)) FROM channel_reply_decisions WHERE company_id = $1), \
                'events', (SELECT jsonb_agg(jsonb_build_object('id', id, 'created_at', created_at, \
                  'consumed_by', consumed_execution_id)) FROM workflow_wait_events WHERE company_id = $1), \
                'sessions', (SELECT jsonb_agg(jsonb_build_object('pid', pid, 'state', state, \

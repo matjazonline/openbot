@@ -109,6 +109,8 @@ mod resources;
 mod reviewer_accounts;
 pub(crate) mod role_binding;
 mod role_views;
+mod room_reply;
+pub(crate) mod room_turns;
 pub(in crate::adapters::persistence) mod row_locks;
 mod rows;
 mod run_provenance;
@@ -185,6 +187,8 @@ pub(crate) use controls::cancel_for_archive_on;
 mod inspection;
 mod message_outcomes;
 
+#[cfg(test)]
+mod room_reason_coverage_tests;
 mod token_budget;
 
 mod jev_runtime;

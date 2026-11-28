@@ -133,6 +133,7 @@ fn mailbox_company() -> Company {
 fn mailbox_channel(company_id: Uuid) -> Channel {
     Channel {
         unit_archived: false,
+        kind: Default::default(),
         enabled: true,
         add_3rd_party: true,
         id: Uuid::new_v4(),
@@ -470,6 +471,7 @@ fn a_detail_column_with_nothing_open_says_so() {
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
     assert!(!occupied.contains("data-pane-empty"));
 }
@@ -499,7 +501,7 @@ fn compose_button_lives_in_the_thread_column_of_the_selected_channel() {
     });
     // Without a channel there is no thread column, so there is nowhere for Compose to sit.
     assert!(!without_channel.contains("id=\"compose-button\""));
-    assert!(without_channel.contains("Select a desk to see its threads."));
+    assert!(without_channel.contains("Select a desk or room to see its threads."));
 
     let with_channel = mailbox_page(&MailboxPage {
         user: &mailbox_user(&email),
@@ -1868,6 +1870,7 @@ fn message_pane_puts_the_viewers_messages_on_the_right_and_everyone_else_on_the_
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     assert!(html.contains("chat chat-start"));
@@ -1922,6 +1925,7 @@ fn mailbox_message_view(thread_id: Uuid, body: &str) -> ThreadMessageView {
         entry_kind: crate::entities::message::ThreadEntryKind::Conversation,
         internal_note: None,
         created_at: Utc::now(),
+        room: None,
     }
 }
 
@@ -2021,6 +2025,7 @@ fn message_pane_streams_new_messages_from_where_it_was_rendered() {
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     // The connection lives on the pane, so every existing pane swap tears it down and rebuilds it
@@ -2055,6 +2060,7 @@ fn message_pane_omits_the_resume_cursor_for_an_empty_thread() {
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     assert!(html.contains(&format!(
@@ -2351,6 +2357,7 @@ fn the_open_thread_is_identifiable_from_the_pane() {
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     assert!(html.contains(&format!(r#"data-thread-id="{}""#, thread.id)));
@@ -2413,6 +2420,7 @@ fn the_message_pane_has_a_slot_for_the_activity_strip() {
         activity: &test_thread_runs(ThreadActivity::Working),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     assert!(html.contains(
@@ -2721,6 +2729,7 @@ fn only_the_company_owner_is_offered_the_simulator() {
             activity: &Default::default(),
             error: None,
             viewer_membership,
+            room: None,
         })
     };
     let link = format!(
@@ -2759,6 +2768,7 @@ fn a_thread_page_links_to_the_diagnostic_pane_rather_than_rendering_provider_key
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     assert!(html.contains(&format!(
@@ -2911,6 +2921,7 @@ fn a_streamed_bubble_is_identical_to_one_rendered_with_the_page() {
         activity: &Default::default(),
         error: None,
         viewer_membership: CompanyMembership::Owner,
+        room: None,
     });
 
     // Rendered with the scope the pane itself uses, so the comparison is of the markup rather
@@ -2950,6 +2961,7 @@ fn reply_pane_fixes_the_subject_to_the_thread_it_continues() {
         text_body: "Draft reply",
         deliver: true,
         error: Some("Channel rejected the message"),
+        room_state: None,
     });
 
     assert!(html.contains("hx-post=\"/ui/reply\""));
@@ -2983,6 +2995,7 @@ fn compose_pane_shows_the_channel_address_and_errors() {
         text_body: "Draft body",
         deliver: true,
         error: Some("Channel rejected the message"),
+        room_state: None,
     });
 
     assert!(html.contains("inbox@acme.example.com"));
@@ -3128,6 +3141,7 @@ fn company_edit_pane_prefills_the_stored_company_and_offers_delete() {
         counts: CompanyCounts {
             departments: 0,
             channels: 3,
+            rooms: 0,
             agents: 2,
             skills: 0,
         },
@@ -3228,6 +3242,7 @@ fn company_member_can_open_company_without_edit_controls_or_api_key() {
         counts: CompanyCounts {
             departments: 0,
             channels: 3,
+            rooms: 0,
             agents: 2,
             skills: 0,
         },
@@ -3910,9 +3925,9 @@ fn deliveries_page_lists_queued_work_and_escapes_its_subject() {
     // The rail lights the workspace the response belongs to.
     assert!(html.contains(r##"title="Deliveries""##));
     // The channel filter is what the channel_id column and its index exist to serve.
-    assert!(html.contains(r##"<option value="">All desks</option>"##));
+    assert!(html.contains(r##"<option value="">All desks and rooms</option>"##));
     assert!(html.contains(&format!(
-        r##"<option value="{}">Inbox</option>"##,
+        r##"<option value="{}">Inbox · desk</option>"##,
         channel.id
     )));
     // And a transport filter, which is the whole reason the workspace stopped being email-shaped.

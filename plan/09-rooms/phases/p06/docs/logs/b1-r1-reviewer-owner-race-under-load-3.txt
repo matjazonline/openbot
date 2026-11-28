@@ -1,0 +1,76 @@
+ 7:05  up 15 days, 13:52, 10 users, load averages: 4.18 4.83 5.56
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 9.23s
+
+ 7:05  up 15 days, 13:52, 10 users, load averages: 4.70 4.92 5.58
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.57s
+
+ 7:05  up 15 days, 13:53, 10 users, load averages: 5.21 5.02 5.61
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.17s
+
+ 7:05  up 15 days, 13:53, 10 users, load averages: 5.20 5.02 5.61
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.54s
+
+ 7:06  up 15 days, 13:53, 10 users, load averages: 6.08 5.22 5.67
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither' (61799331) panicked at src/adapters/persistence/workflow/room_lifecycle_e2e_tests.rs:729:22:
+round 1: both failed or an unexpected error: (Err(Database("error returned from database: deadlock detected")), Err(DatabaseTimeout("error returned from database: canceling statement due to lock timeout")))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 5.81s
+
+error: test failed, to rerun pass `--lib`
+ 7:06  up 15 days, 13:53, 10 users, load averages: 5.91 5.20 5.66
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "archive timed out"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.08s
+
+ 7:06  up 15 days, 13:53, 10 users, load averages: 5.76 5.18 5.65
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither' (61799748) panicked at src/adapters/persistence/workflow/room_lifecycle_e2e_tests.rs:729:22:
+round 0: both failed or an unexpected error: (Err(Database("error returned from database: deadlock detected")), Err(DatabaseTimeout("error returned from database: canceling statement due to lock timeout")))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 3.97s
+
+error: test failed, to rerun pass `--lib`
+ 7:06  up 15 days, 13:53, 10 users, load averages: 5.77 5.19 5.65
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.12s
+
+ 7:06  up 15 days, 13:53, 10 users, load averages: 5.43 5.14 5.62
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.21s
+
+ 7:06  up 15 days, 13:53, 10 users, load averages: 5.48 5.15 5.63
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.37s
+
+ 7:06  up 15 days, 13:54, 10 users, load averages: 5.25 5.11 5.61
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.35s
+
+ 7:06  up 15 days, 13:54, 10 users, load averages: 5.39 5.14 5.62
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_one_side_whole_or_neither ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 8.67s
+

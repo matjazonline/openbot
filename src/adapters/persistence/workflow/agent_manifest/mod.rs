@@ -32,6 +32,7 @@ struct Closure {
     deadline: Instant,
     association: RelatedAssociation,
     context_department_id: Option<crate::entities::department::DepartmentId>,
+    room: Option<RoomCapture>,
     role_facts: Option<roles::RoleFacts>,
     roles: BTreeMap<roles::RoleCaptureKey, roles::RoleCapture>,
 }
@@ -61,6 +62,31 @@ pub(in crate::adapters::persistence::workflow) struct CaptureScope<'a> {
     pub binding: &'a crate::application::workflow::binding::ConfiguredBinding,
     pub association: RelatedAssociation,
     pub scope_root: RunId,
+    pub room: Option<RoomCapture>,
+}
+
+/// A capture under a room discussion (09R-P04-D1 D1.2, D1.6). `Turn` is a room turn's own admission:
+/// its unit is the room's, which must also reach every agent resource. `UnderRoot` is any other
+/// capture whose root is a room turn (a `channel.call` child), judged in its own unit. Both refuse
+/// steps that cannot be held to the discussion's token allowance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::adapters::persistence::workflow) enum RoomCapture {
+    Turn,
+    UnderRoot,
+}
+
+/// `UnderRoot` when the run's root is a room turn.
+pub(in crate::adapters::persistence::workflow) async fn room_under_root_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+) -> AppResult<Option<RoomCapture>> {
+    let discussion: Option<Uuid> = sqlx::query_scalar("SELECT room_discussion_of_run($1, $2)")
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .fetch_one(db)
+        .await?;
+    Ok(discussion.map(|_| RoomCapture::UnderRoot))
 }
 
 impl<'a> CaptureScope<'a> {
@@ -73,6 +99,11 @@ impl<'a> CaptureScope<'a> {
             binding: command.binding(),
             association: command.association(),
             scope_root: command.proposed_run_id(),
+            room: matches!(
+                command.admission_claim(),
+                Some(crate::application::workflow::AdmissionClaim::RoomTurn(_))
+            )
+            .then_some(RoomCapture::Turn),
         }
     }
 }
@@ -92,6 +123,7 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
         deadline: Instant::now() + Duration::from_secs(5),
         association: scope.association,
         context_department_id: None,
+        room: scope.room,
         role_facts: None,
         roles: BTreeMap::new(),
     };
@@ -199,4 +231,33 @@ impl Closure {
         self.within_bound()?;
         Ok(children)
     }
+}
+
+/// Walks one workflow's edges as a capture under `room` would (09R-P04-D1 D1.6 test seam).
+#[cfg(test)]
+pub(in crate::adapters::persistence::workflow) async fn workflow_edges_for_test(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    room: Option<RoomCapture>,
+    workflow: WorkflowId,
+    version: VersionId,
+) -> AppResult<()> {
+    let mut closure = Closure {
+        company,
+        actor,
+        resources: BTreeMap::new(),
+        agents: BTreeMap::new(),
+        workflows: BTreeMap::new(),
+        deadline: Instant::now() + Duration::from_secs(5),
+        association: RelatedAssociation::Company,
+        context_department_id: None,
+        room,
+        role_facts: None,
+        roles: BTreeMap::new(),
+    };
+    closure
+        .workflow_edges(tx, workflow, version)
+        .await
+        .map(|_| ())
 }

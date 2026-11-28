@@ -112,7 +112,7 @@ pub(super) async fn provision_on(
 
     // 3. The team channel.
     let mut channel = channel_write(tx, provisioning, &created_by).await?;
-    if let Err(error) = channel.normalize() {
+    if let Err(error) = channel.normalize(crate::entities::channel::ChannelKind::Desk) {
         return Ok(Err(refused(error)));
     }
     if let Some(refusal) = malformed("channel address", &channel.slug) {

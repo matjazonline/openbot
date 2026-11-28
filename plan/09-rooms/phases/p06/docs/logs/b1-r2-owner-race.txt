@@ -1,0 +1,14 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 03s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+[2m2026-11-28T06:18:12.666996Z[0m [33m WARN[0m [2mopen_bots::application::use_cases::thread::ingest::routing[0m[2m:[0m Bouncing a message for a disabled channel [3mchannel_id[0m[2m=[0m12a1e789-3706-4a9f-894f-9e63245177db
+[2m2026-11-28T06:18:12.923475Z[0m [33m WARN[0m [2mopen_bots::application::use_cases::thread::ingest::routing[0m[2m:[0m Bouncing a message for a disabled channel [3mchannel_id[0m[2m=[0m54d47e93-05bc-4df1-aa2e-3d696a13cd32
+[2m2026-11-28T06:18:13.210407Z[0m [33m WARN[0m [2mopen_bots::application::use_cases::thread::ingest::routing[0m[2m:[0m Bouncing a message for a disabled channel [3mchannel_id[0m[2m=[0m8d4a5e91-7e0b-4b83-8c51-32a49c9c48a8
+[2m2026-11-28T06:18:13.476322Z[0m [33m WARN[0m [2mopen_bots::application::use_cases::thread::ingest::routing[0m[2m:[0m Bouncing a message for a disabled channel [3mchannel_id[0m[2m=[0m2b807398-9f99-4979-9c12-1c7c3f0583ca
+archiving owner's own post race outcomes: [(0, "archive timed out"), (1, "archive timed out"), (2, "post deadlocked"), (3, "post deadlocked"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_post_by_the_archiving_owner_fails_only_whole ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 11.33s
+

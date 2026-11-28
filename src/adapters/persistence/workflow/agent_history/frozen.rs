@@ -50,7 +50,16 @@ pub(super) async fn restore_on(
         }
         None => prepared,
     };
+    // The saved room remainder (09R-P04-D1 D1.6): the step's own charged calls never change it.
+    let room_tokens_left: Option<u64> = serde_json::from_value(
+        saved
+            .get("room_tokens_left")
+            .cloned()
+            .unwrap_or(Value::Null),
+    )
+    .map_err(|_| invalid())?;
     let prepared = prepared
+        .with_room_tokens_left(room_tokens_left)?
         .with_department(department)?
         .with_scope_context(
             serde_json::from_value(saved["scope_context"].clone()).map_err(|_| invalid())?,

@@ -1,0 +1,170 @@
+{
+ "version": 1,
+ "round": "09R-P05-B1-R2",
+ "artifact": "7633896819a4d1fdcc0ae63f350c35ce542972c2d2e66fd3c57c62e72f5a627b",
+ "checks": [
+  {
+   "criteria": [
+    "schema reset for responds_to_message_id (F6)"
+   ],
+   "command": "dropdb/createdb/sqlx migrate run, both scratch DBs",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-db-reset.txt",
+     "sha256": "115bbaf49bed215e980b3e3b79023b973fc0eb95ecf1476937b7ec749356b3b7"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F2-F7, S1.4-6 and every B1 family on the R2 tree"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ desk_wording_ ui_channels department_ ui_stream ui_direct direct_thread use_cases::channel adapters::http::pages adapters::http::routes room_timeline thread_activity provisioning onboarding",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-focused.txt",
+     "sha256": "86e0642cc2c72b8e64e2dd4343c3b5a05640bd2c15b0727377ad08049a404610"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F2 counterfactual: is_refusal true for every error fails both new tests (restored)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_stream_a_database room_stream_only (mutated)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-f2-counterfactual.txt",
+     "sha256": "6b1b1484b8a0228795f6c2bfd5ca7eddd6d827245c33cec62cedf15b81ce5ecb"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F1 browser cases with eight counterfactuals"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs (plus mutated fixture copies)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-browser.txt",
+     "sha256": "b0f0a0d91f38340f297328a956bcbd6710520aa75da8a9e0ddab61fcadf8ed1c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "fixture producer on the R2 tree"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- --ignored dump_room_browser_fixtures",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-dump.txt",
+     "sha256": "52c775a24587745710e958596b88dee6e9f7cc3b3e5bbae6261ca906bc1342cb"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "browser protocol on the final R2 fixtures"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-browser-final.txt",
+     "sha256": "dc941ba6ca1eb360736f7a0621acbf11a909cce2d9f75c113e1960aeeeb5ae45"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "worktree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: only the ten pre-existing errors in files unchanged from HEAD a2884c8d"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "worktree",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-clippy.txt",
+     "sha256": "6378d17e97c699d318ed38eded7e32ee139e66d5a4edadb2ac759424d4ab9f57"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx offline data"
+   ],
+   "command": "cargo +1.95.0 sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-sqlx-prepare.txt",
+     "sha256": "5373e6697351818f23b60a033b9a01565909b7da3ce74171fda9a01454ed166b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget room_ at 2 MiB: 302 passed, 1 engine-progress timeout under host load (no overflow)"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-stack-budget.txt",
+     "sha256": "69859e793990bc2864b1c0f0248750d2aaa3306f7e433cb07d6ea74de41f9388"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget rerun of the timed-out test alone at 2 MiB"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_discussion_limits_a_branching_cycle",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset for R2 (logs/09R-P05-B1-R2-db-reset.txt); local Postgres; cargo +1.95.0; Chromium via Playwright; host load average ~19 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-R2-stack-budget-rerun.txt",
+     "sha256": "2d5900dfb5d5713fe852b4793f58996b5184c31005da1ace6993aba3a1df197b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "full DB suite, scripts/check.sh, Firefox/WebKit"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "focused verification per AGENTS.md; full gate at p06; only Chromium installed"
+  }
+ ]
+}

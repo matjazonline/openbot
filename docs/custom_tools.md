@@ -8,9 +8,11 @@ for the UI and JSON assignment contract.
 An agent can receive these tool sources:
 
 - Built-ins such as message send/reply and knowledge search, within the run's actual target and
-  source-message authority.
+  source-message authority. In a room run, the final reply is the agent's room entry, a send to a
+  person is refused and a send into a room opens no turn ([rooms](rooms.md#rooms-and-agent-tools)).
 - Opt-in built-ins that nothing grants automatically: `channel.call` (ask another desk and wait for
-  its answer; see [Workflow operations](workflow-operations.md#channel-calls)) and `goal.status`
+  its answer; a room is never its target, `channel_call.room_target`; see
+  [Workflow operations](workflow-operations.md#channel-calls)) and `goal.status`
   (read the status of the goal the calling run serves, for an agent holding the goal's lead or
   sponsor role; it takes no arguments and never acts; see [Departments](departments.md#goals)).
 - Company HTTP and MCP operations, with an approved connection, reviewed operation and exact

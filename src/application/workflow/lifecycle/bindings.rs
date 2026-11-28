@@ -73,6 +73,7 @@ impl<A: WorkflowAuthorization, P: BindingLifecycle, V: WorkflowDefinitions, R: R
                 actor: request.target.actor,
                 expected: request.expected,
                 state: state.clone(),
+                room_member: None,
             })
             .await?;
         Ok(state)
@@ -136,6 +137,7 @@ impl<A: WorkflowAuthorization, P: BindingLifecycle, V: WorkflowDefinitions, R: R
                 actor: request.target.actor,
                 expected: Some(request.expected),
                 state: state.clone(),
+                room_member: None,
             })
             .await?;
         Ok(state)

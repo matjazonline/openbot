@@ -1,7 +1,9 @@
 These rules cover how `/ui` is styled. They sit under `src/AGENTS.md`, which still applies to the
 Rust in this directory.
 
-The product word for a channel is desk; identifiers keep channel.
+The product word for a channel is desk, and room for a room-kind channel; identifiers keep channel.
+A page region showing one room never says desk, and one showing a desk never says room; pages
+that list both kinds (the sidebar, the department page) name each under its own heading.
 
 Two shells render from here and they are **not** interchangeable:
 

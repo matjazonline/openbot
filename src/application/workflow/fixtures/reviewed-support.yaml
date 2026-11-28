@@ -19,7 +19,7 @@ parameter_schema:
   additionalProperties: false
 output_schema:
   type: object
-  properties: {body: {type: string, maxLength: 16384}, review: {type: object}}
+  properties: {body: {type: string, maxLength: 16384}, mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}, review: {type: object}}
   required: [body]
   additionalProperties: false
 resources: []
@@ -42,7 +42,7 @@ steps:
       output_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}}
+          properties: {body: {type: string, maxLength: 16384}, mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}}
           required: [body]
           additionalProperties: false
     routes: {success: review}
@@ -55,7 +55,7 @@ steps:
       data_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}}
+          properties: {body: {type: string, maxLength: 16384}, mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}}
           required: [body]
           additionalProperties: false
       feedback_required: {literal: [reject]}
@@ -67,7 +67,7 @@ steps:
       output_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}}
+          properties: {body: {type: string, maxLength: 16384}, mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}}
           required: [body]
           additionalProperties: false
     routes: {success: $end}
@@ -81,7 +81,7 @@ steps:
       output_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}, review: {type: object}}
+          properties: {body: {type: string, maxLength: 16384}, mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}, review: {type: object}}
           required: [body]
           additionalProperties: false
     routes: {success: $end}

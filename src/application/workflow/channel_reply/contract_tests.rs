@@ -13,6 +13,7 @@ fn contract() -> ChannelReplyContract {
             literal: "Status".into(),
         },
         body: reference("/input/answer"),
+        recipients: None,
     }
 }
 fn schema() -> Value {

@@ -1,0 +1,143 @@
+# Reviewer B probe, 09R-P05-B1-R1, 2026-11-27T04:20:20Z: competing and late member-directory lookups in the room composer.
+# Chromium (Playwright), fixtures from dump_room_browser_fixtures on digest a1b0434e...9da8 (page.html, app.js, directory.html as dumped).
+# The probe server delays chosen directory answers and marks each answer with the query it answers.
+# case1: '@h' answers after 700 ms, '@hel' at once. case2: Escape while '@he' is in flight (500 ms), then one Enter.
+# case3: 'hi @a' then a space within the 100 ms debounce (no @token left), then Enter twice.
+# Script (scratch, not a project file) follows the result.
+{
+ "case1": {
+  "typed": "@hel",
+  "listAfterSecondAnswer": "hel",
+  "listAfterLateFirstAnswer": "h"
+ },
+ "case2": {
+  "listOpenBeforeEscape": false,
+  "listOpenAfterLateAnswer": true,
+  "valueAfterEnter": "hello @helper ",
+  "sendsAfterOneEnter": 0
+ },
+ "case3": {
+  "value": "hi @a ",
+  "directoryRequestsMade": [
+   {
+    "q": "a",
+    "after": null
+   }
+  ],
+  "listOpenWithNoToken": true,
+  "sendsAfterOneEnter": 0,
+  "sendsAfterSecondEnter": 1
+ },
+ "everAskedForASecondPage": false,
+ "queries": [
+  {
+   "q": "h",
+   "after": null
+  },
+  {
+   "q": "hel",
+   "after": null
+  },
+  {
+   "q": "he",
+   "after": null
+  },
+  {
+   "q": "a",
+   "after": null
+  }
+ ]
+}
+
+# ---- probe script ----
+// Reviewer probe, 09R-P05-B1-R1: competing and late member-directory lookups in the room composer.
+// Serves the dumped fixtures (frozen digest) and delays chosen directory answers.
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+const [root, directory] = process.argv.slice(2);
+const require = createRequire(root + '/package.json');
+const { chromium } = require('@playwright/test');
+const fixture = name => readFileSync(`${directory}/${name}`, 'utf8');
+const asset = name => readFileSync(`${root}/assets/${name}`);
+const expected = JSON.parse(fixture('expected.json'));
+const csp = readFileSync(`${root}/src/adapters/http/security.rs`, 'utf8').match(/const CSP: &str = "([^"]+)";/)[1];
+const delays = {}; const queries = []; const sent = [];
+const held = new Set();
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url, 'http://127.0.0.1');
+  const html = (status, body) => response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp }).end(body);
+  if (url.pathname === '/assets/app.js' || url.pathname === '/assets/theme-init.js') { response.writeHead(200, { 'content-type': 'text/javascript' }).end(fixture(url.pathname.slice(8))); return; }
+  if (url.pathname === '/assets/app.css') { response.writeHead(200, { 'content-type': 'text/css' }).end(asset('app.css')); return; }
+  if (['/assets/htmx-2.0.4.min.js', '/assets/htmx-ext-sse-2.2.3.js'].includes(url.pathname)) { response.writeHead(200, { 'content-type': 'text/javascript' }).end(asset(url.pathname.split('/').at(-1))); return; }
+  if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico') { response.writeHead(204).end(); return; }
+  if (url.pathname === '/ui/threads/events' || url.pathname === '/ui/events') {
+    response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    held.add(response); request.on('close', () => held.delete(response)); response.write(': open\n\n'); return;
+  }
+  if (url.pathname.endsWith('/members/directory')) {
+    const q = url.searchParams.get('q'); queries.push({ q, after: url.searchParams.get('after') });
+    // Mark each answer with the query it answers.
+    const body = fixture('directory.html').replace('<span>Agent helper</span>', `<span>Agent helper</span><span data-answer-for="${q}"></span>`);
+    setTimeout(() => html(200, body), delays[q] ?? 0); return;
+  }
+  if (request.method === 'POST' && url.pathname === '/ui/reply') {
+    const chunks = []; for await (const chunk of request) chunks.push(chunk);
+    sent.push(Buffer.concat(chunks).toString('utf8')); html(200, fixture('accepted.html')); return;
+  }
+  if (url.pathname === '/ui') { html(200, fixture('page.html')); return; }
+  response.writeHead(404).end();
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch();
+const out = {};
+try {
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const open = async () => {
+    const page = await browser.newPage(); await page.goto(`${base}${expected.thread_path}`);
+    const composer = page.getByRole('combobox', { name: /Write a message/ }); await composer.focus();
+    return { page, composer, members: page.getByRole('listbox', { name: 'Room members' }) };
+  };
+  const answerFor = members => members.locator('[data-answer-for]').first().getAttribute('data-answer-for', { timeout: 500 }).catch(() => null);
+
+  // Case 1: two lookups answered out of order. `h` answers after 700 ms, `hel` at once.
+  { const { page, composer, members } = await open();
+    delays.h = 700; delays.hel = 0;
+    await composer.pressSequentially('@h'); await page.waitForTimeout(200);   // lookup 1 is in flight
+    await composer.pressSequentially('el'); await page.waitForTimeout(300);   // lookup 2 has answered
+    const early = await answerFor(members);
+    await page.waitForTimeout(600);                                           // lookup 1 answers late
+    out.case1 = { typed: await composer.inputValue(), listAfterSecondAnswer: early, listAfterLateFirstAnswer: await answerFor(members) };
+    await page.close(); }
+
+  // Case 2: Escape while a lookup is in flight, then Enter to send.
+  { const { page, composer, members } = await open();
+    delays.he = 500; sent.length = 0;
+    await composer.pressSequentially('hello @he'); await page.waitForTimeout(200); // in flight, list not yet open
+    const openBefore = await members.isVisible();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);                                               // the late answer arrives
+    const reopened = await members.isVisible();
+    await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    out.case2 = { listOpenBeforeEscape: openBefore, listOpenAfterLateAnswer: reopened, valueAfterEnter: await composer.inputValue(), sendsAfterOneEnter: sent.length };
+    await page.close(); }
+
+  // Case 3: the `@token` is gone before the debounce fires (a space typed within 100 ms), then Enter.
+  { const { page, composer, members } = await open();
+    delays.a = 0; sent.length = 0; const before = queries.length;
+    await composer.fill('hi @a');                       // one input event: debounce armed for `a`
+    await page.keyboard.type(' ', { delay: 0 });        // token gone before 100 ms
+    await page.waitForTimeout(400);
+    const openWithNoToken = await members.isVisible();
+    await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    out.case3 = { value: 'hi @a ', directoryRequestsMade: queries.slice(before), listOpenWithNoToken: openWithNoToken, sendsAfterOneEnter: sent.length };
+    await page.keyboard.press('Enter'); await page.waitForTimeout(400);
+    out.case3.sendsAfterSecondEnter = sent.length;
+    await page.close(); }
+  out.everAskedForASecondPage = queries.some(query => query.after !== null);
+  out.queries = queries;
+} finally {
+  for (const response of held) response.destroy();
+  await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+}
+console.log(JSON.stringify(out, null, 1));

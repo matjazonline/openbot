@@ -510,6 +510,61 @@ impl ThreadPersistence for InMemoryThreads {
         Ok(thread.clone())
     }
 
+    async fn room_roster_handles(
+        &self,
+        _company_id: Uuid,
+        _room_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::room_addressing::RosterHandle>> {
+        Ok(Vec::new())
+    }
+
+    async fn room_application_post_author(
+        &self,
+        _company_id: Uuid,
+        _room_id: Uuid,
+        _thread_id: Uuid,
+        _message: CanonicalMessageId,
+    ) -> AppResult<Option<crate::entities::transport::PrincipalId>> {
+        Ok(None)
+    }
+
+    async fn room_timeline(
+        &self,
+        _company_id: Uuid,
+        _room_id: Uuid,
+        _thread_id: Uuid,
+        message_ids: &[Uuid],
+        _viewer: Uuid,
+    ) -> AppResult<std::collections::HashMap<Uuid, crate::entities::room_timeline::RoomEntryView>>
+    {
+        Ok(message_ids
+            .iter()
+            .map(|id| (*id, Default::default()))
+            .collect())
+    }
+
+    async fn room_thread_state(
+        &self,
+        _company_id: Uuid,
+        _room_id: Uuid,
+        _thread_id: Uuid,
+    ) -> AppResult<crate::entities::room_timeline::RoomThreadState> {
+        Ok(Default::default())
+    }
+
+    async fn room_turn_messages(
+        &self,
+        _company_id: Uuid,
+        _room_id: Uuid,
+        _thread_id: Uuid,
+        _limit: usize,
+    ) -> AppResult<(
+        Vec<(Uuid, crate::entities::access_level::AccessLevel)>,
+        bool,
+    )> {
+        Ok((Vec::new(), false))
+    }
+
     async fn get_thread_message(
         &self,
         thread_id: Uuid,
@@ -1066,6 +1121,7 @@ fn thread_message_view(message: &Message) -> ThreadMessageView {
         entry_kind: message.entry_kind,
         internal_note: None,
         created_at: message.created_at,
+        room: None,
     }
 }
 

@@ -1,0 +1,91 @@
+{
+ "version": 1,
+ "round": "09R-P06-B3-R2",
+ "artifact": "356f6c9ba75723dc2395ca8f7683d570a564392b8cceb7b50807b6cb349c46b3",
+ "checks": [
+  {
+   "criteria": [
+    "F3, S1.1: composer browser test, held pages, three cases"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs (fresh room fixtures)",
+   "fixture": "dump_room_browser_fixtures",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-composer-browser.txt",
+     "sha256": "1dfdff50e44c41001231a5bb7746235ecf7019f584fa605ef0e8e00aadacfe0d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F3: the test fails against the pre-fix composer script"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs (fixtures from the reverted script)",
+   "fixture": "dump_room_browser_fixtures (pre-fix)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-r2-composer-browser-prefix.txt",
+     "sha256": "12bffbb3ab2ed85b6fd29c3e06909aa1f3e864f64b8d8150b88ab6667dbc9711"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "composer script change: room page render tests"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_composer room_ui room_http",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-composer-focused.txt",
+     "sha256": "b82be2e566607e016c60c7ae30a6130051b30e16b38d18a4db45035dd39874e3"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F2: failure dump change; room history and turn engine tests"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_budget_history room_turn_e2e",
+   "fixture": "openbot_p09p01_mac02",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-history-focused.txt",
+     "sha256": "0a9b2aabd6a88d7481f8153f2dde6d0261ec6bbd373518af1e725f396c7842af"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "all 14 browser protocol files on final code"
+   ],
+   "command": "node --test --test-timeout=600000 <14 browser files>",
+   "fixture": "final-run fixtures + fresh room fixtures",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-browser-protocols.txt",
+     "sha256": "2ac08bfd3b0a1fc12bad6a577c30ccf179d25009a2c2e5aace99626ee72e1fc6"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B3-R2-snapshot.txt",
+     "sha256": "2209c69589c032d5856d8b514edc8385fed816b048b553019940bca6c9186db3"
+    }
+   ]
+  }
+ ]
+}

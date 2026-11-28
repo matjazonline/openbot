@@ -1,0 +1,28 @@
+# Reviewer B run, 09R-P05-B1-R1, 2026-11-27T04:14:21Z: fixture producer then the browser test (Chromium)
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5386 filtered out; finished in 2.62s
+producer exit=
+ 
+416 .
+1024 ..
+17493 accepted.html
+289 access.txt
+2487 activity.txt
+106454 app.js
+39 directory-removed.json
+441 directory.html
+489 expected.json
+53721 page.html
+4889 refused.html
+39 send-removed.json
+388 theme-init.js
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (4421.376667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4665.476209
+browser exit=

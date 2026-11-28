@@ -318,25 +318,41 @@ pub(crate) async fn owned_resources_on(
     Ok((rows.into_iter().map(|row| row.0).collect(), total))
 }
 
+/// Where an agent resource's reach is judged from: the agent's own placements (Plan07 decision
+/// d), or a unit — a room the agent answers in, which must reach it as well (09R-P04-D1 D1.2).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReachFrom {
+    Agent(Uuid),
+    Unit(Uuid),
+}
+impl ReachFrom {
+    fn test(self) -> (&'static str, Uuid) {
+        match self {
+            Self::Agent(agent) => ("agent_reaches($1,$3,unit_id)", agent),
+            Self::Unit(unit) => ("unit_reaches($1,$3,unit_id)", unit),
+        }
+    }
+}
+
 /// An agent's model connection must belong to a unit in the agent's own reach (Plan07 02A,
 /// README decision 1 with d), for every use of the agent: model-only uses run it too.
 pub(crate) async fn check_agent_model_reach_on(
     db: &mut PgConnection,
     company: CompanyId,
-    agent: Uuid,
+    from: ReachFrom,
     model: Option<&crate::application::agent::ModelSettings>,
     stage: crate::app_error::UnitCheckStage,
 ) -> AppResult<()> {
     let Some(model) = model else {
         return Ok(());
     };
-    let reached: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT id, agent_reaches($1,$3,unit_id) FROM company_model_connections \
-         WHERE company_id=$1 AND provider=$2",
-    )
+    let (test, start) = from.test();
+    let reached: Option<(Uuid, bool)> = sqlx::query_as(&format!(
+        "SELECT id, {test} FROM company_model_connections WHERE company_id=$1 AND provider=$2"
+    ))
     .bind(company.as_uuid())
     .bind(model.provider.as_str())
-    .bind(agent)
+    .bind(start)
     .fetch_optional(&mut *db)
     .await?;
     match reached {
@@ -360,7 +376,7 @@ pub(crate) async fn check_agent_model_reach_on(
 pub(crate) async fn check_agent_reach_on(
     db: &mut PgConnection,
     company: CompanyId,
-    agent: Uuid,
+    from: ReachFrom,
     tools: &[crate::application::agent::ResolvedAgentTool],
     skills: &[crate::application::agent::ResolvedAgentSkill],
     stage: crate::app_error::UnitCheckStage,
@@ -389,6 +405,7 @@ pub(crate) async fn check_agent_reach_on(
             assigned.skill.name.as_str().to_owned(),
         ));
     }
+    let (test, start) = from.test();
     for (kind, id, name) in resources {
         let table = match kind {
             UnitResourceKind::Skill => "skills",
@@ -397,12 +414,12 @@ pub(crate) async fn check_agent_reach_on(
             UnitResourceKind::ModelConnection => "company_model_connections",
         };
         let reached: Option<Option<bool>> = sqlx::query_scalar(&format!(
-            "SELECT CASE WHEN unit_id IS NULL THEN NULL ELSE agent_reaches($1,$3,unit_id) END \
+            "SELECT CASE WHEN unit_id IS NULL THEN NULL ELSE {test} END \
              FROM {table} WHERE company_id=$1 AND id=$2"
         ))
         .bind(company.as_uuid())
         .bind(id)
-        .bind(agent)
+        .bind(start)
         .fetch_optional(&mut *db)
         .await?;
         if reached.flatten() == Some(false) {

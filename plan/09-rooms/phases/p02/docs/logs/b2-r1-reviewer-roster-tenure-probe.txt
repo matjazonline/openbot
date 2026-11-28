@@ -1,0 +1,71 @@
+# 09R-P02-B2-R1 reviewer probe: roster tenure vs room-mention notice lifecycle (owner exemption; pending event across removal + re-add).
+# Rolled-back transaction on the shared scratch test DB openbot_p09p01_mac02_test (residual fixtures from the author's runs); digest 3d9f507b…ca81.
+# command: psql $TEST_DATABASE_URL -f b2r1_tenure_probe.sql (script reproduced below)
+
+## script
+\set ON_ERROR_STOP 1
+\pset footer off
+BEGIN;
+-- Fixture: residual pending room_mention events in the shared scratch test DB (company f6c56f1e…, room 3025d711…).
+CREATE TEMP TABLE probe AS
+SELECT e.id AS event_id, a.id AS addressee_id, a.company_id, a.channel_id AS room_id, a.principal_id,
+       p.user_id, m.role, e.status
+  FROM notification_events e
+  JOIN room_message_addressees a ON a.company_id=e.company_id AND a.id=e.source_id
+  JOIN principals p ON p.company_id=a.company_id AND p.id=a.principal_id
+  JOIN LATERAL membership_of(p.user_id,p.company_id) m ON true
+ WHERE e.id IN ('bb853330-ed46-43ba-ae1b-aed5dd85bf10','a38a8c6b-8176-4601-b2b5-d54db8db2a68');
+CREATE TEMP TABLE saved_roster AS
+SELECT r.* FROM room_members r JOIN probe ON r.company_id=probe.company_id AND r.channel_id=probe.room_id AND r.principal_id=probe.principal_id;
+\echo '== 1. before: both addressees on the roster, events pending'
+SELECT role, status AS event_status, room_mention_notification_can_view(company_id,addressee_id,principal_id) AS can_view FROM probe ORDER BY role;
+\echo '== 2. project both as active notices (rows the worker would insert; the guard admits them)'
+INSERT INTO notifications(company_id,recipient_user_id,recipient_principal_id,event_id,source_kind,source_id,action_kind,source_generation,channel_id)
+SELECT company_id,user_id,principal_id,event_id,'room_mention',addressee_id,'room_mention_received',1,room_id FROM probe;
+\echo '== 3. roster removal of both (room_members delete; the grant trigger then runs withdraw_unauthorized_notifications)'
+DELETE FROM room_members r USING probe WHERE r.company_id=probe.company_id AND r.channel_id=probe.room_id AND r.principal_id=probe.principal_id;
+SELECT probe.role, n.state, room_mention_notification_can_view(probe.company_id,probe.addressee_id,probe.principal_id) AS can_view
+  FROM probe JOIN notifications n ON n.company_id=probe.company_id AND n.source_kind='room_mention' AND n.source_id=probe.addressee_id ORDER BY probe.role;
+\echo '== 4. re-add the member (same room_members row values; grants re-derived by trigger)'
+INSERT INTO room_members(company_id,channel_id,principal_id,created_by)
+SELECT s.company_id,s.channel_id,s.principal_id,s.created_by FROM saved_roster s JOIN probe ON probe.principal_id=s.principal_id WHERE probe.role='member';
+\echo '-- what the projection of a still-pending event for that member reads now (room_mention::source_on visible + recipient_for_source view):'
+SELECT role, room_mention_notification_can_view(company_id,addressee_id,principal_id) AS source_visible,
+       notification_target_can_view(company_id,room_id,NULL,principal_id) AS recipient_view
+  FROM probe WHERE role='member';
+\echo '-- the already-withdrawn notice row stays withdrawn:'
+SELECT probe.role, n.state FROM probe JOIN notifications n ON n.company_id=probe.company_id AND n.source_kind='room_mention' AND n.source_id=probe.addressee_id WHERE probe.role='member';
+ROLLBACK;
+
+## output
+BEGIN
+SELECT 2
+SELECT 2
+== 1. before: both addressees on the roster, events pending
+  role  | event_status | can_view 
+--------+--------------+----------
+ member | pending      | t
+ owner  | pending      | t
+
+== 2. project both as active notices (rows the worker would insert; the guard admits them)
+INSERT 0 2
+== 3. roster removal of both (room_members delete; the grant trigger then runs withdraw_unauthorized_notifications)
+DELETE 2
+  role  |   state   | can_view 
+--------+-----------+----------
+ member | withdrawn | f
+ owner  | active    | t
+
+== 4. re-add the member (same room_members row values; grants re-derived by trigger)
+INSERT 0 1
+-- what the projection of a still-pending event for that member reads now (room_mention::source_on visible + recipient_for_source view):
+  role  | source_visible | recipient_view 
+--------+----------------+----------------
+ member | t              | t
+
+-- the already-withdrawn notice row stays withdrawn:
+  role  |   state   
+--------+-----------
+ member | withdrawn
+
+ROLLBACK

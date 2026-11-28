@@ -1,0 +1,202 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 06s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 12 tests
+test application::use_cases::thread::tests::room_transport_help_lists_desks_rooms_and_direct_addresses_by_kind ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_non_member_is_refused_silently_and_learns_nothing_about_the_room ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_room_with_another_destination_is_refused_whole_with_a_bounce ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_members_reply_by_email_into_any_thread_and_removed_members_cannot ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_product_post_is_never_emailed_even_when_it_asks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_racing_cancel_and_archive_never_deadlocks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_request_is_answered_by_one_email_to_the_requester_alone ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly' (59865904) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:571:5:
+assertion `left == right` failed: (a) removal committed first
+  left: Refuse(WorkflowCancelled)
+ right: Refuse(RecipientRevoked)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery' (59865906) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:400:9:
+assertion `left == right` failed: an identity bound to someone else
+  left: Refuse(WorkflowRevoked)
+ right: Refuse(RecipientRevoked)
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn stdout ----
+[2m2026-11-27T15:11:57.069464Z[0m [33m WARN[0m [2mopen_bots::application::services::delivery_worker[0m[2m:[0m Could not record what a provider said about a delivery part [3mdelivery_id[0m[2m=[0m9cf9f0a3-bad1-4ada-8438-0bde9edcab01 [3merror[0m[2m=[0mDatabase error: error returned from database: deadlock detected
+[2m2026-11-27T15:11:57.069502Z[0m [33m WARN[0m [2mopen_bots::application::services::delivery_worker[0m[2m:[0m Lost the lease on a delivery mid-send; the execution that holds it now owns the outcome [3mdelivery_id[0m[2m=[0m9cf9f0a3-bad1-4ada-8438-0bde9edcab01
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn' (59865907) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:318:13:
+the engine never reached: the resumed turn finished and replied by email
+pool size 5 idle 5
+{
+  "decisions": [
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "state": "published"
+    }
+  ],
+  "events": [
+    {
+      "consumed_by": "eff1908e-2ee7-424f-b922-92fc43a5d942",
+      "created_at": "2026-11-27T15:11:55.921475+00:00",
+      "id": "e9423eaf-8b59-49cc-baf1-388eb4884b9b"
+    }
+  ],
+  "executions": [
+    {
+      "output": "{\"sender\": \"55dd3628a1734a39a0b3d4ea9ad965de@example.test\", \"message\": \"Ship it\", \"subject\": \"Re: Room by email\", \"source_message\": \"00e5965f-7785-4aca-9640-6fb963363bce\"}",
+      "run": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "step": "ask"
+    },
+    {
+      "output": "{\"body\": \"Ship it\"}",
+      "run": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "step": "start"
+    }
+  ],
+  "intents": [
+    {
+      "attempts": 1,
+      "available_at": "2026-11-27T15:11:55.902395+00:00",
+      "id": "e9423eaf-8b59-49cc-baf1-388eb4884b9b",
+      "lease": null,
+      "now": "2026-11-27T15:12:25.950868+00:00",
+      "outcome": "matched",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-27T15:11:55.951758+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-27T15:11:55.187539+00:00",
+      "id": "31149005-04ee-416e-a47f-bce9c4f8b199",
+      "lease": null,
+      "now": "2026-11-27T15:12:25.95092+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-27T15:11:55.218522+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-27T15:12:00.000704+00:00",
+      "id": "133e69db-cb08-4448-bcd7-7ef803a7703b",
+      "lease": null,
+      "now": "2026-11-27T15:12:25.950935+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-27T15:12:00.080698+00:00",
+      "worker": null
+    }
+  ],
+  "jobs": [
+    {
+      "id": "e36c06ed-5fdd-45c8-acdb-e205005b5ab9",
+      "lock_expires_at": null,
+      "run_at": "2026-11-27T15:11:55.254329+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "f04a7759-9532-42d3-902f-0950b8ebfbff",
+      "lock_expires_at": null,
+      "run_at": "2026-11-27T15:11:55.993938+00:00",
+      "status": "completed"
+    }
+  ],
+  "room_turns": [
+    {
+      "attempts": 1,
+      "id": "acd9af5e-eed8-486d-b8a8-058a1ebde29e",
+      "reason": "room.replied",
+      "run": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "sequence": 1,
+      "state": "completed"
+    }
+  ],
+  "runs": [
+    {
+      "id": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "state": "succeeded",
+      "waiting": null
+    }
+  ],
+  "sessions": [
+    {
+      "blocked_by": [],
+      "pid": 93713,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 93519,
+      "query": "WITH bounds AS (\n    SELECT transaction_timestamp() AS now, transaction_timestamp() - INTERVAL '24 hours' AS since\n), runs AS (\n    SELECT count(*) FILTER (WHER",
+      "state": "active",
+      "wait": null,
+      "xact_start": "2026-11-27T15:12:25.911065+00:00"
+    },
+    {
+      "blocked_by": [],
+      "pid": 93715,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 93716,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 93714,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    }
+  ],
+  "waits": [
+    {
+      "consumed": "e9423eaf-8b59-49cc-baf1-388eb4884b9b",
+      "deadline": "2026-11-28T15:11:55.254329+00:00",
+      "reason": "event",
+      "run": "c3095f78-9960-4064-94f7-152d10b57b88",
+      "settled_at": "2026-11-27T15:11:56.115135+00:00",
+      "state": "completed"
+    }
+  ]
+}
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_question_delivery_is_refused_after_removal_and_races_cleanly
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn
+
+test result: FAILED. 9 passed; 3 failed; 0 ignored; 0 measured; 5394 filtered out; finished in 36.32s
+
+error: test failed, to rerun pass `--lib`

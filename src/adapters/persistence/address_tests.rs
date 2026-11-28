@@ -192,7 +192,7 @@ fn refused_by(error: sqlx::Error) -> (String, String) {
 fn taken(result: Result<Uuid, AppError>, slug: &str) {
     assert!(
         matches!(&result, Err(AppError::BadRequest(message))
-            if message.contains(slug) && message.contains("a desk, person or agent")),
+            if message.contains(slug) && message.contains("a desk, room, person or agent")),
         "expected the address '{slug}' to be refused as taken, got {result:?}"
     );
 }

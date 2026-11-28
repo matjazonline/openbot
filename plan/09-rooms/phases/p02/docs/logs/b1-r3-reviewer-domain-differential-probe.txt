@@ -1,0 +1,279 @@
+# 09R-P02-B1-R3 reviewer probe: (1) new linear outside_code_spans vs the R2 version, 200k random lines; (2) sanitized_mention_spans property: the moved span selects the sanitized form of the submitted span text, 200k random spans.
+# Functions copied verbatim from src/domain/entities/room_addressing.rs and unicode_sanitization.rs at digest 1da09267…; old outside_code_spans from the R2 probe. command: cargo run --release --offline -q (scratchpad crate)
+
+## output
+outside_code_spans: 200000 random lines, mismatches=0
+sanitized_mention_spans: 200000 random spans, wrong=0
+
+## src/main.rs
+use std::borrow::Cow;
+mod old {
+pub fn outside_code_spans(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let run_at = |from: usize| bytes[from..].iter().take_while(|b| **b == b'`').count();
+    let mut parts = Vec::new();
+    let (mut start, mut index) = (0usize, 0usize);
+    while index < bytes.len() {
+        if bytes[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let open = run_at(index);
+        let mut close = index + open;
+        let mut closed = None;
+        while close < bytes.len() {
+            if bytes[close] == b'`' {
+                let run = run_at(close);
+                if run == open {
+                    closed = Some(close + run);
+                    break;
+                }
+                close += run;
+            } else {
+                close += 1;
+            }
+        }
+        match closed {
+            Some(end) => {
+                parts.push(&line[start..index]);
+                start = end;
+                index = end;
+            }
+            None => index += open,
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+}
+mod new {
+pub fn outside_code_spans(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'`' {
+            let length = bytes[index..].iter().take_while(|b| **b == b'`').count();
+            runs.push((index, length));
+            index += length;
+        } else {
+            index += 1;
+        }
+    }
+    let mut next_same = vec![None; runs.len()];
+    let mut latest: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for (position, (_, length)) in runs.iter().enumerate().rev() {
+        next_same[position] = latest.insert(*length, position);
+    }
+    let mut parts = Vec::new();
+    let (mut start, mut run) = (0usize, 0usize);
+    while run < runs.len() {
+        match next_same[run] {
+            Some(close) => {
+                parts.push(&line[start..runs[run].0]);
+                start = runs[close].0 + runs[close].1;
+                run = close + 1;
+            }
+            None => run += 1,
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+}
+mod unicode_sanitization {
+use std::borrow::Cow;
+pub const fn is_invisible_or_malicious_unicode(c: char) -> bool {
+    let u = c as u32;
+
+    // Fast-path: Standard printable ASCII and safe whitespace (tabs, newlines, carriage returns, spaces).
+    // The vast majority of characters in emails and prompts match this branch immediately.
+    if (u >= 0x20 && u <= 0x7E) || u == 0x09 || u == 0x0A || u == 0x0D {
+        return false;
+    }
+
+    // Fast-path: Non-printable C0 control codes (< 0x20) and DEL (0x7F).
+    if u < 0x20 || u == 0x7F {
+        return true;
+    }
+
+    // Fast-path: Non-printable C1 control codes (0x80..=0x9F).
+    if u >= 0x80 && u <= 0x9F {
+        return true;
+    }
+
+    // Fast-path: Latin-1 Supplement (0xA0..=0x024F, excluding soft hyphen 0xAD).
+    if u >= 0xA0 && u <= 0x024F {
+        return u == 0xAD;
+    }
+
+    // Fast-path rejection for common large Unicode blocks that contain NO invisible characters:
+    // CJK Unified Ideographs block (0x4E00..=0x9FFF): common in Asian languages, no invisible characters.
+    if u >= 0x4E00 && u <= 0x9FFF {
+        return false;
+    }
+
+    // Cyrillic (0x0400..=0x04FF): contains zero invisible characters.
+    if u >= 0x0400 && u <= 0x04FF {
+        return false;
+    }
+
+    // Common Emoji presentation blocks (0x1F300..=0x1F9FF): no tags/variation selectors here.
+    if u >= 0x1F300 && u <= 0x1F9FF {
+        return false;
+    }
+
+    match c {
+        // Soft hyphen (handled above, but kept in match for completeness if reached).
+        '\u{00AD}' => true,
+
+        // Combining Grapheme Joiner.
+        '\u{034F}' => true,
+
+        // Arabic Letter Mark.
+        '\u{061C}' => true,
+
+        // Hangul Choseong and Jungseong Fillers (ancient blank filler glyphs).
+        '\u{115F}'..='\u{1160}' => true,
+
+        // Mongolian Vowel Separator.
+        '\u{180E}' => true,
+
+        // Zero-width spaces, joiners, and directional formatting marks.
+        '\u{200B}'..='\u{200F}' => true,
+
+        // Bidirectional embedding and override controls (Trojan Source, CVE-2021-42574).
+        '\u{202A}'..='\u{202E}' => true,
+
+        // Word Joiner.
+        '\u{2060}' => true,
+
+        // Invisible mathematical operators (Function Application, Invisible Times, Separator, Plus).
+        '\u{2061}'..='\u{2064}' => true,
+
+        // Bidirectional isolate controls.
+        '\u{2066}'..='\u{2069}' => true,
+
+        // Deprecated formatting controls.
+        '\u{206A}'..='\u{206F}' => true,
+
+        // Braille Pattern Blank (frequently abused to bypass whitespace filtering).
+        '\u{2800}' => true,
+
+        // Hangul Filler (abused for invisible characters and evasion).
+        '\u{3164}' => true,
+
+        // Variation Selectors (VS1–VS16).
+        '\u{FE00}'..='\u{FE0F}' => true,
+
+        // Zero-Width No-Break Space (Byte Order Mark).
+        '\u{FEFF}' => true,
+
+        // Halfwidth Hangul Filler.
+        '\u{FFA0}' => true,
+
+        // Interlinear annotation characters.
+        '\u{FFF9}'..='\u{FFFB}' => true,
+
+        // Object Replacement Character.
+        '\u{FFFC}' => true,
+
+        // Unicode Plane 14 Tags (ASCII Smuggling / Invisible Prompt Injection: U+E0000..=U+E007F).
+        '\u{E0000}'..='\u{E007F}' => true,
+
+        // Variation Selectors Supplement (VS17–VS256).
+        '\u{E0100}'..='\u{E01EF}' => true,
+
+        _ => false,
+    }
+}
+pub fn sanitize_invisible_unicode(text: &str) -> Cow<'_, str> {
+    let mut char_indices = text.char_indices();
+    while let Some((idx, c)) = char_indices.next() {
+        if is_invisible_or_malicious_unicode(c) {
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..idx]);
+            for (_, remaining) in char_indices {
+                if !is_invisible_or_malicious_unicode(remaining) {
+                    out.push(remaining);
+                }
+            }
+            return Cow::Owned(out);
+        }
+    }
+
+    Cow::Borrowed(text)
+}
+}
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct PrincipalId(u32);
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct MentionSpan { pub start: usize, pub end: usize, pub principal: PrincipalId }
+const MAX_MENTION_CANDIDATES: usize = 64;
+pub fn sanitized_mention_spans(
+    submitted: &str,
+    spans: &[MentionSpan],
+) -> Result<Vec<MentionSpan>, String> {
+    if spans.len() > MAX_MENTION_CANDIDATES {
+        return Err(format!(
+            "A message carries at most {MAX_MENTION_CANDIDATES} mentions."
+        ));
+    }
+    // (offset of a removed character, bytes removed up to and including it)
+    let mut removed: Vec<(usize, usize)> = Vec::new();
+    let mut total = 0usize;
+    for (offset, character) in submitted.char_indices() {
+        if unicode_sanitization::is_invisible_or_malicious_unicode(character) {
+            total += character.len_utf8();
+            removed.push((offset, total));
+        }
+    }
+    let shift = |offset: usize| {
+        if !submitted.is_char_boundary(offset) {
+            return Err("A mention does not mark a part of the message.".to_string());
+        }
+        let before = removed.partition_point(|(at, _)| *at < offset);
+        Ok(offset - before.checked_sub(1).map_or(0, |last| removed[last].1))
+    };
+    spans
+        .iter()
+        .map(|span| {
+            Ok(MentionSpan {
+                start: shift(span.start)?,
+                end: shift(span.end)?,
+                principal: span.principal,
+            })
+        })
+        .collect()
+}
+struct Rng(u64);
+impl Rng { fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 } fn pick<T: Copy>(&mut self, xs: &[T]) -> T { xs[(self.next() % xs.len() as u64) as usize] } }
+fn main() {
+    let mut rng = Rng(0x9e3779b97f4a7c15);
+    // 1. old vs new outside_code_spans on random lines.
+    let alphabet = ['`', '`', '`', 'a', '@', ' ', 'é'];
+    let mut mismatches = 0;
+    for _ in 0..200_000 {
+        let len = (rng.next() % 24) as usize;
+        let line: String = (0..len).map(|_| rng.pick(&alphabet)).collect();
+        if old::outside_code_spans(&line) != new::outside_code_spans(&line) { mismatches += 1; if mismatches < 5 { println!("MISMATCH {line:?}: old={:?} new={:?}", old::outside_code_spans(&line), new::outside_code_spans(&line)); } }
+    }
+    println!("outside_code_spans: 200000 random lines, mismatches={mismatches}");
+    // 2. sanitized_mention_spans: the remapped span selects the sanitized form of the submitted span text.
+    let pieces = ["a", " ", "@ann", "\u{FE0F}", "\u{200D}", "\u{2764}", "é", "\u{200B}", "日"];
+    let (mut checked, mut bad) = (0, 0);
+    for _ in 0..200_000 {
+        let n = (rng.next() % 10) as usize;
+        let parts: Vec<&str> = (0..n).map(|_| rng.pick(&pieces)).collect();
+        let submitted: String = parts.concat();
+        let boundaries: Vec<usize> = submitted.char_indices().map(|(i, _)| i).chain(std::iter::once(submitted.len())).collect();
+        let a = rng.pick(&boundaries); let b = rng.pick(&boundaries);
+        let (start, end) = (a.min(b), a.max(b));
+        let span = MentionSpan { start, end, principal: PrincipalId(1) };
+        let stored = unicode_sanitization::sanitize_invisible_unicode(&submitted).into_owned();
+        let moved = sanitized_mention_spans(&submitted, &[span]).unwrap()[0];
+        let expected = unicode_sanitization::sanitize_invisible_unicode(&submitted[start..end]).into_owned();
+        checked += 1;
+        if moved.end > stored.len() || !stored.is_char_boundary(moved.start) || !stored.is_char_boundary(moved.end) || stored[moved.start..moved.end] != expected { bad += 1; if bad < 5 { println!("BAD {submitted:?} {start}..{end} -> {:?}", moved); } }
+    }
+    println!("sanitized_mention_spans: {checked} random spans, wrong={bad}");
+    let _ = Cow::Borrowed("");
+}

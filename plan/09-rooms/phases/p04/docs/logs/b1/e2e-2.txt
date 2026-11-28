@@ -1,0 +1,10 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 37s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_turn_order_reply_addresses_the_next_agent_who_answers_in_the_same_discussion ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5333 filtered out; finished in 17.01s
+

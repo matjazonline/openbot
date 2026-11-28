@@ -65,17 +65,17 @@ test counts and recording commands/results before proceeding to the final gate.
 
 | Evidence | Status |
 | --- | --- |
-| 01 schema, grants, access and competing membership writes | Pending |
-| 02 normalized addressing, reply/wait semantics and notices | Pending |
-| 03 bindings, actor preservation, ordered turns, recovery and pause | Pending |
-| 04 scopes, audience, budgets, goals and competing archive | Pending |
-| 05 native UI/browser, SMTP/webhook and documentation checks | Pending |
-| Complete journeys and desk/direct regressions | Pending |
-| Formatting, offline compilation, clippy and reachability | Pending |
-| Fresh migrations and SQLx metadata | Pending |
-| Full database-backed suite and network isolation | Pending |
-| Stack/lease budgets and remaining required CI gates | Pending |
-| Startup plan paths, links and graph refresh | Pending |
+| 01 schema, grants, access and competing membership writes | Accepted in p01; `room_` family green in the final suite |
+| 02 normalized addressing, reply/wait semantics and notices | Accepted in p02; green in the final suite |
+| 03 bindings, actor preservation, ordered turns, recovery and pause | Accepted in p03; green in the final suite |
+| 04 scopes, audience, budgets, goals and competing archive | Accepted in p04; C005 items 2–3 closed in p06 B1 |
+| 05 native UI/browser, SMTP/webhook and documentation checks | Accepted in p05; p06 B3 fixed the stale stylesheet and the composer paging races it exposed; 14-file browser set 20/20. `knowledge-browser.mjs` hung twice in the parallel browser run (not plan 09; flagged for a separate session) |
+| Complete journeys and desk/direct regressions | p06 B2 accepted; journey 7 families recorded with filters and counts (p06 TASK). Not exercised: a room turn holding its thread's slot through a review wait (the question wait is tested), and `begin_part`'s send count versus `Proceed` |
+| Formatting, offline compilation, clippy and reachability | Formatting, offline compilation, boundaries pass; clippy fails only on 10 pre-existing errors in files plan 09 did not touch |
+| Fresh migrations and SQLx metadata | Pass (check.sh) |
+| Full database-backed suite and network isolation | 5391/5394 under network isolation, measured before the final composer-script fix (its page tests and browser protocols cover it); the 3 failures are 1 pre-existing and 2 load timeouts that pass alone. **Open gap:** `room_budget_history_with_little_left_…` was refused `room.token_limit` once under full-suite load, cause not isolated (failure dump now records every model reservation) |
+| Stack/lease budgets and remaining required CI gates | Stack budget: no overflow; lease budget pass. C005 item 4: `cloudroom_e2e_cut_points_…` times out under load, also before plan 09; cause not isolated and its waits unchanged. Unavailable here: Docker images, `pg_stat_statements` preload, Doop Chrome, pinned plugin Node, attribution `jsonschema`; attribution SSO browser fails (not plan 09, cause unconfirmed) |
+| Startup plan paths, links and graph refresh | 7 paths once each; changed-doc links resolve; integration docs pass; `trail build` done |
 
 Plan-writing checks validate these documents and their startup inventory only. They do not change
 the pending implementation evidence above.

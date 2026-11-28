@@ -318,6 +318,42 @@ async fn message_author_on(
             .fetch_optional(&mut *db).await?,
         MessageAuthorSource::Workflow => None,
     };
+    // A room member binding answers for its member (09R-P03-D1 D1.8): its final reply is the
+    // member's own, and an exchange by any other agent would be impersonation.
+    if matches!(origin, MessageAuthorSource::Final) {
+        let member: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT member.id, member.agent_id FROM workflow_runs AS run \
+             JOIN workflow_bindings AS binding ON binding.company_id=run.company_id AND binding.id=run.binding_id \
+             JOIN principals AS member ON member.company_id=binding.company_id \
+               AND member.id=binding.member_principal_id AND member.kind='agent' \
+             WHERE run.company_id=$1 AND run.id=$2",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .fetch_optional(&mut *db)
+        .await?;
+        if let Some((member, member_agent)) = member {
+            // Any completed exchange of the run, not only the terminal step's: the provisioned
+            // workflow's model runs in `draft` and it ends on a `data.map` (r6 F14).
+            let foreign: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM agent_history_exchanges WHERE company_id=$1 AND run_id=$2 \
+                   AND state='completed' AND agent_id IS DISTINCT FROM $3)",
+            )
+            .bind(scope.company.as_uuid())
+            .bind(scope.run.as_uuid())
+            .bind(member_agent)
+            .fetch_one(&mut *db)
+            .await?;
+            if foreign || actual_agent.is_some_and(|agent| Some(agent) != member_agent) {
+                return Err(refused(
+                    "a room member's reply was produced by another agent",
+                ));
+            }
+            return Ok(WorkflowMessageAuthor::Agent(
+                crate::entities::transport::PrincipalId::new(member),
+            ));
+        }
+    }
     let principal = if let Some(agent) = actual_agent {
         Some(
             sqlx::query_scalar::<_, Uuid>(
@@ -349,6 +385,7 @@ async fn message_author_on(
 
 /// The run's explicit channel/thread scope and the company's slug.
 pub(super) struct RunRoute {
+    run: Uuid,
     company_slug: CompanySlug,
     correlation_id: CorrelationId,
     association: RelatedAssociation,
@@ -370,6 +407,7 @@ async fn run_route_on(tx: &mut PgConnection, scope: ActionScope) -> AppResult<Ru
          FROM workflow_runs AS run JOIN companies AS company ON company.id=run.company_id WHERE run.company_id=$1 AND run.id=$2",
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_optional(tx).await?.ok_or_else(missing)?;
     Ok(RunRoute {
+        run: scope.run.as_uuid(),
         company_slug: CompanySlug::from(row.slug),
         correlation_id: CorrelationId::from(row.correlation_id),
         association: association::association_from_columns(association::AssociationColumns {
@@ -405,6 +443,43 @@ pub(super) async fn address_route_on(
         slug: ChannelSlug::from(row.slug),
         name: row.name,
     }))
+}
+
+async fn room_on(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    target: AddressTarget,
+) -> AppResult<bool> {
+    let Some(desk) = target.desk_id() else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM channels WHERE company_id=$1 AND id=$2 AND kind='room')",
+    )
+    .bind(company.as_uuid())
+    .bind(desk)
+    .fetch_one(&mut *tx)
+    .await?)
+}
+
+/// The addressed member's label when `source` is the message that opened this run's room turn;
+/// `None` for any other message in the thread (a tool reply naming another member's mail).
+async fn room_turn_author_on(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    run: Uuid,
+    source: CanonicalMessageId,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT principal.display_label FROM room_turns AS turn \
+           JOIN principals AS principal ON principal.company_id=turn.company_id AND principal.id=turn.member_principal_id \
+          WHERE turn.company_id=$1 AND turn.run_id=$2 AND turn.message_id=$3",
+    )
+    .bind(company.as_uuid())
+    .bind(run)
+    .bind(source.as_uuid())
+    .fetch_optional(&mut *tx)
+    .await?)
 }
 
 fn refused(reason: &str) -> AppError {
@@ -473,6 +548,13 @@ async fn send_target_on(
                 .association
                 .target()
                 .ok_or_else(|| refused("emailing a user requires the run's inbox"))?;
+            // A room's agents answer in the room: its email follows the turn (09R-P05-D2 D2.5).
+            if room_on(tx, company, target).await? {
+                return Err(AppError::BadRequest(
+                    "Workflow message refused: A room's agents answer in the room; email follows the turn."
+                        .into(),
+                ));
+            }
             let sender = address_route_on(tx, company, target)
                 .await?
                 .ok_or_else(|| refused("the run channel cannot send email"))?;
@@ -521,6 +603,10 @@ struct SourceFacts {
     rfc_message_id: Option<String>,
     references_list: Option<Vec<String>>,
     sender: Option<String>,
+    /// A person's mail: fixed at ingest, where a room's email standing admits people only. The
+    /// sender identity's principal is not fixed: an account email change rebinds it
+    /// (09R-P05-B2-R1-F3).
+    human: bool,
 }
 
 async fn reply_target_on(
@@ -546,7 +632,8 @@ async fn reply_target_on(
                 AND identity.id=participant.participant_identity_id \
              WHERE participant.company_id=message.company_id AND participant.message_id=message.id \
                AND participant.kind='sender' AND identity.transport='email' \
-             ORDER BY participant.position LIMIT 1) AS sender \
+             ORDER BY participant.position LIMIT 1) AS sender, \
+           message.role = 'human' AS human \
          FROM messages AS message \
          LEFT JOIN email_message_metadata AS email ON email.company_id=message.company_id AND email.message_id=message.id \
          WHERE message.company_id=$1 AND message.id=$2",
@@ -556,11 +643,48 @@ async fn reply_target_on(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| refused("the source message does not exist"))?;
-    if facts.audience == "internal_only" {
+    // A reply in a room is a conversation entry its members read and address. It is also
+    // emailed only when it answers this run's own turn, started by a person's received email
+    // under a delivering run: room email follows the turn (09R-P05-D2 D2.3). Every fact here is
+    // fixed once the run starts; whether the requester may still receive it is the delivery's
+    // check (D2.4), so the frozen route never moves under an approval wait. The From name joins
+    // the member's and the room's current labels: a rename during an approval wait refuses the
+    // publication, as a desk rename does for `ReplyEmail`, whose sender carries the desk's name.
+    let room = room_on(tx, company, target).await?;
+    if room
+        && run.delivery_policy == DeliveryPolicy::Deliver
+        && facts.direction == "inbound"
+        && facts.audience == "external_conversation"
+        && facts.human
+        && let (Some(rfc), Some(sender)) = (&facts.rfc_message_id, &facts.sender)
+        && let Some(author) = room_turn_author_on(tx, company, run.run, source).await?
+    {
+        let mut sender_inbox = address_route_on(tx, company, target)
+            .await?
+            .ok_or_else(|| refused("the source channel cannot send email"))?;
+        sender_inbox.name = format!("{author} ({})", sender_inbox.name);
+        let relay = source_relay_on(tx, company, source, target).await?;
+        return Ok(RouteTarget::RoomReplyEmail {
+            source,
+            thread,
+            sender: sender_inbox,
+            recipient: EmailAddress::from(sender.clone()),
+            in_reply_to: MessageId::from(rfc.clone()),
+            references: facts
+                .references_list
+                .unwrap_or_default()
+                .into_iter()
+                .map(MessageId::from)
+                .collect(),
+            relay,
+        });
+    }
+    if room || facts.audience == "internal_only" {
         return Ok(RouteTarget::ReplyInternal {
             source,
             thread,
             target,
+            conversation: room,
         });
     }
     let (Some(rfc), Some(sender)) = (facts.rfc_message_id, facts.sender) else {

@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "round": "09R-P02-B2-R2",
+  "artifact": "a94032b7a3c65d700decb4dc3a8675dac467e49df33d167815fe87a0cb80f275",
+  "checks": [
+    {
+      "criteria": [
+        "02C.1",
+        "02C.2",
+        "09R-P02-B2-R1-F1",
+        "09R-P02-B2-R1-F2",
+        "09R-P02-B2-R1-F3",
+        "09R-P02-D1-F7"
+      ],
+      "command": "cargo test --locked --offline --lib -- room_notification_ room_origin_ room_addressed_ room_reply_addressing_ room_mention_parse_ relay_identity message_thread tests::rooms:: notification_taxonomy",
+      "fixture": "dev/test scratch DBs recreated after gate r4/r5 schema; notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-r2-focused-run1.txt",
+          "sha256": "94b91b392c64aeab5ee2daab25acea4431347fb68df17d06914d3e02e065c770"
+        },
+        {
+          "path": "logs/b2-r2-dev-run2.txt",
+          "sha256": "c01d5e54487cbc28af2d43b817c8aa7f390c0cd87bbe2cab08ce8477c6e91b9a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- thread:: ui:: protocols::email notification address relay message channel_reply internal_note direct_ escalation tests::rooms smtp sendgrid resend simulation body_mentions",
+      "fixture": "dev/test scratch DBs recreated after gate r4/r5 schema; notification tests on own_database; local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b2-r2-affected-run1.txt",
+          "sha256": "1209d247ca2e223c09a1c1e3506d7e44a98694187acf9711aaad3f62c05fb3e1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration"
+      ],
+      "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+      "fixture": "dev/test scratch DBs recreated after gate r4/r5 schema; notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-db-reset-2.txt",
+          "sha256": "0724813defa6ca079b60261560172310f86a63cdd7cde513c6e82687682fc70a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack-budget"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- room_notification_ room_origin_ room_addressed_write_ room_reply_addressing_ room_mention_parse",
+      "fixture": "dev/test scratch DBs recreated after gate r4/r5 schema; notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-r2-stack-budget-run1.txt",
+          "sha256": "3b32cf765f2fd027dc14c2f458446ae84ecc6ef0420ad5c9923ffbbe0e2701aa"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-r2-fmt-run1.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-r2-clippy-run1.txt",
+          "sha256": "4c8ca284793fab52c5069a50fc94cfd90ca8ea25f6fa5fcf1a6a483b57a631c0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "sqlx"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev/test scratch DBs recreated after gate r4/r5 schema; notification tests on own_database; local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-r2-sqlx-prepare-check-run1.txt",
+          "sha256": "06dfb2c788d4a09e351c338dc26f4680f947e9de605f977996a1aeb2e6aac515"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gate"
+      ],
+      "command": "pin gate r4/r5 decision texts",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/09R-P02-D1-r4-decision-text.md",
+          "sha256": "2c9cd2c8c6514f5686ed615481690018ce40ac0aab4289767d538733e643e4cb"
+        },
+        {
+          "path": "logs/09R-P02-D1-r5-decision-text.md",
+          "sha256": "45e8cedb68d4835de83070eb29748969b99c230fbac9c251c7b05c9525e04272"
+        },
+        {
+          "path": "logs/coordination-r12.md",
+          "sha256": "17595c0034bf6adede5a180c16daaea330dae7d1cc8d4b1ab654916917c0bea9"
+        }
+      ]
+    }
+  ]
+}

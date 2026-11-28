@@ -1,0 +1,62 @@
+
+running 27 tests
+test adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers ... ok
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_unverified_member_reads_but_cannot_post ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only ... FAILED
+test adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone ... ok
+test adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit ... ok
+test adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly ... ok
+test adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans ... ok
+test adapters::persistence::department::tests::rooms::room_management_audits_every_change ... ok
+test adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room ... ok
+test adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices ... ok
+test domain::entities::channel::tests::room_authorization_policy_admits_members_from_team_contexts_only ... ok
+test domain::entities::channel::tests::room_kind_round_trips_and_defaults_to_desk ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing ... ok
+test adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation ... FAILED
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_vs_demotion ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_adds_at_the_bound_admit_exactly_one ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_room_unit_and_company_deletion ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix' (52460495) panicked at src/adapters/persistence/room_tests.rs:54:10:
+the owner creates a room: Database("error returned from database: new row for relation \"addresses\" violates check constraint \"addresses_slug_format\"")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::department::tests::rooms::room_authorization_ingest_unverified_member_reads_but_cannot_post stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_ingest_unverified_member_reads_but_cannot_post' (52460497) panicked at src/adapters/persistence/room_tests.rs:900:5:
+an unverified member cannot post (identity Some("verified"))
+
+---- adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only' (52460496) panicked at src/adapters/persistence/room_tests.rs:73:10:
+the owner creates a desk: BadRequest("Address 'fallback' is already in use by a desk, person or agent in this company.")
+
+---- adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation' (52460654) panicked at src/adapters/persistence/room_tests.rs:401:6:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23503", message: "update or delete on table \"department_members\" violates foreign key constraint \"principals_company_user_fk\" on table \"principals\"", detail: Some("Key (company_id, root_user_id)=(8ccbf951-f3ef-47c9-a2c4-26f918a52757, d35aec28-d1cc-4a34-8991-9a0bfdbd38ef) is still referenced from table \"principals\"."), hint: None, position: None, where: None, schema: Some("public"), table: Some("principals"), column: None, data_type: None, constraint: Some("principals_company_user_fk"), file: Some("ri_triggers.c"), line: Some(2865), routine: Some("ri_ReportViolation") })
+
+
+failures:
+    adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix
+    adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only
+    adapters::persistence::department::tests::rooms::room_authorization_ingest_unverified_member_reads_but_cannot_post
+    adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation
+
+test result: FAILED. 23 passed; 4 failed; 0 ignored; 0 measured; 5227 filtered out; finished in 5.97s
+

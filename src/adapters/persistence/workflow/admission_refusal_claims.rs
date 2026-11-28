@@ -28,6 +28,9 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
             .execute(&mut **tx)
             .await?;
         }
+        Some(AdmissionClaim::RoomTurn(claim)) => {
+            room_turns::refuse_on(tx, claim, refusal.kind.code()).await?;
+        }
         Some(AdmissionClaim::Schedule(claim)) => {
             let schedule: Uuid = sqlx::query_scalar(
                 "UPDATE schedule_runs SET run_id=NULL,refusal=$3,role_refusal=$4,last_error=$5, \

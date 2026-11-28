@@ -1,0 +1,21 @@
+# room-composer-browser.mjs over fixtures from dump_room_browser_fixtures (ROOM_BROWSER_FIXTURES=/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/roomfx), Chromium (Playwright default)
+## baseline
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (3830.055375ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+## counterfactual: UTF-16 offsets instead of UTF-8 bytes (app.js: 'start: byteLength(text.slice(0, span.start))' -> 'start: span.start')
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+## counterfactual: Enter with the list open also sends (app.js: 'if (option) choose(area, option); else closeList(area);' -> 'if (option) choose(area, option); else closeList(area); area.form.requestSubmit();')
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+## counterfactual: a not-found directory is not reported (app.js: 'if (!response.ok) { unavailable(list); return null; }' -> 'if (!response.ok) { return ''; }')
+ℹ fail 1
+  Error: expect(locator).toHaveText(expected) failed
+## counterfactual: no sse-close on the access event (page.html: 'sse-close="access"' -> 'data-x="access"')
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: the closed stream was not reopened
+## counterfactual: an edit before a span does not shift it (app.js: 'if (span.start >= editedEnd) { span.start += delta; span.end += delta; return true; }' -> 'if (span.start >= editedEnd) { return true; }')
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:

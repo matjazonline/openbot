@@ -1,0 +1,6 @@
+# reviewer B, frozen digest a1b0434e...9da8, 2026-11-27 05:25:31: cargo +1.95.0 fmt --check; cargo +1.95.0 sqlx prepare --check -- --lib
+fmt exit=0
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.55s
+warning: potentially unused queries found in .sqlx; you may want to re-run sqlx prepare
+sqlx exit=0

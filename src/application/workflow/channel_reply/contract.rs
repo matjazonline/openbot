@@ -9,6 +9,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 const MAX_CONTRACT_BYTES: usize = 16 * 1024;
+/// A room reply addresses at most this many members, the room addressing bound (09R-C003 item 1).
+pub const MAX_REPLY_RECIPIENTS: usize = 16;
+/// One named recipient as the result states it, in characters: a handle or a display label.
+pub const MAX_RECIPIENT_NAME_CHARS: usize = 160;
 const CONTRACT_SPAN: SourceSpan = SourceSpan {
     start: 0,
     end: 0,
@@ -51,6 +55,10 @@ pub struct ChannelReplyContract {
     pub format_version: u8,
     pub subject: ReplyText,
     pub body: ReplyText,
+    /// The result's optional list of members a room reply addresses (gate 09R-P03-D1 D1.8): the
+    /// only recipient source, never the prose. Absent for every non-room contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipients: Option<ReplyReference>,
 }
 
 impl ChannelReplyContract {
@@ -70,7 +78,39 @@ impl ChannelReplyContract {
         if let ReplyText::Literal { literal } = &self.body {
             validate_content("", literal)?;
         }
+        if let Some(recipients) = &self.recipients {
+            validate_recipients(recipients, output_schema)?;
+        }
         Ok(())
+    }
+
+    /// The names the validated result addresses, in order: empty when the contract names no
+    /// recipients or the result leaves the optional field out.
+    pub fn recipients(&self, result: &Value) -> AppResult<Vec<String>> {
+        let Some(reference) = &self.recipients else {
+            return Ok(Vec::new());
+        };
+        let reference = ContextReference::parse(&reference.0).map_err(|_| invalid())?;
+        let mut selected = result;
+        for segment in reference.tail() {
+            match selected.get(segment) {
+                Some(value) => selected = value,
+                None => return Ok(Vec::new()),
+            }
+        }
+        let names = selected.as_array().ok_or_else(invalid)?;
+        if names.len() > MAX_REPLY_RECIPIENTS {
+            return Err(invalid());
+        }
+        names
+            .iter()
+            .map(|name| {
+                name.as_str()
+                    .filter(|name| name.chars().count() <= MAX_RECIPIENT_NAME_CHARS)
+                    .map(str::to_owned)
+                    .ok_or_else(invalid)
+            })
+            .collect()
     }
 
     pub fn project(&self, output_schema: &Value, result: &Value) -> AppResult<CanonicalContent> {
@@ -142,6 +182,47 @@ impl ReplyText {
             .map(str::to_owned)
             .ok_or_else(invalid)
     }
+}
+
+/// The reference selects an optional array of bounded strings, at most `MAX_REPLY_RECIPIENTS`.
+fn validate_recipients(reference: &ReplyReference, schema: &Value) -> AppResult<()> {
+    let reference = ContextReference::parse(&reference.0).map_err(|_| invalid())?;
+    let mut selected = schema;
+    for segment in reference.tail() {
+        if selected.get("type").and_then(Value::as_str) != Some("object")
+            || unsupported_schema(selected)
+        {
+            return Err(invalid());
+        }
+        selected = selected
+            .get("properties")
+            .and_then(|fields| fields.get(segment))
+            .ok_or_else(invalid)?;
+    }
+    let bounded = |key: &str, limit: usize| {
+        selected
+            .get(key)
+            .and_then(Value::as_u64)
+            .is_some_and(|value| value <= limit as u64)
+    };
+    let items = selected.get("items");
+    if selected.get("type").and_then(Value::as_str) != Some("array")
+        || unsupported_schema(selected)
+        || !bounded("maxItems", MAX_REPLY_RECIPIENTS)
+        || items
+            .and_then(|items| items.get("type"))
+            .and_then(Value::as_str)
+            != Some("string")
+        || !items.is_some_and(|items| {
+            items
+                .get("maxLength")
+                .and_then(Value::as_u64)
+                .is_some_and(|value| value <= MAX_RECIPIENT_NAME_CHARS as u64)
+        })
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn unsupported_schema(schema: &Value) -> bool {

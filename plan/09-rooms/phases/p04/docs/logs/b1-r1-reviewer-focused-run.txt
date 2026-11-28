@@ -1,0 +1,18 @@
+# Reviewer focused run for 09R-P04-B1-R1 (reviewer B, Fable 5.2/high), artifact ca7bcc2c...adc1
+# Command: DATABASE_URL=...openbot_p09p01_mac02 TEST_DATABASE_URL=...openbot_p09p01_mac02_test cargo +1.95.0 test --locked --offline --lib -- room_budget_ room_scopes_ room_resources_ room_audience_ message_admission_classifies
+running 10 tests
+test application::workflow::message_admission::tests::message_admission_classifies_by_producing_condition ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_only_a_room_agent_run_carries_the_remainder_in_its_preparation ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_history_is_trimmed_to_what_the_discussion_has_left ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_a_remainder_below_the_mandatory_estimate_still_prepares_with_empty_history ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::room_budget_a_local_agent_step_is_refused_under_a_room_discussion ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_competing_reservers_for_the_last_allowance_admit_exactly_one ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_scopes_one_agent_in_rooms_of_two_units_works_in_each_rooms_unit ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_audience_a_lower_level_member_who_never_posted_bounds_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 5330 filtered out; finished in 20.11s
+exit 
+
+# Five repeats of room_budget_competing_reservers_for_the_last_allowance_admit_exactly_one after the run above:
+# 1 passed each time (8.78s, 8.76s, 8.74s, 8.94s, 9.03s).

@@ -19,7 +19,6 @@ use serde::Deserialize;
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::adapters::http::app_state::AppState;
 use crate::adapters::http::auth::AuthError;
 use crate::adapters::http::auth::AuthenticatedUser;
 use crate::adapters::http::pages;
@@ -44,7 +43,11 @@ use super::{
     ui::{load_account, load_administered_company, workspace_user},
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Workspace: FromRequestParts<S>,
+{
     Router::new()
         .route("/ui/channels", get(channels_page).post(create_channel))
         .route("/ui/channels/new", get(create_pane))
@@ -85,7 +88,7 @@ const NO_SELECTION: &str = "Select a desk to configure it, or create a new one."
 ///
 /// Extracted as one value rather than five `State`s per handler: each of these routes needs the
 /// same set, and a handler's own parameters should be what makes it different from its siblings.
-struct Workspace {
+pub struct Workspace {
     company_use_cases: Arc<CompanyUseCases>,
     channel_use_cases: Arc<ChannelUseCases>,
     department_use_cases: Arc<crate::use_cases::department::DepartmentUseCases>,
@@ -96,23 +99,30 @@ struct Workspace {
     viewer: Viewer,
 }
 
-impl FromRequestParts<AppState> for Workspace {
+impl<S> FromRequestParts<S> for Workspace
+where
+    S: Send + Sync,
+    Arc<CompanyUseCases>: axum::extract::FromRef<S>,
+    Arc<ChannelUseCases>: axum::extract::FromRef<S>,
+    Arc<crate::use_cases::department::DepartmentUseCases>: axum::extract::FromRef<S>,
+    Arc<ScheduleUseCases>: axum::extract::FromRef<S>,
+    Arc<UserUseCases>: axum::extract::FromRef<S>,
+    Arc<AppConfig>: axum::extract::FromRef<S>,
+{
     type Rejection = AuthError;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        use axum::extract::FromRef;
         let user = AuthenticatedUser::from_request_parts(parts, state).await?;
         let viewer = Viewer::from_request_parts(parts, state).await?;
 
         Ok(Self {
-            company_use_cases: state.company_use_cases.clone(),
-            channel_use_cases: state.channel_use_cases.clone(),
-            department_use_cases: state.department_use_cases.clone(),
-            schedule_use_cases: state.schedule_use_cases.clone(),
-            user_use_cases: state.user_use_cases.clone(),
-            config: state.config.clone(),
+            company_use_cases: FromRef::from_ref(state),
+            channel_use_cases: FromRef::from_ref(state),
+            department_use_cases: FromRef::from_ref(state),
+            schedule_use_cases: FromRef::from_ref(state),
+            user_use_cases: FromRef::from_ref(state),
+            config: FromRef::from_ref(state),
             user_id: user.id,
             viewer,
         })
@@ -376,10 +386,14 @@ impl DeskRows {
 
 impl ChannelSettingsView<'_> {
     async fn channels(&self) -> AppResult<DeskRows> {
-        let rows = self
+        // Desks only: rooms are configured under /ui/rooms (09R-P05-D1 D1.1).
+        let rows: Vec<_> = self
             .channel_use_cases
             .list_workspace_channels(self.viewer, self.company.id)
-            .await?;
+            .await?
+            .into_iter()
+            .filter(|row| !row.channel.is_room())
+            .collect();
         let read_only = rows
             .iter()
             .filter(|row| !row.managed)
@@ -406,11 +420,16 @@ impl ChannelSettingsView<'_> {
         })
     }
 
+    /// One desk of the workspace. A room is refused with a pointer to its own settings: this
+    /// workspace's forms are desk forms.
     async fn channel(&self, channel_id: Uuid) -> AppResult<Channel> {
-        self.channel_use_cases
+        let channel = self
+            .channel_use_cases
             .get_company_channel(self.user_id, self.company.id, channel_id)
             .await?
-            .ok_or_else(|| AppError::NotFound("Desk not found".into()))
+            .ok_or_else(|| AppError::NotFound("Desk not found".into()))?;
+        super::channel::desk_only(&channel)?;
+        Ok(channel)
     }
 
     fn list<'c>(

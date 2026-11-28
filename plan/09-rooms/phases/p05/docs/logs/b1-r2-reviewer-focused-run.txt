@@ -1,0 +1,61 @@
+# reviewer B recheck 09R-P05-B1-R2 on digest 76338968...a627b, 2026-11-27 06:47:12
+# cargo +1.95.0 test --locked --offline --lib -- room_ui_ room_routes_ room_stream_ room_timeline room_reason room_http room_dropped use_cases::channel ui_channels desk_wording_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 51 tests
+test adapters::http::routes::ui_room_stream::tests::room_stream_only_not_found_and_forbidden_are_refusals ... ok
+test adapters::http::routes::ui_channels::tests::access_mode_ui_owner_is_optional_in_a_write_but_cannot_be_cleared ... ok
+test adapters::http::routes::ui_channels::tests::access_mode_ui_public_checkbox_preserves_named_addresses_and_can_close_intake ... ok
+test adapters::persistence::thread_activity::attribution_tests::room_stream_attribution_names_no_run_on_a_message_above_the_viewer ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_settings_breadcrumb ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_company_workspace_count ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_flash_messages_say_desk ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_nav_names_the_desks_link ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_desks_page_heading ... ok
+test adapters::http::pages::tests::department_ui::room_ui_department_page_lists_desks_and_rooms_under_their_own_headings ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_scan_reads_text_nodes_in_every_literal_form ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_page_sources_keep_channel_out_of_text_nodes ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_another_companys_room_and_thread_are_not_found_and_unchanged ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_failure_that_is_not_a_refusal_ends_without_an_access_event_and_a_desk_says_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_list_filter_create_form_and_settings_refusals ... ok
+test application::use_cases::builtin_agent_library::tests::desk_wording_agent_builder_prompt_says_desk ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test domain::entities::room_timeline::tests::room_dropped_mention_names_the_mention_and_the_reason ... ok
+test domain::entities::room_timeline::tests::room_turn_reason_fallback_is_by_state ... ok
+test domain::entities::room_timeline::tests::room_turn_review_link_is_only_on_a_readable_message ... ok
+test domain::entities::room_timeline::tests::room_turn_state_mapping ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_desk_only_routes_refuse_a_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_the_browser_composers_request_is_accepted ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_a_database_failure_in_the_room_read_ends_without_an_access_event ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_settings_roster_actor_and_directory_follow_who_may_reach_them ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::routes::room_routes_deletion_from_settings_and_the_older_route_is_audited_and_outsiders_find_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::wording::room_ui_wording_room_regions_say_room_and_desk_regions_say_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::stream::room_stream_turn_transitions_and_a_pause_arrive_and_unchanged_parts_are_not_resent ... ok
+test adapters::persistence::workflow::room_reason_coverage_tests::room_reason_codes_from_every_producer_have_words ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_refusals_pause_and_the_discussions_panel ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_awaiting_review_links_the_decision_for_its_reviewer_only ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::ui::room_ui_turn_states_from_engine_runs_and_the_timeline_linkage ... ok
+
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 5340 filtered out; finished in 20.18s
+
+exit=0

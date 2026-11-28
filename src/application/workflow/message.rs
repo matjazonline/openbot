@@ -324,10 +324,25 @@ pub enum RouteTarget {
         /// The relay trace recorded for the source, or `None` when nothing recorded one.
         relay: Option<SourceRelay>,
     },
+    /// A room's answer to the turn a person's received email opened: the room's conversation
+    /// entry, also emailed to that person alone from the room's address (09R-P05-D2 D2.3).
+    /// Whether they may still receive it is decided at delivery, never frozen here.
+    RoomReplyEmail {
+        source: CanonicalMessageId,
+        thread: Uuid,
+        sender: MessageSender,
+        recipient: EmailAddress,
+        in_reply_to: MessageId,
+        references: Vec<MessageId>,
+        relay: Option<SourceRelay>,
+    },
     ReplyInternal {
         source: CanonicalMessageId,
         thread: Uuid,
         target: crate::entities::address::AddressTarget,
+        /// A room's thread is one conversation: an answer there is a conversation entry its
+        /// members read and address, not a note beside it (plan 09 p03).
+        conversation: bool,
     },
 }
 

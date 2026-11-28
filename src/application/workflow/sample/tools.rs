@@ -209,6 +209,8 @@ impl Session {
                 unit_archived: target.unit_archived,
                 enabled: target.enabled,
                 responder: target.responder.is_some(),
+                // A sample's call targets are desks.
+                room: false,
             })) {
                 TargetDecision::Proceed => {}
                 TargetDecision::Error(code) => {

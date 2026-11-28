@@ -110,6 +110,9 @@ pub enum WorkflowModelAdmission {
     BudgetExhausted,
     Parked(WaitId),
     TokenRefused,
+    /// The room discussion's shared token allowance cannot hold this call; the discussion is
+    /// stopped (09R-P04-D1 D1.6).
+    RoomTokenLimit,
 }
 
 #[async_trait]

@@ -1,0 +1,22 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 33s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn' (60977136) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:922:5:
+an in-app run never takes the room email kind
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5415 filtered out; finished in 8.75s
+
+error: test failed, to rerun pass `--lib`

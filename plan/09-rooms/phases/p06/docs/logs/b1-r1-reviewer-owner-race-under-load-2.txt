@@ -1,0 +1,15 @@
+ 7:04  up 15 days, 13:52, 10 users, load averages: 4.96 5.06 5.68
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.16s
+ 7:04  up 15 days, 13:52, 10 users, load averages: 4.81 5.03 5.66
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.38s
+ 7:05  up 15 days, 13:52, 10 users, load averages: 4.67 4.99 5.64
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.36s
+ 7:05  up 15 days, 13:52, 10 users, load averages: 4.40 4.93 5.61
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.20s
+ 7:05  up 15 days, 13:52, 10 users, load averages: 4.13 4.86 5.58
+archiving owner's own post race outcomes: [(0, "post deadlocked"), (1, "post deadlocked"), (2, "neither failed"), (3, "neither failed"), (4, "neither failed"), (5, "neither failed"), (6, "neither failed"), (7, "neither failed")]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 7.13s

@@ -180,11 +180,21 @@ async fn commit_as_on(
     prove_internal_relay(tx, request, stored.id).await?;
 
     associate_threads(tx, request, &threads, stored.id).await?;
+    record_room_addressing(tx, request, &threads, stored.id, author).await?;
     map_provider_message(tx, request, &threads, &stored).await?;
     // After the associations, whose rows the intents' foreign key names, and before the fan-out:
     // keeping the statement order of the whole commit fixed is what stops two concurrent inbound
     // commits on one thread taking their locks in opposite orders.
     let intent_ids = create_intents(tx, request, &threads, stored.id).await?;
+    // A human request addressing room agents queues their turns under the thread gate, in the
+    // message's own transaction (gate 09R-P03-D1 D1.5); any other message queues none.
+    for intent in &intent_ids {
+        sqlx::query("SELECT room_enqueue_turns($1, $2, NULL)")
+            .bind(request.company_id)
+            .bind(intent)
+            .execute(&mut **tx)
+            .await?;
+    }
     let delivery_ids = create_deliveries(tx, request).await?;
     complete_claimed_event(tx, request).await?;
 
@@ -790,6 +800,85 @@ async fn associate_threads(
                 },
             },
             message_id,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Write each room association's addressing, resolved at routing (plan 09 p02, 09R-P02-D1).
+///
+/// The origin comes from what this commit authenticated, never from the request: a relay is an
+/// agent, an agent notice or an anonymous relay is the system, and an observed author must be a
+/// person. Only a person's message may carry mentions or an implicit reply addressee.
+async fn record_room_addressing(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &InboundCommitRequest,
+    threads: &[ResolvedThread],
+    message_id: CanonicalMessageId,
+    author: InboundAuthor,
+) -> AppResult<()> {
+    use crate::entities::room_addressing::{AddressingOrigin, MentionSource};
+    if request
+        .associations
+        .iter()
+        .all(|association| association.room_addressing.is_none())
+    {
+        return Ok(());
+    }
+    let origin = match author {
+        InboundAuthor::Relay(Some(_)) => AddressingOrigin::Agent,
+        InboundAuthor::Relay(None) | InboundAuthor::AgentNotice => AddressingOrigin::System,
+        InboundAuthor::Observed => {
+            let kind: Option<String> = sqlx::query_scalar(
+                "SELECT author.kind FROM messages AS message \
+                   JOIN principals AS author ON author.company_id = message.company_id \
+                    AND author.id = message.author_principal_id \
+                  WHERE message.company_id = $1 AND message.id = $2",
+            )
+            .bind(request.company_id)
+            .bind(message_id.as_uuid())
+            .fetch_optional(&mut **tx)
+            .await?;
+            if kind.as_deref() != Some("person") {
+                // Retired between routing and this commit (09R-P02-D1 r2 F5.1).
+                return Err(AppError::Superseded(
+                    "The sender is no longer a member; route the message again".into(),
+                ));
+            }
+            AddressingOrigin::Human
+        }
+    };
+    for association in &request.associations {
+        let Some(addressing) = &association.room_addressing else {
+            continue;
+        };
+        if origin != AddressingOrigin::Human
+            && (addressing.source != MentionSource::None || !addressing.addressees.is_empty())
+        {
+            return Err(AppError::Forbidden(
+                "Only a person's message addresses room members here".into(),
+            ));
+        }
+        let Some(room_id) = association.address_target.desk_id() else {
+            return Err(AppError::BadRequest(
+                "Room addressing names a room association".into(),
+            ));
+        };
+        let thread = threads
+            .iter()
+            .find(|thread| thread.address_target == association.address_target)
+            .ok_or_else(|| AppError::Internal("Room association has no thread".into()))?;
+        crate::adapters::persistence::room_addressing::record_on(
+            tx,
+            crate::adapters::persistence::room_addressing::AddressingKey {
+                company_id: request.company_id,
+                room_id,
+                thread_id: thread.thread_id,
+                message_id: message_id.as_uuid(),
+            },
+            origin,
+            addressing,
         )
         .await?;
     }

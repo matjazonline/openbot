@@ -65,6 +65,9 @@ mod model_connection;
 mod notifications;
 mod onboarding;
 mod profile;
+mod room_composer;
+mod room_settings;
+mod room_timeline;
 mod run_counts;
 mod schedules;
 mod simulation;
@@ -104,6 +107,13 @@ pub(crate) use model_connection::*;
 pub use notifications::*;
 pub use onboarding::*;
 pub use profile::*;
+pub use room_composer::{RoomComposer, RoomComposerState};
+pub use room_settings::*;
+pub use room_timeline::{
+    RoomPauseScope, room_directory_fragment, room_discussions_panel, room_live_note,
+    room_pause_banner,
+};
+pub(crate) use room_timeline::{room_entry, room_turns_slot};
 pub use run_counts::*;
 pub use schedules::*;
 pub use simulation::*;

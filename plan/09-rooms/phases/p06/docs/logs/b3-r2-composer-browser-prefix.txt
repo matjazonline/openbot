@@ -1,0 +1,33 @@
+✖ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (13004.432417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14110.413375
+
+✖ failing tests:
+
+test at scripts/tests/room-composer-browser.mjs:23:1
+✖ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (13004.432417ms)
+  Error: expect(locator).toHaveAttribute(expected) failed
+  
+  Locator: getByRole('listbox', { name: 'Room members' }).getByRole('option').nth(20)
+  Expected string: "true"
+  Received string: "false"
+  Timeout: 5000ms
+  
+  Call log:
+  [2m  - Expect "to.have.attribute.value" with timeout 5000ms[22m
+  [2m  - waiting for getByRole('listbox', { name: 'Room members' }).getByRole('option').nth(20)[22m
+  [2m    9 × locator resolved to <li role="option" aria-selected="false" data-principal="4478ba27-ae94-4261-b0e1-222006cd896c" data-handle="member-f69a47a878da4ee8a343ddca30bdbfcb" class="flex cursor-pointer items-center gap-2 px-2 py-1" id="room-167c869d-78f5-4e46-a73e-5e27b2dfb35b-member-4478ba27-ae94-4261-b0e1-222006cd896c">…</li>[22m
+  [2m      - unexpected value "false"[22m
+  
+      at Proxy.<anonymous> (/Users/mac02/orca/workspaces/openbot/plan08_ph1/node_modules/playwright/lib/matchers/expect.js:221:24)
+      at TestContext.<anonymous> (file:///Users/mac02/orca/workspaces/openbot/plan08_ph1/scripts/tests/room-composer-browser.mjs:308:25)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    matcherResult: { name: 'toHaveAttribute', expected: 'true', message: `expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByRole('listbox', { name: 'Room members' }).getByRole('option').nth(20)\nExpected string: "true"\nReceived string: "false"\nTimeout: 5000ms\n\nCall log:\n\x1B[2m  - Expect "to.have.attribute.value" with timeout 5000ms\x1B[22m\n\x1B[2m  - waiting for getByRole('listbox', { name: 'Room members' }).getByRole('option').nth(20)\x1B[22m\n\x1B[2m    9 × locator resolved to <li role="option" aria-selected="false" data-principal="4478ba27-ae94-4261-b0e1-222006cd896c" data-handle="member-f69a47a878da4ee8a343ddca30bdbfcb" class="flex cursor-pointer items-center gap-2 px-2 py-1" id="room-167c869d-78f5-4e46-a73e-5e27b2dfb35b-member-4478ba27-ae94-4261-b0e1-222006cd896c">…</li>\x1B[22m\n\x1B[2m      - unexpected value "false"\x1B[22m\n`, pass: false, actual: 'false', log: [ '  - Expect "to.have.attribute.value" with timeout 5000ms', "  - waiting for getByRole('listbox', { name: 'Room members' }).getByRole('option').nth(20)", '    9 × locator resolved to <li role="option" aria-selected="false" data-principal="4478ba27-ae94-4261-b0e1-222006cd896c" data-handle="member-f69a47a878da4ee8a343ddca30bdbfcb" class="flex cursor-pointer items-center gap-2 px-2 py-1" id="room-167c869d-78f5-4e46-a73e-5e27b2dfb35b-member-4478ba27-ae94-4261-b0e1-222006cd896c">…</li>', '      - unexpected value "false"' ], timeout: 5000 }
+  }

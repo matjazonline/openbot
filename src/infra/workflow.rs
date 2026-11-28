@@ -558,6 +558,13 @@ impl WorkflowEngine {
         .with_monitoring(self.monitoring.clone());
         let intent_wakeup = self.intent_wakeups.clone();
         let worker_wakeup = self.worker_wakeups.clone();
+        let rooms: Arc<dyn crate::application::workflow::room_turns::RoomTurnPass> = Arc::new(
+            crate::application::workflow::room_turns::RoomTurns::new(
+                self.services.persistence.clone(),
+                self.services.service(),
+            )
+            .with_admitted(worker_wakeup.clone()),
+        );
         let intent_shutdown = shutdown.clone();
         handles.push((
             "workflow message admission worker",
@@ -566,6 +573,7 @@ impl WorkflowEngine {
                     admissions: admissions.with_admitted(worker_wakeup),
                     worker: MessageIntentWorkerId(Uuid::new_v4()),
                     poll: INTENT_POLL,
+                    rooms: Some(rooms),
                 };
                 worker.run(&intent_wakeup, &intent_shutdown).await;
             }),

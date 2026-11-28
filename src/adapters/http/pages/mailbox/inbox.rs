@@ -20,13 +20,26 @@ use super::*;
 
 pub(super) fn sidebar_items(page: &MailboxPage<'_>) -> String {
     let mut html = String::new();
-    for (title, direct) in [("Desks", false), ("Direct", true)] {
-        html.push_str(&format!(r#"<li class="menu-title">{title}</li>"#));
-        for inbox in page
+    // Desks, Rooms, Direct (09R-P05-D1 D1.1): one inbox model, grouped by kind.
+    for group in [
+        SidebarGroup::Desks,
+        SidebarGroup::Rooms,
+        SidebarGroup::Direct,
+    ] {
+        html.push_str(&format!(
+            r#"<li class="menu-title" data-sidebar-group="{key}">{title}</li>"#,
+            key = group.key(),
+            title = group.title(),
+        ));
+        let members: Vec<&ReadableInbox> = page
             .inboxes
             .iter()
-            .filter(|inbox| inbox.desk().is_none() == direct)
-        {
+            .filter(|inbox| group.holds(inbox))
+            .collect();
+        if members.is_empty() {
+            html.push_str(group.empty());
+        }
+        for inbox in members {
             let address = inbox.slug().map(|slug| {
                 crate::entities::address::address_for(
                     slug,
@@ -49,6 +62,49 @@ pub(super) fn sidebar_items(page: &MailboxPage<'_>) -> String {
         );
     }
     html
+}
+
+#[derive(Clone, Copy)]
+enum SidebarGroup {
+    Desks,
+    Rooms,
+    Direct,
+}
+
+impl SidebarGroup {
+    fn holds(self, inbox: &ReadableInbox) -> bool {
+        match self {
+            Self::Desks => inbox.desk().is_some_and(|channel| !channel.is_room()),
+            Self::Rooms => inbox.is_room(),
+            Self::Direct => inbox.desk().is_none(),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Desks => "desks",
+            Self::Rooms => "rooms",
+            Self::Direct => "direct",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Desks => "Desks",
+            Self::Rooms => "Rooms",
+            Self::Direct => "Direct",
+        }
+    }
+
+    fn empty(self) -> &'static str {
+        match self {
+            Self::Desks => r#"<li class="px-2 text-xs opacity-60">No desks yet.</li>"#,
+            Self::Rooms => {
+                r#"<li class="px-2 text-xs opacity-60">No rooms yet. Create one under Rooms.</li>"#
+            }
+            Self::Direct => "",
+        }
+    }
 }
 
 pub(super) fn new_message_button(pane: &MessagePane<'_>) -> String {

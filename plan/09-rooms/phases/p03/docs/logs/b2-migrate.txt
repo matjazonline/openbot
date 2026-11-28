@@ -1,0 +1,4 @@
+Applied 20260817000000/migrate init schema (568.455292ms)
+openbot_p09p01_mac02 exit 0
+Applied 20260817000000/migrate init schema (544.427041ms)
+openbot_p09p01_mac02_test exit 0

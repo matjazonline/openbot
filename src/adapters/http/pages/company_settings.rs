@@ -154,7 +154,9 @@ pub struct CompanyCreatePane<'a> {
 /// Both numbers are counts of the same shape, so they are named rather than passed as a pair.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CompanyCounts {
+    /// Desks only; rooms are counted apart (09R-P05-D1 D1.1).
     pub channels: usize,
+    pub rooms: usize,
     pub departments: usize,
     pub agents: usize,
     pub skills: usize,
@@ -438,10 +440,14 @@ pub fn company_create_pane(pane: &CompanyCreatePane<'_>) -> String {
 fn workspace_links(company_id: Uuid, counts: CompanyCounts) -> String {
     format!(
         r##"
-                <div class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-7">
+                <div class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-8">
                     <a href="/ui/channels?company_id={company_id}" class="btn btn-ghost h-auto flex-col gap-0 py-2">
                         <span class="text-lg font-bold">{channels}</span>
                         <span class="text-[11px] font-normal opacity-60">Desks</span>
+                    </a>
+                    <a href="/ui/rooms?company_id={company_id}" class="btn btn-ghost h-auto flex-col gap-0 py-2">
+                        <span class="text-lg font-bold">{rooms}</span>
+                        <span class="text-[11px] font-normal opacity-60">Rooms</span>
                     </a>
                     <a href="/ui/companies?company_id={company_id}&amp;tab=departments" class="btn btn-ghost h-auto flex-col gap-0 py-2">
                         <span class="text-lg font-bold">{departments}</span>
@@ -467,6 +473,7 @@ fn workspace_links(company_id: Uuid, counts: CompanyCounts) -> String {
                 </div>
         "##,
         channels = counts.channels,
+        rooms = counts.rooms,
         departments = counts.departments,
         agents = counts.agents,
         skills = counts.skills,

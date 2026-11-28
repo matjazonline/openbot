@@ -317,3 +317,89 @@ pub(super) async fn reviewer_accounts_on(
         mappings,
     })
 }
+
+/// What a room discussion's shared allowance says about one reservation (09R-P04-D1 D1.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DiscussionTokens {
+    /// The run's root is not a room turn.
+    Unbound,
+    Fits,
+    /// The allowance cannot hold the reservation, now or already; the call must not reach a provider.
+    Refused,
+    /// Something other than the allowance stopped the discussion (its deadline, a pause, a
+    /// cancellation): the run's own cancellation is on its way, so the caller drops the call as
+    /// lost ownership rather than naming a limit the turn does not record.
+    Stopped,
+}
+
+/// The stop reason a discussion and its turns record when the allowance stops them.
+pub(super) const TOKEN_LIMIT: &str = "room.token_limit";
+
+/// Locks the discussion of the run's root after the root usage row, then judges `reservation`
+/// against what is left. A reservation that does not fit stops the discussion in the caller's
+/// transaction through the same owner as the deadline sweep: open turns are cancelled
+/// `room.token_limit` and the discussion is `exhausted`. The caller commits that write.
+pub(super) async fn discussion_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    reservation: u64,
+) -> AppResult<DiscussionTokens> {
+    let company = scope.company.as_uuid();
+    let found: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT discussion.id, discussion.state, discussion.stop_reason FROM room_discussions AS discussion \
+         WHERE discussion.company_id = $1 AND discussion.id = room_discussion_of_run($1, $2) \
+         FOR NO KEY UPDATE",
+    )
+    .bind(company)
+    .bind(scope.run.as_uuid())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((discussion, state, stop_reason)) = found else {
+        return Ok(DiscussionTokens::Unbound);
+    };
+    if state != "open" {
+        return Ok(match stop_reason.as_deref() {
+            Some(TOKEN_LIMIT) => DiscussionTokens::Refused,
+            _ => DiscussionTokens::Stopped,
+        });
+    }
+    if reservation <= room_tokens_left_on(db, scope.company, discussion).await? {
+        return Ok(DiscussionTokens::Fits);
+    }
+    sqlx::query(
+        "SELECT cancel_room_turns($1, ARRAY(SELECT id FROM room_turns WHERE company_id = $1 \
+           AND discussion_id = $2 AND state IN ('queued', 'active')), $3)",
+    )
+    .bind(company)
+    .bind(discussion)
+    .bind(TOKEN_LIMIT)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "UPDATE room_discussions SET state = 'exhausted', stop_reason = $3, \
+           closed_at = clock_timestamp() WHERE company_id = $1 AND id = $2 AND state = 'open'",
+    )
+    .bind(company)
+    .bind(discussion)
+    .bind(TOKEN_LIMIT)
+    .execute(&mut *db)
+    .await?;
+    Ok(DiscussionTokens::Refused)
+}
+
+/// The allowance minus settled use and unsettled reservations, never below zero.
+pub(super) async fn room_tokens_left_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    discussion: Uuid,
+) -> AppResult<u64> {
+    let used: i64 = sqlx::query_scalar("SELECT room_discussion_token_use($1, $2)")
+        .bind(company.as_uuid())
+        .bind(discussion)
+        .fetch_one(db)
+        .await?;
+    Ok(
+        crate::application::workflow::room_turns::DISCUSSION_TOKEN_ALLOWANCE
+            .saturating_sub(u64::try_from(used).map_err(|_| invalid())?),
+    )
+}

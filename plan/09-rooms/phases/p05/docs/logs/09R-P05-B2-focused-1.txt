@@ -1,0 +1,29 @@
+test adapters::resend_api::transport::tests::a_platform_notice_with_no_message_id_records_the_providers_own_id ... ok
+test adapters::resend_api::transport::tests::a_definite_refusal_is_terminal_and_names_which_kind_it_was ... ok
+test adapters::resend_api::transport::tests::a_display_name_that_could_change_the_envelope_is_quoted_so_the_address_stays ... ok
+test adapters::resend_api::transport::tests::a_rendered_header_never_overwrites_one_built_from_a_typed_field ... ok
+test adapters::resend_api::transport::tests::a_rate_limit_carries_the_wait_the_provider_asked_for ... ok
+test adapters::resend_api::transport::tests::an_ambiguous_request_is_retryable_because_the_idempotency_key_is_replayed ... ok
+test adapters::resend_api::transport::tests::a_send_carries_the_frozen_threading_and_loop_headers ... ok
+test adapters::resend_api::transport::tests::the_idempotency_key_is_the_rendered_message_id_and_so_is_stable_across_attempts ... ok
+test adapters::resend_api::transport::tests::an_unreadable_answer_stays_ambiguous_despite_the_idempotency_key ... ok
+test application::workflow::channel_call::tests::channel_call_contract_accepts_exactly_the_documented_fields ... ok
+test application::workflow::channel_call::tests::channel_call_contract_bounds_content_in_bytes_at_char_boundaries ... ok
+test application::workflow::channel_call::tests::channel_call_contract_deadline_must_fall_before_the_runs ... ok
+test application::workflow::channel_call::tests::channel_call_contract_built_in_snapshot_is_exact_and_its_name_reserved ... ok
+test application::workflow::channel_call::tests::channel_call_contract_refuses_identity_spoofing_and_unknown_fields ... ok
+test application::workflow::channel_call::tests::channel_call_contract_denied_reason_is_cut_and_oversized_results_are_refused ... ok
+test application::workflow::channel_call::tests::channel_call_contract_every_result_matches_the_trusted_output_schema ... ok
+test adapters::persistence::agent_publication::tests::publication::channel_call_contract_built_in_binding_is_stored_and_published_exactly ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_non_member_is_refused_silently_and_learns_nothing_about_the_room ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_members_reply_by_email_into_any_thread_and_removed_members_cannot ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_room_with_another_destination_is_refused_whole_with_a_bounce ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_addressed_write_text_overflow_refuses_the_email ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_product_post_is_never_emailed_even_when_it_asks ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_request_is_answered_by_one_email_to_the_requester_alone ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_on_the_room_row ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery ... FAILED
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_on_the_room_row' (59517564) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:296:6:
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery' (59517562) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:318:13:
+test result: FAILED. 23 passed; 2 failed; 0 ignored; 0 measured; 5372 filtered out; finished in 42.45s
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,32 @@
+✔ agent selectors preserve unsaved input, publication retries and navigation after an accepted write (2612.352ms)
+✔ actual history HTML: dark keyboard pagination reaches last exchange, detail is escaped, reads replace and failures recover (1824.874291ms)
+✔ actual history HTML: light keyboard pagination reaches last exchange, detail is escaped, reads replace and failures recover (1242.834166ms)
+✔ form feedback and another member’s team autocomplete stay text under production CSP (2690.982375ms)
+ℹ desk-classic-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-classic-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+✔ library native forms validate before showing progress, prevent duplicate writes, and keep both themes readable (2077.282208ms)
+✔ local profile and session forms escape native output and acknowledge accepted writes (1602.836625ms)
+✔ an Auto agent on an Auto-only provider saves the unchanged unsupported fallback and clearing the agent restores validation (545.948959ms)
+✔ capture forms are labelled, refuse a blank reason, post the policy and swap in the saved section (1347.004417ms)
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (10582.346666ms)
+✔ failed password change preserves the browser; a committed change clears its cookie and navigates to login (996.659083ms)
+✔ skill ZIP uploads retain multipart bytes and show progress, success and failure in both themes (1349.682458ms)
+✔ served team autocomplete renders account strings as text and keeps selection working (772.416042ms)
+✔ vault dark: native picker progress, escaped private metadata and recoverable consent (1211.421292ms)
+✔ vault light: native picker progress, escaped private metadata and recoverable consent (772.493625ms)
+✔ vault dark: owner secrets start blank and reconnect failures remain recoverable (633.004334ms)
+✔ vault light: owner secrets start blank and reconnect failures remain recoverable (542.053167ms)
+✔ workflow agent choices preserve source and ignore transformations after editing or navigation (1375.0205ms)
+✔ reviewer roles and people update unsaved source with visible progress and stale-response protection (1171.367708ms)
+✔ comment preserves the unfinished exact decision; queued submission settles without stale replacement (1605.701083ms)
+✔ a call lists its phase, review link and deadline, and a restricted viewer gets labels only (385.14825ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11001.334708

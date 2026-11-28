@@ -614,3 +614,46 @@ async fn unit_resource_selection_native_workflow_step_refuses_a_moved_skill_term
         assert_eq!(operations, 0, "nothing parked or queued");
     }
 }
+
+/// 09R-P04-D1 D1.6: a local agent reserves no model tokens, so a capture under a room discussion
+/// (the room turn's own, or any capture under its root) refuses a workflow that reaches one,
+/// before readiness or any run exists. Off rooms the same walk does not refuse for that reason.
+#[tokio::test]
+async fn room_budget_a_local_agent_step_is_refused_under_a_room_discussion() {
+    use super::agent_manifest::{RoomCapture, workflow_edges_for_test};
+    let s = Setup::new().await;
+    let p = &s.fixture.persistence;
+    let company = s.fixture.target.company;
+    let version: Uuid = sqlx::query_scalar(
+        "SELECT id FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2 \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(company.as_uuid())
+    .bind(s.fixture.target.workflow.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    for room in [None, Some(RoomCapture::Turn), Some(RoomCapture::UnderRoot)] {
+        let mut tx = p.pool().begin().await.unwrap();
+        let walked = workflow_edges_for_test(
+            &mut tx,
+            company,
+            s.fixture.target.actor,
+            room,
+            s.fixture.target.workflow,
+            VersionId::new(version),
+        )
+        .await;
+        tx.rollback().await.unwrap();
+        match room {
+            Some(_) => assert!(
+                matches!(walked, Err(AppError::RoomStepUnsupported)),
+                "{room:?}: {walked:?}"
+            ),
+            None => assert!(
+                !matches!(walked, Err(AppError::RoomStepUnsupported)),
+                "{walked:?}"
+            ),
+        }
+    }
+}

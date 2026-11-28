@@ -1,0 +1,16 @@
+# reviewer B recheck 09R-P05-B1-R2 on digest 76338968...a627b, 2026-11-27 06:51:21: schema families around the new FK
+# cargo +1.95.0 test --locked --offline --lib -- tenant_fk room_retirement room_reply schema_   (passing test lines filtered out); then cargo +1.95.0 fmt --check; cargo +1.95.0 sqlx prepare --check -- --lib
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 142 tests
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::boundary_tests::run_retention_native_schema_100001_members_reaches_delete_without_activation_cutoff has been running for over 60 seconds
+
+test result: ok. 142 passed; 0 failed; 0 ignored; 0 measured; 5249 filtered out; finished in 404.32s
+
+tests exit=0
+fmt exit=0
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.72s
+warning: potentially unused queries found in .sqlx; you may want to re-run sqlx prepare
+sqlx exit=0

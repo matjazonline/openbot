@@ -214,8 +214,10 @@ impl Workspace {
             )
             .await?;
 
+        let rooms = channels.iter().filter(|channel| channel.is_room()).count();
         Ok(CompanyCounts {
-            channels: channels.len(),
+            channels: channels.len() - rooms,
+            rooms,
             departments: departments.len(),
             agents: agents.len(),
             skills: usize::try_from(skills).unwrap_or(usize::MAX),

@@ -257,7 +257,12 @@ async fn department_schema_grant_provenance_check_accepts_every_variant() {
     // One row per provenance: the key includes it, so a principal may hold one capability from
     // several provenances at once (DEP-P02-D1).
     let mut tx = f.pool().begin().await.unwrap();
-    for provenance in GrantProvenance::ALL {
+    // A desk takes every provenance but a room's roster grant (plan 09; `room_grants_`).
+    let desk_provenances: Vec<_> = GrantProvenance::ALL
+        .into_iter()
+        .filter(|provenance| *provenance != GrantProvenance::RoomMembership)
+        .collect();
+    for provenance in desk_provenances.iter().copied() {
         sqlx::query(
             "INSERT INTO channel_principal_grants \
                  (company_id, channel_id, principal_id, capability, provenance) \
@@ -277,7 +282,7 @@ async fn department_schema_grant_provenance_check_accepts_every_variant() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(rows, GrantProvenance::ALL.len() as i64);
+    assert_eq!(rows, desk_provenances.len() as i64);
     let unknown = sqlx::query(
         "INSERT INTO channel_principal_grants \
              (company_id, channel_id, principal_id, capability, provenance) \

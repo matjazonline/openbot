@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "round": "09R-P02-B1-R1",
+  "artifact": "c4d95481c17fbd1749cbd97612dafade4162b2c8400d4f94e58f38d48f92d92c",
+  "checks": [
+    {
+      "criteria": [
+        "02A.1",
+        "02A.2",
+        "02A.3",
+        "02A.4",
+        "02B.1",
+        "02B.2",
+        "02B.3",
+        "F1",
+        "F2"
+      ],
+      "command": "cargo test --locked --offline --lib -- room_mention_parse room_addressed_write_ room_reply_addressing_ room_origin_ tests::rooms::",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after schema edit); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-focused-final-run1.txt",
+          "sha256": "b8626921ee2603bc60613de52fb1f586305beb133a2ee7b71b8330f581b8b897"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- thread:: ui:: protocols::email notification address relay message channel_reply internal_note direct_ escalation tests::rooms smtp sendgrid resend simulation body_mentions",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after schema edit); local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-dev-affected-run1.txt",
+          "sha256": "1b7f0229d311187e78808939fe5dca55b1eb24dcbeace83c0f06f855f18e8e1e"
+        },
+        {
+          "path": "logs/b1-dev-affected-count.txt",
+          "sha256": "c844c106b8233bba6035c084f9701383cc86238efe364142e825c78dd45a96be"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration"
+      ],
+      "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after schema edit); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-db-reset-1.txt",
+          "sha256": "cd0bddd3483908a96b8267193a194b10413becaed8f7954385d33a03081d503f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "offline-compilation"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-sqlx-prepare-check-run1.txt",
+          "sha256": "fb2908ce02e23d132b12cd1737f368164b41fa8f3412666f1b1eb0322b054b11"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-fmt-run2.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-clippy-run2.txt",
+          "sha256": "33390e02b09ebbdbbb6c38e8edafa19b3c97d30e46e49697cbdc4e24092a0938"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack-budget"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- room_addressed_write_ room_reply_addressing_ room_origin_ room_mention_parse",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after schema edit); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-stack-budget-run1.txt",
+          "sha256": "a13de1590028bf0f55509495199104fc4c4fc4364858b2256827a77c743e9972"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02B.4",
+        "agent-origin-into-room"
+      ],
+      "command": "room-run reply waits; agent relay/workflow-writer message into a room end to end",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no room turn/run or room-capable agent publication before p03; owned by p03 under 09R-C003"
+    },
+    {
+      "criteria": [
+        "full-suite"
+      ],
+      "command": "cargo test --locked --offline (full)",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (recreated after schema edit); local Postgres",
+      "status": "NOT EXERCISED",
+      "reason": "plan final gate (p06)"
+    }
+  ]
+}

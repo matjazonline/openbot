@@ -49,7 +49,10 @@ pub(super) async fn resolve_projection_on(
     let Some(source) = source_snapshot(connection, event).await? else {
         return Ok(NotificationProjection {
             event: event.clone(),
-            disposition: if event.source_kind == NotificationSourceKind::DirectMessage {
+            disposition: if matches!(
+                event.source_kind,
+                NotificationSourceKind::DirectMessage | NotificationSourceKind::RoomMention
+            ) {
                 NotificationDisposition::Resolved
             } else {
                 NotificationDisposition::Withdrawn
@@ -158,6 +161,9 @@ async fn source_snapshot(
         }
         (NotificationSourceKind::DirectMessage, NotificationActionKind::DirectMessageReceived) => {
             super::direct_message::source_on(connection, event).await
+        }
+        (NotificationSourceKind::RoomMention, NotificationActionKind::RoomMentionReceived) => {
+            super::room_mention::source_on(connection, event).await
         }
         (NotificationSourceKind::DecisionReviewer, NotificationActionKind::DecisionReview)
         | (
@@ -385,6 +391,12 @@ pub(super) fn source_href(event: &NotificationEvent, recipient: &NotificationRec
         }
         NotificationTarget::WorkflowEscalation { decision_id } => {
             format!("/ui/workflow-decisions/escalations/{decision_id}")
+        }
+        NotificationTarget::RoomThread { room_id, thread_id } => {
+            format!(
+                "/ui?company_id={}&channel_id={room_id}&thread_id={thread_id}",
+                event.company_id
+            )
         }
     }
 }

@@ -15,7 +15,10 @@ input_schema:
 parameter_schema: {type: object, additionalProperties: false}
 output_schema:
   type: object
-  properties: {body: {type: string, maxLength: 16384}}
+  properties:
+    body: {type: string, maxLength: 16384}
+    # Room members a room reply addresses, by handle or display name (gate 09R-P03-D1 r4).
+    mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}
   required: [body]
   additionalProperties: false
 resources: []
@@ -38,7 +41,9 @@ steps:
       output_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}}
+          properties:
+            body: {type: string, maxLength: 16384}
+            mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}
           required: [body]
           additionalProperties: false
     routes: {success: reply}
@@ -49,7 +54,9 @@ steps:
       output_schema:
         literal:
           type: object
-          properties: {body: {type: string, maxLength: 16384}}
+          properties:
+            body: {type: string, maxLength: 16384}
+            mentions: {type: array, maxItems: 16, items: {type: string, maxLength: 160}}
           required: [body]
           additionalProperties: false
     routes: {success: $end}

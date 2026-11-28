@@ -31,7 +31,12 @@ impl ThreadUseCases {
             .as_ref()
             .map(|thread| thread.id)
             .or(ingress.target_thread_id);
-        let directives = canonical_directives(&ingress, target_thread_id);
+        let mentions = crate::entities::room_addressing::sanitized_mention_spans(
+            &ingress.text_body,
+            &ingress.mentions,
+        )
+        .map_err(AppError::BadRequest)?;
+        let directives = canonical_directives(&ingress, target_thread_id, mentions);
         let subject = canonical_subject(ingress.subject, target.thread.as_ref());
         let parent = self
             .resolve_in_reply_to_rfc(
@@ -44,6 +49,7 @@ impl ThreadUseCases {
             &target.company.slug,
             parent.as_ref(),
             &ingress.text_body,
+            ingress.idempotency.unwrap_or_else(Uuid::new_v4),
         )?;
         let address = crate::entities::address::address_for(
             target.inbox.slug(),
@@ -148,16 +154,23 @@ impl ThreadUseCases {
             thread,
         }))
     }
+    pub(in crate::application::use_cases::thread) fn application_message_key(
+        &self,
+        company: &CompanySlug,
+        nonce: Uuid,
+    ) -> AppResult<ExternalMessageKey> {
+        self.deliveries
+            .renderer(crate::entities::transport::TransportKind::Email)?
+            .application_message_key(company, nonce)
+    }
     fn canonical_email_headers(
         &self,
         company: &CompanySlug,
         parent: Option<&MessageId>,
         body: &str,
+        nonce: Uuid,
     ) -> AppResult<EmailHeaders> {
-        let message = self
-            .deliveries
-            .renderer(crate::entities::transport::TransportKind::Email)?
-            .application_message_key(company, Uuid::new_v4())?;
+        let message = self.application_message_key(company, nonce)?;
         let rfc = MessageId::from(message.as_str());
         let mut metadata =
             EmailMessageMetadata::new(rfc.clone()).raw_bodies(Some(body.to_string()), None);
@@ -187,7 +200,10 @@ impl ThreadUseCases {
         })
     }
 }
-fn canonical_subject(subject: Option<String>, target: Option<&Thread>) -> String {
+pub(in crate::application::use_cases::thread) fn canonical_subject(
+    subject: Option<String>,
+    target: Option<&Thread>,
+) -> String {
     match subject {
         Some(subject) if !subject.trim().is_empty() => subject,
         _ => target
@@ -198,6 +214,7 @@ fn canonical_subject(subject: Option<String>, target: Option<&Thread>) -> String
 fn canonical_directives(
     ingress: &CanonicalMessageIngress,
     target: Option<Uuid>,
+    mentions: Vec<crate::entities::room_addressing::MentionSpan>,
 ) -> IngressDirectives {
     IngressDirectives {
         hop_count: 0,
@@ -208,5 +225,7 @@ fn canonical_directives(
         reply_to_message_id: ingress.reply_to_message_id,
         is_auto_reply: false,
         is_forwarded: false,
+        is_composed: true,
+        mentions,
     }
 }

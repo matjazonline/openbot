@@ -4,6 +4,7 @@ use crate::application::workflow::channel_reply::{
     ChannelReplies, ChannelReplyContract, ChannelReplySettings, ConfigureChannelReply,
     ConfigureResponder, ReplySettingsRevision, ReplyText, SelectedResponder,
 };
+use crate::entities::transport::PrincipalId;
 use serde_json::Value;
 
 #[derive(sqlx::FromRow)]
@@ -44,18 +45,31 @@ impl SettingsRow {
     }
 }
 
+/// A desk's or agent's single selection.
 pub(super) async fn settings_on(
     db: &mut PgConnection,
     company: CompanyId,
     target: AddressTarget,
 ) -> AppResult<Option<ChannelReplySettings>> {
+    keyed_settings_on(db, company, target, None).await
+}
+
+/// A desk's or agent's selection (`member` is `None`), or one room member's (09R-P03-D1 D1.2).
+pub(super) async fn keyed_settings_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    target: AddressTarget,
+    member: Option<PrincipalId>,
+) -> AppResult<Option<ChannelReplySettings>> {
     sqlx::query_as::<_, SettingsRow>(
         "SELECT revision,binding_id,binding_revision,contract,approval_policy FROM channel_reply_settings \
-         WHERE company_id=$1 AND channel_id IS NOT DISTINCT FROM $2::uuid AND principal_id IS NOT DISTINCT FROM $3::uuid",
+         WHERE company_id=$1 AND channel_id IS NOT DISTINCT FROM $2::uuid AND principal_id IS NOT DISTINCT FROM $3::uuid \
+           AND member_principal_id IS NOT DISTINCT FROM $4::uuid",
     )
     .bind(company.as_uuid())
     .bind(target.desk_id())
     .bind(target.principal_id().map(|id| id.as_uuid()))
+    .bind(member.map(|id| id.as_uuid()))
     .fetch_optional(db)
     .await?
     .map(SettingsRow::settings)
@@ -71,14 +85,73 @@ pub(super) async fn bootstrap_native_on(
     actor: WorkflowActor,
     binding: WorkflowBindingId,
 ) -> AppResult<()> {
+    bootstrap_on(tx, company, target, None, actor, binding, native_contract()).await
+}
+
+/// A room member's binding becomes that member's selection, with the room contract, inside the
+/// roster transaction that provisioned it. A re-add re-selects the binding's new revision.
+pub(super) async fn bootstrap_member_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    room: Uuid,
+    member: PrincipalId,
+    actor: WorkflowActor,
+    binding: WorkflowBindingId,
+) -> AppResult<()> {
+    let target = AddressTarget::Desk(room);
+    let Some(current) = keyed_settings_on(tx, company, target, Some(member)).await? else {
+        return bootstrap_on(
+            tx,
+            company,
+            target,
+            Some(member),
+            actor,
+            binding,
+            room_contract(),
+        )
+        .await;
+    };
+    let binding_state = binding_rows::read_binding(tx, company, binding)
+        .await?
+        .ok_or_else(missing)?;
+    let request = ConfigureChannelReply {
+        company,
+        target,
+        actor,
+        expected: Some(current.revision),
+        responder: Some(ConfigureResponder {
+            binding,
+            expected_binding_revision: binding_state.revision,
+            contract: room_contract(),
+        }),
+        approval_policy: current.approval_policy,
+    };
+    configure_member_reply_on(tx, &request, Some(member)).await?;
+    Ok(())
+}
+
+async fn bootstrap_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    target: AddressTarget,
+    member: Option<PrincipalId>,
+    actor: WorkflowActor,
+    binding: WorkflowBindingId,
+    contract: ChannelReplyContract,
+) -> AppResult<()> {
     authorize_settings(tx, company, target, actor).await?;
-    if settings_on(tx, company, target).await?.is_some() {
+    if keyed_settings_on(tx, company, target, member)
+        .await?
+        .is_some()
+    {
         return Err(conflict());
     }
     let binding_state = binding_rows::read_binding(tx, company, binding)
         .await?
         .ok_or_else(missing)?;
-    if binding_state.configuration.run_as() != actor {
+    // A native binding runs as whoever bootstraps it; a room member binding runs as the room's
+    // actor, which the binding writer already checked (09R-P03-D1 D1.4).
+    if member.is_none() && binding_state.configuration.run_as() != actor {
         return Err(conflict());
     }
     let request = ConfigureChannelReply {
@@ -89,7 +162,7 @@ pub(super) async fn bootstrap_native_on(
         responder: Some(ConfigureResponder {
             binding,
             expected_binding_revision: binding_state.revision,
-            contract: native_contract(),
+            contract,
         }),
         approval_policy: None,
     };
@@ -98,7 +171,7 @@ pub(super) async fn bootstrap_native_on(
         responder: selected_on(tx, &request).await?,
         approval_policy: None,
     };
-    write_settings(tx, &request, &state).await
+    write_settings(tx, &request, member, &state).await
 }
 
 #[async_trait]
@@ -135,6 +208,15 @@ pub(super) async fn configure_reply_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &ConfigureChannelReply,
 ) -> AppResult<ChannelReplySettings> {
+    configure_member_reply_on(tx, request, None).await
+}
+
+/// `configure_reply_on` for one room member's selection (`member` set, the target is the room).
+pub(super) async fn configure_member_reply_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ConfigureChannelReply,
+    member: Option<PrincipalId>,
+) -> AppResult<ChannelReplySettings> {
     let approval_accounts = lock_settings_accounts(tx, request).await?;
     authorize_settings(tx, request.company, request.target, request.actor).await?;
     if let AddressTarget::Desk(desk) = request.target {
@@ -168,7 +250,7 @@ pub(super) async fn configure_reply_on(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(missing)?;
-    let current = settings_on(tx, request.company, request.target).await?;
+    let current = keyed_settings_on(tx, request.company, request.target, member).await?;
     if current.as_ref().map(|value| value.revision) != request.expected {
         return Err(conflict());
     }
@@ -184,10 +266,23 @@ pub(super) async fn configure_reply_on(
         responder,
         approval_policy: request.approval_policy.clone(),
     };
-    write_settings(tx, request, &state).await?;
+    write_settings(tx, request, member, &state).await?;
     tracing::info!(company=%request.company.as_uuid(),target=%request.target,
         revision=next,"Channel responder configured");
     Ok(state)
+}
+
+/// A room member's reply: the native reply, addressing the members the result names.
+pub(super) fn room_contract() -> ChannelReplyContract {
+    ChannelReplyContract {
+        recipients: Some(
+            "/input/mentions"
+                .to_owned()
+                .try_into()
+                .expect("room recipients reference"),
+        ),
+        ..native_contract()
+    }
 }
 
 /// The reply a provisioned native workflow sends: its body, under the subject "Response".
@@ -203,6 +298,7 @@ pub(super) fn native_contract() -> ChannelReplyContract {
                 .try_into()
                 .expect("native response reference"),
         },
+        recipients: None,
     }
 }
 
@@ -351,6 +447,7 @@ async fn selected_on(
 async fn write_settings(
     tx: &mut Transaction<'_, Postgres>,
     request: &ConfigureChannelReply,
+    member: Option<PrincipalId>,
     state: &ChannelReplySettings,
 ) -> AppResult<()> {
     let selection = state.responder.as_ref();
@@ -358,13 +455,18 @@ async fn write_settings(
         .map(|value| serde_json::to_value(&value.contract))
         .transpose()
         .map_err(|_| invalid())?;
-    let conflict = match request.target {
-        AddressTarget::Desk(_) => "company_id,channel_id",
-        AddressTarget::Principal(_) => "company_id,principal_id",
+    // One arbiter per target kind (09R-P03-D1 r2 F1).
+    let conflict = match (request.target, member) {
+        (AddressTarget::Desk(_), None) => {
+            "(company_id,channel_id) WHERE channel_id IS NOT NULL AND member_principal_id IS NULL"
+        }
+        (AddressTarget::Desk(_), Some(_)) => "(company_id,channel_id,member_principal_id)",
+        (AddressTarget::Principal(_), None) => "(company_id,principal_id)",
+        (AddressTarget::Principal(_), Some(_)) => return Err(invalid()),
     };
     let query = format!(
-        "INSERT INTO channel_reply_settings(company_id,channel_id,revision,binding_id,binding_revision,contract,approval_policy,principal_id) \
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT({conflict}) DO UPDATE \
+        "INSERT INTO channel_reply_settings(company_id,channel_id,revision,binding_id,binding_revision,contract,approval_policy,principal_id,member_principal_id) \
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT {conflict} DO UPDATE \
          SET revision=EXCLUDED.revision,binding_id=EXCLUDED.binding_id,\
          binding_revision=EXCLUDED.binding_revision,contract=EXCLUDED.contract,approval_policy=EXCLUDED.approval_policy"
     );
@@ -388,6 +490,7 @@ async fn write_settings(
                 .map_err(|_| invalid())?,
         )
         .bind(request.target.principal_id().map(|id| id.as_uuid()))
+        .bind(member.map(|id| id.as_uuid()))
         .execute(&mut **tx)
         .await
         .map_err(write_error)?;

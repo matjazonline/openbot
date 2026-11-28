@@ -90,6 +90,18 @@ pub(super) async fn hold_principal_settings(
                 .map(PrincipalId::as_uuid),
         );
     }
+    // Room addressees join the same acquisition (plan 09 09R-P02-D1 r2 F4, r3 F6): `FOR SHARE`
+    // holds their settings revisions -- moved by renames, which are non-key updates -- until commit.
+    let mut addressees: Vec<(Uuid, i64)> = request
+        .associations
+        .iter()
+        .filter_map(|association| association.room_addressing.as_ref())
+        .flat_map(|addressing| &addressing.addressees)
+        .map(|addressee| (addressee.principal.as_uuid(), addressee.settings_revision))
+        .collect();
+    addressees.sort_unstable();
+    addressees.dedup();
+    ids.extend(addressees.iter().map(|(principal, _)| *principal));
     ids.sort();
     ids.dedup();
     // One ordered acquisition, before binding/provider/thread locks or identity observations.
@@ -100,6 +112,25 @@ pub(super) async fn hold_principal_settings(
     .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
+    if !addressees.is_empty() {
+        let (principals, revisions): (Vec<Uuid>, Vec<i64>) = addressees.iter().copied().unzip();
+        let current: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM unnest($2::uuid[], $3::bigint[]) AS addressee(id, revision) \
+               JOIN principals AS principal ON principal.company_id = $1 \
+                AND principal.id = addressee.id \
+                AND principal.settings_revision = addressee.revision",
+        )
+        .bind(request.company_id)
+        .bind(&principals)
+        .bind(&revisions)
+        .fetch_one(&mut **tx)
+        .await?;
+        if usize::try_from(current).ok() != Some(addressees.len()) {
+            return Err(AppError::Superseded(
+                "A mentioned member changed; route the message again".into(),
+            ));
+        }
+    }
     for intent in &request.intents {
         let Some(principal) = intent.target.principal_id() else {
             continue;

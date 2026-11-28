@@ -27,7 +27,7 @@ pub use egress::{EmailRenderer, EmailSender, OUTBOUND_EMAIL_VERSION, OutboundEma
 pub use ingress::{EmailIngressAdapter, EmailIngressError, EmailIngressTrust, VerifiedEmailAuth};
 pub use mail::{
     CompanyMailTransports, DeploymentMailTransports, DisabledMailTransport, MailHeader,
-    MailMessage, MailSendOutcome, MailTransport, SmtpConfirmationSender,
+    MailMessage, MailSendOutcome, MailTransport, SmtpConfirmationSender, display_name,
 };
 pub use selector::{
     EmailAddressParser, EmailAddressSelection, EmailDeliveryHints, EmailDeliveryMode,

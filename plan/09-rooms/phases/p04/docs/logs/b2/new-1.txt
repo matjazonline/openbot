@@ -1,0 +1,50 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 48s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 22 tests
+test application::workflow::goals::tests::goal_of_archived_candidate_falls_through ... ok
+test application::workflow::goals::tests::goal_of_depth_bound_ignores_units_past_the_tree_limit ... ok
+test application::workflow::goals::tests::goal_of_discussion_comes_after_parent_and_before_thread_and_desk ... ok
+test application::workflow::goals::tests::goal_of_discussion_goal_no_longer_live_falls_through ... ok
+test application::workflow::goals::tests::goal_of_nested_goals_pick_the_nearest ... ok
+test application::workflow::goals::tests::goal_of_non_goal_candidate_falls_through ... ok
+test application::workflow::goals::tests::goal_of_none_without_sources ... ok
+test application::workflow::goals::tests::goal_of_parent_wins_over_thread_and_desk ... ok
+test application::workflow::goals::tests::goal_of_rerun_comes_first ... ok
+test application::workflow::goals::tests::goal_of_rerun_falls_through_when_original_goal_closed ... ok
+test application::workflow::goals::tests::goal_of_thread_wins_over_desk ... ok
+test application::local_agents::lifecycle::tests::cloudroom_lifecycle_retention_shutdown_cancels_the_actual_pending_port_future ... ok
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test adapters::persistence::local_agents::retention_tests::cloudroom_lifecycle_mapping_retirement_is_bounded_read_only_and_current_installation_fenced ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_a_goal_discussion_in_another_department_is_not_cancellable ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room ... FAILED
+test adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_admission_and_publication_never_queue_work_on_an_archived_room ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_with_no_goal_takes_the_first_goal_a_later_turn_resolves ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_cancel_and_the_sweep_or_a_pause_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_keeps_its_first_goal_and_a_new_request_resolves_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::goals::room_goal_a_discussion_keeps_its_first_goal_and_a_new_request_resolves_afresh ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room' (56365429) panicked at src/adapters/persistence/workflow/room_lifecycle_e2e_tests.rs:469:29:
+called `Result::unwrap()` on an `Err` value: Superseded("Channel fffd7b22-9e87-4ee0-abe1-d01313222e11 changed its settings while this message was being routed, so nothing was stored; route it again")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing' (56365431) panicked at src/adapters/persistence/workflow/room_lifecycle_e2e_tests.rs:145:10:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "a settled room turn is immutable", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_room_turn() line 33 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("room_turns_settled"), file: Some("pl_exec.c"), line: Some(3939), routine: Some("exec_stmt_raise") })
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_lifecycle_cancel_and_archive_ends_every_turn_shape_and_restore_replays_nothing
+
+test result: FAILED. 20 passed; 2 failed; 0 ignored; 0 measured; 5345 filtered out; finished in 69.11s
+
+error: test failed, to rerun pass `--lib`

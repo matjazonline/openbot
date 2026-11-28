@@ -150,13 +150,14 @@ impl<'a> DirectoryCache<'a> {
 }
 
 /// Strip quoted history from a reply, falling back to matching against the thread's own stored
-/// bodies when the heuristic can't find a quote marker.
+/// bodies when the heuristic can't find a quote marker. A forwarded or product-composed body is
+/// kept whole.
 pub(super) fn strip_quoted_history(
     draft: &InboundDraft,
     history: &[AgentHistoryMessage],
 ) -> String {
     let body = draft.content.body_text();
-    if draft.directives.is_forwarded || history.is_empty() {
+    if draft.directives.is_forwarded || draft.directives.is_composed || history.is_empty() {
         return body.to_string();
     }
     let history_bodies: Vec<&str> = history

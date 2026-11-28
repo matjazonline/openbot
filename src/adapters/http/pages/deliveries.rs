@@ -177,8 +177,8 @@ fn delivery_filter_form(company_id: Uuid, channels: &[Channel], filter: &Deliver
                 hx-target="#delivery-list" hx-swap="outerHTML" hx-sync="#delivery-list:replace">
                 <input type="hidden" name="company_id" value="{company_id}">
                 <input type="hidden" name="limit" value="{limit}">
-                <select name="channel_id" class="select select-sm w-full" aria-label="Filter by desk">
-                    <option value="">All desks</option>
+                <select name="channel_id" class="select select-sm w-full" aria-label="Filter by desk or room">
+                    <option value="">All desks and rooms</option>
                     {channel_options}
                 </select>
                 <select name="status" class="select select-sm w-full" aria-label="Filter by delivery status">

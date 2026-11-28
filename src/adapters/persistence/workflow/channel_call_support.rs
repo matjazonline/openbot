@@ -60,6 +60,7 @@ pub(super) fn literal(body: &str) -> ChannelReplyContract {
         body: ReplyText::Literal {
             literal: body.into(),
         },
+        recipients: None,
     }
 }
 

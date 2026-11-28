@@ -170,6 +170,7 @@ fn ordinary_request(
         associations: BoundedVec::parse(
             "desk",
             vec![ThreadAssociation {
+                room_addressing: None,
                 address_target: crate::entities::address::AddressTarget::Principal(
                     f.created.principal_id,
                 ),

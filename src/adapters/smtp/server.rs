@@ -903,6 +903,7 @@ mod answer_tests {
             suggestions: Vec::new(),
             available_channels: Vec::new(),
             original_subject: "Hello".to_string(),
+            cause: None,
         }
     }
 
@@ -948,6 +949,16 @@ mod answer_tests {
             (IngestRejection::HopLimitReached, SmtpStatus::Error),
             (
                 IngestRejection::ThreadInjection(Box::new(bounce())),
+                SmtpStatus::Error,
+            ),
+            // A room refuses whole mail that names another destination or too many members
+            // (09R-P05-D2 D2.2); the bounce says why, the answer is permanent.
+            (
+                IngestRejection::RoomNotAlone(Box::new(bounce())),
+                SmtpStatus::Error,
+            ),
+            (
+                IngestRejection::TooManyAddressees(Box::new(bounce())),
                 SmtpStatus::Error,
             ),
         ] {
@@ -1175,6 +1186,77 @@ mod tests {
         ) -> AppResult<()> {
             unimplemented!()
         }
+
+        async fn create_room(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room: crate::application::ports::channel::RoomCreate,
+        ) -> crate::app_error::AppResult<crate::entities::channel::Channel> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn change_room_roster(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _change: crate::application::ports::channel::RoomRosterChange,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+        async fn set_room_agent_actor(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _run_as: crate::application::workflow::WorkflowActor,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn set_room_thread_paused(
+            &self,
+            _actor: crate::application::workflow::WorkflowActor,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _thread_id: uuid::Uuid,
+            _paused: bool,
+        ) -> crate::app_error::AppResult<()> {
+            Err(crate::app_error::AppError::Internal(
+                "rooms are not part of this test double".into(),
+            ))
+        }
+
+        async fn room_discussions(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+            _thread_id: uuid::Uuid,
+            _limit: usize,
+        ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+            Ok(Vec::new())
+        }
+        async fn room_members(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_id: uuid::Uuid,
+        ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
+            Ok(Vec::new())
+        }
+        async fn room_member_counts(
+            &self,
+            _company_id: uuid::Uuid,
+            _room_ids: &[uuid::Uuid],
+        ) -> crate::app_error::AppResult<std::collections::HashMap<uuid::Uuid, usize>> {
+            Ok(std::collections::HashMap::new())
+        }
     }
 
     #[test]
@@ -1229,6 +1311,7 @@ mod tests {
         let channel_persistence = Arc::new(MockChannelPersistence {
             channels: Mutex::new(vec![Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: Uuid::new_v4(),
@@ -1454,6 +1537,7 @@ regis";
         let channel_persistence = Arc::new(MockChannelPersistence {
             channels: Mutex::new(vec![Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: Uuid::new_v4(),

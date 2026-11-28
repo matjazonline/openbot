@@ -4,6 +4,9 @@ use super::*;
 mod support;
 use support::*;
 
+#[path = "room_transport_e2e_tests.rs"]
+mod room_transport;
+
 #[path = "channel_reply_e2e_hitl_tests.rs"]
 mod hitl;
 

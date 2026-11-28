@@ -23,6 +23,7 @@ pub(super) async fn two_channel_request(fixture: &Fixture, rfc: &str) -> Inbound
     let mut request = request(fixture, rfc, "Please answer from both teams").await;
     let mut associations = request.associations.into_inner();
     associations.push(ThreadAssociation {
+        room_addressing: None,
         address_target: crate::entities::address::AddressTarget::Desk(second_channel),
         binding_id: second_binding,
         target: ThreadTarget::Create {

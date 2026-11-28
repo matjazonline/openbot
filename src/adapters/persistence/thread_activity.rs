@@ -107,7 +107,9 @@ impl ThreadActivityReader for PostgresPersistence {
                 })
             })
             .collect::<AppResult<_>>()?;
-        let message_runs = message_runs(self.pool(), company_id, thread_id).await?;
+        let message_runs = self
+            .visible_message_runs(company_id, thread_id, viewer)
+            .await?;
         let ids: Vec<Uuid> = items
             .iter()
             .map(|row| row.run_id)
@@ -193,19 +195,74 @@ struct OpenThreadRunRow {
     waiting_reason: Option<String>,
 }
 
+impl PostgresPersistence {
+    /// The run attribution of the thread's window, with no runs on a message the viewer may not
+    /// read: the same projection the page render applies (`project_message`), so a live update
+    /// cannot re-add run links to a restricted bubble (09R-P05-D1 r4 S1.6). The authority read
+    /// follows the payload read.
+    async fn visible_message_runs(
+        &self,
+        company: Uuid,
+        thread: Uuid,
+        viewer: Uuid,
+    ) -> AppResult<Vec<crate::application::thread_activity::MessageRuns>> {
+        use crate::application::ports::participant::PrincipalAccessPersistence;
+        let (mut runs, stamps) = message_runs(self.pool(), company, thread).await?;
+        let level = self.access_context_for_user(company, viewer).await?.map_or(
+            crate::entities::access_level::AccessLevel::PUBLIC,
+            |context| context.access_level,
+        );
+        without_unreadable_runs(&mut runs, &stamps, level)?;
+        Ok(runs)
+    }
+}
+
+/// Clear the runs of every message stamped above `level`.
+fn without_unreadable_runs(
+    runs: &mut [crate::application::thread_activity::MessageRuns],
+    stamps: &MessageStamps,
+    level: crate::entities::access_level::AccessLevel,
+) -> AppResult<()> {
+    for message in runs {
+        let stamp = stamps.get(&message.canonical_id).copied().ok_or_else(|| {
+            crate::app_error::AppError::Internal("A run attribution has no message".into())
+        })?;
+        if !crate::entities::access_level::visible_to(level, stamp) {
+            message.run_ids.clear();
+        }
+    }
+    Ok(())
+}
+
+type MessageStamps = HashMap<Uuid, crate::entities::access_level::AccessLevel>;
+
 async fn message_runs(
     pool: &sqlx::PgPool,
     company: Uuid,
     thread: Uuid,
-) -> AppResult<Vec<crate::application::thread_activity::MessageRuns>> {
-    let messages: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT association.message_id, message.direction FROM thread_messages AS association \
+) -> AppResult<(
+    Vec<crate::application::thread_activity::MessageRuns>,
+    MessageStamps,
+)> {
+    let messages: Vec<(Uuid, String, i16)> = sqlx::query_as(
+        "SELECT association.message_id, message.direction, message.access_level::smallint \
+         FROM thread_messages AS association \
          JOIN messages AS message ON (message.company_id,message.id)=(association.company_id,association.message_id) \
          WHERE association.company_id=$1 AND association.thread_id=$2 \
          ORDER BY association.created_at DESC, association.id DESC LIMIT $3")
         .bind(company).bind(thread).bind(crate::entities::message_view::THREAD_HISTORY_LIMIT as i64)
         .fetch_all(pool).await?;
-    let directions: HashMap<Uuid, _> = messages.into_iter().collect();
+    let mut stamps = MessageStamps::new();
+    for (id, _, level) in &messages {
+        let level = crate::entities::access_level::AccessLevel::try_from(*level).map_err(|_| {
+            crate::app_error::AppError::Internal("Invalid message access level".into())
+        })?;
+        stamps.insert(*id, level);
+    }
+    let directions: HashMap<Uuid, _> = messages
+        .into_iter()
+        .map(|(id, direction, _)| (id, direction))
+        .collect();
     let ids: Vec<Uuid> = directions.keys().copied().collect();
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -218,7 +275,8 @@ async fn message_runs(
         .bind(ids)
         .fetch_all(pool)
         .await?;
-    rows.into_iter()
+    let runs = rows
+        .into_iter()
         .map(|row| {
             let direction = directions
                 .get(&row.canonical_id)
@@ -231,5 +289,35 @@ async fn message_runs(
                 direction,
             })
         })
-        .collect()
+        .collect::<AppResult<_>>()?;
+    Ok((runs, stamps))
+}
+
+#[cfg(test)]
+mod attribution_tests {
+    use super::*;
+    use crate::application::thread_activity::MessageRuns;
+    use crate::entities::access_level::AccessLevel;
+
+    /// 09R-P05-D1 r4 S1.6: the live attribution names no run on a message the viewer may not
+    /// read, as the page render does; readable messages keep theirs.
+    #[test]
+    fn room_stream_attribution_names_no_run_on_a_message_above_the_viewer() {
+        let (open, secret) = (Uuid::new_v4(), Uuid::new_v4());
+        let run = |id| MessageRuns {
+            direction: crate::entities::message::MessageDirection::Outbound,
+            canonical_id: id,
+            run_ids: vec![Uuid::new_v4()],
+        };
+        let stamps: MessageStamps = [(open, AccessLevel::PUBLIC), (secret, AccessLevel::L5)].into();
+        let mut runs = vec![run(open), run(secret)];
+        without_unreadable_runs(&mut runs, &stamps, AccessLevel::L2).unwrap();
+        assert_eq!(runs[0].run_ids.len(), 1);
+        assert!(runs[1].run_ids.is_empty());
+        let mut runs = vec![run(secret)];
+        without_unreadable_runs(&mut runs, &stamps, AccessLevel::L5).unwrap();
+        assert_eq!(runs[0].run_ids.len(), 1, "an equal level reads it");
+        let mut orphan = vec![run(Uuid::new_v4())];
+        assert!(without_unreadable_runs(&mut orphan, &stamps, AccessLevel::MAX).is_err());
+    }
 }

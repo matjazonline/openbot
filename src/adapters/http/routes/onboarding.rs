@@ -388,6 +388,7 @@ mod tests {
         };
         let channel = Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: Uuid::new_v4(),

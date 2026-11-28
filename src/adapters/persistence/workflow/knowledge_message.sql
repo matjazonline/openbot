@@ -13,11 +13,16 @@ WITH requested AS (
             WHEN 'reply' THEN source.associations = 1
             ELSE false
         END AS valid,
-        source.channel_id, source.thread_id, source.audience, source.sender_identity
+        source.channel_id, source.thread_id, source.audience, source.sender_identity,
+        COALESCE(source.in_room, false) AS in_room
     FROM requested CROSS JOIN run
     LEFT JOIN LATERAL (
         SELECT association.channel_id, association.thread_id, message.audience,
             count(*) OVER () AS associations,
+            -- A reply into a room thread is an internal room entry, not a release: the room's
+            -- readers see it through their live levels (09R-P04-D1 D1.3).
+            EXISTS (SELECT 1 FROM channels AS room WHERE room.company_id = $1
+                AND room.id = association.channel_id AND room.kind = 'room') AS in_room,
             (SELECT participant.participant_identity_id FROM message_participants AS participant
              WHERE participant.company_id = $1 AND participant.message_id = message.id
                AND participant.kind = 'sender' ORDER BY participant.position LIMIT 1) AS sender_identity
@@ -34,17 +39,18 @@ WITH requested AS (
         NULL::uuid AS user_id, NULL::uuid AS identity_id,
         NULL::uuid AS channel_id, NULL::uuid AS thread_id, frozen, recipient
     FROM resolved
-    WHERE kind = 'channel' OR delivery_policy = 'in_app_only' OR (kind = 'reply' AND audience = 'internal_only')
+    WHERE kind = 'channel' OR delivery_policy = 'in_app_only'
+        OR (kind = 'reply' AND (audience = 'internal_only' OR in_room))
     UNION ALL
     SELECT COALESCE(valid, false), 'email', CASE WHEN kind = 'user' THEN id END,
         CASE WHEN kind = 'reply' THEN sender_identity END, NULL, NULL, frozen, recipient
     FROM resolved
     WHERE kind IN ('user', 'reply') AND delivery_policy <> 'in_app_only'
-      AND (kind = 'user' OR audience <> 'internal_only')
+      AND (kind = 'user' OR (audience <> 'internal_only' AND NOT in_room))
     UNION ALL
     SELECT COALESCE(valid, false), 'thread', NULL, NULL, channel_id, thread_id, frozen, recipient
     FROM resolved
-    WHERE kind = 'reply' AND audience <> 'internal_only' AND delivery_policy <> 'in_app_only'
+    WHERE kind = 'reply' AND audience <> 'internal_only' AND NOT in_room AND delivery_policy <> 'in_app_only'
 ), facts AS (
     SELECT receiver.valid, receiver.clearance, principal.kind, member.role AS membership,
         member.access_level::smallint AS access_level,

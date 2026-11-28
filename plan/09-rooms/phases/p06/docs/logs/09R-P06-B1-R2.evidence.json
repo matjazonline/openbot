@@ -1,0 +1,90 @@
+{
+ "version": 1,
+ "round": "09R-P06-B1-R2",
+ "artifact": "7c64f408e1de0fc3d14e9a9f338b3d50c66fb7f1765a78678a5d675ded709d09",
+ "checks": [
+  {
+   "criteria": [
+    "F1: owner post vs archive, forced on observed lock waits, any failure whole"
+   ],
+   "command": "cargo test -- room_archive_competing_post_by --nocapture",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r2-owner-race.txt",
+     "sha256": "d4554ffe3925ae407da90483cf8296ed218f521d28195c51aae64b7a43703089"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F1: 20 runs under parallel room_budget_ load"
+   ],
+   "command": "test binary x20 with room_budget_ loop",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r2-owner-race-under-load.txt",
+     "sha256": "05dff0411d72983804736813dcf139edb46bea5d798484a9eb197b9bafbf7774"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: only the 10 pre-existing errors"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-r2-clippy.txt",
+     "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "R1 evidence reused for unchanged B1 parts"
+   ],
+   "command": "see 09R-P06-B1-R1 manifest",
+   "fixture": "openbot_p09p01_mac02_test",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B1-R1.evidence.json",
+     "sha256": "c9ae519d36c63efa1aff2b84d7c1c44dd27189642bb55c1d87fcb03d0f40d7ca"
+    },
+    {
+     "path": "logs/b1-focused.txt",
+     "sha256": "538b61a224327f8ee9dadce83465df7af20a412e589b79efb02532cc3417fc7b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P06-B1-R2-snapshot.txt",
+     "sha256": "6e79e68029f502636fb95d6cd8b963cceaa8ecec77867e4fbfda3b8c632d3f5a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "full DB suite and gates"
+   ],
+   "command": "p06 B3",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate after B2"
+  }
+ ]
+}

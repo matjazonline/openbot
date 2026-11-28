@@ -23,6 +23,7 @@ mod model_usage;
 pub mod monitoring;
 pub mod notifications;
 pub mod onboarding;
+pub mod rooms_api;
 pub mod schedule;
 pub mod skill_library;
 pub mod ui;
@@ -39,6 +40,8 @@ pub mod ui_local_agents;
 pub mod ui_mcp;
 pub mod ui_message_diagnostics;
 pub mod ui_profile;
+mod ui_room_stream;
+pub mod ui_rooms;
 mod ui_run_counts;
 pub mod ui_schedules;
 pub mod ui_team;
@@ -131,6 +134,8 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(ui_attachments::router())
         .merge(ui_message_diagnostics::router())
         .merge(ui_channels::router())
+        .merge(ui_rooms::router())
+        .merge(rooms_api::router())
         .merge(ui_schedules::router())
         .merge(ui_companies::router())
         .merge(ui_dashboard::router())

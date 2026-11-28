@@ -147,7 +147,8 @@ async fn address_resolution_directory_lists_only_currently_writable_people_and_a
     );
     let help = crate::use_cases::thread::format_help_email_body(entries, &f.company.slug, DOMAIN);
     assert!(
-        help.find("Desks you can write to:").unwrap() < help.find("People and agents:").unwrap()
+        help.find("Desks you can write to:").unwrap()
+            < help.find("Direct addresses (people and agents):").unwrap()
     );
     assert!(!help.contains(&email_of(f.pool(), other).await));
     let outsider = threads(&f)

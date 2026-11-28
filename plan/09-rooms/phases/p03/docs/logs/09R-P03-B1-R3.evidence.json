@@ -1,0 +1,143 @@
+{
+ "version": 1,
+ "round": "09R-P03-B1-R3",
+ "artifact": "8f4fa3be12d29b6849656694e0eaa87aef0a6625ed2d52c171f2155d5e8016e3",
+ "checks": [
+  {
+   "criteria": [
+    "03A",
+    "03B",
+    "D1.1-D1.10",
+    "r2-r7 amendments",
+    "09R-C001",
+    "09R-C002",
+    "09R-C003 items 1-5",
+    "B1-R1 F1-F6",
+    "B1-R2 F1-F2"
+   ],
+   "command": "TEST_DATABASE_URL=\u2026_test cargo +1.95.0 test --locked --offline --lib -- rooms::turns room_turn_e2e room_reply::",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-room-families.txt",
+     "sha256": "08e79c27f094cb0cb02b61e8469cee7b2317cf7b6627132aff7e891d88a526ec"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-R2 F1",
+    "B1-R2 F2",
+    "competing removal vs publication"
+   ],
+   "command": "4x: cargo test --lib -- room_membership_competing_removal_and_publication room_turn_recovery_a_lapsed_lease",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-race-and-lapsed-repeat.txt",
+     "sha256": "e2ac646ed8bb4b72f0174a741adc901cf00f85f27c686ae2741f9b1dc75bdb4a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-R2 F1 (test fails without the fix)"
+   ],
+   "command": "held without COALESCE (temporary revert, restored): cargo test --lib -- room_turn_recovery_a_lapsed_lease \u2014 expected FAIL",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-r3-f1-without-fix.txt",
+     "sha256": "188f35c09994531d5fa1e12f1c7d6ffa671d04f3340694e816ad18a90f43e399"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "regression (broad focused, before the R2 corrections)"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- room_ rooms:: templates:: reviewed_delivery authoring provisioning lease_tests channel_reply message_admission relay agent \u2014 2017 passed, 1 known unrelated failure doop_agent_current_preparation_reaches_ready_before_model_io",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1-r2-focused-run1.txt",
+     "sha256": "77787175d4dcd95791762b975cacd067bbc2bc0719c361e5a60b2f9ccc92ecc8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "migration"
+   ],
+   "command": "dropdb/createdb both scratch DBs; sqlx migrate run (no schema change since)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r2-migrate.txt",
+     "sha256": "db7d5b6e7b850c52b92c333e1a18ccf985397c68c1852a8f6c0a00ba59b4ccb4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline-compilation"
+   ],
+   "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-sqlx-prepare-check.txt",
+     "sha256": "b6d396b07a8f3997b91d2b855214e355ed8119fbe9070ed5406de355ba4c2cc1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-clippy.txt",
+     "sha256": "fdd6051846fe9c805f18d151e47cec1d15683da09fceab9286fafad0e9d8d828"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack-budget"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (init migration, unchanged since b1-r2-migrate); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-stack-budget.txt",
+     "sha256": "5bb4b2182b398213e2e39cec77cd60b21dc81b525f63fde45c401d37f4766917"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "format"
+   ],
+   "command": "cargo fmt --all -- --check",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-r3-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  }
+ ]
+}

@@ -17,6 +17,7 @@ struct FinalRoute<'a> {
     thread: Uuid,
     target: AddressTarget,
     recipient: Option<&'a EmailAddress>,
+    conversation: bool,
 }
 
 pub(super) fn matches(artifact: &PublicationArtifact, plan: &MessagePlan) -> bool {
@@ -49,7 +50,7 @@ pub(super) fn matches(artifact: &PublicationArtifact, plan: &MessagePlan) -> boo
     {
         return false;
     }
-    let entry = if route.recipient.is_some() {
+    let entry = if route.recipient.is_some() || route.conversation {
         ThreadEntryKind::Conversation
     } else {
         ThreadEntryKind::Note
@@ -103,18 +104,36 @@ fn route(targets: &[RouteTarget]) -> Option<FinalRoute<'_>> {
             thread: *thread,
             target: sender.target,
             recipient: Some(recipient),
+            conversation: true,
+        }),
+        [
+            RouteTarget::RoomReplyEmail {
+                source,
+                thread,
+                sender,
+                recipient,
+                ..
+            },
+        ] => Some(FinalRoute {
+            source: *source,
+            thread: *thread,
+            target: sender.target,
+            recipient: Some(recipient),
+            conversation: true,
         }),
         [
             RouteTarget::ReplyInternal {
                 source,
                 thread,
                 target,
+                conversation,
             },
         ] => Some(FinalRoute {
             source: *source,
             thread: *thread,
             target: *target,
             recipient: None,
+            conversation: *conversation,
         }),
         _ => None,
     }

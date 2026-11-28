@@ -144,6 +144,77 @@ impl ChannelPersistence for MockChannelPersistence {
     ) -> AppResult<()> {
         unimplemented!()
     }
+
+    async fn create_room(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room: crate::application::ports::channel::RoomCreate,
+    ) -> crate::app_error::AppResult<crate::entities::channel::Channel> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn change_room_roster(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _change: crate::application::ports::channel::RoomRosterChange,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+    async fn set_room_agent_actor(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _run_as: crate::application::workflow::WorkflowActor,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn set_room_thread_paused(
+        &self,
+        _actor: crate::application::workflow::WorkflowActor,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _thread_id: uuid::Uuid,
+        _paused: bool,
+    ) -> crate::app_error::AppResult<()> {
+        Err(crate::app_error::AppError::Internal(
+            "rooms are not part of this test double".into(),
+        ))
+    }
+
+    async fn room_discussions(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+        _thread_id: uuid::Uuid,
+        _limit: usize,
+    ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomDiscussion>> {
+        Ok(Vec::new())
+    }
+    async fn room_members(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_id: uuid::Uuid,
+    ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
+        Ok(Vec::new())
+    }
+    async fn room_member_counts(
+        &self,
+        _company_id: uuid::Uuid,
+        _room_ids: &[uuid::Uuid],
+    ) -> crate::app_error::AppResult<std::collections::HashMap<uuid::Uuid, usize>> {
+        Ok(std::collections::HashMap::new())
+    }
 }
 
 #[path = "test_support/relay.rs"]
@@ -171,6 +242,7 @@ async fn test_inter_channel_hop_limit_rejection() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_id,
@@ -189,6 +261,7 @@ async fn test_inter_channel_hop_limit_rejection() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: source_channel_id,
@@ -266,6 +339,7 @@ async fn test_spf_authentication_failure_rejection() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -337,6 +411,7 @@ async fn test_high_spam_score_rejection() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -406,6 +481,7 @@ async fn access_level_dmarc_failure_rejects_a_known_member_address() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -486,6 +562,7 @@ async fn test_unauthorized_sender_blocked_before_spam_checks() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -556,6 +633,7 @@ async fn test_participant_sender_bypasses_spam_checks() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -627,6 +705,7 @@ async fn test_channel_in_cc_resolves_properly() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -703,6 +782,7 @@ async fn test_multi_channel_to_and_cc_execution() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: wf1_id,
@@ -724,6 +804,7 @@ async fn test_multi_channel_to_and_cc_execution() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: wf2_id,
@@ -831,6 +912,7 @@ async fn test_pipeline_address_chaining_execution() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: wf1_id,
@@ -852,6 +934,7 @@ async fn test_pipeline_address_chaining_execution() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: wf2_id,
@@ -873,6 +956,7 @@ async fn test_pipeline_address_chaining_execution() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: wf3_id,
@@ -957,6 +1041,7 @@ async fn test_misspelled_channel_bounce_and_strict_pipeline_validation() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: Uuid::new_v4(),
@@ -975,6 +1060,7 @@ async fn test_misspelled_channel_bounce_and_strict_pipeline_validation() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: Uuid::new_v4(),
@@ -1099,6 +1185,7 @@ async fn test_quote_stripping_rules_for_first_in_thread_and_forwarded_emails() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -1226,6 +1313,7 @@ async fn test_participant_modes_company_team_public_and_explicit() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: flow_team_only,
@@ -1247,6 +1335,7 @@ async fn test_participant_modes_company_team_public_and_explicit() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: flow_public,
@@ -1268,6 +1357,7 @@ async fn test_participant_modes_company_team_public_and_explicit() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: flow_explicit,
@@ -1388,6 +1478,7 @@ async fn test_sender_verification_refuses_strangers_replying_into_a_thread() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -1497,6 +1588,7 @@ async fn uncorrelated_inter_channel_cycle_is_rejected() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_a_id,
@@ -1515,6 +1607,7 @@ async fn uncorrelated_inter_channel_cycle_is_rejected() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_b_id,
@@ -1588,6 +1681,7 @@ async fn a_pure_workflow_hop_to_a_public_channel_is_relayed() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_a_id,
@@ -1606,6 +1700,7 @@ async fn a_pure_workflow_hop_to_a_public_channel_is_relayed() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_b_id,
@@ -1670,6 +1765,7 @@ async fn inter_channel_max_hops_exceeded_is_rejected() {
         channels: Mutex::new(vec![
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_a_id,
@@ -1688,6 +1784,7 @@ async fn inter_channel_max_hops_exceeded_is_rejected() {
             },
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 enabled: true,
                 add_3rd_party: true,
                 id: channel_b_id,
@@ -1759,6 +1856,7 @@ async fn test_third_party_thread_participants_addition_and_authorization() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -1941,6 +2039,7 @@ async fn test_context_only_quiet_mode_ingestion() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -2125,6 +2224,7 @@ fn channel_fixture_with_settings(spec: TestChannel, config: Arc<ThreadSettings>)
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived,
+            kind: Default::default(),
             enabled,
             add_3rd_party,
             id: channel_id,
@@ -2974,6 +3074,7 @@ fn use_cases_with_departments(
             }
             Channel {
                 unit_archived: false,
+                kind: Default::default(),
                 id: Uuid::new_v4(),
                 company_id,
                 name: spec.name.to_string(),
@@ -3199,6 +3300,7 @@ fn the_bounce_body_omits_the_directory_section_when_there_is_nothing_to_list() {
         }],
         available_channels: Vec::new(),
         original_subject: "Quick question".to_string(),
+        cause: None,
     };
 
     let body = format_bounce_email_body(&bounce, "mailagents.com");
@@ -3367,6 +3469,7 @@ async fn department_views_directory_orders_desks_by_department_root_first() {
 #[test]
 fn department_views_help_and_bounce_list_desks_under_their_department() {
     let entry = |address: &str, name: &str, department: Option<&str>| AddressDirectoryEntry {
+        kind: crate::use_cases::thread::DirectoryKind::Desk,
         target: crate::entities::address::AddressTarget::Desk(Uuid::new_v4()),
         department: department.map(str::to_owned),
         address: EmailAddress::from(address),
@@ -3404,6 +3507,7 @@ fn department_views_help_and_bounce_list_desks_under_their_department() {
 #[test]
 fn the_help_body_lists_channels_and_teaches_the_address_syntax() {
     let entries = vec![AddressDirectoryEntry {
+        kind: crate::use_cases::thread::DirectoryKind::Desk,
         target: crate::entities::address::AddressTarget::Desk(Uuid::new_v4()),
         department: None,
         address: EmailAddress::from("support@acme.mailagents.com"),
@@ -3427,13 +3531,62 @@ fn the_help_body_lists_channels_and_teaches_the_address_syntax() {
     assert!(!body.to_lowercase().contains("channel"));
 }
 
+/// 05B.1 / 09R-P05-D2 D2.6: desks, rooms and direct addresses each under their own heading,
+/// the room line once, and the example address taken from a desk, never a room.
+#[test]
+fn room_transport_help_lists_desks_rooms_and_direct_addresses_by_kind() {
+    use crate::use_cases::thread::DirectoryKind;
+    let entry = |kind, address: &str, name: &str| AddressDirectoryEntry {
+        kind,
+        target: crate::entities::address::AddressTarget::Desk(Uuid::new_v4()),
+        department: None,
+        address: EmailAddress::from(address),
+        name: name.to_string(),
+        description: None,
+    };
+    let entries = vec![
+        entry(DirectoryKind::Room, "lounge@acme.mailagents.com", "Lounge"),
+        entry(
+            DirectoryKind::Desk,
+            "billing@acme.mailagents.com",
+            "Billing",
+        ),
+        entry(DirectoryKind::Direct, "ada@acme.mailagents.com", "Ada"),
+    ];
+    let body = format_help_email_body(&entries, &CompanySlug::from("acme"), "mailagents.com");
+    let desks = body.find("Desks you can write to:").unwrap();
+    let rooms = body.find("Rooms you are a member of:").unwrap();
+    let direct = body.find("Direct addresses (people and agents):").unwrap();
+    assert!(desks < rooms && rooms < direct, "{body}");
+    assert!(body[desks..rooms].contains("billing@acme.mailagents.com"));
+    assert!(body[rooms..direct].contains("lounge@acme.mailagents.com"));
+    assert!(body[direct..].contains("ada@acme.mailagents.com"));
+    assert_eq!(
+        body.matches("A room takes mail addressed to it alone.")
+            .count(),
+        1
+    );
+    assert!(
+        body.contains("billing+quiet@acme.mailagents.com"),
+        "a desk is the example"
+    );
+    assert!(!body.contains("lounge+quiet@"));
+    let rooms_only =
+        format_help_email_body(&entries[..1], &CompanySlug::from("acme"), "mailagents.com");
+    assert!(!rooms_only.contains("Desks you can write to:"));
+    assert!(
+        rooms_only.contains("support+quiet@acme.mailagents.com"),
+        "a room is never the example"
+    );
+}
+
 #[test]
 fn the_help_body_still_teaches_the_syntax_when_there_is_nothing_to_list() {
     let body = format_help_email_body(&[], &CompanySlug::from("acme"), "mailagents.com");
 
     assert!(!body.contains("Desks you can write to:"));
     assert!(body.contains("nothing to list"));
-    assert!(body.contains("not currently a participant of any desk"));
+    assert!(body.contains("cannot currently write to any desk, room or direct address"));
     assert!(!body.to_lowercase().contains("channel"));
     assert!(
         body.contains("support+quiet@acme.mailagents.com"),
@@ -3508,6 +3661,7 @@ async fn send_reply_in_thread_with_prior_agent_turn_stays_in_same_thread() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -3609,6 +3763,7 @@ async fn external_email_cannot_use_mailagents_thread_id_header_to_inject() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,
@@ -3690,6 +3845,7 @@ async fn ingest_canonical_threads_correctly_with_target_thread_and_reply_to() {
         departments: Default::default(),
         channels: Mutex::new(vec![Channel {
             unit_archived: false,
+            kind: Default::default(),
             enabled: true,
             add_3rd_party: true,
             id: channel_id,

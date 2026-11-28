@@ -1,0 +1,55 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 31s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 27 tests
+test adapters::persistence::department::tests::rooms::room_authorization_reads_members_managers_owner_and_strangers ... ok
+test adapters::persistence::department::tests::rooms::room_goal_visibility_not_from_room_roster ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_observed_identity_refused_unverified_account_posts ... ok
+test adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix ... FAILED
+test adapters::persistence::department::tests::rooms::room_authorization_ingest_admits_the_roster_only ... ok
+test adapters::persistence::department::tests::rooms::room_grants_department_edits_leave_rooms_alone ... ok
+test adapters::persistence::department::tests::rooms::room_grants_direct_delete_refused_at_commit ... ok
+test adapters::persistence::department::tests::rooms::room_grants_follow_the_roster_exactly ... ok
+test adapters::persistence::department::tests::rooms::room_grants_refuse_other_provenances_and_orphans ... ok
+test adapters::persistence::department::tests::rooms::room_management_audits_every_change ... ok
+test adapters::persistence::department::tests::rooms::room_management_generic_edits_cannot_open_a_room ... ok
+test adapters::persistence::department::tests::rooms::room_management_requires_managing_the_owning_unit ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_removal_revokes_grants_and_notices ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_leaving_and_rejoining_revives_nothing ... ok
+test domain::entities::channel::tests::room_authorization_policy_admits_members_from_team_contexts_only ... ok
+test domain::entities::channel::tests::room_kind_round_trips_and_defaults_to_desk ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::department::tests::rooms::room_schema_kind_is_fixed_and_rooms_admit_members_only ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_guards_refuse_desks_outsiders_and_rewrites ... ok
+test adapters::persistence::department::tests::rooms::room_schema_member_pins_the_root_membership_incarnation ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::department::tests::rooms::room_schema_limits_bound_members_and_agents ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_vs_demotion ... ok
+test adapters::persistence::department::tests::rooms::room_retirement_room_unit_and_company_deletion ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_adds_at_the_bound_admit_exactly_one ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix stdout ----
+
+thread 'adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix' (52463034) panicked at src/adapters/persistence/room_tests.rs:792:13:
+assertion `left == right` failed: room/room_membership/unverified member
+  left: (true, true, false)
+ right: (true, true, true)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::department::tests::rooms::room_authorization_equivalence_matrix
+
+test result: FAILED. 26 passed; 1 failed; 0 ignored; 0 measured; 5227 filtered out; finished in 6.14s
+
+error: test failed, to rerun pass `--lib`

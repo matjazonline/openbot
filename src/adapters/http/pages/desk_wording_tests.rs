@@ -44,7 +44,8 @@ fn desk_wording_nav_names_the_desks_link() {
         company.id
     )));
     assert!(mailbox.contains(r#"<span class="rail-label">Desks</span>"#));
-    assert!(mailbox.contains("Inbound desks and conversations."));
+    // One sidebar header for the Desks, Rooms and Direct groups (09R-P05-D1 D1.1).
+    assert!(mailbox.contains("Desks, rooms and conversations."));
     assert!(mailbox.contains("Edit Desk</a>"));
     assert!(mailbox.contains("New Desk</a>"));
     assert!(mailbox.contains(r#"title="Start a new thread in this desk""#));
@@ -120,6 +121,7 @@ fn desk_wording_company_workspace_count() {
         counts: CompanyCounts {
             departments: 0,
             channels: 7,
+            rooms: 0,
             agents: 2,
             skills: 0,
         },

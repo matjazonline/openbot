@@ -112,16 +112,27 @@ async fn public_input_proven(
     db: &mut PgConnection,
     command: &PreparedAdmission,
 ) -> AppResult<bool> {
-    let Some(AdmissionClaim::Message(claim)) = command.admission_claim() else {
+    // Only a message or room-turn claim can prove a thread input; anything else proves nothing.
+    if !matches!(
+        command.admission_claim(),
+        Some(AdmissionClaim::Message(_) | AdmissionClaim::RoomTurn(_))
+    ) {
         return Ok(false);
-    };
+    }
     let TriggerSource::Message { message_id } = command.trigger().source() else {
         return Err(invalid());
     };
-    if claim.company != command.company_id()
-        || claim.intent != command.trigger().trigger_id().as_uuid()
-    {
-        return Err(invalid());
+    let intent = command.trigger().trigger_id().as_uuid();
+    match command.admission_claim() {
+        Some(AdmissionClaim::Message(claim))
+            if claim.company == command.company_id() && claim.intent == intent => {}
+        // A room turn's run carries its message's input exactly (09R-P03-D1 r4/r5 F13).
+        Some(AdmissionClaim::RoomTurn(claim))
+            if claim.company == command.company_id()
+                && room_turns::proves_trigger_on(db, claim, intent, message_id.as_uuid())
+                    .await? => {}
+        Some(AdmissionClaim::Message(_) | AdmissionClaim::RoomTurn(_)) => return Err(invalid()),
+        _ => return Ok(false),
     }
     let expected = message_intents::trigger_input_on(db, command.company_id(), *message_id)
         .await?

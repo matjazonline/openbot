@@ -36,6 +36,7 @@ fn writable() -> DeskFacts {
         unit_archived: false,
         enabled: true,
         responder: true,
+        room: false,
     }
 }
 
@@ -302,6 +303,7 @@ fn channel_call_authority_target_checks_run_in_order_behind_the_write_rule() {
                         unit_archived,
                         enabled,
                         responder,
+                        room: true,
                     };
                     assert_eq!(decide_target(Some(desk)), Error(TARGET_UNAVAILABLE));
                 }
@@ -314,8 +316,17 @@ fn channel_call_authority_target_checks_run_in_order_behind_the_write_rule() {
         unit_archived: true,
         enabled: false,
         responder: false,
+        room: false,
     };
     assert_eq!(decide_target(Some(all_bad)), Error(CYCLE));
+    // A writable caller learns a room is one, before anything else about it (09R-P05-D2 D2.5).
+    assert_eq!(
+        decide_target(Some(DeskFacts {
+            room: true,
+            ..all_bad
+        })),
+        Denied(DeniedCode::Room)
+    );
     let archived = DeskFacts {
         in_ancestry: false,
         ..all_bad

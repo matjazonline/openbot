@@ -1,0 +1,44 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 36 tests
+test adapters::http::routes::channel::department_tests::access_mode_json_department_rejects_explicit_null_and_invalid_ids ... ok
+test adapters::http::routes::channel::tests::test_slugify ... ok
+test adapters::http::routes::channel::tests::thread_cursor_round_trips ... ok
+test adapters::http::routes::channel::tests::test_channel_form_deserialization ... ok
+test adapters::http::routes::channel::tests::channel_pages_and_fragments_render_correctly ... ok
+test adapters::http::routes::ui_run_counts::tests::sustained_spaced_wakes_cannot_debounce_the_refresh ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::thread::tests::a_closed_public_channel_bounces_the_outsider_s_own_reply ... ok
+test application::use_cases::thread::tests::a_team_member_writing_to_help_is_answered_and_nothing_is_routed ... ok
+test application::use_cases::thread::tests::an_agent_cannot_use_help_to_enumerate_its_company ... ok
+test application::use_cases::thread::tests::an_outsider_s_bounce_never_discloses_the_channel_directory ... ok
+test application::use_cases::thread::tests::department_views_help_and_bounce_list_desks_under_their_department ... ok
+test application::use_cases::thread::tests::disabled_channel_bounces_inbound_mail ... ok
+test application::use_cases::thread::tests::help_cc_d_alongside_a_real_channel_still_reaches_that_channel ... ok
+test application::use_cases::thread::tests::help_discloses_nothing_to_someone_outside_the_company ... ok
+test application::use_cases::thread::tests::room_transport_help_lists_desks_rooms_and_direct_addresses_by_kind ... ok
+test application::use_cases::thread::tests::test_misspelled_channel_bounce_and_strict_pipeline_validation ... ok
+test application::use_cases::thread::tests::the_bounce_body_omits_the_directory_section_when_there_is_nothing_to_list ... ok
+test application::use_cases::thread::tests::the_help_body_lists_channels_and_teaches_the_address_syntax ... ok
+test application::use_cases::thread::tests::the_help_body_still_teaches_the_syntax_when_there_is_nothing_to_list ... ok
+test application::use_cases::thread::tests::unknown_slug_is_still_a_bounce_when_the_channel_has_aliases ... ok
+test application::workflow::channel_call_listing::tests::channel_call_authoring_help_examples ... ok
+test application::workflow::publication::tests::role_tests::workflow_role_source_sample_and_help_explain_the_same_requirement ... ok
+test adapters::http::routes::channel::authorization_tests::simulation_and_application_thread_reads_hide_other_channels_and_tenants_like_unknown_ids ... ok
+test domain::entities::knowledge::tests::knowledge_upload_existing_newtypes_keep_raw_comparison_and_canonical_helpers ... ok
+test adapters::http::routes::channel::authorization_tests::channel_management_and_simulation_hide_foreign_companies_and_refuse_members ... ok
+test application::workflow::registry::tests::workflow_registry_exact_catalogue_and_help_examples_compile ... ok
+test adapters::http::routes::channel::department_tests::access_mode_json_owner_is_preserved_and_can_be_reassigned_but_not_cleared ... ok
+test adapters::http::routes::channel::classic_form_tests::access_mode_classic_rendered_create_requires_spam_confirmation_and_selects_its_owner ... ok
+test adapters::http::routes::channel::authorization_tests::delegated_admin_routes_desk_workspace_lists_managed_then_readable_only_desks ... ok
+test adapters::http::routes::channel::authorization_tests::delegated::delegated_admin_desk_json_routes_allow_the_unit_lead_and_hide_siblings_and_foreign_ids ... ok
+test adapters::http::routes::channel::authorization_tests::delegated::delegated_admin_schedule_json_routes_scope_configuration_to_the_desk_unit ... ok
+test adapters::http::routes::channel::classic_form_tests::access_mode_classic_rendered_edit_preserves_public_owner_and_can_close_intake ... ok
+test adapters::http::routes::channel::authorization_tests::delegated_admin_routes_desk_pages_list_only_managed_desks_and_hide_the_rest ... ok
+test adapters::persistence::department::tests::rooms::addressing::room_transport_a_room_with_another_destination_is_refused_whole_with_a_bounce ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_mail_with_its_cause ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 5380 filtered out; finished in 2.97s
+
+exit=0

@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::journey::room_journey_one_message_mentioning_two_agents_runs_them_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::journey::room_journey_two_people_and_two_agents_share_one_thread ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5421 filtered out; finished in 22.67s
+

@@ -1,0 +1,23 @@
+warning: variable does not need to be mutable
+   --> src/adapters/persistence/workflow/room_budget_steps_e2e_tests.rs:681:9
+    |
+681 |     let mut d = Box::pin(Deployment::new(vec![LlmTurn::text(r#""support""#)])).await;
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `open_bots` (lib test) generated 1 warning (run `cargo fix --lib -p open_bots --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 5 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_spent_goal_cap_refuses_the_room_turn_before_its_provider ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_at_handle_inside_an_attachment_opens_no_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::journey::room_journey_one_message_mentioning_two_agents_runs_them_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_delegated_desk_work_from_a_goal_room_appears_in_the_goal_rollup ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::journey::room_journey_two_people_and_two_agents_share_one_thread ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5421 filtered out; finished in 21.64s
+

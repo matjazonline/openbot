@@ -1,0 +1,80 @@
+# 09R-P02-D1-r4 gate review (reviewer probe): owner roster removal and company teardown with live room-mention notices, B2 schema at digest 3d9f507b…ca81 plus a transaction-local stand-in for r4 item 4's AFTER DELETE trigger. Rolled back; shared scratch test DB openbot_p09p01_mac02_test.
+
+## script
+\set ON_ERROR_STOP 1
+\pset footer off
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+-- Fixture: residual room_mention events of one company in the shared scratch test DB (one room, a member and the owner addressed).
+CREATE TEMP TABLE probe AS
+SELECT e.id AS event_id, a.id AS addressee_id, a.company_id, a.channel_id AS room_id, a.principal_id, p.user_id, m.role
+  FROM notification_events e
+  JOIN room_message_addressees a ON a.company_id=e.company_id AND a.id=e.source_id
+  JOIN principals p ON p.company_id=a.company_id AND p.id=a.principal_id
+  JOIN LATERAL membership_of(p.user_id,p.company_id) m ON true
+ WHERE e.source_kind='room_mention' AND a.company_id='8902f295-6e38-4166-930d-96e3f9f5adf6'
+   AND room_mention_notification_can_view(a.company_id,a.id,a.principal_id);
+SELECT role, count(*) FROM probe GROUP BY role ORDER BY role;
+INSERT INTO notifications(company_id,recipient_user_id,recipient_principal_id,event_id,source_kind,source_id,action_kind,source_generation,channel_id)
+SELECT company_id,user_id,principal_id,event_id,'room_mention',addressee_id,'room_mention_received',1,room_id FROM probe;
+\echo '== r4 stand-in: AFTER DELETE ON room_members withdraws the removed principal''s active room_mention notices for that room (shape per decision item 4; transaction-local)'
+CREATE FUNCTION pg_temp.r4_withdraw_removed_roster() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE public.notifications SET state='withdrawn',state_changed_at=clock_timestamp(),updated_at=clock_timestamp()
+     WHERE company_id=OLD.company_id AND source_kind='room_mention' AND state='active'
+       AND channel_id=OLD.channel_id AND recipient_principal_id=OLD.principal_id;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER r4_probe_room_members_deleted AFTER DELETE ON public.room_members
+    FOR EACH ROW EXECUTE FUNCTION pg_temp.r4_withdraw_removed_roster();
+\echo '== 1. owner roster removal (raw delete): the stand-in withdraws, the grant path alone would not'
+SAVEPOINT owner_removal;
+DELETE FROM room_members r USING probe WHERE probe.role='owner' AND r.company_id=probe.company_id AND r.channel_id=probe.room_id AND r.principal_id=probe.principal_id;
+SELECT probe.role, n.state FROM probe JOIN notifications n ON n.company_id=probe.company_id AND n.source_kind='room_mention' AND n.source_id=probe.addressee_id ORDER BY 1;
+ROLLBACK TO SAVEPOINT owner_removal;
+\echo '== 2. company teardown with live room-mention notices, B2 triggers plus the stand-in'
+DELETE FROM companies WHERE id = (SELECT DISTINCT company_id FROM probe);
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT count(*) AS notices_left FROM notifications WHERE company_id = (SELECT DISTINCT company_id FROM probe);
+SELECT count(*) AS roster_left FROM room_members WHERE company_id = (SELECT DISTINCT company_id FROM probe);
+SELECT count(*) AS events_left FROM notification_events WHERE company_id = (SELECT DISTINCT company_id FROM probe);
+ROLLBACK;
+
+## output
+BEGIN
+SET
+SELECT 2
+  role  | count 
+--------+-------
+ member |     1
+ owner  |     1
+
+INSERT 0 2
+== r4 stand-in: AFTER DELETE ON room_members withdraws the removed principal's active room_mention notices for that room (shape per decision item 4; transaction-local)
+CREATE FUNCTION
+CREATE TRIGGER
+== 1. owner roster removal (raw delete): the stand-in withdraws, the grant path alone would not
+SAVEPOINT
+DELETE 1
+  role  |   state   
+--------+-----------
+ member | active
+ owner  | withdrawn
+
+ROLLBACK
+== 2. company teardown with live room-mention notices, B2 triggers plus the stand-in
+DELETE 1
+SET CONSTRAINTS
+ notices_left 
+--------------
+            0
+
+ roster_left 
+-------------
+           0
+
+ events_left 
+-------------
+           0
+
+ROLLBACK

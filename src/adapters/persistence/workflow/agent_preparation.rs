@@ -79,7 +79,8 @@ async fn owned_agent_desk_on(
         return Err(missing());
     };
     let owned: bool = sqlx::query_scalar(
-        // Either owner (AWC-P04-D1 D1): an ingress root, or a channel call's child on its desk thread.
+        // Any owner (AWC-P04-D1 D1): an ingress or room-turn root, or a channel call's child on
+        // its desk thread.
         "SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source \
          JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id \
            AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision \
@@ -87,7 +88,7 @@ async fn owned_agent_desk_on(
            AND run.actor_id=source.actor_id AND run.channel_id=$4 AND source.channel_id=run.channel_id \
            AND source.principal_id IS NULL AND run.principal_id IS NULL \
            AND source.thread_id=run.thread_id AND run.thread_id=$5 \
-           AND (run.parent_run_id IS NULL)=(source.owner_kind='ingress'))")
+           AND (run.parent_run_id IS NULL)=(source.owner_kind<>'call'))")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(actor.user_id())
         .bind(desk).bind(thread_id.as_uuid()).fetch_one(&mut *db).await?;
     if !owned {

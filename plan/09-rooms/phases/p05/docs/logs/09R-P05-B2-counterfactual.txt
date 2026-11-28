@@ -1,0 +1,42 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 08s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 3 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_to_a_person_is_refused_because_email_follows_the_turn ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery' (59987215) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:385:5:
+assertion `left == right` failed
+  left: Proceed
+ right: Refuse(RecipientRevoked)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock' (59987216) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:507:5:
+assertion `left == right` failed
+  left: Proceed
+ right: Refuse(RecipientRevoked)
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_to_a_person_is_refused_because_email_follows_the_turn stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_to_a_person_is_refused_because_email_follows_the_turn' (59987217) panicked at src/adapters/persistence/workflow/room_turn_e2e_tests.rs:1009:5:
+assertion `left == right` failed
+  left: (Some("room.run_failed"), Some("agent.unresolved"))
+ right: (Some("room.run_failed"), Some("agent.rejected"))
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_a_requester_who_lost_the_room_is_refused_at_delivery
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_competing_removal_and_admission_serialize_and_never_deadlock
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_origin_tool_call_send_to_a_person_is_refused_because_email_follows_the_turn
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 5405 filtered out; finished in 14.54s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "round": "09R-P05-B3-R1",
+ "artifact": "4aeceb3f972de79dc99331647156d6d0c7061496bce2d7e41051766befcca951",
+ "checks": [
+  {
+   "criteria": [
+    "05C local links/anchors of touched docs; rooms.md names exist in source; constant values; API and UI routes"
+   ],
+   "command": "python3 plan/09-rooms/phases/p05/docs/logs/b3-doc-checks.py",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-doc-checks.txt",
+     "sha256": "6da39cef4408df90fd49e8a80ee5e7353df9bf4f3a973013b0c60f75e2e7bd57"
+    },
+    {
+     "path": "logs/b3-doc-checks.py",
+     "sha256": "d25120883b4967408956699eb14ed300294396d4293f799930d2c130008d0bb5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "checker counterfactual: unknown code and missing anchor are caught"
+   ],
+   "command": "b3-doc-checks.py with a planted unknown code and wrong anchor",
+   "fixture": "working tree, restored",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-doc-checks-counterfactual.txt",
+     "sha256": "446f1cd5c1a805ec86375a50eb01cf0998b0880686875f45b9e3636916b629ed"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "existing integration-docs check"
+   ],
+   "command": "python3 scripts/check-integration-docs.py",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-integration-docs.txt",
+     "sha256": "e793d8c8229a11a4dadf25bbdf7ab1415abbd47a70396108798f5d40e296a547"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B3-R1-snapshot.txt",
+     "sha256": "f4c3957e28363701792df709e109466537f603a5002bf55fc6b13f927e52a5c0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "Rust and DB suites; full gate"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "documentation-only batch (root AGENTS.md); full gate at p06"
+  }
+ ]
+}

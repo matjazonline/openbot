@@ -3,7 +3,9 @@
 Same-company mail to a desk or a person's or agent's direct address can use the internal relay
 before SMTP. Desks and principals share one address namespace. Agents have their own principal
 address and default workflow binding; creating an agent creates no desk. Shared desks retain
-independent workflow bindings and access settings.
+independent workflow bindings and access settings. A room is a channel too, but its agents talk on
+the room's own thread, addressed by `@` mention, not by relaying to each other's inboxes; see
+[rooms](rooms.md).
 
 ## Identity and access
 
@@ -43,6 +45,12 @@ wait for or resume a caller. Request/response dispatch is the `channel.call` bui
 desk's selected responder and returns its answer to the calling agent step
 ([Channel calls](workflow-operations.md#channel-calls)).
 
+Rooms differ in three ways. A relay or a `message.send` into a room posts a room entry but never
+opens an agent turn: only a person's message opens a discussion, and only a published agent reply
+continues one. `channel.call` never targets a room (`channel_call.room_target`). A room run's
+`message.send` to a person is refused, because email follows the room's turn
+([rooms](rooms.md#rooms-and-agent-tools)).
+
 Department context names the department, charter, role and nearby desk addresses; agent entries use
 their principal addresses. The context is frozen with the prepared run. Agent escalation notices
 also use the target's exact principal binding and revision. They retain their authenticated
@@ -56,7 +64,8 @@ exception; ordinary relays use ordinary current authority.
 targets. Reusing a UUID across the two target kinds does not make them the same hop. Ingress
 refuses a previously visited target or a count beyond `MAX_INGRESS_HOPS` (5); trace length is also
 bounded. Replies continue the source trace. A return along the chain to an earlier target is a
-cycle and is refused.
+cycle and is refused. Room turns on one thread are not relays: they neither use nor relax this
+trace, and a relay into a room is checked like any other target.
 
 The email adapter encodes these values in `X-MailAgents-Source-Target`, `X-MailAgents-Hop-Count`,
 `X-MailAgents-Correlation-ID` and `X-MailAgents-Trace`. Application code carries typed targets and

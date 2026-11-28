@@ -39,12 +39,14 @@ pub(crate) async fn goal_visible_on(
 }
 
 /// `goal` may be seen by user `$2` in company `$1`: management of the goal, or the view of one
-/// of its desks under the rule notifications use (`Channel::viewer_access` in SQL).
+/// of its desks under the rule notifications use (`Channel::viewer_access` in SQL). A room's
+/// roster does not confer it: the rollup summarizes the goal's work on other desks (plan 09
+/// 09R-P01-D1 r2 F6).
 const VISIBLE: &str = "(unit_management_role($2, $1, goal.id) IS NOT NULL OR EXISTS ( \
     SELECT 1 FROM channels AS desk \
       JOIN principals AS viewer ON viewer.company_id = desk.company_id \
        AND viewer.user_id = $2 AND viewer.kind = 'person' \
-     WHERE desk.company_id = $1 AND desk.department_id = goal.id \
+     WHERE desk.company_id = $1 AND desk.department_id = goal.id AND desk.kind = 'desk' \
        AND notification_principal_can_view($1, desk.id, viewer.id)))";
 
 /// The goal's newest `$3` runs, each with its working unit (its write scope, else the root).

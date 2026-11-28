@@ -1,0 +1,4 @@
+b3 doc checks: 11 docs, 80 local links, 53 rooms.md names, 15 constants, PASS
+exit=0
+integration docs: 3 link sets, 192 startup reset notices, configuration and CI inventory PASS
+exit=0

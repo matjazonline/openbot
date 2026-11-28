@@ -1120,5 +1120,7 @@ mod archive_tests;
 mod delegated_administration;
 #[path = "department_goal_tests.rs"]
 mod goal_units;
+#[path = "room_tests.rs"]
+mod rooms;
 #[path = "department_sponsor_tests.rs"]
 mod sponsors;

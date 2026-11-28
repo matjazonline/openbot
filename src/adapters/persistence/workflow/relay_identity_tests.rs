@@ -7,6 +7,8 @@ use crate::application::ports::department::{
 };
 
 enum Receiver {
+    /// A room in the agent's department whose roster holds the relaying agent (plan 09 p02).
+    Room,
     Root,
     SameDepartment,
     OtherDepartment,
@@ -35,10 +37,16 @@ async fn queued(receiver: Receiver) -> QueuedRelay {
     .fetch_one(f.people.role.p().pool())
     .await
     .unwrap();
+    // In a room the reply names a person member by their real handle: a person's message would
+    // address them, a relay must not.
+    let body = match receiver_person(&f, &target).await {
+        Some(handle) => format!("Escalation follow-up for @{handle}"),
+        None => "Escalation follow-up".to_string(),
+    };
     let (root, _) = Box::pin(settle_root(&f)).await;
     let (source, thread) = spoofed_from_department(&f, &address).await;
     let rerun = Box::pin(deliver_rerun(&f, root, thread)).await;
-    let delivery = Box::pin(queued_reply(&f, rerun, source)).await;
+    let delivery = Box::pin(queued_reply_saying(&f, rerun, source, &body)).await;
     let email = frozen(&f, delivery).await;
     QueuedRelay {
         case: f,
@@ -48,6 +56,26 @@ async fn queued(receiver: Receiver) -> QueuedRelay {
     }
 }
 
+/// The handle of a person on a room target's roster.
+async fn receiver_person(
+    f: &AgentCase,
+    target: &crate::entities::address::AddressTarget,
+) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT address.slug::text FROM room_members AS member \
+           JOIN principals AS principal ON principal.company_id = member.company_id \
+            AND principal.id = member.principal_id AND principal.kind = 'person' \
+           JOIN addresses AS address ON address.company_id = member.company_id \
+            AND address.principal_id = member.principal_id \
+          WHERE member.company_id = $1 AND member.channel_id = $2",
+    )
+    .bind(f.people.role.company().as_uuid())
+    .bind(target.desk_id()?)
+    .fetch_optional(f.people.role.p().pool())
+    .await
+    .unwrap()
+}
+
 async fn receiving_target(
     f: &AgentCase,
     receiver: Receiver,
@@ -55,6 +83,41 @@ async fn receiving_target(
     use crate::entities::{address::AddressTarget, transport::PrincipalId};
     let p = f.people.role.p();
     let department = match receiver {
+        Receiver::Room => {
+            let person: Uuid = sqlx::query_scalar(
+                "SELECT member.principal_id FROM department_members AS member \
+                   JOIN principals AS principal ON principal.company_id = member.company_id \
+                    AND principal.id = member.principal_id AND principal.kind = 'person' \
+                  WHERE member.company_id = $1 AND member.department_id = $2 \
+                  ORDER BY member.principal_id LIMIT 1",
+            )
+            .bind(f.people.role.company().as_uuid())
+            .bind(f.people.role.department.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+            let room = crate::application::ports::channel::ChannelPersistence::create_room(
+                p,
+                f.people.role.admission.binding.target.actor,
+                f.people.role.company().as_uuid(),
+                crate::application::ports::channel::RoomCreate {
+                    settings: ChannelWrite {
+                        name: "Relay room".into(),
+                        slug: "relay-room".into(),
+                        enabled: true,
+                        department_id: Some(f.people.role.department),
+                        ..Default::default()
+                    },
+                    members: vec![
+                        f.created.principal_id,
+                        crate::entities::transport::PrincipalId::new(person),
+                    ],
+                },
+            )
+            .await
+            .unwrap();
+            return AddressTarget::Desk(room.id);
+        }
         Receiver::PrivateAgent => {
             let agent = Box::pin(department_agent(f)).await;
             let principal: Uuid = sqlx::query_scalar("SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND NOT open_to_public")
@@ -147,6 +210,52 @@ async fn relay_identity_department_member_uses_its_agent_grant_and_keeps_its_aut
             sender_principal: principal
         }]
     );
+}
+
+/// `room_origin_relay_`: an agent member's relayed reply into a room is stored as the agent's
+/// message with an `agent` header addressing nobody: its body names a person member's real handle,
+/// which a person's message would address, but relayed prose mints no mentions (09R-P02-D1 D1.3).
+/// The implicit-reply half of agent non-recursion needs a relay answering a room message, which p03's
+/// room turns produce (09R-C003 r3 item 5).
+#[tokio::test]
+async fn room_origin_relay_agent_member_relay_records_an_agent_header() {
+    let f = Box::pin(queued(Receiver::Room)).await;
+    let smtp = Box::pin(deliver(&f.case, relay_threads(f.case.people.role.p()))).await;
+    assert!(smtp.sent().is_empty());
+    assert_eq!(delivered(&f.case, f.delivery).await, "delivered");
+    let principal = f.case.created.principal_id.as_uuid();
+    assert_eq!(
+        received(&f).await,
+        [ReceivedHop {
+            author_principal: principal,
+            sender_principal: principal
+        }]
+    );
+    let headers: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT header.origin, header.mention_source, \
+                (SELECT count(*) FROM room_message_addressees AS addressee \
+                  WHERE addressee.message_id = header.message_id) \
+           FROM room_message_addressing AS header WHERE header.company_id=$1 AND header.channel_id=$2",
+    )
+    .bind(f.case.people.role.company().as_uuid())
+    .bind(f.target.desk_id().unwrap())
+    .fetch_all(f.case.people.role.p().pool())
+    .await
+    .unwrap();
+    assert_eq!(headers, vec![("agent".to_string(), "none".to_string(), 0)]);
+    let handle = receiver_person(&f.case, &f.target).await.unwrap();
+    let body: String = sqlx::query_scalar(
+        "SELECT message.clean_text_body FROM room_message_addressing AS header \
+           JOIN messages AS message ON message.company_id = header.company_id \
+            AND message.id = header.message_id \
+          WHERE header.company_id = $1 AND header.channel_id = $2",
+    )
+    .bind(f.case.people.role.company().as_uuid())
+    .bind(f.target.desk_id().unwrap())
+    .fetch_one(f.case.people.role.p().pool())
+    .await
+    .unwrap();
+    assert!(body.contains(&format!("@{handle}")), "{body}");
 }
 
 #[tokio::test]

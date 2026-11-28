@@ -19,6 +19,18 @@ pub(super) async fn run_on(
     {
         return Ok(LocalRunProgress::Suspended(WaitId::new(wait)));
     }
+    // Backstop for admission's refusal (09R-P04-D1 D1.6): a local agent reserves no model tokens,
+    // so nothing under a room discussion may dispatch one.
+    let discussion: Option<Uuid> = sqlx::query_scalar("SELECT room_discussion_of_run($1, $2)")
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
+    if discussion.is_some() {
+        return Err(AppError::BadRequest(
+            "A local agent cannot run under a room discussion's token allowance".into(),
+        ));
+    }
     let call = preparation::prepare_on(tx, claim, policy).await?;
     let request = ActionDispatchRequest {
         subject: call.subject()?,

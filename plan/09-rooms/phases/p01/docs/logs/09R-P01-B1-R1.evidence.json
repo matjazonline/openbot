@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "round": "09R-P01-B1-R1",
+  "artifact": "86a52bec8747eb514838c8974c5bf3f51be1cbaafcaf5d345ad52ecf4b087868",
+  "checks": [
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01A.3",
+        "01A.4",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01B.5",
+        "F2",
+        "F6"
+      ],
+      "command": "cargo test --locked --offline --lib -- tests::rooms:: channel::tests::room_ access_mode_ownership_blocks_deletion_until_reassigned a_commit_queued_behind_a_settings_edit_is_refused_with_nothing_stored a_settings_edit_queued_behind_a_commit_applies_after_it access_mode_unverified_account_can_use_only_its_principal_bound_grants department_schema_grant_provenance",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh), test DB openbot_p09p01_mac02_test, local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-focused-final-run1.txt",
+          "sha256": "5e95a28dd9ab79edba61847e71ca32ac4fe07cef35f904fa0b5a141bf0cfbde7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- access_mode department desk channel notification thread schema association follow goal_ unit_archive delegated root_ company_invite team pages:: participant identity relay (pre-F2-narrowing build)",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh), test DB openbot_p09p01_mac02_test, local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-dev-affected-run1.txt",
+          "sha256": "e97acb913b010d54436f2794557a9229e8a84d890aaf4721d3b00dadd05fffd1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- <four affected-run failures> tests::rooms:: channel::tests::room_ (after F2 narrowing; doop failure unrelated, pre-existing)",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh), test DB openbot_p09p01_mac02_test, local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-dev-fix1-run1.txt",
+          "sha256": "ab8ba70b33979a7ef68ade46aae934edef3513825226cfedc0430972e83ecdca"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-fmt-run4.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-clippy-run2.txt",
+          "sha256": "57c2387c0907fd7a6113b9440a3454f23cbd97444c229dfd2e5c458890a371c2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration",
+        "offline-compilation"
+      ],
+      "command": "dropdb/createdb; sqlx migrate run; SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev DB openbot_p09p01_mac02 recreated fresh",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-sqlx-prepare-check-run1.txt",
+          "sha256": "245e4e37825443860495a1b125acc279c12f4ee8cd2605a8cb3d93bd72cdb102"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack-budget"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- tests::rooms:: channel::tests::room_",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh), test DB openbot_p09p01_mac02_test, local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-stack-budget-run1.txt",
+          "sha256": "c839a7d6f28b17897e51ef81100f9a350070efcdbf219256fea8f8e22a8f8729"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "full-suite"
+      ],
+      "command": "cargo test --locked --offline (full database-backed suite)",
+      "fixture": "dev DB openbot_p09p01_mac02 (fresh), test DB openbot_p09p01_mac02_test, local Postgres",
+      "status": "NOT EXERCISED",
+      "reason": "focused batch scope; full suite is the plan's final gate"
+    }
+  ]
+}

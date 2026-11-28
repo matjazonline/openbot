@@ -143,6 +143,29 @@ pub(super) async fn claim_holds(
             .await?
             .is_some())
         }
+        AdmissionClaim::RoomTurn(claim) => {
+            if claim.company != command.company_id() {
+                return Ok(false);
+            }
+            let TriggerSource::Message { message_id } = command.trigger().source() else {
+                return Ok(false);
+            };
+            let RelatedAssociation::Thread { target, thread_id } = command.association() else {
+                return Ok(false);
+            };
+            let Some(room) = target.desk_id() else {
+                return Ok(false);
+            };
+            room_turns::claim_holds_on(
+                tx,
+                claim,
+                command.trigger().trigger_id().as_uuid(),
+                message_id.as_uuid(),
+                room,
+                thread_id.as_uuid(),
+            )
+            .await
+        }
         AdmissionClaim::Schedule(claim) => {
             if claim.company != command.company_id()
                 || claim.occurrence != command.trigger().trigger_id().as_uuid()
@@ -202,6 +225,10 @@ async fn settle_claim(
             .execute(&mut **tx)
             .await?;
             channel_reply::link_run(tx, command, run).await?;
+            Ok(true)
+        }
+        Some(AdmissionClaim::RoomTurn(claim)) => {
+            room_turns::activate_on(tx, claim, run).await?;
             Ok(true)
         }
         Some(AdmissionClaim::Schedule(claim)) => {

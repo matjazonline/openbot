@@ -153,11 +153,7 @@ fn build_request(mail: MailMessage) -> ResendApiSendRequest {
     }
 
     ResendApiSendRequest {
-        from: match mail.from_name.as_deref().map(str::trim).filter(|name| {
-            // A display name carrying a quote or an angle bracket would change which address this
-            // parses as. Dropping the name costs cosmetics; keeping it costs the envelope.
-            !name.is_empty() && !name.contains(['"', '<', '>', '\r', '\n'])
-        }) {
+        from: match mail.from_name.as_deref().and_then(quoted_display_name) {
             Some(name) => format!("{name} <{}>", mail.from),
             None => mail.from.to_string(),
         },
@@ -174,6 +170,31 @@ fn build_request(mail: MailMessage) -> ResendApiSendRequest {
             .map(|id| id.to_string())
             .filter(|key| key.len() <= MAX_IDEMPOTENCY_KEY_BYTES),
     }
+}
+
+/// A display name as an RFC 5322 quoted-string, so no character in it — a quote, an angle
+/// bracket, a comma, parentheses — can change which address `From` parses as (`src/adapters/smtp/
+/// AGENTS.md`: display names are untrusted header data). Backslash and double quote are
+/// escaped; CR, LF and other controls are removed; an empty name is no name. A name of plain
+/// atoms and spaces is already a valid phrase and is sent as it is.
+fn quoted_display_name(name: &str) -> Option<String> {
+    let clean = crate::adapters::protocols::email::display_name(name)?;
+    let clean = clean.as_str();
+    let atext =
+        |c: char| c.is_ascii_alphanumeric() || c == ' ' || "!#$%&'*+-/=?^_`{|}~".contains(c);
+    if clean.chars().all(atext) {
+        return Some(clean.to_string());
+    }
+    let mut quoted = String::with_capacity(clean.len() + 2);
+    quoted.push('"');
+    for c in clean.chars() {
+        if matches!(c, '"' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    Some(quoted)
 }
 
 #[cfg(test)]

@@ -1,0 +1,73 @@
+# Reviewer measurement for batch review 09R-P04-B1-R1 (2026-11-26, reviewer B, Fable 5.2/high).
+# Artifact: HEAD a2884c8d, digest ca7bcc2ce9853d11e78b2e163ba65f415ec8cfbc55700def541c7065d465adc1.
+# What: frozen agent preparations (room_tokens_left, history budget, seed length), model_usage_calls, turn and
+# discussion outcomes and task_attempts failure codes, sampled read-only from each test's own database
+# (open_bots_own_*) while the test ran. Sampler: a psql poll every 0.4 s keeping the last non-empty sample.
+# Commands (each exit 0, tests passed):
+#   DATABASE_URL=...openbot_p09p01_mac02 TEST_DATABASE_URL=...openbot_p09p01_mac02_test \
+#     cargo +1.95.0 test --locked --offline --lib -- room_budget_a_call_that_cannot_fit            (1 passed, 20.41s)
+#   ... -- room_discussion_limits_a_branching_cycle room_origin_tool_call_send                     (2 passed, 115.67s)
+# Line formats:
+#   usage|root_run|reserved_input|reserved_output|settled_input|settled_output|settled
+#   prep|run|left=<room_tokens_left>|budget=<history budget>|seed=<pairs>
+#   turn|state|reason|run=<run state>     codes|<class:code of task attempts>     disc|state|stop_reason|use=<derived use>
+
+## 1. room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider (last sample)
+usage|65bd0564-bd13-4f29-a21f-040ee014bce2|1768|16384|120000|1|true
+usage|f0a9968e-d2e7-4bc9-8d70-8983d3caf3b4|2346|16384|1|1|true
+prep|65bd0564-bd13-4f29-a21f-040ee014bce2|left=128000|budget={"request_limit": 128000, "history_tokens": 4, "mandatory_tokens": 7254, "reserved_output_tokens": 16384}|seed=0
+prep|e963da15-5221-4536-8dfa-5006539e9575|left=7999|budget={"request_limit": 24200, "history_tokens": 4, "mandatory_tokens": 7812, "reserved_output_tokens": 16384}|seed=0
+prep|f0a9968e-d2e7-4bc9-8d70-8983d3caf3b4|left=128000|budget={"request_limit": 128000, "history_tokens": 4, "mandatory_tokens": 8410, "reserved_output_tokens": 16384}|seed=0
+turn|completed|room.replied|run=succeeded
+turn|cancelled|room.token_limit|run=failed
+turn|active|-|run=succeeded
+codes|terminal:agent.room_token_limit
+disc|exhausted|room.token_limit|use=120001
+disc|open|-|use=2
+
+## 2. room_discussion_limits_a_branching_cycle_... (last sample; prep lines in creation order)
+prep|bb5b60f0-a63d-425b-a1d1-77ba5481f5b1|left=128000|budget={"request_limit": 128000, "history_tokens": 4, "mandatory_tokens": 7256, "reserved_output_tokens": 16384}|seed=0
+prep|d50898a1-adf3-4cd8-a7f2-8608f83ce34b|left=127998|budget={"request_limit": 127998, "history_tokens": 4, "mandatory_tokens": 7800, "reserved_output_tokens": 16384}|seed=0
+prep|6bd04faa-6e2a-40d1-8fbc-512a17037870|left=127996|budget={"request_limit": 127996, "history_tokens": 4, "mandatory_tokens": 8370, "reserved_output_tokens": 16384}|seed=0
+prep|6b4ae95c-5428-4d7e-832e-09a5305c075a|left=127994|budget={"request_limit": 127994, "history_tokens": 1206, "mandatory_tokens": 8972, "reserved_output_tokens": 16384}|seed=1
+prep|d7a84bc7-214c-4597-8b43-e34825d586ab|left=127992|budget={"request_limit": 127992, "history_tokens": 3922, "mandatory_tokens": 9538, "reserved_output_tokens": 16384}|seed=2
+prep|eca9c087-7631-47c5-8e24-f26e57a1178c|left=127990|budget={"request_limit": 127990, "history_tokens": 1686, "mandatory_tokens": 10074, "reserved_output_tokens": 16384}|seed=1
+prep|2117cd24-a1e6-47c0-b894-88b59a846729|left=127988|budget={"request_limit": 127988, "history_tokens": 2188, "mandatory_tokens": 10644, "reserved_output_tokens": 16384}|seed=1
+prep|23b199f9-7d2d-47d5-86fd-5567ed8ecf43|left=127986|budget={"request_limit": 127986, "history_tokens": 5372, "mandatory_tokens": 11214, "reserved_output_tokens": 16384}|seed=2
+prep|e887ddd3-0fd4-4a8d-8b4d-3fdaf3d3ebc7|left=127984|budget={"request_limit": 127984, "history_tokens": 6376, "mandatory_tokens": 11784, "reserved_output_tokens": 16384}|seed=2
+prep|d82381a2-4827-47e3-bbbd-2bc5a859d03c|left=127982|budget={"request_limit": 127982, "history_tokens": 7136, "mandatory_tokens": 12384, "reserved_output_tokens": 16384}|seed=3
+prep|650356f7-e332-4880-ab52-75063cc43159|left=127980|budget={"request_limit": 127980, "history_tokens": 12856, "mandatory_tokens": 12950, "reserved_output_tokens": 16384}|seed=4
+prep|656ff808-4175-48a2-a2d9-10465b3c315d|left=127978|budget={"request_limit": 127978, "history_tokens": 19074, "mandatory_tokens": 13516, "reserved_output_tokens": 16384}|seed=5
+prep|8bca0a39-78ab-4070-b06c-4f0d55f701a1|left=127976|budget={"request_limit": 127976, "history_tokens": 25790, "mandatory_tokens": 14082, "reserved_output_tokens": 16384}|seed=6
+prep|b4bf32a8-32e1-4f85-84f6-e1c6126e6b2e|left=127974|budget={"request_limit": 127974, "history_tokens": 10062, "mandatory_tokens": 14618, "reserved_output_tokens": 16384}|seed=3
+prep|d7fe9a10-e0bf-4cb7-a584-05269d410de4|left=127972|budget={"request_limit": 127972, "history_tokens": 11568, "mandatory_tokens": 15188, "reserved_output_tokens": 16384}|seed=3
+prep|f02b0931-8c18-4418-919d-7ce05895d33e|left=127970|budget={"request_limit": 127970, "history_tokens": 17748, "mandatory_tokens": 15758, "reserved_output_tokens": 16384}|seed=4
+prep|722ede8f-5639-4b54-9bae-2d9768603ae5|left=128000|budget={"request_limit": 128000, "history_tokens": 33004, "mandatory_tokens": 16950, "reserved_output_tokens": 16384}|seed=7
+codes|-
+disc|closed|-|use=32
+disc|open|-|use=2
+   1 turn|active|-|run=succeeded
+  16 turn|completed|room.replied|run=succeeded
+   8 turn|refused|room.turn_limit|run=-
+usage rows: 17, reserved_input min 1769 max 25749
+
+## 3. room_origin_tool_call_send_is_agent_authored_and_addresses_nobody (last sample)
+usage|705eeb65-7665-4fe1-bcba-094519cacf7d|2479|16384|1|1|true
+usage|705eeb65-7665-4fe1-bcba-094519cacf7d|3205|16384|1|1|true
+prep|705eeb65-7665-4fe1-bcba-094519cacf7d|left=128000|budget={"request_limit": 128000, "history_tokens": 4, "mandatory_tokens": 8676, "reserved_output_tokens": 16384}|seed=0
+turn|active|-|run=succeeded
+codes|-
+disc|open|-|use=4
+
+## Reading
+# 1: the second agent prepared with room_tokens_left=7999, below its floor: request_limit 24200 = mandatory 7812 +
+#    empty history 4 + output 16384 with an empty seed (the floor branch, accepted by agent_history_preparation_valid).
+#    Its call was refused at reservation: no usage row for run e963da15, turn cancelled/room.token_limit, discussion
+#    exhausted/room.token_limit, attempt code terminal:agent.room_token_limit (this run; the test does not assert it).
+# 2: over 16 turns request_limit equals room_tokens_left on every preparation (the LEAST branch) and the remainder
+#    falls by 2 per turn because the scripted model reports 1+1 tokens. The largest mandatory+history+output is
+#    16950+33004+16384 = 66338, far under the limit, so the room remainder never drops an exchange in any test.
+# 3: a room agent.run with a tool call: two model calls in one step (use=4), one frozen preparation at left=128000.
+#    Whether the second call re-entered restore_on is not shown by this sample.
+# NOT EXERCISED by any run here or in the author's logs: a preparation whose history is shortened by the room
+# remainder (remainder between the floor and mandatory+full history+output).

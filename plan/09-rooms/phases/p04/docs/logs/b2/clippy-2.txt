@@ -1,0 +1,99 @@
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: this boolean expression can be simplified
+   --> src/adapters/http/attribution/mod.rs:388:8
+    |
+388 |       if !request
+    |  ________^
+389 | |         .headers()
+390 | |         .get(header::CONTENT_TYPE)
+391 | |         .and_then(|v| v.to_str().ok())
+392 | |         .is_some_and(|v| v.split(';').next() == Some("application/x-www-form-urlencoded"))
+    | |__________________________________________________________________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#nonminimal_bool
+    = note: `#[warn(clippy::nonminimal_bool)]` on by default
+help: try
+    |
+388 ~     if request
+389 +         .headers()
+390 +         .get(header::CONTENT_TYPE)
+391 +         .and_then(|v| v.to_str().ok()).is_none_or(|v| v.split(';').next() != Some("application/x-www-form-urlencoded"))
+    |
+
+warning: redundant field names in struct initialization
+  --> src/adapters/http/routes/knowledge/scope_tests.rs:95:17
+   |
+95 |                 principal: principal,
+   |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+   = note: `#[warn(clippy::redundant_field_names)]` on by default
+
+warning: redundant field names in struct initialization
+   --> src/adapters/http/routes/knowledge/scope_tests.rs:125:21
+    |
+125 |                     principal: principal,
+    |                     ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+  --> src/adapters/http/routes/knowledge/review_scope_tests.rs:22:17
+   |
+22 |                 principal: principal,
+   |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+  --> src/adapters/http/routes/ui_department_knowledge_tests.rs:28:17
+   |
+28 |                 principal: principal,
+   |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+   --> src/adapters/persistence/delegated_administration_tests.rs:687:17
+    |
+687 |                 principal: principal,
+    |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+  --> src/adapters/persistence/knowledge/scope_test_support.rs:48:17
+   |
+48 |                 role: role,
+   |                 ^^^^^^^^^^ help: replace it with: `role`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+  --> src/adapters/persistence/workflow/knowledge_scope_fixture.rs:68:21
+   |
+68 |                     principal: principal,
+   |                     ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+  --> src/adapters/persistence/workflow/run_scope_child_tests.rs:40:17
+   |
+40 |                 principal: principal,
+   |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: redundant field names in struct initialization
+   --> src/adapters/persistence/workflow/run_scope_native_tests.rs:156:17
+    |
+156 |                 principal: principal,
+    |                 ^^^^^^^^^^^^^^^^^^^^ help: replace it with: `principal`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#redundant_field_names
+
+warning: `open_bots` (lib) generated 1 warning (run `cargo clippy --fix --lib -p open_bots -- ` to apply 1 suggestion)
+warning: `open_bots` (lib test) generated 10 warnings (1 duplicate) (run `cargo clippy --fix --lib -p open_bots --tests -- ` to apply 9 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 53.94s
+clippy exit 0

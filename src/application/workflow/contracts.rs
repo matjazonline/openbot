@@ -111,6 +111,9 @@ pub struct AdmitWorkflowRequest {
 pub enum AdmissionClaim {
     Message(super::message_admission::IntentClaim),
     Schedule(super::schedule_admission::OccurrenceClaim),
+    /// A room turn's claim (gate 09R-P03-D1 D1.6): its admission also takes the thread's agent
+    /// slot and the response ownership, in the same transaction.
+    RoomTurn(super::room_turns::TurnClaim),
 }
 
 /// Input validated against the pinned bundle and aggregate input/parameter bound.

@@ -1,0 +1,183 @@
+{
+ "version": 1,
+ "round": "09R-P05-B2-R2",
+ "artifact": "8803e9040d07ba488577c415f8bbb5e86298b73982bb5a8bc4fcfe13b950ad8b",
+ "checks": [
+  {
+   "criteria": [
+    "F1-F6 corrections and the affected regression families (incl. SMTP and Resend room cases, planner, sibling ids, requester's email reply, schema, F3 wait); one load timeout"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ channel_call help bounce resend smtp channel_reply knowledge_message delivery message_ingress ui_direct adapters::http::routes tenant_fk_small_ display_name public_desk_private_agent notices",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-regression.txt",
+     "sha256": "06cc87ccf1388da28ff5562f3e61c4dd1fd34b974a3ccf2a44f458f8849a8bf8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "the timed-out family (channel_call_response_ask_refused DatabaseTimeout) rerun 3x"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- channel_call_response_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-rerun-channel-call-response.txt",
+     "sha256": "75cb76364d06172d56fb9322c088fb730a4ecdf353b73461d51b86e1811babfc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget room_ at 2 MiB: no overflow; one unrelated timeout"
+   ],
+   "command": "scripts/stack-budget.sh room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-stack-budget.txt",
+     "sha256": "7815c083fb03ae2ce5247972b1c9df9a195f5f58968ef20587aa3dac650442d5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget rerun of the timed-out cloudroom test"
+   ],
+   "command": "scripts/stack-budget.sh cloudroom_e2e_cut_points",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-stack-budget-rerun.txt",
+     "sha256": "84938a6b74cb5d9a5e0c5bddcc292dfd66cf699fca92d9e23e89a016b1164c11"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "counterfactual: planner InAppOnly guard removed -> planner test fails"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_the_planner",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-counterfactual-planner.txt",
+     "sha256": "c3a411b7f0f7a818c9713f09dd89d7f177b5a36ac9c503bfac01c99aa6cdad73"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "counterfactual F5: schema arm without deliver condition -> in-app case fails"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_the_schema_admits",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-counterfactual-schema-deliver.txt",
+     "sha256": "84cab5b33bb901996592292f64f56dcfd976f6810ed69f4f5f47c3da9a0c84c8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "counterfactual F3: principal-kind check instead of role -> email-change wait test and schema role case fail"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_transport_an_account_email_change room_transport_the_schema_admits",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-counterfactual-schema-role.txt",
+     "sha256": "361b84128d3f5ff943686f2b8f38762a288256f05a7bacbe6635ea11742107b9"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-fmt.txt",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: only the 10 pre-existing errors, none in B2 files"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "n/a",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-clippy.txt",
+     "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx offline cache"
+   ],
+   "command": "cargo +1.95.0 sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (migration byte-identical to R1; no reset); local Postgres; cargo +1.95.0; per-test databases from the init migration",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-sqlx-check.txt",
+     "sha256": "9e1db8f57b1129a3addb979a887c39ca30c19cdf13ab38d34d873a9fdcd4cee8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze and changed files"
+   ],
+   "command": "snapshot.sh <exclusions>",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B2-R2-snapshot.txt",
+     "sha256": "a5e0b8225c602eda85fc60dc2cc1918514e1c69e9250f50f1a936ed518a8c4c9"
+    },
+    {
+     "path": "logs/09R-P05-B2-R2-changed-files.txt",
+     "sha256": "c122e61a473562c3b142bef2c01f32c7185c8b46f15ef8086179e38d8a15a934"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "SendGrid room route cases; SMTP display-name forgery, unaligned From via session DNS, room+direct; validator matches unit refusals; API other-company member and full turn limit replay; agent continuation; relay cycle via a room; competing (c) via begin_part with provider count"
+   ],
+   "command": "p06",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "recorded in TASK 'Not exercised' with what each leaves unproved; owner p06"
+  },
+  {
+   "criteria": [
+    "full DB suite, scripts/check.sh, browsers, real Resend acceptance of a quoted name"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "focused verification per AGENTS.md; full gate at p06; fake provider only"
+  }
+ ]
+}

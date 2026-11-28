@@ -140,7 +140,13 @@ async fn write_destinations_on(
     let scope = request.scope();
     for (ordinal, destination) in plan.destinations.iter().enumerate() {
         // Box the shared storage seam to keep the explicit/final runtime frames bounded.
-        let written = Box::pin(super::writer::write_destination_on(tx, scope, destination)).await?;
+        let written = Box::pin(super::writer::write_destination_on(
+            tx,
+            scope,
+            destination,
+            None,
+        ))
+        .await?;
         let target = DestinationTarget::of(destination.kind, destination.destination_id);
         sqlx::query(
             "INSERT INTO workflow_message_destinations (company_id,run_id,invocation_id,ordinal,kind,destination_channel_id,destination_user_id,replied_message_id,channel_id,thread_id,message_id,delivery_id,principal_id,recipient_address,target_principal_id) \

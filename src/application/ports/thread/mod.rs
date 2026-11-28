@@ -109,6 +109,59 @@ pub trait ThreadPersistence: Send + Sync {
         message_id: CanonicalMessageId,
     ) -> AppResult<Option<Message>>;
 
+    /// A room's current members with their handles and settings revisions, for resolving mentions
+    /// (plan 09 p02). The commit rechecks every revision it is handed; this is a routing read.
+    async fn room_roster_handles(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::room_addressing::RosterHandle>>;
+
+    /// The room facts of `message_ids` (canonical ids) in one room thread (09R-P05-D1 D1.3): reply
+    /// targets, addressees and turn states, with review links only where `viewer` (a user) is a
+    /// listed reviewer. Every id has an entry.
+    async fn room_timeline(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        message_ids: &[Uuid],
+        viewer: Uuid,
+    ) -> AppResult<std::collections::HashMap<Uuid, crate::entities::room_timeline::RoomEntryView>>;
+
+    /// The author of `message` in this room thread when it was posted through the product (the
+    /// room composer or the rooms API), else `None` (09R-P05-D2 D2.1). An email's room header
+    /// always records text mentions (`text` or `text_unseparable`), a product post `structured` or
+    /// `none`, so the header tells the two apart.
+    async fn room_application_post_author(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        message: CanonicalMessageId,
+    ) -> AppResult<Option<crate::entities::transport::PrincipalId>>;
+
+    /// A room thread's pause state.
+    async fn room_thread_state(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+    ) -> AppResult<crate::entities::room_timeline::RoomThreadState>;
+
+    /// The newest `limit` messages of a room thread that started turns, newest first, and whether
+    /// older ones exist (D1.5).
+    async fn room_turn_messages(
+        &self,
+        company_id: Uuid,
+        room_id: Uuid,
+        thread_id: Uuid,
+        limit: usize,
+    ) -> AppResult<(
+        Vec<(Uuid, crate::entities::access_level::AccessLevel)>,
+        bool,
+    )>;
+
     /// Find the thread containing this message within a given channel, if any.
     async fn find_thread_for_message(
         &self,

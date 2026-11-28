@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use tracing::warn;
+
 use uuid::Uuid;
 
 use crate::{
@@ -33,7 +34,8 @@ use crate::{
     use_cases::{
         channel::find_similar_channel_slugs,
         thread::{
-            AddressDirectoryEntry, BounceInfo, PrincipalRefusal, ThreadUseCases,
+            AddressDirectoryEntry, BounceCause, BounceInfo, DirectoryKind, PrincipalRefusal,
+            ThreadUseCases,
             ingest::{
                 commit::{PreparedChannel, PreparedChannels},
                 policy::{
@@ -100,7 +102,7 @@ enum ThreadAccess {
 pub(crate) struct ThreadSender<'a> {
     pub handle: &'a QualifiedIdentity,
     pub context: PrincipalAccessContext,
-    origin: IngressOrigin,
+    pub(super) origin: IngressOrigin,
 }
 
 impl<'a> ThreadSender<'a> {
@@ -348,7 +350,7 @@ impl ThreadUseCases {
     /// Email is a deployment transport, so every channel has exactly one email binding from the
     /// moment it is created. A channel with none is a provisioning fault, not a routing decision,
     /// which is why it propagates instead of quietly dropping the recipient.
-    async fn inbound_binding(
+    pub(in crate::application::use_cases::thread) async fn inbound_binding(
         &self,
         company: &Company,
         inbox: &super::super::Inbox,
@@ -391,16 +393,19 @@ impl ThreadUseCases {
 
         let access = inbox.participant_access(context);
 
-        // Someone who isn't on the channel ACL may still be a party to an existing thread.
+        // Someone who isn't on a desk's ACL may still be a party to an existing thread. A room
+        // has no such fallback: its roster is the only way in (plan 09 01B.1), so a removed
+        // member cannot keep replying to threads they were on.
         let mut thread_authorized = false;
-        if !access.authorized && !origin.is_internal() && inbox.desk().is_some() {
+        let fallback_desk = inbox
+            .desk()
+            .filter(|channel| channel.kind == crate::entities::channel::ChannelKind::Desk);
+        if !access.authorized
+            && !origin.is_internal()
+            && let Some(desk) = fallback_desk
+        {
             match self
-                .thread_access_for(
-                    inbox.desk().expect("desk branch"),
-                    binding_id,
-                    draft,
-                    sender,
-                )
+                .thread_access_for(desk, binding_id, draft, sender)
                 .await?
             {
                 ThreadAccess::Denied => {}
@@ -568,6 +573,27 @@ impl ThreadUseCases {
         };
         let third_parties = third_party_handles(routing, sender.handle);
 
+        // A room takes mail addressed to it alone (09R-P05-D2 D2.2): quoting is stripped once,
+        // against the first channel's thread, and one message is never both a room entry and desk
+        // mail. Decided over the authorized candidates only, so a sender the room refused learns
+        // nothing about it.
+        if resolved.candidates.len() > 1
+            && let Some(room) = resolved.candidates.iter().find(|candidate| {
+                candidate
+                    .inbox
+                    .desk()
+                    .is_some_and(crate::entities::channel::Channel::is_room)
+            })
+        {
+            warn!(target = ?room.inbox.target(), "Refusing a room message addressed together with another destination");
+            return Ok(Err(IngestRejection::RoomNotAlone(Box::new(room_bounce(
+                room,
+                draft,
+                &sender,
+                BounceCause::RoomNotAlone,
+            )))));
+        }
+
         let mut existing_threads = Vec::with_capacity(resolved.candidates.len());
         for candidate in &resolved.candidates {
             existing_threads.push(self.resolve_thread(candidate, draft).await?);
@@ -675,12 +701,37 @@ impl ThreadUseCases {
 
         let mentioned = self.channel_was_mentioned(candidate, body_text);
         let reply_to = self.direct_parent(candidate, &target, draft).await?;
+        let room_addressing = match candidate.inbox.desk().filter(|desk| desk.is_room()) {
+            Some(room) => {
+                match self
+                    .address_room(room, draft, sender, reply_to, &target, || {
+                        IngestRejection::TooManyAddressees(Box::new(room_bounce(
+                            candidate,
+                            draft,
+                            &sender,
+                            BounceCause::TooManyAddressees,
+                        )))
+                    })
+                    .await?
+                {
+                    Ok(addressing) => Some(addressing),
+                    Err(rejection) => return Ok(Err(rejection)),
+                }
+            }
+            None if !draft.directives.mentions.is_empty() => {
+                return Err(AppError::BadRequest(
+                    "Mentions address room members; this is not a room.".into(),
+                ));
+            }
+            None => None,
+        };
         Ok(Ok(PreparedChannel {
             candidate: candidate.clone(),
             target,
             mentioned,
             reply_to,
             principals: crate::transport::BoundedVec::parse("thread principals", principals)?,
+            room_addressing,
         }))
     }
 
@@ -697,6 +748,19 @@ impl ThreadUseCases {
         if sender.is_party_to(thread)
             || draft.directives.target_thread_id.is_some()
             || draft.directives.reply_to_message_id.is_some()
+        {
+            return Ok(());
+        }
+        // A room's roster is its standing (09R-P05-D2 D2.2): a member the room admitted may
+        // write into any thread of it, by email too. A room has no thread-party fallback, so a
+        // candidate here already passed `participant_access`. Only a person's own mail or post
+        // gains this; a relay keeps the thread-party rule.
+        if candidate
+            .inbox
+            .desk()
+            .is_some_and(crate::entities::channel::Channel::is_room)
+            && candidate.access.authorized
+            && !sender.origin.is_internal()
         {
             return Ok(());
         }
@@ -722,6 +786,7 @@ impl ThreadUseCases {
             // hand them the company's channel directory.
             available_channels: vec![],
             original_subject: draft.content.subject().to_string(),
+            cause: None,
         })))
     }
 
@@ -839,6 +904,11 @@ impl ThreadUseCases {
             entries.push((
                 owner.as_ref().map_or(usize::MAX, |(rank, _)| *rank),
                 AddressDirectoryEntry {
+                    kind: if channel.is_room() {
+                        DirectoryKind::Room
+                    } else {
+                        DirectoryKind::Desk
+                    },
                     target: crate::entities::address::AddressTarget::Desk(channel.id),
                     address: channel.inbound_address(&company.slug, &self.settings.mail_domain),
                     name: channel.name.clone(),
@@ -868,6 +938,7 @@ impl ThreadUseCases {
                     continue;
                 };
                 entries.push(AddressDirectoryEntry {
+                    kind: DirectoryKind::Direct,
                     target: crate::entities::address::AddressTarget::Principal(inbox.principal.id),
                     address: Channel::address_for(&slug, &company.slug, &self.settings.mail_domain),
                     name: inbox.principal.display_label,
@@ -1066,4 +1137,27 @@ fn record_undeliverable(
         AddressedSlug::Unknown(suggestions) => undeliverable.unknown(slug, suggestions),
     }
     None
+}
+
+/// A room's own refusal, bounced to its sender with the reason and nothing about the company's
+/// other addresses (09R-P05-D2 D2.2).
+fn room_bounce(
+    candidate: &ChannelCandidate,
+    draft: &InboundDraft,
+    sender: &ThreadSender<'_>,
+    cause: BounceCause,
+) -> BounceInfo {
+    BounceInfo {
+        source_message_key: draft.message_key.clone(),
+        recipient_to: EmailAddress::from(sender.address()),
+        company_id: candidate.company.id,
+        company_slug: candidate.company.slug.clone(),
+        invalid_slugs: vec![],
+        disabled_slugs: vec![],
+        principals: vec![],
+        suggestions: vec![],
+        available_channels: vec![],
+        original_subject: draft.content.subject().to_string(),
+        cause: Some(cause),
+    }
 }

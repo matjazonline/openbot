@@ -26,7 +26,7 @@ pub(in crate::adapters::persistence) async fn capture_on(
     super::super::unit_resources::check_agent_reach_on(
         tx,
         CompanyId::new(profile.company_id),
-        agent.as_uuid(),
+        super::super::unit_resources::ReachFrom::Agent(agent.as_uuid()),
         &revision.definition.tools,
         &revision.definition.skills,
         crate::app_error::UnitCheckStage::Admission,
@@ -114,7 +114,7 @@ pub(in crate::adapters::persistence) async fn selected_with_locks_on(
     super::super::unit_resources::check_agent_reach_on(
         tx,
         CompanyId::new(company),
-        agent_id.as_uuid(),
+        super::super::unit_resources::ReachFrom::Agent(agent_id.as_uuid()),
         &revision.definition.tools,
         &revision.definition.skills,
         crate::app_error::UnitCheckStage::Admission,

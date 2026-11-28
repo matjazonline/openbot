@@ -1,0 +1,13 @@
+r2 F8 probe: ON DELETE SET NULL (binding_id, binding_revision) on a terminal turn guarded as immutable (temp tables, rolled back)
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE FUNCTION
+CREATE TRIGGER
+INSERT 0 1
+INSERT 0 1
+delete the revision (as the binding delete cascades to it):
+ERROR:  terminal room turns are immutable
+CONTEXT:  PL/pgSQL function pg_temp_46.guard_turn() line 4 at RAISE
+SQL statement "UPDATE ONLY "pg_temp_46"."turn" SET "binding_id" = NULL, "binding_revision" = NULL WHERE $1 OPERATOR(pg_catalog.=) "company_id" AND $2 OPERATOR(pg_catalog.=) "binding_id" AND $3 OPERATOR(pg_catalog.=) "binding_revision""
+ROLLBACK

@@ -1,0 +1,37 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: field `listed` is never read
+   --> src/adapters/persistence/workflow/message_receipts.rs:536:5
+    |
+531 | pub(in crate::adapters::persistence) struct RoomEmailReceiver {
+    |                                             ----------------- field in this struct
+...
+536 |     listed: bool,
+    |     ^^^^^^
+    |
+    = note: `RoomEmailReceiver` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_the_room_email_recheck_and_room_admission_agree_over_roles_and_roster ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_the_room_email_recheck_and_room_admission_agree_over_roles_and_roster stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_the_room_email_recheck_and_room_admission_agree_over_roles_and_roster' (61763806) panicked at src/adapters/persistence/workflow/room_integration_e2e_tests.rs:187:9:
+assertion `left == right` failed: admin, listed false: recheck Some(true), admission false
+  left: true
+ right: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::integration::room_integration_the_room_email_recheck_and_room_admission_agree_over_roles_and_roster
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5420 filtered out; finished in 2.33s
+
+error: test failed, to rerun pass `--lib`

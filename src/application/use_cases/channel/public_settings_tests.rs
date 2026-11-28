@@ -10,7 +10,9 @@ fn access_mode_public_normalization_preserves_explicit_owner() {
         department_id: Some(department),
         ..Default::default()
     };
-    write.normalize().unwrap();
+    write
+        .normalize(crate::entities::channel::ChannelKind::Desk)
+        .unwrap();
     assert_eq!(write.department_id, Some(department));
     assert!(write.is_public());
 }
@@ -23,7 +25,9 @@ fn access_mode_public_normalization_keeps_an_omitted_owner_omitted() {
         participant_emails: Some(vec!["@public".into()]),
         ..Default::default()
     };
-    write.normalize().unwrap();
+    write
+        .normalize(crate::entities::channel::ChannelKind::Desk)
+        .unwrap();
     assert_eq!(write.department_id, None);
     assert!(write.is_public());
 }
@@ -37,7 +41,9 @@ fn access_mode_members_normalization_preserves_explicit_owner() {
         department_id: Some(department),
         ..Default::default()
     };
-    write.normalize().unwrap();
+    write
+        .normalize(crate::entities::channel::ChannelKind::Desk)
+        .unwrap();
     assert_eq!(write.department_id, Some(department));
     assert!(!write.is_public());
 }

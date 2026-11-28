@@ -196,6 +196,11 @@ fetch. See the exact [image contract](workflow-language-v1.md#experimental-jev-i
 
 ## Desk responses and human questions
 
+A room has no **Automatic response** card: each agent member answers through its own room member
+binding, with the room reply contract (`body` from `/input/body`, addressed members from
+`/input/mentions`) and no final approval policy ([rooms](rooms.md#agent-turns)). The rest of this
+section is about desks.
+
 The desk's **Automatic response** card chooses one active message binding and a version1
 subject/body projection from its final business result. Other bindings observe. Selection requires
 current management of the desk's department ([Administration](departments.md#administration)),
@@ -228,7 +233,10 @@ unless they use a terminal response type: this one, `channel.deny` (**Deny reque
 composition refuses paths exceeding the unchanged activation budget.
 
 `message.ask` atomically posts a prompt and registers a human wait. Only a correlated reply from the
-expected source author resumes it; provider acceptance does not resolve the human wait. Formal
+expected source author resumes it; provider acceptance does not resolve the human wait. In a
+room, a member's message that answers the wait resumes the waiting turn, and the turn that message
+would have opened is settled `room.wait_answered` with no run; a question asked during a turn that a person's email opened is emailed to
+that person, and their emailed answer resumes it. Formal
 review remains private and separate. The authoring reference includes five runnable response examples.
 Samples accept optional sample-only response mapping/policy, include both in their frozen identity,
 and preview automatic, unmapped, suppressed or waiting outcomes. They create no live run, delivery
@@ -286,7 +294,10 @@ Otherwise the call answers a typed error (`channel_call.target_unavailable`, `ch
 the intake errors) or a `denied` closure (`channel_call.desk_disabled`, `channel_call.no_responder`,
 `channel_call.destination_unavailable`, `budget.unit_exhausted` for the destination's department
 and `budget.goal_exhausted` for the calling run's goal). Each `denied` refusal before launch is
-recorded, so a goal's status counts it. A principal's direct inbox is never a call target.
+recorded, so a goal's status counts it. A principal's direct inbox is never a call target, and
+neither is a room: a call to a room is denied `channel_call.room_target` ("A room is not a desk"),
+and rooms are never listed. A caller who may not write to the room gets
+`channel_call.target_unavailable` instead, so it learns nothing about the room.
 
 **What the agent sees.** The tool's description lists the public desks launch would admit when the
 agent step is prepared: id, name and declared intake fields, at most 20 desks and 6 KiB. The list
@@ -432,7 +443,10 @@ authenticated private session; an explicit authenticated session reference can r
 JSON cannot select a conversation. Each child branch has its own private history, even when it
 uses the same agent as its parent. Classifiers and agent decisions do not create logical exchanges.
 Human questions, tool approval, delivery continuation and safe retries resume the same exchange.
-A genuinely new task receives a new ordered exchange.
+A genuinely new task receives a new ordered exchange. A room turn's history is the newest exchanges
+of the room thread that fit both the model's context and what its discussion's 128,000-token
+allowance has left, never less than the step's mandatory input; it is frozen when the step is
+prepared ([rooms](rooms.md#limits)).
 
 The run step's **Agent history** disclosure lists at most 16 metadata entries per page and can
 inspect one bounded payload at a time. It uses current owner/admin Inspect permission, association

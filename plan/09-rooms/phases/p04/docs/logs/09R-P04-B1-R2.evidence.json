@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "round": "09R-P04-B1-R2",
+ "artifact": "6543a6214045b10d756d3656c6eae0414af6768e0fb163ec0706f187cb81c265",
+ "checks": [
+  {
+   "criteria": [
+    "F1.1-8",
+    "S1",
+    "D1.3 correction",
+    "room families"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ (272 incl. every new/extended test)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/room-family-1.txt",
+     "sha256": "2736ab40975639bbe241248b2578344626523b1141bbc527321848561132b445"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "flake check of new/changed tests (runs 2 and 3)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_audience_ room_budget_ room_resources_ room_scopes_ (26 each)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/new-tests-run-2.txt",
+     "sha256": "669784a325e7d1ed24dd4ede8a7aa6391a8e6cc56d93ce8738a481761e85e165"
+    },
+    {
+     "path": "logs/b1r2/new-tests-run-3.txt",
+     "sha256": "de4004671e03d169b85c6ac928f2edbe498f7f0ce67041cbf7df50856f1a7850"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "G5 matrix, D1.4 + second-entry assertions after the last edit"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_discussion_limits_successors budget::steps::room_budget_a_channel",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/changed-tests.txt",
+     "sha256": "561828105d2680826b3f6a289c0f84a4a7d0157e757f8eec179d870b5fc44df4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- room_ (272 at 2 MiB, final tree)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/stack-budget.txt",
+     "sha256": "f87681ebef1acbb2de976250d638865b9b1c3a2f80c75f8ad8b5a1df2c2e4a93"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "release consumers after the knowledge_message.sql change \u2014 1069 passed; 1 known unrelated doop_agent_current_preparation_reaches_ready_before_model_io"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- knowledge channel_reply message_ release",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1r2/release-regression.txt",
+     "sha256": "6c1df84b4e509aa30317123ea58d505bb8a87f119c8e5b88d1036e0671d3d12c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "Deployment users after the always-sealed fixture \u2014 970 passed; known unrelated doop_agent_current_preparation\u2026; agent_history_e2e_process_crash_before_successor_wakeup\u2026 failed once under load (worker exited before ready), passes alone 3/3"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- workflow_role provisioning schedule delegated public_desk relay unit_archive agent_history jev local_agent memory token_budget",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1r2/deployment-regression.txt",
+     "sha256": "6e655df883372bc4ad79cc5f14be2dbcc5740677bc2734d4de7ce15b7d94eaed"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "process-crash rerun"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor (x3)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/process-crash-rerun.txt",
+     "sha256": "f7990278c8a204cec44ddd99df184d4e0a3f310449257c3814337f50764647ab"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy \u2014 only the 10 pre-existing lint sites in 9 files p04 does not touch"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --all-targets -- -D warnings",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b1r2/clippy.txt",
+     "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline compilation"
+   ],
+   "command": "cargo +1.95.0 check --offline --all-targets (0 warnings)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/check-all-targets.txt",
+     "sha256": "22beb19eea223f82b619e12fb874c86a5ea4c5bf43cce97a34005632bf9d9d7d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx offline cache"
+   ],
+   "command": "cargo sqlx prepare --check -- --lib (exit 0; same unused-query warning as B1)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/sqlx-prepare-check.txt",
+     "sha256": "f286cd8e9efd2692f1258f9e974e4907684c273ff0bfa397c7fd9053230f31e5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} as migrated in B1 (migration unchanged this round); local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1r2/fmt-check.txt",
+     "sha256": "da24f40493f4ff1053e571dbb93f06d20ed75310350631e69e1057b4b610433b"
+    }
+   ]
+  }
+ ]
+}

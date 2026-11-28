@@ -75,6 +75,61 @@ pub(in crate::adapters::persistence::workflow::tests) async fn new_channel(
     .id
 }
 
+/// A room in the company's root unit, created by the owner with no roster (the owner reads it).
+/// A room in the root department whose roster is the given members' principals.
+pub(in crate::adapters::persistence::workflow::tests) async fn new_room(
+    fixture: &Fixture,
+    slug: &str,
+    members: &[Uuid],
+) -> Uuid {
+    let company = fixture.target.company.as_uuid();
+    let principals: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id=$1 AND user_id = ANY($2) AND kind='person'",
+    )
+    .bind(company)
+    .bind(members)
+    .fetch_all(fixture.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        principals.len(),
+        members.len(),
+        "every member has a principal"
+    );
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+            .bind(company)
+            .fetch_one(fixture.persistence.pool())
+            .await
+            .unwrap();
+    let actor = crate::adapters::persistence::test_support::company_owner_actor(
+        &fixture.persistence,
+        company,
+    )
+    .await;
+    crate::application::ports::channel::ChannelPersistence::create_room(
+        &fixture.persistence,
+        actor,
+        company,
+        crate::application::ports::channel::RoomCreate {
+            settings: ChannelWrite {
+                name: slug.to_string(),
+                slug: slug.to_string(),
+                enabled: true,
+                department_id: Some(crate::entities::department::DepartmentId::new(root)),
+                ..ChannelWrite::default()
+            },
+            members: principals
+                .into_iter()
+                .map(crate::entities::transport::PrincipalId::new)
+                .collect(),
+        },
+    )
+    .await
+    .unwrap()
+    .id
+}
+
 /// A company member with `role` and a principal; their address is `<id>@example.test`.
 pub(in crate::adapters::persistence::workflow::tests) async fn member(
     fixture: &Fixture,

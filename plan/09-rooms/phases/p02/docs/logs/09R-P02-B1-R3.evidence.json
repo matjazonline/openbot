@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "round": "09R-P02-B1-R3",
+  "artifact": "1da09267e0645ec0fe5b4775e6d0a24a05313dbd8eadc95692e179fc128f37cd",
+  "checks": [
+    {
+      "criteria": [
+        "02A.1",
+        "02A.2",
+        "02A.3",
+        "02A.4",
+        "02B.1",
+        "02B.2",
+        "02B.3",
+        "09R-P02-B1-R2-F1",
+        "09R-P02-B1-R2-F2",
+        "09R-P02-B1-R2-F3"
+      ],
+      "command": "cargo test --locked --offline --lib -- room_origin_ room_addressed_ room_reply_addressing_ room_mention_parse_ relay_identity message_thread tests::rooms::",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (schema unchanged since R1); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r3-focused-run1.txt",
+          "sha256": "d8a9a189498141a0b9026b4ed3a7208309667ee518693ebe8e5fc1c0b5d71b86"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- thread:: ui:: protocols::email notification address relay message channel_reply internal_note direct_ escalation tests::rooms smtp sendgrid resend simulation body_mentions",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (schema unchanged since R1); local Postgres",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-r3-affected-run1.txt",
+          "sha256": "4a728b4f2defa8b35c8229a8f1cc9b5b5242ffcbcadb65e4283794cc45256fd5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack-budget"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- room_origin_ room_addressed_write_ room_reply_addressing_ room_mention_parse",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (schema unchanged since R1); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r3-stack-budget-run1.txt",
+          "sha256": "d91022754ee9295681576863179ab15fa86394d908484726886bcc01ddb0684f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r3-fmt-run1.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r3-clippy-run1.txt",
+          "sha256": "c6014dc731ce71ec35a51919b98d9e2e729158db2082f28ecb0a9c3371f1a715"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "sqlx"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "dev DB openbot_p09p01_mac02, test DB openbot_p09p01_mac02_test (schema unchanged since R1); local Postgres",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r3-sqlx-prepare-check-run1.txt",
+          "sha256": "b8765f563a950bc1a42975e207ffd0486778c6483f1add15b8e541d817a4fe04"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "coordination"
+      ],
+      "command": "pin COORDINATION.md revision 11 (09R-C003 r3)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/coordination-r11.md",
+          "sha256": "37cfac7e61490c0d2191da36adec0fbacbb8556922be8c577101bd9b58b3b4e0"
+        }
+      ]
+    }
+  ]
+}

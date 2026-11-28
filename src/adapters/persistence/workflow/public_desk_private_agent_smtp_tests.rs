@@ -18,22 +18,33 @@ impl SpamScanner for Score {
     }
 }
 
-struct Mail {
-    sender: EmailAddress,
-    recipient: EmailAddress,
-    message: Uuid,
+pub(in super::super::super) struct Mail {
+    pub(in super::super::super) sender: EmailAddress,
+    pub(in super::super::super) recipient: EmailAddress,
+    /// The Message-ID's local part: `<{message}@sender.test>`.
+    pub(in super::super::super) message: Uuid,
     score: f64,
-    cc: Option<EmailAddress>,
+    /// A `Cc` header address. The envelope names only `recipient`; routing reads the header.
+    pub(in super::super::super) cc: Option<EmailAddress>,
+    /// The text body, when not the default request.
+    pub(in super::super::super) body: Option<String>,
+    /// An `In-Reply-To` (and `References`) header.
+    pub(in super::super::super) in_reply_to: Option<String>,
+    /// Further envelope recipients after `recipient`, each also in the `To` header (09R-C007).
+    pub(in super::super::super) also_to: Vec<EmailAddress>,
 }
 
 impl Mail {
-    fn to(recipient: EmailAddress) -> Self {
+    pub(in super::super::super) fn to(recipient: EmailAddress) -> Self {
         Self {
             sender: CUSTOMER.into(),
             recipient,
             message: Uuid::new_v4(),
             score: 0.0,
             cc: None,
+            body: None,
+            in_reply_to: None,
+            also_to: Vec::new(),
         }
     }
 }
@@ -55,7 +66,11 @@ async fn response(reader: &mut BufReader<OwnedReadHalf>) -> String {
     }
 }
 
-async fn submit(d: &Deployment, dns: &LocalEmailDns, mail: Mail) -> String {
+pub(in super::super::super) async fn submit(
+    d: &Deployment,
+    dns: &LocalEmailDns,
+    mail: Mail,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let config = Arc::new(AppConfig {
@@ -79,11 +94,18 @@ async fn submit(d: &Deployment, dns: &LocalEmailDns, mail: Mail) -> String {
         let (read, mut write) = socket.into_split();
         let mut read = BufReader::new(read);
         assert!(response(&mut read).await.starts_with("220 "));
-        for command in [
+        let commands = [
             "EHLO sender.partner.test\r\n".to_owned(),
             format!("MAIL FROM:<{}>\r\n", mail.sender),
             format!("RCPT TO:<{}>\r\n", mail.recipient),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            mail.also_to
+                .iter()
+                .map(|address| format!("RCPT TO:<{address}>\r\n")),
+        );
+        for command in commands {
             write.write_all(command.as_bytes()).await.unwrap();
             assert!(response(&mut read).await.starts_with("250"));
         }
@@ -94,9 +116,23 @@ async fn submit(d: &Deployment, dns: &LocalEmailDns, mail: Mail) -> String {
             .as_ref()
             .map(|address| format!("Cc: {address}\r\n"))
             .unwrap_or_default();
+        let body = mail
+            .body
+            .as_deref()
+            .unwrap_or("Please answer this message.");
+        let threading = mail
+            .in_reply_to
+            .as_ref()
+            .map(|id| format!("In-Reply-To: {id}\r\nReferences: {id}\r\n"))
+            .unwrap_or_default();
+        let to = std::iter::once(&mail.recipient)
+            .chain(&mail.also_to)
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
         let wire = format!(
-            "From: {}\r\nTo: {}\r\n{cc}Message-ID: <{}@sender.test>\r\nSubject: Actual SMTP desk mail\r\nAuthentication-Results: attacker.test; spf=pass; dmarc=pass\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPlease answer this message.\r\n.\r\n",
-            mail.sender, mail.recipient, mail.message
+            "From: {}\r\nTo: {to}\r\n{cc}{threading}Message-ID: <{}@sender.test>\r\nSubject: Actual SMTP desk mail\r\nAuthentication-Results: attacker.test; spf=pass; dmarc=pass\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n.\r\n",
+            mail.sender, mail.message
         );
         write.write_all(wire.as_bytes()).await.unwrap();
         let answer = response(&mut read).await;

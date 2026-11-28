@@ -68,15 +68,22 @@ async fn thread_readers_on(
 ) -> AppResult<Vec<AccessLevel>> {
     // One MVCC statement is the audience's freeze point. DISTINCT bounds allocation by
     // finite kind/role/level combinations, rather than the size of a thread's party list.
+    // A room's readers are also its current person members, who read every room thread
+    // whether or not they took part (09R-P04-D1 D1.3); a desk has no roster rows.
     let facts=sqlx::query_as::<_,ReaderFact>(
         "SELECT DISTINCT principal.kind,member.role AS membership,member.access_level::smallint AS access_level, \
             COALESCE(company.user_id=principal.user_id,false) AS is_owner \
-         FROM thread_principals AS party JOIN principals AS principal \
-           ON (principal.company_id,principal.id)=(party.company_id,party.principal_id) \
-         JOIN companies AS company ON company.id=party.company_id \
+         FROM (SELECT party.company_id,party.principal_id FROM thread_principals AS party \
+               WHERE party.company_id=$1 AND party.channel_id IS NOT DISTINCT FROM $2::uuid AND party.thread_id=$3 \
+                 AND party.target_principal_id IS NOT DISTINCT FROM $5::uuid \
+               UNION ALL \
+               SELECT roster.company_id,roster.principal_id FROM room_members AS roster \
+               WHERE roster.company_id=$1 AND roster.channel_id=$2::uuid AND roster.member_kind='person' \
+                 AND $5::uuid IS NULL) AS reader \
+         JOIN principals AS principal ON (principal.company_id,principal.id)=(reader.company_id,reader.principal_id) \
+         JOIN companies AS company ON company.id=reader.company_id \
          LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
-         WHERE party.company_id=$1 AND party.channel_id IS NOT DISTINCT FROM $2::uuid AND party.thread_id=$3 \
-           AND party.target_principal_id IS NOT DISTINCT FROM $5::uuid LIMIT $4")
+         LIMIT $4")
         .bind(company.as_uuid()).bind(target.desk_id()).bind(thread_id.as_uuid()).bind((MAX_READER_FACTS+1) as i64).bind(target.principal_id().map(|id| id.as_uuid()))
         .fetch_all(db).await?;
     human_readers(company, facts)

@@ -1,0 +1,27 @@
+# 09R-P02-B2-R2 reviewer: race/overlap tests repeated 5x (stability), digest a94032b7…f275
+# command (x5): TEST_DATABASE_URL=… DATABASE_URL=… cargo test --locked --offline --lib -- room_notification_competing_ room_notification_redelivery_and_competing_deliveries_notify_once
+## run 1
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5289 filtered out; finished in 3.77s
+## run 2
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5289 filtered out; finished in 3.81s
+## run 3
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5289 filtered out; finished in 3.93s
+## run 4
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5289 filtered out; finished in 3.85s
+## run 5
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5289 filtered out; finished in 3.84s

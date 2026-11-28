@@ -1,0 +1,235 @@
+{
+ "version": 1,
+ "round": "09R-P04-B2-R1",
+ "artifact": "f782d9282469ac3c67509d679ae4fb7ee46f987139a7607ac28e11eac5bf4312",
+ "checks": [
+  {
+   "criteria": [
+    "schema reset"
+   ],
+   "command": "drop/create/sqlx migrate run both scratch DBs",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/db-reset-1.txt",
+     "sha256": "8b4c58a938742ce9f0e6f90613c1f9a5273bb6ff3060fa1a68a6eeb29785e1e6"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-R2-S1 dispositions"
+   ],
+   "command": "cargo test --offline --lib -- room_audience_ room_budget_ (24)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/s1-audience-budget.txt",
+     "sha256": "03d630655fe2a17d8dcdbe5577eb7de2d21e80f5da0917dfb433281d67952054"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D2 new tests run 1 (setup defects, fixed)"
+   ],
+   "command": "cargo test --offline --lib -- room_goal_ room_lifecycle_ room_archive_competing_ goal_of_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2/new-1.txt",
+     "sha256": "f561799180be6453edccbbc96606118a19fd56899797d61766b58315550754e2"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D2.2-D2.5 new tests after fix"
+   ],
+   "command": "cargo test --offline --lib -- room_lifecycle_ room_archive_competing_ (8)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/new-2.txt",
+     "sha256": "dab954c15f8087d29b22a8d52a458a878268e710794280cf28a5009fca64a0d2"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "08 archive/goal regression"
+   ],
+   "command": "cargo test --offline --lib -- unit_archive_ department_archive_ goal_ archive (120)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/regress-archive-goal-1.txt",
+     "sha256": "ae3fd2147968ae4fc2d865844f245d790276ba77afb8ddd6701084b09fba9268"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "room family run 1 (branching-cycle 30 s window under load)"
+   ],
+   "command": "cargo test --offline --lib -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2/room-family-1.txt",
+     "sha256": "677f33b33e2ee6e861dde3dc007a71ce9a3ee819ba13a609751ba574fe990fa1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "branching-cycle alone (2/3, then failing capture)"
+   ],
+   "command": "cargo test --offline --lib -- room_discussion_limits_a_branching_cycle (x3, x3)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2/branching-alone.txt",
+     "sha256": "39e8fedaed4dc9c913af6fab93001bd1654ebd4ce422b6571b88431ffd0befb1"
+    },
+    {
+     "path": "logs/b2/branching-fail.txt",
+     "sha256": "0458bdaab861880efe10f6240fff0e5789a57da76680af4f0a3c14d9d1e0aaf8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget run 1 (unrelated failures; archive lock-budget timeout in the concurrent rounds, test then fixed)"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2/stack-budget.txt",
+     "sha256": "e0ec589d4626eeb8d6c534f60bf2c5573278c5a254365aac4a0fb7ce488435c2"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "rerun of the three after the fix"
+   ],
+   "command": "cargo test --offline --lib -- room_archive_competing_ room_lifecycle_ room_budget_history_ cloudroom_e2e_cut_points (11)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/rerun-after-stack.txt",
+     "sha256": "2e949e2ecc79a17910e1fa71a50e6e3912276cd9a0fcaa66520e423cece5aa92"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "room family at 2 MiB, every D2 test, stack budget"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_ (280)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/stack-budget-2.txt",
+     "sha256": "e7a17c1da9fbebe201f94a0b70e0715b1935a444ddd6f6d5f08ef31105c193f4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "department/admission/goal families"
+   ],
+   "command": "cargo test --offline --lib -- department_ admission_ goal_ (1354)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/regress-dept-admission.txt",
+     "sha256": "5a2600706e483bbc97eca49f58ea3d91c7aee33f8c7c2764ef4980b7943f753e"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/fmt-2.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline compilation"
+   ],
+   "command": "cargo +1.95.0 check --offline --all-targets",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/check-all-targets.txt",
+     "sha256": "6d410dd28007d4361b273f99e0c1fe301ac981f7ed45614c77875de43aea9994"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lints (10 pre-existing sites only)"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --all-targets",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/clippy-2.txt",
+     "sha256": "b3e36813b098d961518969d61c369f92d26bb91fdd6f83306b9966e5a05c8cf8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx metadata"
+   ],
+   "command": "cargo sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2/sqlx-prepare-check.txt",
+     "sha256": "3a12cb6dfd831a65959d628c5e2be0912b50faf2f8b68a5a5e97741eb0211823"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "freeze"
+   ],
+   "command": "snapshot.sh with the recorded exclusions",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2 (logs/b2/db-reset-1.txt); local Postgres; cargo +1.95.0; host load 9-15 from another project",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-snapshot.txt",
+     "sha256": "4c2742ccad23e2d6d6a187865f92b61166518b42fdbf0314cdabc4264ecf0b9c"
+    }
+   ]
+  }
+ ]
+}

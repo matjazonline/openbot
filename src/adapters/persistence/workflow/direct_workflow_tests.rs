@@ -385,6 +385,7 @@ async fn prepare_direct_reply() -> DirectReplyRoot {
                     body: ReplyText::Literal {
                         literal: "The direct reply".into(),
                     },
+                    recipients: None,
                 },
             }),
             approval_policy: None,

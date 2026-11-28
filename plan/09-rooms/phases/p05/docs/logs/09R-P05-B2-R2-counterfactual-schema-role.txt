@@ -1,0 +1,173 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 33s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_account_email_change_while_a_question_waits_publishes_in_the_room_only ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn' (60983829) panicked at src/adapters/persistence/workflow/room_transport_e2e_tests.rs:909:5:
+the source must be a person's mail
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_account_email_change_while_a_question_waits_publishes_in_the_room_only stdout ----
+[2m2026-11-27T23:30:47.668997Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:30:49.891143Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:30:52.192676Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:30:54.475764Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:30:56.705331Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:30:58.923632Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:01.128379Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:03.311284Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:05.509335Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:07.699026Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:09.896700Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+[2m2026-11-27T23:31:12.091601Z[0m [33m WARN[0m [2mopen_bots::application::workflow::worker[0m[2m:[0m Workflow poll candidate failed [3mcompany_id[0m[2m=[0m77a51c7e-b378-4dd8-8cca-4583483ac726 [3mrun_id[0m[2m=[0mb0dc479d-036b-4f9d-b54a-ab6277ff62f4 [3merror[0m[2m=[0mDatabase error: error returned from database: channel response proposal requires its exact action and approval
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_account_email_change_while_a_question_waits_publishes_in_the_room_only' (60983828) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:318:13:
+the engine never reached: the turn completes and both emails are refused
+pool size 5 idle 5
+{
+  "decisions": null,
+  "events": [
+    {
+      "consumed_by": "427a6e69-34a6-4041-b626-3233f386f177",
+      "created_at": "2026-11-27T23:30:43.236694+00:00",
+      "id": "f342b0d3-4806-4354-93a5-6254adbdd7fc"
+    }
+  ],
+  "executions": [
+    {
+      "output": "{\"sender\": \"moved-aeddfd576b414e55b02d6747726d115b@example.test\", \"message\": \"Ship it\", \"subject\": \"Re: Room by email\", \"source_message\": \"983a76c6-ecf6-4444-974f-63fc716a61de\"}",
+      "run": "b0dc479d-036b-4f9d-b54a-ab6277ff62f4",
+      "step": "ask"
+    },
+    {
+      "output": null,
+      "run": "b0dc479d-036b-4f9d-b54a-ab6277ff62f4",
+      "step": "start"
+    }
+  ],
+  "intents": [
+    {
+      "attempts": 1,
+      "available_at": "2026-11-27T23:30:42.683744+00:00",
+      "id": "70555999-2e19-4b8f-b192-356fa6d00fd4",
+      "lease": null,
+      "now": "2026-11-27T23:31:13.251769+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-27T23:30:42.707857+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-27T23:30:43.220959+00:00",
+      "id": "f342b0d3-4806-4354-93a5-6254adbdd7fc",
+      "lease": null,
+      "now": "2026-11-27T23:31:13.251824+00:00",
+      "outcome": "matched",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-27T23:30:43.258249+00:00",
+      "worker": null
+    }
+  ],
+  "jobs": [
+    {
+      "id": "bb76ffff-5a2e-4a01-b89a-a6717a44a718",
+      "lock_expires_at": null,
+      "run_at": "2026-11-27T23:30:42.738852+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "b48c325a-8b8c-4904-803e-91b224712c37",
+      "lock_expires_at": null,
+      "run_at": "2026-11-27T23:30:45.364202+00:00",
+      "status": "pending"
+    }
+  ],
+  "room_turns": [
+    {
+      "attempts": 1,
+      "id": "a51c1038-b4d6-4ad1-95c5-c063579c1bd3",
+      "reason": null,
+      "run": "b0dc479d-036b-4f9d-b54a-ab6277ff62f4",
+      "sequence": 1,
+      "state": "active"
+    }
+  ],
+  "runs": [
+    {
+      "id": "b0dc479d-036b-4f9d-b54a-ab6277ff62f4",
+      "state": "running",
+      "waiting": null
+    }
+  ],
+  "sessions": [
+    {
+      "blocked_by": [],
+      "pid": 71021,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 71023,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 71022,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 71013,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 71024,
+      "query": "WITH bounds AS (\n    SELECT transaction_timestamp() AS now, transaction_timestamp() - INTERVAL '24 hours' AS since\n), runs AS (\n    SELECT count(*) FILTER (WHER",
+      "state": "active",
+      "wait": null,
+      "xact_start": "2026-11-27T23:31:13.228753+00:00"
+    }
+  ],
+  "waits": [
+    {
+      "consumed": "f342b0d3-4806-4354-93a5-6254adbdd7fc",
+      "deadline": "2026-11-28T23:30:42.738852+00:00",
+      "reason": "event",
+      "run": "b0dc479d-036b-4f9d-b54a-ab6277ff62f4",
+      "settled_at": "2026-11-27T23:30:45.44528+00:00",
+      "state": "completed"
+    }
+  ]
+}
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_account_email_change_while_a_question_waits_publishes_in_the_room_only
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_the_schema_admits_a_room_email_only_for_the_runs_emailed_turn
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5414 filtered out; finished in 33.23s
+
+error: test failed, to rerun pass `--lib`

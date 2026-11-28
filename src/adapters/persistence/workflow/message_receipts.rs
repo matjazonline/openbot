@@ -441,6 +441,160 @@ pub(crate) async fn workflow_delivery_admission_on(
     db: &mut PgConnection,
     delivery: Uuid,
 ) -> AppResult<WorkflowDeliveryAdmission> {
+    let admission = run_admission_on(db, delivery).await?;
+    // Every room email — final reply, question, tool or step reply — leaves through here, and
+    // only to a requester who may still receive it (09R-P05-D2 D2.4).
+    if matches!(admission, WorkflowDeliveryAdmission::Proceed)
+        && let Some(reason) = room_email_refusal_on(db, delivery).await?
+    {
+        return Ok(WorkflowDeliveryAdmission::Refuse(reason));
+    }
+    Ok(admission)
+}
+
+/// Whether a room delivery's one recipient may still receive it: a person whose email identity
+/// is verified and bound to their account (the release evaluator's `email` receiver), whom the
+/// room admits now (the owner, or a team member on its roster: `Channel::participant_access`),
+/// and whose level may read the message. `None` for a delivery outside a room.
+///
+/// It takes no lock of its own (09R-P05-D2 r3 D2.4): both paths have already taken the company
+/// row through `authorize_company`, which a roster removal locks first (`prelock_room_owner_on`),
+/// so a removal waits for an admission in progress and one committed before is seen; and
+/// `begin_part` commits before the provider call either way.
+async fn room_email_refusal_on(
+    db: &mut PgConnection,
+    delivery: Uuid,
+) -> AppResult<Option<DeliveryCancellationReason>> {
+    #[derive(sqlx::FromRow)]
+    struct RoomDelivery {
+        company_id: Uuid,
+        room_id: Uuid,
+        recipient: Option<String>,
+        content_level: i16,
+        addressed: i64,
+        copied: i64,
+    }
+    let room: Option<RoomDelivery> = sqlx::query_as(
+        "SELECT delivery.company_id, room.id AS room_id, delivery.external_destination AS recipient, \
+                message.access_level::smallint AS content_level, \
+                (SELECT count(*) FROM message_participants AS participant WHERE participant.company_id=message.company_id \
+                   AND participant.message_id=message.id AND participant.kind='to') AS addressed, \
+                (SELECT count(*) FROM message_participants AS participant WHERE participant.company_id=message.company_id \
+                   AND participant.message_id=message.id AND participant.kind IN ('cc','bcc')) AS copied \
+           FROM message_deliveries AS delivery \
+           JOIN messages AS message ON message.company_id=delivery.company_id AND message.id=delivery.message_id \
+           JOIN thread_messages AS filed ON filed.company_id=message.company_id AND filed.message_id=message.id \
+           JOIN channels AS room ON room.company_id=filed.company_id AND room.id=filed.channel_id AND room.kind='room' \
+          WHERE delivery.id=$1 LIMIT 1",
+    )
+    .bind(delivery)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(room) = room else {
+        return Ok(None);
+    };
+    let revoked = Some(DeliveryCancellationReason::RecipientRevoked);
+    let Some(recipient) = room
+        .recipient
+        .filter(|_| room.addressed == 1 && room.copied == 0)
+    else {
+        return Ok(revoked);
+    };
+    let Some(receiver) =
+        room_email_receiver_on(db, room.company_id, room.room_id, &recipient).await?
+    else {
+        return Ok(revoked);
+    };
+    if !receiver.authorized()? {
+        return Ok(revoked);
+    }
+    let content = crate::entities::access_level::AccessLevel::try_from(room.content_level)
+        .map_err(|_| AppError::Internal("Stored message level is invalid".into()))?;
+    let level = super::super::knowledge::reader(
+        CompanyId::new(room.company_id),
+        super::super::knowledge::ReaderFact {
+            kind: receiver.kind,
+            membership: receiver.membership,
+            access_level: receiver.access_level,
+            is_owner: receiver.is_owner,
+        },
+    )?;
+    Ok(match level {
+        Some(level) if crate::entities::access_level::may_release(content, level) => None,
+        _ => revoked,
+    })
+}
+
+/// The one verified person a room email's recipient address answers to, with the facts room
+/// admission decides on.
+#[derive(Debug, sqlx::FromRow)]
+pub(in crate::adapters::persistence) struct RoomEmailReceiver {
+    kind: String,
+    membership: Option<String>,
+    access_level: Option<i16>,
+    is_owner: bool,
+    listed: bool,
+}
+
+impl RoomEmailReceiver {
+    /// Room admission's own rule over these facts (09R-C007 item 3): the SQL reads only facts.
+    pub(in crate::adapters::persistence) fn authorized(&self) -> AppResult<bool> {
+        let membership = if self.is_owner {
+            crate::entities::company_member::CompanyMembership::Owner
+        } else {
+            crate::adapters::persistence::participant::membership_from_db(
+                self.membership.as_deref(),
+            )?
+        };
+        Ok(crate::entities::channel::room_participant_authorized(
+            membership,
+            self.listed,
+        ))
+    }
+}
+
+/// The verified person whose account and email identity are `recipient`, unless none or more
+/// than one answers to it.
+pub(in crate::adapters::persistence) async fn room_email_receiver_on(
+    db: &mut PgConnection,
+    company: Uuid,
+    room: Uuid,
+    recipient: &str,
+) -> AppResult<Option<RoomEmailReceiver>> {
+    let candidates: Vec<RoomEmailReceiver> = sqlx::query_as(
+        "SELECT principal.kind, member.role AS membership, member.access_level::smallint AS access_level, \
+                COALESCE(company.user_id = principal.user_id, false) AS is_owner, \
+                EXISTS (SELECT 1 FROM room_members AS roster WHERE roster.company_id=$1 AND roster.channel_id=$2 \
+                          AND roster.principal_id=principal.id) AS listed \
+           FROM principals AS principal \
+           JOIN users AS account ON account.id=principal.user_id \
+           JOIN participant_identities AS identity ON identity.company_id=principal.company_id \
+             AND identity.principal_id=principal.id \
+           JOIN companies AS company ON company.id=principal.company_id \
+           LEFT JOIN LATERAL membership_of(principal.user_id, $1) AS member ON true \
+          WHERE principal.company_id=$1 AND principal.kind='person' \
+            AND account.email_verified_at IS NOT NULL AND identity.transport='email' \
+            AND identity.status='verified' AND lower(identity.subject)=lower(account.email) \
+            AND lower(identity.subject)=lower($3) \
+          LIMIT 2",
+    )
+    .bind(company)
+    .bind(room)
+    .bind(recipient)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut candidates = candidates.into_iter();
+    Ok(match (candidates.next(), candidates.next()) {
+        (Some(receiver), None) => Some(receiver),
+        _ => None,
+    })
+}
+
+/// The run's own admission: the final path's, or the explicit message path's.
+async fn run_admission_on(
+    db: &mut PgConnection,
+    delivery: Uuid,
+) -> AppResult<WorkflowDeliveryAdmission> {
     let final_admission = tokio::time::timeout(
         Duration::from_secs(7),
         Box::pin(super::super::channel_reply_delivery::admission_on(

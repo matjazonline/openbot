@@ -848,6 +848,7 @@ async fn message_intent_worker_stops_between_and_during_processing() {
         admissions: s.admissions(admission(s.p())),
         worker: MessageIntentWorkerId(Uuid::new_v4()),
         poll: Duration::from_millis(20),
+        rooms: None,
     };
     let shutdown = CancellationToken::new();
     let ((), stopped) = tokio::join!(
@@ -883,6 +884,7 @@ async fn message_intent_worker_stops_between_and_during_processing() {
         })),
         worker: MessageIntentWorkerId(Uuid::new_v4()),
         poll: Duration::from_millis(20),
+        rooms: None,
     };
     let shutdown = CancellationToken::new();
     let ((), stopped) = tokio::join!(

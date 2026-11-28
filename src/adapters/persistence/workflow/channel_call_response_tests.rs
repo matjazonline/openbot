@@ -82,6 +82,7 @@ fn answered() -> ChannelReplyContract {
         body: ReplyText::Reference {
             r#ref: ReplyReference::try_from("/input/answer".to_owned()).unwrap(),
         },
+        recipients: None,
     }
 }
 

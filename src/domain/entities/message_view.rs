@@ -105,6 +105,9 @@ pub struct ThreadMessageView {
     pub entry_kind: ThreadEntryKind,
     pub internal_note: Option<InternalNoteView>,
     pub created_at: DateTime<Utc>,
+    /// The room facts beside this message (09R-P05-D1 D1.3): filled only on a room thread, and
+    /// kept on a restricted message (they are roster facts every room reader may see).
+    pub room: Option<super::room_timeline::RoomEntryView>,
 }
 
 impl ThreadMessageView {

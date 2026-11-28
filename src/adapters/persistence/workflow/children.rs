@@ -331,6 +331,7 @@ async fn write_call_on(
         binding: start.binding,
         association,
         scope_root: child,
+        room: super::agent_manifest::room_under_root_on(tx, scope.company, child).await?,
     };
     let manifest = match super::agent_manifest::capture_on(tx, capture).await {
         Ok(manifest) => manifest,

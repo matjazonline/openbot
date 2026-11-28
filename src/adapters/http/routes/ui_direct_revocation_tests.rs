@@ -132,6 +132,7 @@ fn request(
                     State(config),
                     actor,
                     Form(ReplyForm {
+                        mentions: None,
                         company_id,
                         inbox,
                         thread_id,

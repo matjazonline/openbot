@@ -1,0 +1,7 @@
+# Reviewer probe 09R-P05-D1-R1: textarea newline bytes by submission path (2026-11-27)
+# Script: scratch node/Playwright probe serving assets/htmx-2.0.4.min.js; textarea filled with 'one<LF>two @zoë' (U+00EB)
+# Three forms: /hx = hx-post default encoding (what thread_composer, reply_pane and compose_pane use); /hxm = hx-post multipart; /native = plain form post
+browser 140.0.7339.186
+/hx application/x-www-form-urlencoded "text_body=one%0Atwo%20%40zo%C3%AB&mentions="
+/hxm multipart/form-data; boundary=----WebKitFormBoundary08giG7WQnweoOc3o "------WebKitFormBoundary08giG7WQnweoOc3o\r\nContent-Disposition: form-data; name=\"text_body\"\r\n\r\none\r\ntwo @zoÃ«\r\n------WebKitFormBoundary08giG7WQnweoOc3o--\r\n"
+/native application/x-www-form-urlencoded "text_body=one%0D%0Atwo+%40zo%C3%AB"

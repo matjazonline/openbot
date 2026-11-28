@@ -1,0 +1,33 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-2cf4d36dad6a9da1)
+
+running 26 tests
+test adapters::harness::rig::workflow::guard_tests::room_budget_a_room_token_refusal_fails_the_agent_step_with_its_own_code ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::room_budget_a_local_agent_step_is_refused_under_a_room_discussion ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_an_over_level_attachment_is_neither_in_the_room_runs_context_nor_delivered_to_the_lower_member ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_a_crashed_reservation_stays_charged_and_a_retry_reserves_anew ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_lower_level_member_added_after_preparation_refuses_the_next_call ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_reply_prepared_before_a_lower_member_joined_is_restricted_to_them ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_competing_refusal_and_pause_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_reply_above_public_in_an_owner_only_room_is_published ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::races::room_budget_competing_refusal_and_deadline_sweep_end_the_discussion_once ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_a_remainder_between_the_real_reservation_and_the_estimate_still_runs_the_call ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_a_member_removed_after_preparation_reads_nothing_and_their_notice_is_withdrawn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_a_model_connection_the_room_cannot_reach_refuses_the_turn ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_a_remainder_below_the_mandatory_estimate_still_prepares_with_empty_history ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_history_is_trimmed_to_what_the_discussion_has_left ... ok
+test application::workflow::publication::tests::agent_tests::room_budget::room_budget_only_a_room_agent_run_carries_the_remainder_in_its_preparation ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_competing_reservers_for_the_last_allowance_admit_exactly_one ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_audience_a_lower_level_member_who_never_posted_bounds_the_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_jev_desk_child_under_a_room_root_is_refused_before_its_provider ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_scopes_one_agent_in_rooms_of_two_units_works_in_each_rooms_unit ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::audience::room_audience_competing_membership_and_publication_keep_every_message_to_its_readers ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_channel_call_child_under_a_room_root_counts_toward_and_is_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_a_workflow_call_child_under_a_room_root_counts_toward_and_is_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::steps::room_budget_model_only_steps_under_a_room_root_count_toward_and_are_refused_by_the_allowance ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 5331 filtered out; finished in 49.97s
+

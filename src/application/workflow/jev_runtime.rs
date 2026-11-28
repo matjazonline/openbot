@@ -198,6 +198,8 @@ pub enum JevAdmissionResult {
     AlreadyAdmitted,
     BudgetExhausted,
     TokenLimit,
+    /// The room discussion's shared token allowance cannot hold this request (09R-P04-D1 D1.6).
+    RoomTokenLimit,
     Deferred(Duration),
 }
 #[async_trait]
@@ -310,6 +312,9 @@ impl<P: JevExecutions + JevAuthorization> JevRuntime<P> {
             JevAdmissionResult::AlreadyAdmitted => return Err(failure("jev.unresolved", true)),
             JevAdmissionResult::BudgetExhausted => return Err(failure("jev.model_budget", false)),
             JevAdmissionResult::TokenLimit => return Err(failure("jev.token_limit", false)),
+            JevAdmissionResult::RoomTokenLimit => {
+                return Err(failure("jev.room_token_limit", false));
+            }
             JevAdmissionResult::Deferred(delay) => {
                 drop(slot);
                 tokio::time::sleep_until((Instant::now() + delay).min(claim.window.run_deadline))

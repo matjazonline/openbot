@@ -182,7 +182,7 @@ pub fn profile_addresses(section: &ProfileAddresses<'_>) -> String {
         r##"<section id="profile-addresses" class="mx-auto max-w-3xl px-6 pb-10 lg:px-10">
             <div class="rounded-box border border-base-300 p-5">
                 <h2 class="text-lg font-semibold">Your addresses</h2>
-                <p class="mb-4 text-sm opacity-70">Your address in each company you belong to. It cannot be one a desk, person or agent there already uses.</p>
+                <p class="mb-4 text-sm opacity-70">Your address in each company you belong to. It cannot be one a desk, room, person or agent there already uses.</p>
                 {rows}
             </div>
         </section>"##

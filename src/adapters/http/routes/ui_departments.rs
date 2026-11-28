@@ -734,9 +734,14 @@ async fn archive_department(
 
 /// The archive card's form and wording for an open-work refusal. A goal's run in another
 /// department that its own work did not start is that department's to end, so it gets its own
-/// wording rather than the cancellation-bound one (Plan08 03B.5).
+/// wording rather than the cancellation-bound one (Plan08 03B.5). The count covers unfinished runs
+/// and open agent discussions in the subtree's rooms alike (09R-C005 item 1).
 fn open_work_refusal(count: i64, elsewhere: i64, cancellable: bool) -> (DepartmentForm, String) {
-    let runs = if count == 1 { "run is" } else { "runs are" };
+    let runs = if count == 1 {
+        "run or agent discussion is"
+    } else {
+        "runs or agent discussions are"
+    };
     if elsewhere > 0 {
         let them = if elsewhere == 1 { "it" } else { "them" };
         (

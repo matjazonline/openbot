@@ -277,6 +277,22 @@ pub(super) async fn candidate_on(
         }
     }
     let context = if agent_history_eligible(facts.kind) {
+        // A step under a room discussion trims history to what the discussion has left
+        // (09R-P04-D1 D1.6); a frozen restore replaces this read with the saved value.
+        let discussion: Option<Uuid> = sqlx::query_scalar("SELECT room_discussion_of_run($1, $2)")
+            .bind(claim.fence.scope.company.as_uuid())
+            .bind(claim.fence.scope.run.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+        if let Some(discussion) = discussion {
+            let left = super::super::token_budget::room_tokens_left_on(
+                tx,
+                claim.fence.scope.company,
+                discussion,
+            )
+            .await?;
+            prepared = prepared.with_room_tokens_left(Some(left))?;
+        }
         let action = ActionScope {
             company: claim.fence.scope.company,
             run: claim.fence.scope.run,

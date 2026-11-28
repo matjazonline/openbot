@@ -1,0 +1,123 @@
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider' (55137171) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:319:13:
+the engine never reached: the discussion ran out of tokens
+pool size 5 idle 5
+{
+  "decisions": null,
+  "events": null,
+  "executions": [
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-26T08:37:11.552232Z\", \"body\": \"@first please start\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"6563ee2e-eaf9-4f18-9174-48dc185cab96\"}], \"omitted\": 0, \"token_count\": 265}",
+      "run": "c2c2dc6e-e171-49c0-bbbd-85de6cb84ac3",
+      "step": "context"
+    },
+    {
+      "output": null,
+      "run": "c2c2dc6e-e171-49c0-bbbd-85de6cb84ac3",
+      "step": "draft"
+    }
+  ],
+  "intents": [
+    {
+      "attempts": 1,
+      "available_at": "2026-11-26T08:37:11.557273+00:00",
+      "id": "63eb1e84-b767-4f5d-b5ed-c87acb12bbe7",
+      "lease": null,
+      "now": "2026-11-26T08:37:41.602429+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-26T08:37:11.585735+00:00",
+      "worker": null
+    }
+  ],
+  "jobs": [
+    {
+      "id": "4a321bcf-9e5e-44df-ab7f-aa8053671e39",
+      "lock_expires_at": null,
+      "run_at": "2026-11-26T08:37:11.621067+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "0afe1f5c-ffb6-4814-a57b-a2f31695fc7b",
+      "lock_expires_at": null,
+      "run_at": "2026-11-26T08:37:21.346177+00:00",
+      "status": "failed"
+    }
+  ],
+  "room_turns": [
+    {
+      "attempts": 1,
+      "id": "9043a37c-a6b4-407d-a7eb-96b922fdabb8",
+      "reason": "room.run_failed",
+      "run": "c2c2dc6e-e171-49c0-bbbd-85de6cb84ac3",
+      "sequence": 1,
+      "state": "failed"
+    }
+  ],
+  "runs": [
+    {
+      "id": "c2c2dc6e-e171-49c0-bbbd-85de6cb84ac3",
+      "state": "failed",
+      "waiting": null
+    }
+  ],
+  "sessions": [
+    {
+      "blocked_by": [],
+      "pid": 63715,
+      "query": "WITH bounds AS (\n    SELECT transaction_timestamp() AS now, transaction_timestamp() - INTERVAL '24 hours' AS since\n), runs AS (\n    SELECT count(*) FILTER (WHER",
+      "state": "active",
+      "wait": null,
+      "xact_start": "2026-11-26T08:37:41.57723+00:00"
+    },
+    {
+      "blocked_by": [],
+      "pid": 63717,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 63716,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 63719,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 63718,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    }
+  ],
+  "waits": null
+}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::room_budget_a_call_that_cannot_fit_stops_the_discussion_before_its_provider
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5334 filtered out; finished in 33.42s
+

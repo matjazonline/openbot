@@ -7,6 +7,9 @@ mod history_preparation;
 #[path = "agent_department_tests.rs"]
 mod department;
 
+#[path = "agent_room_budget_tests.rs"]
+mod room_budget;
+
 use crate::application::workflow::registry::ModelStep;
 use crate::application::workflow::{
     agent::{AgentToolTarget, PreparedAgent, PreparedStep},

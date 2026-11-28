@@ -27,6 +27,7 @@ pub(super) async fn ordinary_department_message(f: &AgentCase) -> Uuid {
     request.associations = BoundedVec::parse(
         "department",
         vec![ThreadAssociation {
+            room_addressing: None,
             address_target: crate::entities::address::AddressTarget::Desk(channel),
             binding_id: binding,
             target: ThreadTarget::Create {

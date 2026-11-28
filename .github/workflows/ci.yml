@@ -262,6 +262,12 @@ jobs:
         run: |
           cargo test --locked --offline --lib dump_session_revocation_browser_fixtures -- --ignored
           node --test scripts/tests/session-revocation-browser.mjs
+      - name: Room composer browser protocol
+        env:
+          ROOM_BROWSER_FIXTURES: /tmp/room-browser
+        run: |
+          cargo test --locked --offline --lib dump_room_browser_fixtures -- --ignored
+          node --test scripts/tests/room-composer-browser.mjs
       - name: Database-backed test suite (isolated network)
         run: scripts/test-network-isolation.sh cargo test --locked --offline --all-targets
       - name: Decision browser forms

@@ -1,0 +1,170 @@
+{
+ "version": 1,
+ "round": "09R-P05-B1-R1",
+ "artifact": "a1b0434e3d56da2755eeb74bac9d8dede4ea43b3a578e4a5a5757f3f6c3f9da8",
+ "checks": [
+  {
+   "criteria": [
+    "B1 focused families, first run (stale copy assertions and label-text, fixed)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ desk_wording_ ui_channels department_ ui_stream ui_direct direct_thread use_cases::channel adapters::http::pages adapters::http::routes room_timeline",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-focused-R1.txt",
+     "sha256": "55eb3dfc1e08b315986b67cf167acba174944e297aa21848ccdd4f43696b5531"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D1.1-D1.9 room_ui_/room_routes_/room_stream_/reason coverage/unit tests and regression families"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_ desk_wording_ ui_channels department_ ui_stream ui_direct direct_thread use_cases::channel adapters::http::pages adapters::http::routes room_timeline",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-focused-R2.txt",
+     "sha256": "69db8c05f16ba4df7457fe1c44662c4d44d75f0dd17b90bda88be5f6f990e23d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "worktree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-fmt-R1.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy, first run (four batch findings, fixed)"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "worktree",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-clippy-R1.txt",
+     "sha256": "f2d883f0534c09fe06701277d258c4f718266feda9ab021565c13ce3a9cbf7dd"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy after fixes: only ten pre-existing errors in files unchanged from HEAD a2884c8d"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --lib --tests -- -D warnings",
+   "fixture": "worktree",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-clippy-R2.txt",
+     "sha256": "6378d17e97c699d318ed38eded7e32ee139e66d5a4edadb2ac759424d4ab9f57"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx offline data"
+   ],
+   "command": "cargo +1.95.0 sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-sqlx-prepare-R1.txt",
+     "sha256": "c04a25095f5e6cdf18e18dc80d04e89bf1b14eb50fac9fe66010976e2f00fd19"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "stack budget at 2 MiB for room_"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-stack-budget-R1.txt",
+     "sha256": "81619fa652727a79579faa6e47d82432d219b7b309b395c9cc382aecdfa936cc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "after clippy fixes with --include-ignored (four unrelated producers lack their env vars; dump_room_browser_fixtures ok)"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- --include-ignored room_routes_ room_ui_ room_stream_ dump_room_browser_fixtures adapters::http::pages",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-after-clippy-R1.txt",
+     "sha256": "173c210678bd0d3060769da462eb316a727f570d4dfe87cda9dfe28a46add1ad"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "after clippy fixes: room routes, ui, stream and pages"
+   ],
+   "command": "cargo +1.95.0 test --offline --lib -- room_routes_ room_ui_ room_stream_ adapters::http::pages",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-after-clippy-R2.txt",
+     "sha256": "b6a9b39f85beb06ae39f24f78e66b83242e78e43d7da8d9eda6e0884cbc15673"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D1.6 browser composer protocol with five counterfactuals"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs (plus mutated fixture copies)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-browser-R1.txt",
+     "sha256": "a58bb5645927427450e13611eac4b2b8114b7eb319cc776738ca37e49c48248d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "D1.6 browser composer protocol on regenerated fixtures"
+   ],
+   "command": "node --test scripts/tests/room-composer-browser.mjs",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} (local Postgres); cargo +1.95.0; Chromium via Playwright; fixtures from dump_room_browser_fixtures in the session scratchpad",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/09R-P05-B1-browser-R2.txt",
+     "sha256": "45aa8f8e68a37ff643a3ba3b8a9f11a74dfd415ae705bd651e83fb46cf95521a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "full DB suite, scripts/check.sh, Firefox/WebKit"
+   ],
+   "command": "p06 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "focused verification per AGENTS.md; the full gate runs at p06; only Chromium is installed"
+  }
+ ]
+}

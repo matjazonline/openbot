@@ -1,0 +1,12 @@
+
+running 7 tests
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_level_drop_withdraws ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_redelivery_and_competing_deliveries_notify_once ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_exact_recipients_dedupe_and_no_direct_copy ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_deleted_source_resolves_and_guards_refuse_forgeries ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::room_notification_roster_and_company_removal_withdraw_without_revival ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_open_and_roster_removal_finish_in_both_lock_orders ... ok
+test adapters::persistence::department::tests::rooms::addressing::notifications::races::room_notification_competing_projection_and_roster_removal_finish_in_both_lock_orders ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5285 filtered out; finished in 6.54s
+

@@ -164,12 +164,22 @@ fn unit_archive_ui_active_department_offers_archive_and_cancel_on_open_work() {
         true,
         Some((
             DepartmentForm::ArchiveOpenWork,
-            "2 runs are still open here or below.",
+            "2 runs or agent discussions are still open here or below.",
         )),
     );
     let card = between(&html, r#"id="department-lifecycle""#, "</section>");
-    assert!(card.contains("2 runs are still open here or below."));
+    assert!(card.contains("2 runs or agent discussions are still open here or below."));
     assert!(card.contains(r#"id="department-archive-cancel""#));
+    // 09R-C005 item 1: the button, its confirm and the help text name agent discussions.
+    assert!(card.contains(">Cancel open work and archive</button>"));
+    let confirm = between(
+        card,
+        r#"id="department-archive-cancel""#,
+        ">Cancel open work",
+    );
+    assert!(confirm.contains(r#"hx-confirm="Cancel the open runs and agent discussions of "#));
+    assert!(confirm.contains("and the departments below it, then archive?"));
+    assert!(card.contains("the agent discussions in its rooms alike"));
     assert!(card.contains(r#"hx-vals='{"cancel_open_runs":"true"}'"#));
     let html = section(
         &tree,

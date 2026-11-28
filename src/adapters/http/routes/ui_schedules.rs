@@ -257,7 +257,11 @@ async fn schedules_page(
     let channels = workspace
         .channel_use_cases
         .list_managed_channels(workspace.user_id, company.id)
-        .await?;
+        .await?
+        .into_iter()
+        // A schedule runs a desk's workflow; rooms are not offered (09R-P05-D1 D1.1).
+        .filter(|channel| !channel.is_room())
+        .collect::<Vec<_>>();
 
     let bindings = workspace.bindings(company.id).await?;
 
@@ -371,7 +375,11 @@ async fn create_pane(
     let channels = workspace
         .channel_use_cases
         .list_managed_channels(workspace.user_id, company.id)
-        .await?;
+        .await?
+        .into_iter()
+        // A schedule runs a desk's workflow; rooms are not offered (09R-P05-D1 D1.1).
+        .filter(|channel| !channel.is_room())
+        .collect::<Vec<_>>();
 
     let bindings = workspace.bindings(company.id).await?;
 
@@ -406,7 +414,11 @@ async fn edit_schedule_pane(
     let channels = workspace
         .channel_use_cases
         .list_managed_channels(workspace.user_id, company.id)
-        .await?;
+        .await?
+        .into_iter()
+        // A schedule runs a desk's workflow; rooms are not offered (09R-P05-D1 D1.1).
+        .filter(|channel| !channel.is_room())
+        .collect::<Vec<_>>();
 
     let bindings = workspace.bindings(company.id).await?;
 

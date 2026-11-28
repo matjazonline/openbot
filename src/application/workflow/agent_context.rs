@@ -29,20 +29,37 @@ impl PreparedAgent {
             mandatory["memory"] = Value::String(memory);
         }
         let policy = self.policy()?;
+        // Includes JSON escaping; the fixed allowance covers request/message framing.
+        let mandatory_tokens = (serde_json::to_vec(&mandatory)
+            .map_err(|_| invalid("Invalid request budget"))?
+            .len() as u64)
+            * 2
+            + 4096;
+        // In a room, history is the newest exchanges that also fit what the discussion has
+        // left; never below what mandatory input needs, so the allowance alone never fails
+        // preparation and the reservation check stays the one place that stops (D1.6).
+        let request_limit = match self.room_tokens_left() {
+            Some(left) => {
+                let empty_history = (serde_json::to_vec(&LogicalSeed::default())
+                    .map_err(|_| invalid("Invalid seed budget"))?
+                    .len() as u64)
+                    * 2;
+                let floor = mandatory_tokens
+                    .saturating_add(empty_history)
+                    .saturating_add(policy.request_output_tokens);
+                policy.request_input_tokens.min(left.max(floor))
+            }
+            None => policy.request_input_tokens,
+        };
         let budget = AgentHistoryBudget {
-            // Includes JSON escaping; the fixed allowance covers request/message framing.
-            mandatory_tokens: (serde_json::to_vec(&mandatory)
-                .map_err(|_| invalid("Invalid request budget"))?
-                .len() as u64)
-                * 2
-                + 4096,
+            mandatory_tokens,
             history_tokens: (serde_json::to_vec(seed)
                 .map_err(|_| invalid("Invalid seed budget"))?
                 .len() as u64)
                 * 2
                 + seed.pairs().len() as u64 * 256,
             reserved_output_tokens: policy.request_output_tokens,
-            request_limit: policy.request_input_tokens,
+            request_limit,
         };
         budget.validate()?;
         Ok(budget)

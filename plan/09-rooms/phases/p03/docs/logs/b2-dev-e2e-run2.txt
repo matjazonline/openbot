@@ -1,0 +1,782 @@
+
+running 4 tests
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_deadline_sweep_expires_the_discussion_and_holds_the_slot_until_its_run_ends ... ok
+test adapters::persistence::department::tests::rooms::turns::room_discussion_limits_a_settled_discussion_closes_and_an_expired_one_starts_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_successors_past_the_deadline_or_the_allowance_are_recorded_not_queued ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh' (54119266) panicked at src/adapters/persistence/workflow/message_ingress_tests.rs:319:13:
+the engine never reached: the discussion progressed
+pool size 5 idle 5
+{
+  "decisions": [
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "state": "published"
+    },
+    {
+      "attempts": 1,
+      "diagnostic": null,
+      "run": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "state": "published"
+    }
+  ],
+  "events": null,
+  "executions": [
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}], \"omitted\": 0, \"token_count\": 259}",
+      "run": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}], \"omitted\": 0, \"token_count\": 507}",
+      "run": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "step": "context"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "step": "context"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "step": "context"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Your turns\", \"mentions\": [\"agent BEE\", \"agent SEA\"]}",
+      "run": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "step": "reply"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "step": "context"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "step": "context"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "step": "context"
+    },
+    {
+      "output": null,
+      "run": "9fdeb968-26d8-43b4-a988-c778ef03bf1a",
+      "step": "draft"
+    },
+    {
+      "output": "{\"body\": \"Back to you\", \"mentions\": [\"assistant\"]}",
+      "run": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "step": "reply"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "9fdeb968-26d8-43b4-a988-c778ef03bf1a",
+      "step": "context"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "d0da0b0e-a953-4b2b-ab1c-03aa9b0e6cc4",
+      "step": "context"
+    },
+    {
+      "output": null,
+      "run": "d0da0b0e-a953-4b2b-ab1c-03aa9b0e6cc4",
+      "step": "draft"
+    },
+    {
+      "output": "{\"items\": [{\"at\": \"2026-11-25T22:25:11.413667Z\", \"body\": \"@assistant go\", \"role\": \"human\", \"author\": \"workflow_owner\", \"subject\": \"Room question\", \"audience\": \"external_conversation\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"257b0093-edb7-4bc9-a43a-4f2c362c4b2b\"}, {\"at\": \"2026-11-25T22:25:17.473496Z\", \"body\": \"@bee @sea Your turns\", \"role\": \"agent\", \"author\": \"Assistant\", \"subject\": \"Response\", \"audience\": \"internal_only\", \"truncated\": false, \"entry_kind\": \"conversation\", \"message_id\": \"7e990514-24f4-4e70-8832-ae80262a7866\"}, {\"at\": \"2026-11-25T22:25:24.582565Z\", \"body\"",
+      "run": "6407cbca-2246-40a0-8dbc-712ec7669f16",
+      "step": "context"
+    },
+    {
+      "output": null,
+      "run": "6407cbca-2246-40a0-8dbc-712ec7669f16",
+      "step": "draft"
+    }
+  ],
+  "intents": [
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:44.992775+00:00",
+      "id": "5dfcf56e-57ae-40e2-b4a8-730db0c13791",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491868+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:45.408408+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:11.418598+00:00",
+      "id": "e4044d4d-b6f8-4a14-86f1-f5d5d22329bc",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491892+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:11.448332+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:37.879901+00:00",
+      "id": "0f295b18-6f76-4954-867f-8ab4e499cd96",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491897+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:38.074599+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:52.089444+00:00",
+      "id": "f1b5339a-c93a-4ede-9a5b-1ded97b40b85",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491901+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:52.157641+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:24.626533+00:00",
+      "id": "06f71084-9193-463f-8817-f7753e6cad71",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491905+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:24.976938+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:26:11.428109+00:00",
+      "id": "7edb8817-7dc3-459a-96e7-b76463d16afc",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491909+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:26:11.470919+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:31.752892+00:00",
+      "id": "126504b0-2e7c-4f89-be2c-a14421ce16bf",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491913+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:31.809696+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:17.513096+00:00",
+      "id": "e4acf8a3-37da-4fde-b927-f418c610c1e9",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491917+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:17.698232+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:25:57.206914+00:00",
+      "id": "49097ff6-198d-43e6-8423-ef4fcafc52a8",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.49192+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:25:57.381258+00:00",
+      "worker": null
+    },
+    {
+      "attempts": 1,
+      "available_at": "2026-11-25T22:26:04.323102+00:00",
+      "id": "ecabe7cc-5b67-403c-bf03-8b6f7041a310",
+      "lease": null,
+      "now": "2026-11-25T22:26:41.491924+00:00",
+      "outcome": "none",
+      "reply_settled": false,
+      "state": "done",
+      "updated_at": "2026-11-25T22:26:04.625685+00:00",
+      "worker": null
+    }
+  ],
+  "jobs": [
+    {
+      "id": "c8bc847f-c69a-4dac-b5f3-2f1f1b7bca40",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:11.481712+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "e9f3f6b9-2724-4703-a55e-e80cd5e3d9ea",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:11.734328+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "4e4dc1ec-625a-42df-8dda-1b95f1537235",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:14.245195+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "ff9a3483-9ee6-43cd-9f6b-c47f10de5091",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:17.740379+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "3022f3dc-7558-4a95-b980-9429dd4c4c3c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:19.033936+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "dec5ad75-7fe6-40c0-b48c-15bffd6830ff",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:21.531762+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "71665122-8787-4be8-8103-6bfb1af9539c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:25.020096+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "593b1916-0b48-4d28-b7a2-81b35e37c664",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:26.314042+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "cd6c653d-85a7-49e7-a865-e00058f954cd",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:28.829176+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "d858a9c8-e201-4075-9ee6-74ad700ed6d8",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:31.845991+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "e3f23d65-60ab-4cdb-b54c-c6a0b067ec5c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:32.087931+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "315489f9-85ca-4331-8142-1aabee9b4def",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:34.596578+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "ec2a251e-707f-4932-9f87-d2e79b85cda9",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:38.119985+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "f45358be-f87c-4d11-b100-d4523594a83e",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:39.459584+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "3b12d87b-2cc7-4823-995d-260ab9ef8487",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:41.929551+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "9ae211fa-c7be-4ee8-85e0-415c26f36faa",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:45.443759+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "9b035083-4278-4a83-a900-752dc165ea04",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:46.747891+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "ffe3e9b2-3e90-4a09-acbb-ffcd661b7006",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:49.262016+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "e5158e96-465f-4b88-9f0c-eca610e67920",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:52.185627+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "213c84af-6f83-4b49-9097-ad2579577228",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:52.429764+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "8a8e8b8a-f91d-463c-964e-f0e26ade6daf",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:54.858517+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "92463602-006f-4601-8df2-9be48578b6b8",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:57.416015+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "6475bc63-014d-4c63-878a-d928d6d93efb",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:25:58.658228+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "f931a244-9b9d-4b3f-9199-30855279ad03",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:01.14323+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "d11a5465-522b-45db-9488-981f67ca3fa8",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:04.665525+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "2b7d07b7-2922-48ea-b864-e242d7eed985",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:05.970632+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "0ec28fa2-34a4-4504-9a46-451edd6e0519",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:08.520686+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "32ce8eaf-ddde-463c-adda-4992689f9323",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:11.501023+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "93d397ca-2e4a-4112-9051-28cd5a07793c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:21.491235+00:00",
+      "status": "failed"
+    },
+    {
+      "id": "d457cab1-4c39-43fe-917b-c4500bc24d22",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:23.793198+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "057b5370-5d9a-40ed-950e-deae0814f4ec",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:34.882987+00:00",
+      "status": "failed"
+    },
+    {
+      "id": "b229d22a-23fa-4ab0-8b09-414d4f6f323c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:37.122198+00:00",
+      "status": "completed"
+    },
+    {
+      "id": "e1d32368-f6b5-44fd-9393-79e33f20732c",
+      "lock_expires_at": null,
+      "run_at": "2026-11-25T22:26:42.895016+00:00",
+      "status": "pending"
+    }
+  ],
+  "room_turns": [
+    {
+      "attempts": 1,
+      "id": "6895fb65-9500-480f-99bd-d86ebcca50c4",
+      "reason": "room.replied",
+      "run": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "sequence": 1,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "8d202f15-4536-467e-b570-8fee12465cb5",
+      "reason": "room.replied",
+      "run": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "sequence": 2,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "91048454-b2b8-4350-892e-19a20affae41",
+      "reason": "room.replied",
+      "run": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "sequence": 4,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "daf40b52-5afa-46ba-b6a7-e8594edab2a4",
+      "reason": "room.replied",
+      "run": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "sequence": 3,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "fc382c23-38b6-4715-8a26-64a7f538ede2",
+      "reason": "room.replied",
+      "run": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "sequence": 6,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "1b710adc-75f6-4362-ae7b-e9022e04595f",
+      "reason": "room.replied",
+      "run": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "sequence": 5,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "2609662a-8a7a-422a-8ece-1a4614d2d211",
+      "reason": "room.replied",
+      "run": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "sequence": 9,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "85063a87-92aa-499b-9af6-f60202ae6328",
+      "reason": "room.replied",
+      "run": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "sequence": 7,
+      "state": "completed"
+    },
+    {
+      "attempts": 1,
+      "id": "a81bdb13-b1e2-4165-9539-5be356c22cfc",
+      "reason": "room.replied",
+      "run": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "sequence": 8,
+      "state": "completed"
+    },
+    {
+      "attempts": 0,
+      "id": "ef4b23be-82bc-4bab-8cdb-a1ea926eac75",
+      "reason": null,
+      "run": null,
+      "sequence": 13,
+      "state": "queued"
+    },
+    {
+      "attempts": 1,
+      "id": "10e5fbf9-9275-437a-a731-b48920adf9b3",
+      "reason": "room.run_failed",
+      "run": "9fdeb968-26d8-43b4-a988-c778ef03bf1a",
+      "sequence": 10,
+      "state": "failed"
+    },
+    {
+      "attempts": 1,
+      "id": "dafcbf9c-a8c9-4273-bdce-7bdac0dabc35",
+      "reason": null,
+      "run": "6407cbca-2246-40a0-8dbc-712ec7669f16",
+      "sequence": 12,
+      "state": "active"
+    },
+    {
+      "attempts": 1,
+      "id": "bdd86216-51c2-4e37-a3c3-8a379c4d97fa",
+      "reason": "room.run_failed",
+      "run": "d0da0b0e-a953-4b2b-ab1c-03aa9b0e6cc4",
+      "sequence": 11,
+      "state": "failed"
+    }
+  ],
+  "runs": [
+    {
+      "id": "167c0fcd-e6f2-48b3-8aa8-a5985b7ebea2",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "300c9bd0-93f2-4859-bc96-43f0102346eb",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "de7a0de7-0a1c-4626-8e18-b55845e0b78f",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "3335c38b-00bd-47fb-9581-e5a6cb1134cd",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "5900fdcd-aca2-4e1f-bc59-8018e4342dd0",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "319649f6-2ea5-4ff7-aa7e-dde24117eee2",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "e761c9eb-6268-401a-a8eb-d4e1a4fddeb4",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "d0da0b0e-a953-4b2b-ab1c-03aa9b0e6cc4",
+      "state": "failed",
+      "waiting": null
+    },
+    {
+      "id": "ff5423f4-5279-4d69-8607-17eb99fcad92",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "9fdeb968-26d8-43b4-a988-c778ef03bf1a",
+      "state": "failed",
+      "waiting": null
+    },
+    {
+      "id": "75a217f5-4c56-4df0-8528-20d0b3ac38d3",
+      "state": "succeeded",
+      "waiting": null
+    },
+    {
+      "id": "6407cbca-2246-40a0-8dbc-712ec7669f16",
+      "state": "running",
+      "waiting": null
+    }
+  ],
+  "sessions": [
+    {
+      "blocked_by": [],
+      "pid": 8855,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 8856,
+      "query": "WITH bounds AS (\n    SELECT transaction_timestamp() AS now, transaction_timestamp() - INTERVAL '24 hours' AS since\n), runs AS (\n    SELECT count(*) FILTER (WHER",
+      "state": "active",
+      "wait": null,
+      "xact_start": "2026-11-25T22:26:41.466982+00:00"
+    },
+    {
+      "blocked_by": [],
+      "pid": 8857,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 8858,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    },
+    {
+      "blocked_by": [],
+      "pid": 8839,
+      "query": "SELECT transaction_timestamp() <> statement_timestamp()",
+      "state": "idle",
+      "wait": "Client:ClientRead",
+      "xact_start": null
+    }
+  ],
+  "waits": null
+}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 5325 filtered out; finished in 96.82s
+

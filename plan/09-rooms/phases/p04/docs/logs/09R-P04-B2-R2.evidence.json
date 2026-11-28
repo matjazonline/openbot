@@ -1,0 +1,147 @@
+{
+ "version": 1,
+ "round": "09R-P04-B2-R2",
+ "artifact": "727dabd7a10034706771890ec5e66a334a74f6c53a9a288c5fd32c8e6a9d5c58",
+ "checks": [
+  {
+   "criteria": [
+    "schema reset (index predicate)"
+   ],
+   "command": "drop/create/sqlx migrate run both scratch DBs",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/db-reset.txt",
+     "sha256": "40f798f1def77c87161dea55c6840b588b2dea5b1cdbbff385d32aa97e85eb18"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "F1 milestones, F2 second poster, F3.1-3 new tests, S1"
+   ],
+   "command": "cargo test --offline --lib -- room_goal_ room_lifecycle_ room_archive_competing_ goal_of_ --nocapture (24)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/new-1.txt",
+     "sha256": "b1c78b53c2a85921bf2dade047c2287497af20b2e8c4528ee8d54b903b7735f0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "08 archive/goal regression after the resolve_on refactor"
+   ],
+   "command": "cargo test --offline --lib -- unit_archive_ department_archive_ goal_ archive (129)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/regress-archive-goal.txt",
+     "sha256": "3c9c718ad216495dc9c55c1847d775dc7e9aab8ec3e25772ac1159fc52c9bea8"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "room family at 2 MiB (one unrelated local-agent timeout)"
+   ],
+   "command": "scripts/stack-budget.sh --offline -- room_ (281/282)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2r2/stack-budget.txt",
+     "sha256": "267d1001c8533ecae2f0c546d2991298d52bd3f06e04ec29873472709785907c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "the local-agent test alone"
+   ],
+   "command": "cargo test --offline --lib -- cloudroom_e2e_cut_points",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/cloudroom-alone.txt",
+     "sha256": "504ab29250d7eae126dd3990fcaf0b01780bd36d662816af46862a6930d6abe6"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline compilation"
+   ],
+   "command": "cargo +1.95.0 check --offline --all-targets (0 warnings)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/check-all-targets.txt",
+     "sha256": "4b3588eab9d43c57f2a85b3d592b5df6caa8fd0dc8723c608b04f70c5696fd90"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lints (10 pre-existing sites only)"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --all-targets",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/clippy.txt",
+     "sha256": "9f63de09e1b8ced5e6dcb25d095d28718a4ce16f8b38c5e40d27650f0e01e6fa"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "sqlx metadata"
+   ],
+   "command": "cargo sqlx prepare --check -- --lib",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2/sqlx-prepare-check.txt",
+     "sha256": "5d967f73fd38855ac8406ff3301553b0f4970f39624ba8f203376ec8a2eff000"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "freeze"
+   ],
+   "command": "snapshot.sh with the recorded exclusions",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} reset and migrated for B2-R1 corrections (logs/b2r2/db-reset.txt); local Postgres; cargo +1.95.0; host load 6-7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2r2-snapshot.txt",
+     "sha256": "3ecdcca031d97d31264aaccf1e285e18c2780b75495d860ed83211620f8050fb"
+    }
+   ]
+  }
+ ]
+}

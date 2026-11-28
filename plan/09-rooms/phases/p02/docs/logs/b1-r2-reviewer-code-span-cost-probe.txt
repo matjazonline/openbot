@@ -1,0 +1,57 @@
+# 09R-P02-B1-R2 reviewer probe: outside_code_spans (room_addressing.rs:149-187, copied verbatim) on one ~1 MB line of backtick runs of distinct lengths
+# commands: cargo run --offline -q ; cargo run --release --offline -q
+
+## debug
+bytes=1000404 runs=1413 parts=1 elapsed=10.793432958s
+## release
+bytes=1000404 runs=1413 parts=1 elapsed=300.109292ms
+
+## src/main.rs
+/// The parts of `line` outside inline code spans: a run of N backticks opens a span that the next
+/// run of exactly N backticks closes (CommonMark); an unclosed run is literal text.
+fn outside_code_spans(line: &str) -> Vec<&str> {
+    let bytes = line.as_bytes();
+    let run_at = |from: usize| bytes[from..].iter().take_while(|b| **b == b'`').count();
+    let mut parts = Vec::new();
+    let (mut start, mut index) = (0usize, 0usize);
+    while index < bytes.len() {
+        if bytes[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let open = run_at(index);
+        let mut close = index + open;
+        let mut closed = None;
+        while close < bytes.len() {
+            if bytes[close] == b'`' {
+                let run = run_at(close);
+                if run == open {
+                    closed = Some(close + run);
+                    break;
+                }
+                close += run;
+            } else {
+                close += 1;
+            }
+        }
+        match closed {
+            Some(end) => {
+                parts.push(&line[start..index]);
+                start = end;
+                index = end;
+            }
+            None => index += open,
+        }
+    }
+    parts.push(&line[start..]);
+    parts
+}
+fn main() {
+    // One line of backtick runs of distinct lengths 1..k separated by 'x', about 1 MB.
+    let mut line = String::new();
+    let mut k = 1;
+    while line.len() < 1_000_000 { line.push_str(&"`".repeat(k)); line.push('x'); k += 1; }
+    let start = std::time::Instant::now();
+    let parts = outside_code_spans(&line);
+    println!("bytes={} runs={} parts={} elapsed={:?}", line.len(), k - 1, parts.len(), start.elapsed());
+}

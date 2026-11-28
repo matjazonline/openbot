@@ -78,6 +78,8 @@ async fn simulation_scope(
         .get_company_channel(user_id, company_id, channel_id)
         .await?
         .ok_or_else(channel_not_found)?;
+    // A room has no simulator: its members post in it (09R-P05-D1 D1.1).
+    super::desk_only(&channel)?;
     Ok((company, channel))
 }
 

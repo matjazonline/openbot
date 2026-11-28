@@ -1,0 +1,185 @@
+# 09R-P02-B1-R2 reviewer probe: structured spans vs the sanitized canonical body
+# is_invisible_or_malicious_unicode + sanitize_invisible_unicode (unicode_sanitization.rs) and resolve_mention_spans (room_addressing.rs:229-265) copied verbatim;
+# CanonicalContent::parse (transport/ingress.rs:110-118) sanitizes body_text, and address_room validates spans against draft.content.body_text().
+# command: cargo run --offline -q (scratchpad crate; no project file edited)
+
+## output
+"Thanks @ann" span=7..11 -> Ok([PrincipalId(1)])
+"Thanks ❤\u{fe0f} @ann" span=14..18 -> Err("A mention does not mark a part of the message.")
+"⚠\u{fe0f} check @ann" span=13..17 -> Err("A mention does not mark a part of the message.")
+"family 👨\u{200d}👩 @ann" span=19..23 -> Err("A mention does not mark a part of the message.")
+
+## src/main.rs
+use std::borrow::Cow;
+pub const fn is_invisible_or_malicious_unicode(c: char) -> bool {
+    let u = c as u32;
+
+    // Fast-path: Standard printable ASCII and safe whitespace (tabs, newlines, carriage returns, spaces).
+    // The vast majority of characters in emails and prompts match this branch immediately.
+    if (u >= 0x20 && u <= 0x7E) || u == 0x09 || u == 0x0A || u == 0x0D {
+        return false;
+    }
+
+    // Fast-path: Non-printable C0 control codes (< 0x20) and DEL (0x7F).
+    if u < 0x20 || u == 0x7F {
+        return true;
+    }
+
+    // Fast-path: Non-printable C1 control codes (0x80..=0x9F).
+    if u >= 0x80 && u <= 0x9F {
+        return true;
+    }
+
+    // Fast-path: Latin-1 Supplement (0xA0..=0x024F, excluding soft hyphen 0xAD).
+    if u >= 0xA0 && u <= 0x024F {
+        return u == 0xAD;
+    }
+
+    // Fast-path rejection for common large Unicode blocks that contain NO invisible characters:
+    // CJK Unified Ideographs block (0x4E00..=0x9FFF): common in Asian languages, no invisible characters.
+    if u >= 0x4E00 && u <= 0x9FFF {
+        return false;
+    }
+
+    // Cyrillic (0x0400..=0x04FF): contains zero invisible characters.
+    if u >= 0x0400 && u <= 0x04FF {
+        return false;
+    }
+
+    // Common Emoji presentation blocks (0x1F300..=0x1F9FF): no tags/variation selectors here.
+    if u >= 0x1F300 && u <= 0x1F9FF {
+        return false;
+    }
+
+    match c {
+        // Soft hyphen (handled above, but kept in match for completeness if reached).
+        '\u{00AD}' => true,
+
+        // Combining Grapheme Joiner.
+        '\u{034F}' => true,
+
+        // Arabic Letter Mark.
+        '\u{061C}' => true,
+
+        // Hangul Choseong and Jungseong Fillers (ancient blank filler glyphs).
+        '\u{115F}'..='\u{1160}' => true,
+
+        // Mongolian Vowel Separator.
+        '\u{180E}' => true,
+
+        // Zero-width spaces, joiners, and directional formatting marks.
+        '\u{200B}'..='\u{200F}' => true,
+
+        // Bidirectional embedding and override controls (Trojan Source, CVE-2021-42574).
+        '\u{202A}'..='\u{202E}' => true,
+
+        // Word Joiner.
+        '\u{2060}' => true,
+
+        // Invisible mathematical operators (Function Application, Invisible Times, Separator, Plus).
+        '\u{2061}'..='\u{2064}' => true,
+
+        // Bidirectional isolate controls.
+        '\u{2066}'..='\u{2069}' => true,
+
+        // Deprecated formatting controls.
+        '\u{206A}'..='\u{206F}' => true,
+
+        // Braille Pattern Blank (frequently abused to bypass whitespace filtering).
+        '\u{2800}' => true,
+
+        // Hangul Filler (abused for invisible characters and evasion).
+        '\u{3164}' => true,
+
+        // Variation Selectors (VS1–VS16).
+        '\u{FE00}'..='\u{FE0F}' => true,
+
+        // Zero-Width No-Break Space (Byte Order Mark).
+        '\u{FEFF}' => true,
+
+        // Halfwidth Hangul Filler.
+        '\u{FFA0}' => true,
+
+        // Interlinear annotation characters.
+        '\u{FFF9}'..='\u{FFFB}' => true,
+
+        // Object Replacement Character.
+        '\u{FFFC}' => true,
+
+        // Unicode Plane 14 Tags (ASCII Smuggling / Invisible Prompt Injection: U+E0000..=U+E007F).
+        '\u{E0000}'..='\u{E007F}' => true,
+
+        // Variation Selectors Supplement (VS17–VS256).
+        '\u{E0100}'..='\u{E01EF}' => true,
+
+        _ => false,
+    }
+}
+pub fn sanitize_invisible_unicode(text: &str) -> Cow<'_, str> {
+    let mut char_indices = text.char_indices();
+    while let Some((idx, c)) = char_indices.next() {
+        if is_invisible_or_malicious_unicode(c) {
+            let mut out = String::with_capacity(text.len());
+            out.push_str(&text[..idx]);
+            for (_, remaining) in char_indices {
+                if !is_invisible_or_malicious_unicode(remaining) {
+                    out.push(remaining);
+                }
+            }
+            return Cow::Owned(out);
+        }
+    }
+
+    Cow::Borrowed(text)
+}
+#[derive(Clone, Copy, Debug, PartialEq)] struct PrincipalId(u32);
+#[derive(Clone, Copy, Debug)] struct MentionSpan { start: usize, end: usize, principal: PrincipalId }
+const MAX_MENTION_CANDIDATES: usize = 64; const MAX_ROOM_ADDRESSEES: usize = 16;
+fn too_many() -> String { "too many".into() }
+fn resolve_mention_spans(
+    body: &str,
+    spans: &[MentionSpan],
+    handle_of: impl Fn(PrincipalId) -> Option<String>,
+) -> Result<Vec<PrincipalId>, String> {
+    if spans.len() > MAX_MENTION_CANDIDATES {
+        return Err(format!(
+            "A message carries at most {MAX_MENTION_CANDIDATES} mentions."
+        ));
+    }
+    let mut named = Vec::new();
+    let mut previous_end = 0usize;
+    for span in spans {
+        if span.start >= span.end
+            || span.end > body.len()
+            || span.start < previous_end
+            || !body.is_char_boundary(span.start)
+            || !body.is_char_boundary(span.end)
+        {
+            return Err("A mention does not mark a part of the message.".into());
+        }
+        previous_end = span.end;
+        let Some(handle) = handle_of(span.principal) else {
+            return Err("A mentioned principal is not a member of this room.".into());
+        };
+        if !body[span.start..span.end].eq_ignore_ascii_case(&format!("@{handle}")) {
+            return Err("A mention no longer matches the member's handle.".into());
+        }
+        if !named.contains(&span.principal) {
+            named.push(span.principal);
+        }
+    }
+    if named.len() > MAX_ROOM_ADDRESSEES {
+        return Err(too_many());
+    }
+    Ok(named)
+}
+fn main() {
+    for submitted in ["Thanks @ann", "Thanks \u{2764}\u{FE0F} @ann", "\u{26A0}\u{FE0F} check @ann", "family \u{1F468}\u{200D}\u{1F469} @ann"] {
+        let start = submitted.find("@ann").unwrap();
+        let span = MentionSpan { start, end: start + 4, principal: PrincipalId(1) };
+        // CanonicalContent::parse sanitizes the body; routing validates spans against that.
+        let canonical = sanitize_invisible_unicode(submitted).into_owned();
+        let result = resolve_mention_spans(&canonical, &[span], |p| (p == PrincipalId(1)).then(|| "ann".to_string()));
+        println!("{submitted:?} span={}..{} -> {result:?}", span.start, span.end);
+    }
+}

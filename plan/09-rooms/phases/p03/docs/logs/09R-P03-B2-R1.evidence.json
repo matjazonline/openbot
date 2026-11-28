@@ -1,0 +1,131 @@
+{
+ "version": 1,
+ "round": "09R-P03-B2-R1",
+ "artifact": "0001a2b10a827b8e9f618984ad71d17119b3045ca1d78351821a370860243aad",
+ "checks": [
+  {
+   "criteria": [
+    "03C.1",
+    "03C.2",
+    "03C.3",
+    "D1.11",
+    "D1.12",
+    "r2 F5",
+    "r2 F6",
+    "r3 F12",
+    "B1 regression"
+   ],
+   "command": "stack-budget room_ (244 room tests incl. all room_discussion_limits_ / room_pause_ / room_pause_competing_ at 2 MiB): bash scripts/stack-budget.sh --offline -- room_",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-stack-budget.txt",
+     "sha256": "1f7d919c2a22d405c4d7cd6c5e221b7a82e4ecb0ebe70bc49621152809dbceea"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "regression (broad focused) \u2014 2046 passed; 1 known unrelated failure doop_agent_current_preparation_reaches_ready_before_model_io, same assertion 9 vs 7 as b1-r2"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- room_ rooms:: templates:: reviewed_delivery authoring provisioning lease_tests channel_reply message_admission relay agent use_cases::channel",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2-focused-run1.txt",
+     "sha256": "ff86c5e7e594d914675b81cf162c20cb249697ec72c3baefe1014b9a0bec3f95"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "migration"
+   ],
+   "command": "dropdb/createdb both scratch DBs; sqlx migrate run",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-migrate.txt",
+     "sha256": "e8bc24c590efdf7583958a37ea5b240586ce59518732e61420e989f6567dd61b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "offline-compilation"
+   ],
+   "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-sqlx-prepare-check.txt",
+     "sha256": "05c0159bd720a84e6ebbe126d3c3c26837c9ecde131fdaaf1b436422b5249920"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "cargo +1.95.0 clippy --offline --locked --all-targets -- -D warnings -A clippy::redundant_field_names -A clippy::nonminimal_bool",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-clippy.txt",
+     "sha256": "8d9179cec924995af62dcdde0fd93a65829fda9b9c0f77df27de398ec47db020"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "format"
+   ],
+   "command": "cargo fmt --all -- --check",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "development runs (superseded designs; kept as evidence of the rejected lock-hold deadline test and the listener lifetime)"
+   ],
+   "command": "cargo test --lib -- room_discussion_limits_ \u2026 (dev iterations)",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b2-dev-e2e-run1.txt",
+     "sha256": "b1840a45348166fa83e551dd0fb1c97ab9abf0374992ed300ff6fc972c787a9d"
+    },
+    {
+     "path": "logs/b2-dev-e2e-run2.txt",
+     "sha256": "c7c5a26ae5874b51061e7225192a8673304a86b38784abb13023d3f519b4d773"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "03C.1 cycle (final design, before docs-only edits)"
+   ],
+   "command": "cargo test --lib -- room_discussion_limits_a_branching",
+   "fixture": "scratch DBs openbot_p09p01_mac02{,_test} dropped, recreated and migrated for B2 (b2-migrate.txt); room turn tests on own_database; local Postgres; cargo +1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-dev-cycle-run3.txt",
+     "sha256": "37e68281af1e77ef7c25377166a8d8915cbec56f0824c01652022942647067eb"
+    }
+   ]
+  }
+ ]
+}

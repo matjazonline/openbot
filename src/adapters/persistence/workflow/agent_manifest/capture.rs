@@ -29,6 +29,14 @@ impl Closure {
         {
             return Err(invalid());
         }
+        // A local agent reserves no model tokens, so no room discussion can bound it (D1.6).
+        if self.room.is_some()
+            && definition.steps.values().any(|step| {
+                step.step_type.as_str() == crate::application::local_agents::workflow::KIND
+            })
+        {
+            return Err(AppError::RoomStepUnsupported);
+        }
         // Agent workflow tools add workflows beyond PublishedBundle.children.
         // Check every selected workflow against the same admitted base context.
         if self.context_department_id.is_none()
@@ -85,26 +93,38 @@ impl Closure {
         .await?
         .ok_or_else(refused)?;
         super::super::agent_authority::check_definition_on(tx, &revision.definition, mode).await?;
-        crate::adapters::persistence::unit_resources::check_agent_model_reach_on(
-            tx,
-            self.company,
-            agent.as_uuid(),
-            revision.definition.model.as_ref(),
-            crate::app_error::UnitCheckStage::Admission,
-        )
-        .await?;
-        // An agent's own tools and skills must be in its own reach now (Plan07 decision d), for
-        // the use mode that runs them: model-only uses expose neither.
-        if mode == AgentUseMode::Tools {
-            crate::adapters::persistence::unit_resources::check_agent_reach_on(
+        use crate::adapters::persistence::unit_resources::ReachFrom;
+        // Plan07 decision d judges from the agent's placements; a room turn's agent must also be
+        // reachable from the room's unit, so joining a room lends it nothing (09R-P04-D1 D1.2).
+        let mut starts = vec![ReachFrom::Agent(agent.as_uuid())];
+        if self.room == Some(super::RoomCapture::Turn) {
+            let room = self.context_department_id.ok_or_else(invalid)?;
+            starts.push(ReachFrom::Unit(room.as_uuid()));
+        }
+        for from in starts.iter().copied() {
+            crate::adapters::persistence::unit_resources::check_agent_model_reach_on(
                 tx,
                 self.company,
-                agent.as_uuid(),
-                &revision.definition.tools,
-                &revision.definition.skills,
+                from,
+                revision.definition.model.as_ref(),
                 crate::app_error::UnitCheckStage::Admission,
             )
             .await?;
+        }
+        // An agent's own tools and skills must be in its own reach now (Plan07 decision d), for
+        // the use mode that runs them: model-only uses expose neither.
+        if mode == AgentUseMode::Tools {
+            for from in starts {
+                crate::adapters::persistence::unit_resources::check_agent_reach_on(
+                    tx,
+                    self.company,
+                    from,
+                    &revision.definition.tools,
+                    &revision.definition.skills,
+                    crate::app_error::UnitCheckStage::Admission,
+                )
+                .await?;
+            }
         }
         Ok(crate::application::agent::dependency::agent_edges(
             &revision.definition,

@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::time::Duration;
 
 use super::*;
@@ -117,13 +118,40 @@ async fn a_rendered_header_never_overwrites_one_built_from_a_typed_field() {
 }
 
 #[tokio::test]
-async fn a_display_name_that_could_change_the_envelope_is_dropped_rather_than_sent() {
-    let mut spoofed = mail();
-    spoofed.from_name = Some("Acme <evil@elsewhere.example>".to_string());
-    let api = Arc::new(FakeResendApi::new().accepting("resend-id-1"));
-    ResendApiMailTransport::new(api.clone()).send(spoofed).await;
-
-    assert_eq!(api.only_send().from, "support@acme.localhost");
+async fn a_display_name_that_could_change_the_envelope_is_quoted_so_the_address_stays() {
+    // 09R-P05-D2 D2.3: a room reply's name joins two member-set names, so hostile ones are
+    // quoted rather than dropped, and the parsed address is always the sender's.
+    for (name, from) in [
+        (
+            "Acme <evil@elsewhere.example>",
+            r#""Acme <evil@elsewhere.example>" <support@acme.localhost>"#,
+        ),
+        ("A, B", r#""A, B" <support@acme.localhost>"#),
+        ("Bot (Room)", r#""Bot (Room)" <support@acme.localhost>"#),
+        (
+            r#"say "hi" \ bye"#,
+            r#""say \"hi\" \\ bye" <support@acme.localhost>"#,
+        ),
+        (
+            "Line\r\nBcc: x@evil.example",
+            r#""LineBcc: x@evil.example" <support@acme.localhost>"#,
+        ),
+        ("Zoë", r#""Zoë" <support@acme.localhost>"#),
+        ("\r\n ", "support@acme.localhost"),
+    ] {
+        let mut spoofed = mail();
+        spoofed.from_name = Some(name.to_string());
+        let api = Arc::new(FakeResendApi::new().accepting("resend-id-1"));
+        ResendApiMailTransport::new(api.clone()).send(spoofed).await;
+        let sent = api.only_send().from;
+        assert_eq!(sent, from, "{name:?}");
+        let parsed = lettre::message::Mailbox::from_str(&sent).expect("a parseable From");
+        assert_eq!(
+            parsed.email.to_string(),
+            "support@acme.localhost",
+            "{name:?}"
+        );
+    }
 }
 
 #[tokio::test]

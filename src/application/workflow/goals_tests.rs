@@ -95,6 +95,7 @@ fn goal_of_rerun_comes_first() {
     let sources = GoalSources {
         rerun: Some(original),
         parent: Some(goal()),
+        discussion: Some(goal()),
         thread: Some(goal()),
         chain: vec![goal()],
     };
@@ -131,4 +132,35 @@ fn goal_of_depth_bound_ignores_units_past_the_tree_limit() {
         ..GoalSources::default()
     };
     assert_eq!(goal_of(&sources), Some(last.unit));
+}
+
+/// 09R-P04-D2 D2.1: a room turn inherits its discussion's goal ahead of its thread and desk, and
+/// after its parent.
+#[test]
+fn goal_of_discussion_comes_after_parent_and_before_thread_and_desk() {
+    let (parent, discussion, thread, desk) = (goal(), goal(), goal(), goal());
+    let mut sources = GoalSources {
+        parent: Some(parent),
+        discussion: Some(discussion),
+        thread: Some(thread),
+        chain: vec![desk],
+        ..GoalSources::default()
+    };
+    assert_eq!(goal_of(&sources), Some(parent.unit));
+    sources.parent = None;
+    assert_eq!(goal_of(&sources), Some(discussion.unit));
+}
+
+/// A discussion goal that was archived or stopped being a goal falls through, as any source does.
+#[test]
+fn goal_of_discussion_goal_no_longer_live_falls_through() {
+    let desk = goal();
+    for closed in [archived(goal()), standing()] {
+        let sources = GoalSources {
+            discussion: Some(closed),
+            chain: vec![desk],
+            ..GoalSources::default()
+        };
+        assert_eq!(goal_of(&sources), Some(desk.unit));
+    }
 }

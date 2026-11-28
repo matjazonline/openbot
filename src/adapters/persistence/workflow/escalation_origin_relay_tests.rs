@@ -234,10 +234,21 @@ async fn deliver_rerun(f: &AgentCase, root: RunId, thread: Uuid) -> RunId {
 
 /// Run the engine until the rerun's reply is queued as an email delivery, and return it.
 async fn queued_reply(f: &AgentCase, rerun: RunId, source: Uuid) -> DeliveryId {
+    Box::pin(queued_reply_saying(
+        f,
+        rerun,
+        source,
+        "Escalation follow-up",
+    ))
+    .await
+}
+
+/// [`queued_reply`] whose agent reply says `body`.
+async fn queued_reply_saying(f: &AgentCase, rerun: RunId, source: Uuid, body: &str) -> DeliveryId {
     let llm = scripted_llm(vec![
         LlmTurn::tool_call(
             "message__reply",
-            json!({"source_message":source,"content":{"body":"Escalation follow-up"}}),
+            json!({"source_message":source,"content":{"body":body}}),
         ),
         LlmTurn::text(r#"{"body":"Followed up."}"#),
     ])

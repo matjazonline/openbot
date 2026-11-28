@@ -711,6 +711,7 @@ async fn channel_call_manifest_call_scope_requires_invocation() {
                 s.desk,
             )),
             scope_root: run,
+            room: None,
         },
     )
     .await

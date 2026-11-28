@@ -1,0 +1,45 @@
+# Reviewer B recheck 09R-P05-B1-R2, digest 76338968...a627b, 2026-11-27T05:47:49Z: fixture producer, browser test (Chromium), then the R1 picker probe on the new fixtures
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5390 filtered out; finished in 9.01s
+producer exit=0
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (8206.38675ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+browser exit=0
+# R1 probe (logs/b1-r1-reviewer-picker-probe.txt script) on the R2 fixtures:
+{
+ "case1": {
+  "typed": "@hel",
+  "listAfterSecondAnswer": "hel",
+  "listAfterLateFirstAnswer": "hel"
+ },
+ "case2": {
+  "listOpenBeforeEscape": false,
+  "listOpenAfterLateAnswer": false,
+  "valueAfterEnter": "",
+  "sendsAfterOneEnter": 1
+ },
+ "case3": {
+  "value": "hi @a ",
+  "directoryRequestsMade": [],
+  "listOpenWithNoToken": false,
+  "sendsAfterOneEnter": 1,
+  "sendsAfterSecondEnter": 1
+ },
+ "everAskedForASecondPage": false,
+ "queries": [
+  {
+   "q": "h",
+   "after": null
+  },
+  {
+   "q": "hel",
+   "after": null
+  },
+  {
+   "q": "he",
+   "after": null
+  }
+ ]
+}

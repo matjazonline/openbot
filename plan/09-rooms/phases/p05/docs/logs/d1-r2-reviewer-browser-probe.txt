@@ -1,0 +1,7 @@
+# Reviewer probe 09R-P05-D1-R2 (2026-11-27): the two browser mechanisms decision r2 introduces
+# Scratch node/Playwright script with assets/htmx-2.0.4.min.js and assets/htmx-ext-sse-2.2.3.js. Part 1: an htmx:configRequest listener writes parameters.mentions from parameters.text_body; the posted span is sliced from the posted text_body bytes. Part 2: a stream sends activity, then access with an out-of-band fragment, then ends; connects counted over 4 s, with and without sse-close.
+browser 140.0.7339.186
+posted "text_body=h%C3%A9llo%0Aline%20two%20%40zo%C3%AB%20please&mentions=%5B%7B%22start%22%3A16%2C%22end%22%3A21%2C%22principal%22%3A%22p1%22%7D%5D"
+span {"start":16,"end":21,"principal":"p1"} slice "@zoë"
+composer-a (sse-close="access") "You are no longer a member of this room." connects 1
+composer-b (no sse-close) "You are no longer a member of this room." connects 2

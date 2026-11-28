@@ -80,14 +80,20 @@ pub use ingest::{
 mod inbox;
 mod notices;
 mod reads;
+mod room_api;
 pub use inbox::{Inbox, ReadableInbox};
 #[cfg(test)]
 pub(crate) use reads::project_message;
 pub use reads::{InboxReadScope, ThreadReadScope};
+pub use room_api::{
+    MAX_ROOM_API_KEY_BYTES, MAX_ROOM_API_SUBJECT_BYTES, MAX_ROOM_API_TEXT_BYTES, RoomApiPost,
+    RoomApiPosted, room_api_nonce,
+};
 mod support;
 pub use notices::{
-    AddressDirectoryEntry, BounceInfo, BounceSuggestion, PrincipalBounce, PrincipalRefusal,
-    bounce_cause, format_bounce_email_body, format_help_email_body,
+    AddressDirectoryEntry, BounceCause, BounceInfo, BounceSuggestion, DirectoryKind,
+    PrincipalBounce, PrincipalRefusal, bounce_cause, format_bounce_email_body,
+    format_help_email_body,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,7 +249,7 @@ impl ThreadUseCases {
     ) -> AppResult<Option<Thread>> {
         let scope = InboxReadScope { company_id, target };
         match self.require_readable_inbox(viewer, scope).await {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(AppError::NotFound(_)) => return Ok(None),
             Err(error) => return Err(error),
         }
