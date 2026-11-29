@@ -70,7 +70,7 @@ positions.
 3. **Outside workers, which mean nothing.** Cleaners, couriers and maintenance workers enter from
    the lifts, walk the hallway, stop at fixed points and leave. They never enter an office and
    never stand for a member of the company (decision 3).
-4. **Company people do not move.** They stand in their office.
+4. **Company people do not move.** They stand in their office, on their idle clip.
 5. **Keep the two kinds apart.** Only errands carry an envelope and only real work lights a desk or
    seat. Decoration never uses those marks, so a glance cannot mistake it for work.
 6. At most `MOVING_FIGURE_LIMIT` figures move; errands take priority over decoration. With reduced

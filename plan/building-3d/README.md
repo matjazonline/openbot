@@ -30,15 +30,19 @@ requests along the hallway, and outside workers pass through.
 Names, people and numbers in them are illustrative. Meeting rooms appear in image 3 but are out of
 scope until [09-rooms](../09-rooms/README.md) exists.
 
-The images are real three.js renders. To redraw them after a design change:
+The images are real three.js renders. Furniture, robots, people, trees, rocks, clouds and the crane
+are free low-poly models from [polyfork.dev](https://polyfork.dev/assets). Storeys, walls, floors,
+islands, sky and panels are drawn in code. To redraw them after a design change:
 
 ```
 npm install --no-save three@0.170.0
 node plan/building-3d/renders/shoot.cjs        # or: shoot.cjs 3 4
 ```
 
-`renders/world.js` builds the scenes, `renders/render.html` holds the panel styles, and the script
-writes `mockups/*.jpg`. This tool is for the plan only and is not shipped.
+`renders/world.js` builds the scenes and names every model it uses, `renders/render.html` holds the
+panel styles, and the script writes `mockups/*.jpg`. On first run the script fetches the named
+models into `renders/models/`, which is not committed. This tool is for the plan only and is not
+shipped.
 
 ## User decisions (2026-11-29)
 
@@ -52,7 +56,8 @@ writes `mockups/*.jpg`. This tool is for the plan only and is not shipped.
    in their offices. Agents may walk the hallways.
 4. **Movable and alive.** The plan pans by dragging and zooms in and out. It is not a fixed picture.
 5. **Low-poly 3D.** Floating islands at dusk, dark glass panels joined by glowing lines, after the
-   reference image the user supplied. The design of the renders will be updated later.
+   reference image the user supplied. The design of the renders will be updated later. First
+   update, same day: the scenes are furnished with models from polyfork.dev.
 6. **Seats.** Agents and desks are many-to-many, so an agent is drawn once at every desk that uses
    it: one seat per desk-and-agent pair, the same character each time. The floor shows the number
    of distinct agents and the number of seats as two separate counts.
@@ -77,9 +82,22 @@ These are choices of this plan, not user decisions. Change them freely before im
   same to show as a small block.
 - **three.js, pinned and vendored, loaded on this view only.** The ui-department plan refused any
   graph or UI framework. This plan adds exactly one library, on purpose: a hand-written 3D renderer
-  would cost far more to build and keep than one pinned file.
-- **Shapes are built in code, with flat colours.** No model files and no textures, so the content
-  policy in `src/adapters/http/security.rs` stays as it is.
+  would cost far more to build and keep. It is a few files of one release: the core, the glTF
+  loader, and the two helpers the loader and rigged figures need.
+- **Objects are Polyfork models, hosted by the application.** Furniture, agents, people and outside
+  workers are glTF files from polyfork.dev, copied into `assets/` and served from there. Nothing is
+  loaded from another site at run time. The models carry no textures and one vertex-coloured
+  material, so they are expected to load under the content policy in
+  `src/adapters/http/security.rs` unchanged; batch 2 proves it before building on it.
+- **The building itself stays built in code**: storeys, walls, floors, windows, islands and sky.
+  The catalogue has no floating island, and its office tower covers only 8 to 20 floors, which
+  cannot show a 3-floor block or a 33-floor tower with department bands.
+- **One robot for every agent**, tinted with its department's colour. Figures stand or walk. None
+  sit, because the character models carry idle, walk and run only.
+- **Licence of the models.** Polyfork offers each mesh file under CC BY 4.0 with a credit line, or
+  under its own licence with no credit and no redistribution. Files committed to this repository
+  are taken under CC BY 4.0, and the documentation carries the credit. Read
+  https://polyfork.dev/licensing again when the files are vendored; this plan is not legal advice.
 - **An agent's own inbox has no office.** The workspace already counts work on agents' direct
   addresses in no department. When [11-access-rules](../11-access-rules/02-agent-home.md) gives
   each agent one home unit, the home office is the natural place for it.
@@ -102,5 +120,6 @@ checks after fixes. Do not mark a batch implemented from these images.
 - Meeting rooms, until rooms exist.
 - A floorplan editor, saved camera positions, per-office themes or decoration choices.
 - Showing which step of a run an agent is on. A seat lights for a whole open run (batch 3).
+- Sitting figures, and recolouring a model beyond a single tint.
 - Presence of company people. The application does not know whether a person is at their desk.
 - Merging or changing the live streams of other pages.

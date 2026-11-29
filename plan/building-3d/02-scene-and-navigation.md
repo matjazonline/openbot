@@ -22,20 +22,32 @@ the design can change later without touching data or behaviour. Second of four b
 
 ## Batch 02A The library and the look
 
-1. Vendor three.js as one pinned, versioned module file under `assets/`, the way htmx is vendored.
-   The concept renders used 0.170.0; pin the current release at implementation time. Load it only
-   on the Building view, as a module script. No CDN, no bundler, no second package.
+1. Vendor three.js as pinned, versioned module files under `assets/`, the way htmx is vendored:
+   the core, the glTF loader, and the two helper modules the loader and rigged figures need, all
+   from one release. The concept renders used 0.170.0; pin the current release at implementation
+   time. Load them only on the Building view, as module scripts. No CDN, no bundler, no second
+   library.
 2. Split the browser code in two modules:
-   - **Scene kit**: every shape, colour, light and size. Offices, desks, agents, people, outside
-     workers, plants, artwork, lifts, storeys, the island and the sky.
+   - **Scene kit**: every model, shape, colour, light and size. Offices, desks, agents, people,
+     outside workers, plants, artwork, lifts, storeys, the island and the sky.
    - **Building view**: reads the JSON, asks the kit for objects, places them, and owns the camera,
      picking, selection and updates.
    The user will revise the design (README decision 5). That revision must be a change to the scene
-   kit alone. `plan/building-3d/renders/world.js` is the starting point for the kit's shapes.
-3. Build every shape in code with flat colours. Load no model, texture, worker or WebAssembly. If
-   the later design needs any of them, that is a deliberate change to the content policy, decided
-   then, with its own test.
-4. Follow the application's light and dark theme through two palettes in the kit. The renders show
+   kit alone. `plan/building-3d/renders/world.js` is the starting point for the kit: it names each
+   model and shows how it is placed, tinted and posed.
+3. **Models.** Copy the glTF files the kit names into `assets/` under versioned names and serve
+   them from there. Fetch nothing from polyfork.dev at run time. The kit lists every model it may
+   load; a test fails when a listed file is missing or an unlisted model file is present. Load
+   them once, on the Building view only, and reuse one copy of each across the floor.
+4. **Content policy.** The models have no textures. Prove with a browser test that one static model
+   and one rigged figure load and draw under the unchanged policy before building on them. A later
+   design that needs textures, workers or WebAssembly is a deliberate policy change, decided then,
+   with its own test.
+5. **Built in code**, with flat colours: storeys, walls, floors, windows, islands and sky.
+6. **Figures.** Every agent is the one robot model, tinted with its department's colour. Company
+   people and outside workers use the people models. A standing figure plays its idle clip and a
+   moving one its walk clip. None sit.
+7. Follow the application's light and dark theme through two palettes in the kit. The renders show
    the dark one.
 
 ## Batch 02B Navigation
@@ -68,6 +80,8 @@ the design can change later without touching data or behaviour. Second of four b
 - Only the open floor is built in detail: at most 8 offices, 6 desks an office and 3 seats a desk.
 - Other floors are one box each with a lit-window pattern, whatever the height of the tower.
 - At most `MOVING_FIGURE_LIMIT` (40) figures move at once; batch 3 chooses which.
+- The model set is at most `MODEL_FILE_LIMIT` (64) files and `MODEL_BYTES_LIMIT` (16 MiB) in
+  total. The concept renders use 48 files, under 10 MiB.
 
 ## Focused checks
 
@@ -80,4 +94,6 @@ object ids present) to a data attribute on its host element.
   the inspector; an unreadable desk has no link; a refresh keeps camera and selection.
 - Page tests in Rust for the list fallback, the data block and the links.
 - `npm run check:css` if styles change.
-- The content policy test still passes unchanged.
+- The content policy test still passes unchanged, and the model-loading test of 02A.4 passes
+  under it.
+- The model inventory test of 02A.3, with the file and byte limits.

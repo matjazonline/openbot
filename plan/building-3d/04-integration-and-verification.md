@@ -55,7 +55,8 @@ Decision 8 relies on production serving browsers over HTTP/2. Measure it; do not
   work, and that outside workers and idle wandering are decoration.
 - The developer documentation: the scene kit as the single place for the look, how to re-render
   the plan's images, and the HTTP/1.1 note above.
-- Record the dependency: the pinned three.js file, its version and where it is loaded.
+- Record the dependencies: the pinned three.js files, their version and where they are loaded;
+  and the Polyfork models, with the licence they are taken under and the credit line.
 
 ## Final gate
 
@@ -80,6 +81,7 @@ shared code.
 | Desks drawn per office | 6 | Projection test asserts the reported remainder |
 | Seats drawn per desk | 3 | Projection test asserts the reported remainder |
 | Moving figures | 40 | Browser test counts moving figures on a crowded fixture floor |
+| Model files | 64 files, 16 MiB | Model inventory test |
 | Desks per coalesced window | 20 | Stream test asserts one `floor` event above it |
 
 Raising any of these needs the reason recorded and its test updated in the same change.

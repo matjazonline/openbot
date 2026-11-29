@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const SC = +new URLSearchParams(location.search).get('scene') || 1;
 const VW = 1600, VH = 1000;
@@ -84,12 +86,6 @@ function island(cx, cz, rx, rz, depth, top, grass = true) {
   const cap = new THREE.Mesh(tones(jitter(new THREE.CylinderGeometry(1, 0.98, 1, 18, 1), 0.025), '#84c04c', 0.07), TONED);
   cap.scale.set(rx * 1.03, 0.5, rz * 1.03); cap.position.set(cx, top - 0.25, cz); cap.receiveShadow = true; cur.add(cap);
 }
-function tree(x, yp, zh, s = 1) {
-  cyl(x, yp, zh, 0.11 * s, 0.17 * s, 1.3 * s, 5, '#7a5236');
-  blob(x, yp, zh + 2.0 * s, 0.95 * s, '#5aa33a'); blob(x + 0.5 * s, yp + 0.2 * s, zh + 1.55 * s, 0.62 * s, '#79bd45'); blob(x - 0.45 * s, yp - 0.1 * s, zh + 1.6 * s, 0.6 * s, '#4b9133');
-}
-function stone(x, yp, zh, r) { blob(x, yp, zh, r, '#9a8f8a', { sy: 0.6, detail: 0, jit: 0.2 }); }
-
 // ---------- camera, light, sky
 const camera = new THREE.PerspectiveCamera(28, rect.w / rect.h, 0.5, 6000);
 function frame(t, dist, az, el, fov, shift = [0, 0]) {
@@ -162,90 +158,79 @@ function callout(anchor, at, html, cls = '', vertical = false) {
   else wire([a[0] > at[0] ? at[0] + w / 2 : at[0] - w / 2, at[1]], a); return d;
 }
 
+// ---------- models: free low-poly GLB files from polyfork.dev, cached in ./models (see README)
+const MODELS = {
+  desk: 'office-desk-021eb3', chair: 'task-chair-ccd944', monitor: 'desk-monitor-32cfce', keyboard: 'desk-keyboard-6cd4d9', paper: 'paper-stack-713359', mug: 'office-mug-8afee0',
+  rack: 'small-server-rack-8ae0a4', bookcase: 'alcove-bookcase-83894d', whiteboard: 'whiteboard-ea98f7', easel: 'flipchart-easel-6d1844', plant: 'floor-houseplant-8fad17', shrub: 'potted-shrub-43bd21',
+  art: 'framed-wall-art-d2c8a2', sofa: 'sofa-9c0e7e', coffeetable: 'coffee-table-acc698', boardroom: 'boardroom-table-d5d666', mchair: 'meeting-chair-731ce0', lift: 'lift-landing-door-0e2c02',
+  teapoint: 'tea-point-counter-module-1ad43e', printer: 'multifunction-printer-3aa70b', bin: 'wastepaper-bin-8f76b5', rug: 'area-rug-5c56e2', cabinet: 'filing-cabinet-f8a251', box: 'cardboard-delivery-box-59cc68',
+  lamp: 'arc-floor-lamp-fa0b5f', planter: 'acoustic-planter-divider-3e9130', totem: 'office-directory-totem-619d45', robot: 'service-robot-93f82e',
+  staffA: 'standing-worker-on-a-8a0f9a', staffB: 'seated-office-worker-854671', staffC: 'visitor-with-badge-1005a3', courier: 'delivery-courier-327e30', builder: 'construction-worker-c1ad8c',
+  ground: 'groundworker-083f5c', cleaner: 'clean-room-technician-da290a', cart: 'housekeeping-cart-4df085', mop: 'mop-bucket-trolley-ed94e7', ladder: 'rolling-warehouse-step-ladder-9ed8b2', cage: 'roll-cage-trolley-0ccae7',
+  cranetop: 'tower-crane-top-d8d9c9', cranemast: 'tower-crane-mast-1784a3', oak: 'oak-tree-50ee7c', apple: 'apple-tree-ef0ba0', rock: 'medium-rock-e08405', boulder: 'large-boulder-a29b99', cloud: 'towering-cloud-2e00f1',
+};
+const LIB = {}, tints = new Map();
+async function preload() {
+  const loader = new GLTFLoader();
+  await Promise.all(Object.entries(MODELS).map(async ([k, id]) => { LIB[k] = await loader.loadAsync(`./models/${id}.glb`); }));
+}
+function tinted(m, c) { const k = m.uuid + c; if (!tints.has(k)) { const t = m.clone(); t.color = C(c); tints.set(k, t); } return tints.get(k); }
+// Places a model with its base centre at (x, yp) and height zh. `pose` plays one frame of a named clip.
+function put(name, x, yp, zh = 0, rot = 0, o = {}) {
+  const src = LIB[name], obj = src.animations.length ? SkeletonUtils.clone(src.scene) : src.scene.clone(true);
+  obj.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; n.frustumCulled = false; if (o.tint) n.material = tinted(n.material, o.tint); } });
+  if (o.pose) { const clip = src.animations.find(a => a.name === o.pose); if (clip) { const mixer = new THREE.AnimationMixer(obj); mixer.clipAction(clip).play(); mixer.setTime(o.t ?? 0.4); } }
+  const g = new THREE.Group(); g.add(obj); g.position.set(x, zh, yp); g.rotation.y = rot; if (o.s) g.scale.setScalar(o.s); cur.add(g); return g;
+}
+function tree(x, yp, zh, s = 1) { put(R() < 0.5 ? 'oak' : 'apple', x, yp, zh, R() * 6, { s: s * 0.42 }); }
+function stone(x, yp, zh, r) { put(R() < 0.5 ? 'rock' : 'boulder', x, yp, zh - 0.1, R() * 6, { s: r * 1.4 }); }
+
 // ---------- characters
 const STATUS = { work: '#4f8dff', review: '#ffb020', done: '#34d399' };
 function orb(x, yp, zh, r, color, ei = 2.4) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat(color, { e: color, ei })); m.position.set(x, zh, yp); cur.add(m); }
+// An agent: the same robot everywhere, tinted with its department's colour.
 function bot(x, yp, zh, color, o = {}) {
-  return group(x, yp, zh, o.rot ?? 0.55, () => {
-    cyl(0, 0, 0, 0.15, 0.19, 0.1, 8, '#2c3648');
-    bx(-0.2, -0.15, 0.1, 0.4, 0.3, 0.4, color);
-    bx(-0.08, 0.15, 0.28, 0.16, 0.02, 0.1, light(color), { e: color, ei: 0.8 });
-    bx(-0.3, -0.07, 0.2, 0.1, 0.14, 0.26, dark(color)); bx(0.2, -0.07, 0.2, 0.1, 0.14, 0.26, dark(color));
-    bx(-0.27, -0.2, 0.54, 0.54, 0.4, 0.4, pale(color));
-    bx(-0.21, 0.2, 0.62, 0.42, 0.02, 0.24, '#121a2c');
-    bx(-0.13, 0.215, 0.7, 0.08, 0.02, 0.08, '#67e8f9', { e: '#67e8f9', ei: 3 }); bx(0.05, 0.215, 0.7, 0.08, 0.02, 0.08, '#67e8f9', { e: '#67e8f9', ei: 3 });
-    cyl(0, 0, 0.94, 0.015, 0.015, 0.14, 5, dark(color)); orb(0, 0, 1.12, 0.05, color, 1.6);
-    if (o.status) orb(0, 0, 1.38, 0.11, STATUS[o.status], 4.5);
-    if (o.mail) { bx(0.3, 0.02, 0.26, 0.05, 0.32, 0.22, '#ffffff', { e: '#ffffff', ei: 0.25 }); }
-  });
+  const rot = o.rot ?? 0.4, walk = o.walk || o.mail;
+  put('robot', x, yp, zh, rot, { pose: walk ? 'Walk' : 'Idle', t: R() * 1.2, tint: mix(color, '#ffffff', 0.45) });
+  if (o.status) orb(x, yp, zh + 2.12, 0.18, STATUS[o.status], 2.3);
+  if (o.mail) put('box', x + Math.sin(rot) * 0.42, yp + Math.cos(rot) * 0.42, zh + 0.95, rot, { s: 0.62 });
 }
-function body(legs, torso, skin, hair) {
-  bx(-0.15, -0.1, 0, 0.3, 0.2, 0.42, legs);
-  bx(-0.21, -0.12, 0.42, 0.42, 0.24, 0.42, torso);
-  bx(-0.31, -0.08, 0.5, 0.1, 0.16, 0.32, torso); bx(0.21, -0.08, 0.5, 0.1, 0.16, 0.32, torso);
-  bx(-0.15, -0.15, 0.86, 0.3, 0.3, 0.3, skin);
-  bx(-0.09, 0.15, 0.98, 0.05, 0.012, 0.05, '#1f2937'); bx(0.04, 0.15, 0.98, 0.05, 0.012, 0.05, '#1f2937');
-  if (hair) { bx(-0.16, -0.16, 1.1, 0.32, 0.32, 0.08, hair); bx(-0.16, -0.16, 0.94, 0.32, 0.09, 0.17, hair); }
-}
-const SHIRTS = ['#0ea5e9', '#f43f5e', '#8b5cf6', '#059669', '#d97706'], SKINS = ['#e6b58c', '#c68a5c', '#8d5a3b', '#f1c9a5'], HAIRS = ['#3a2a21', '#1f1a17', '#7a4a21', '#d8b26a'];
-function person(x, yp, zh, k = 0, rot = 0.5) { return group(x, yp, zh, rot, () => body('#2c3648', SHIRTS[k % 5], SKINS[k % 4], HAIRS[k % 4])); }
+// A company person: stands in an office, never walks the hallway.
+function person(x, yp, zh, k = 0, rot = 0.4) { put(['staffA', 'staffB', 'staffC'][k % 3], x, yp, zh, rot, { pose: 'Idle', t: R() * 2 }); }
 // Outside workers: they keep to the hallways and are not part of the company.
-function worker(x, yp, kind, rot = 0.6) {
-  return group(x, yp, 0, rot, () => {
-    const vest = kind === 'cleaner' ? '#0ea5e9' : kind === 'courier' ? '#8b5a2b' : '#f97316';
-    body('#1e3a5f', vest, SKINS[(kind.length + 1) % 4], null);
-    if (kind === 'courier' || kind === 'cleaner') { bx(-0.17, -0.17, 1.14, 0.34, 0.34, 0.08, dark(vest)); bx(-0.17, 0.15, 1.14, 0.34, 0.1, 0.03, dark(vest)); }
-    else { bx(-0.215, -0.125, 0.58, 0.43, 0.25, 0.07, '#fde047', { e: '#fde047', ei: 0.7 }); bx(-0.18, -0.18, 1.14, 0.36, 0.36, 0.11, '#facc15'); bx(-0.2, -0.2, 1.14, 0.4, 0.44, 0.03, '#facc15'); }
-    if (kind === 'toolbox') { bx(0.3, -0.14, 0.2, 0.16, 0.36, 0.2, '#dc2626'); bx(0.36, -0.06, 0.4, 0.04, 0.2, 0.04, '#7f1d1d'); }
-    if (kind === 'cleaner') { bx(-0.3, 0.32, 0.12, 0.6, 0.5, 0.55, '#94a3b8'); bx(-0.22, 0.4, 0.67, 0.3, 0.3, 0.24, '#facc15'); cyl(0.2, 0.7, 0.2, 0.02, 0.02, 1.15, 5, '#b08968'); bx(0.1, 0.62, 0.12, 0.2, 0.16, 0.1, '#e2e8f0'); }
-    if (kind === 'courier') { bx(-0.26, 0.3, 0.06, 0.52, 0.06, 1.0, '#64748b'); bx(-0.26, 0.3, 0.06, 0.52, 0.36, 0.05, '#64748b'); bx(-0.22, 0.36, 0.11, 0.44, 0.38, 0.36, '#c79a63'); bx(-0.18, 0.38, 0.47, 0.36, 0.32, 0.3, '#d8b07a'); }
-    if (kind === 'ladder') { for (const sx of [-0.62, -0.26]) for (const sy of [-0.2, 0.2]) { const m = bx(sx, sy, 0, 0.05, 0.05, 1.7, '#cbd5e1'); m.rotation.x = sy > 0 ? -0.16 : 0.16; } for (let i = 0; i < 4; i++) bx(-0.62, 0.14 - i * 0.02, 0.3 + i * 0.36, 0.41, 0.05, 0.04, '#cbd5e1'); bx(-0.66, -0.12, 1.66, 0.5, 0.24, 0.05, '#94a3b8'); }
-  });
+function worker(x, yp, kind, rot = Math.PI / 2) {
+  const fx = Math.sin(rot), fz = Math.cos(rot);
+  if (kind === 'courier') { put('courier', x, yp, 0, rot, { pose: 'Walk', t: 0.5 }); put('cage', x + fx * 0.95, yp + fz * 0.95, 0, rot); put('box', x + fx * 0.95, yp + fz * 0.95, 0.2, rot + 0.3, { s: 0.9 }); }
+  if (kind === 'cleaner') { put('cleaner', x, yp, 0, rot, { pose: 'Idle', t: 0.6 }); put('cart', x + fx * 1.15, yp + fz * 1.15, 0, rot); put('mop', x - fz * 0.75, yp + fx * 0.75, 0, rot); }
+  if (kind === 'ladder') { put('builder', x, yp, 0, rot, { pose: 'Idle', t: 0.2 }); put('ladder', x + fx * 0.95, yp + fz * 0.95, 0, rot + Math.PI, { s: 0.8 }); }
+  if (kind === 'toolbox') put('ground', x, yp, 0, rot, { pose: 'Walk', t: 0.9 });
 }
 
 // ---------- furniture
-const LED = { work: '#4f8dff', review: '#ffb020', done: '#34d399' };
 function desk(x, y, o = {}) {
-  const wood = o.wood || '#c9995c', leg = dark(wood);
-  bx(x, y, 0, 0.07, 0.75, 0.66, leg); bx(x + 1.43, y, 0, 0.07, 0.75, 0.66, leg); bx(x - 0.03, y, 0.66, 1.56, 0.75, 0.07, wood);
+  const cx = x + 0.75, cz = y + 0.375;
+  put('desk', cx, cz, 0, 0, o.monitor === false ? { tint: '#aab2bd' } : {});
   if (o.monitor !== false) {
-    bx(x + 0.36, y + 0.5, 0.73, 0.08, 0.08, 0.12, '#1f2937'); bx(x + 0.14, y + 0.52, 0.83, 0.52, 0.05, 0.34, '#273041');
-    bx(x + 0.17, y + 0.5, 0.86, 0.46, 0.02, 0.28, '#8fd3ff', { e: '#7cc8ff', ei: o.status ? 1.6 : 0.3 });
-    if (o.status) bx(x + 0.35, y + 0.57, 0.95, 0.1, 0.02, 0.07, LED[o.status], { e: LED[o.status], ei: 3 });
-    bx(x + 0.82, y + 0.14, 0.73, 0.44, 0.16, 0.025, '#3b4658');
+    put('monitor', cx - 0.32, cz + 0.12, 0.75, Math.PI); put('keyboard', cx + 0.22, cz - 0.08, 0.75, Math.PI); put('chair', cx - 0.42, y - 0.5, 0, 0.5);
+    if (R() < 0.5) put('mug', cx + 0.58, cz - 0.2, 0.75, R() * 6, { s: 1.5 });
   }
-  for (let i = 0; i < (o.papers || 0); i++) bx(x + 0.16 + (i % 2) * 0.03, y + 0.1 + (i % 3) * 0.015, 0.73 + i * 0.03, 0.34, 0.26, 0.025, i % 2 ? '#eef2f7' : '#ffffff');
-  if (o.who === 'person') person(x + 1.05, y - 0.38, 0, o.k || 0, 0.4);
-  else if (o.who === 'bot') bot(x + 1.05, y - 0.38, 0, o.color, { status: o.status, rot: 0.4 });
+  for (let i = 0; i < (o.papers || 0); i++) put('paper', cx + 0.42, cz + 0.16, 0.75 + i * 0.07, (i % 2) * 0.25);
+  if (o.who === 'person') person(cx + 0.32, y - 0.5, 0, o.k || 0, 0.35);
+  else if (o.who === 'bot') bot(cx + 0.32, y - 0.5, 0, o.color, { status: o.status, rot: 0.35 });
 }
-function plant(x, y, big) {
-  cyl(x, y, 0, big ? 0.2 : 0.16, big ? 0.15 : 0.12, big ? 0.38 : 0.26, 6, big ? '#d9cfbf' : '#f2ece2');
-  if (big) { cyl(x, y, 0.38, 0.03, 0.04, 0.5, 5, '#7a5236'); blob(x, y, 1.1, 0.36, '#4f9e45'); blob(x + 0.22, y + 0.05, 0.82, 0.25, '#63b352'); blob(x - 0.2, y - 0.08, 0.88, 0.25, '#3f8a3c'); }
-  else { blob(x, y, 0.44, 0.22, '#4f9e45'); blob(x + 0.1, y + 0.06, 0.55, 0.15, '#63b352'); }
-}
-const ARTC = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#8b5cf6', '#ec4899', '#0ea5e9'], pick = () => ARTC[Math.floor(R() * ARTC.length)];
-function artZ(x, z, w, h) { bx(x, 0, z, w, 0.06, h, '#2c313b'); bx(x + 0.07, 0.05, z + 0.07, w - 0.14, 0.03, h - 0.14, '#f7f1e3'); bx(x + 0.14, 0.07, z + 0.14, w * 0.45, 0.03, h * 0.5, pick()); bx(x + w * 0.45, 0.085, z + h * 0.35, w * 0.4, 0.03, h * 0.45, pick()); }
-function artX(y, z, w, h) { bx(0, y, z, 0.06, w, h, '#2c313b'); bx(0.05, y + 0.07, z + 0.07, 0.03, w - 0.14, h - 0.14, '#f7f1e3'); bx(0.07, y + 0.14, z + 0.14, 0.03, w * 0.45, h * 0.5, pick()); bx(0.085, y + w * 0.45, z + h * 0.35, 0.03, w * 0.4, h * 0.45, pick()); }
+function plant(x, y, big) { big ? put('plant', x, y, 0, R() * 6) : put('shrub', x, y, 0, R() * 6, { s: 0.6 }); }
+function artZ(x, z, w, h) { put('art', x + w / 2, 0.05, z - 1.25, 0, { s: 1.35 }); }
+function artX(y, z, w, h) { put('art', 0.05, y + w / 2, z - 1.25, Math.PI / 2, { s: 1.35 }); }
 const GLASS = { e: '#8ec5ff', ei: 0.55, rough: 0.15 };
 function winZ(x, z, w, h) { bx(x, 0, z, w, 0.05, h, '#dfe5ee'); bx(x + 0.07, 0.03, z + 0.07, w / 2 - 0.1, 0.04, h - 0.14, '#a8d6f7', GLASS); bx(x + w / 2 + 0.03, 0.03, z + 0.07, w / 2 - 0.1, 0.04, h - 0.14, '#a8d6f7', GLASS); }
 function winX(y, z, w, h) { bx(0, y, z, 0.05, w, h, '#dfe5ee'); bx(0.03, y + 0.07, z + 0.07, 0.04, w / 2 - 0.1, h - 0.14, '#a8d6f7', GLASS); bx(0.03, y + w / 2 + 0.03, z + 0.07, 0.04, w / 2 - 0.1, h - 0.14, '#a8d6f7', GLASS); }
-function bookshelfX(y, len) {
-  bx(0, y, 0, 0.36, len, 1.56, '#b98a52');
-  for (let k = 0; k < 3; k++) { const z = 0.14 + k * 0.48; bx(0.3, y + 0.08, z, 0.07, len - 0.16, 0.38, '#5b4026'); for (let a = y + 0.12; a < y + len - 0.2;) { const w = 0.07 + R() * 0.06; bx(0.2, a, z, 0.2, w, 0.22 + R() * 0.13, pick()); a += w + 0.02; } }
-}
-function rackX(y) {
-  bx(0.08, y, 0, 0.62, 0.62, 1.62, '#343e4e');
-  for (let k = 0; k < 6; k++) { const z = 0.18 + k * 0.23; bx(0.69, y + 0.07, z, 0.02, 0.48, 0.16, '#1b222d'); for (let a = 0; a < 3; a++) { const c = R() < 0.75 ? '#34d399' : '#fbbf24'; bx(0.705, y + 0.12 + a * 0.1, z + 0.05, 0.015, 0.05, 0.06, c, { e: c, ei: 3 }); } }
-}
-function whiteboardZ(x, y, z, w, h) {
-  bx(x, y, z, w, 0.05, h, '#94a3b8'); bx(x + 0.06, y + 0.04, z + 0.06, w - 0.12, 0.03, h - 0.12, '#ffffff');
-  [['#ef4444', 0.78, 0.7], ['#2563eb', 0.62, 0.5], ['#2563eb', 0.46, 0.62], ['#16a34a', 0.3, 0.4]].forEach(q => bx(x + 0.2, y + 0.065, z + h * q[1], (w - 0.4) * q[2], 0.02, 0.05, q[0]));
-  bx(x + w - 0.5, y + 0.065, z + 0.16, 0.34, 0.02, 0.34, '#fde68a');
-}
-function sofa(x, y, w, c) { bx(x, y, 0, w, 0.26, 0.78, dark(c)); bx(x, y + 0.26, 0, w, 0.62, 0.38, c); bx(x, y + 0.26, 0.38, 0.18, 0.62, 0.2, dark(c)); bx(x + w - 0.18, y + 0.26, 0.38, 0.18, 0.62, 0.2, dark(c)); }
-function cooler(x, y) { bx(x, y, 0, 0.36, 0.36, 0.86, '#eef2f7'); bx(x + 0.06, y + 0.06, 0.86, 0.24, 0.24, 0.34, '#7dd3fc', { e: '#7dd3fc', ei: 0.5, rough: 0.2 }); }
-function table(x, y, w, d) { bx(x + w / 2 - 0.16, y + d / 2 - 0.16, 0, 0.32, 0.32, 0.62, '#475569'); bx(x, y, 0.62, w, d, 0.08, '#c9995c'); }
-function elevator(x, y) { bx(x, y, 0, 2.4, 1.3, 2.25, '#aab4c2'); for (const a of [0.2, 1.3]) { bx(x + a, y + 1.3, 0, 0.9, 0.03, 1.8, '#7b8798'); bx(x + a + 0.44, y + 1.32, 0, 0.02, 0.02, 1.8, '#4c5767'); bx(x + a + 0.3, y + 1.3, 1.9, 0.3, 0.03, 0.12, '#fbbf24', { e: '#fbbf24', ei: 2.5 }); } }
+function bookshelfX(y, len) { put('bookcase', 0.2, y + 0.5, 0, Math.PI / 2); if (len > 1.4) put('cabinet', 0.32, y + 1.35, 0, Math.PI / 2); }
+function rackX(y) { put('rack', 0.4, y + 0.3, 0, Math.PI / 2, { s: 1.25 }); }
+function whiteboardZ(x, y, z, w, h) { put('whiteboard', x + w / 2, y + 0.08, 0, 0, { s: 1.2 }); }
+function sofa(x, y, w, c) { put('sofa', x + w / 2, y + 0.5, 0, 0, { tint: mix(c, '#ffffff', 0.35) }); }
+function cooler(x, y) { put('teapoint', x + 0.8, y + 0.42, 0, 0); }
+function table(x, y, w, d) { put('boardroom', x + w / 2, y + d / 2, 0, 0, { s: w / 2.4 }); }
+function elevator(x, y) { put('lift', x + 0.85, y + 0.78, 0, 0); put('lift', x + 2.55, y + 0.78, 0, 0); }
 function dashes(pts, color) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], len = Math.hypot(x1 - x0, y1 - y0), n = Math.floor(len / 0.45), alongX = Math.abs(x1 - x0) > Math.abs(y1 - y0);
@@ -269,7 +254,7 @@ function buildFloor() {
   bx(-0.35, -0.35, -0.5, FW + 0.7, FD + 0.7, 0.5, '#b3bbc8');
   OFFICES.forEach((of, i) => { const far = i < 4, x0 = (i % 4) * OW; bx(x0, far ? 0 : H1, 0, OW, far ? H0 : FD - H1, 0.02, of.dark ? '#a7aeb9' : tint(of.c)); });
   bx(22, 0, 0, FW - 22, H0, 0.02, '#e6dcc8'); bx(22, H1, 0, FW - 22, FD - H1, 0.02, '#d3dcf0'); bx(0, H0, 0, FW, H1 - H0, 0.02, '#c3cad6');
-  bx(0.8, H0 + 0.6, 0.02, 20.6, 0.8, 0.012, '#8f9db3'); bx(22.4, 3.1, 0.02, 3.1, 2.5, 0.012, '#c4ae88');
+  bx(0.8, H0 + 0.6, 0.02, 20.6, 0.8, 0.012, '#8f9db3');
   bx(-T, -T, 0, FW + T, T, TALL, WALL); bx(-T, 0, 0, T, FD, TALL, WALL);
   const doors = [0, 1, 2, 3].map(i => [i * OW + 2.1, i * OW + 3.4]);
   lowX(0, 22, H0 - T, doors); lowX(0, FW, H1, [...doors, [22.5, 23.7]]);
@@ -283,27 +268,28 @@ function buildFloor() {
     if (of.goal) {
       table(x0 + 0.9, yA + 0.5, 2.3, 1.1);
       [[1.4, 0.2, 'bot'], [2.6, 0.2, 'person'], [0.5, 1.05, 'bot'], [3.6, 1.05, 'bot'], [2.05, 2.0, 'bot']].forEach((q, k) => q[2] === 'bot' ? bot(x0 + q[0], yA + q[1], 0, of.c, { status: k === 0 ? 'work' : null }) : person(x0 + q[0], yA + q[1], 0, k));
-      bx(x0 + 1.0, yB + 1.3, 0, 0.08, 0.08, 0.5, '#64748b'); bx(x0 + 2.7, yB + 1.3, 0, 0.08, 0.08, 0.5, '#64748b'); whiteboardZ(x0 + 0.9, yB + 1.3, 0.5, 2.0, 1.0);
+      put('easel', x0 + 1.3, yB + 1.7, 0, 0.3); put('easel', x0 + 2.9, yB + 1.8, 0, -0.3);
       return;
     }
     const n = of.dark ? 3 : 3 + (R() < 0.6 ? 1 : 0);
     slots.slice(0, n).forEach((q, k) => {
-      if (of.dark) return desk(q[0], q[1], { wood: '#aeb6c1', monitor: false });
+      if (of.dark) { desk(q[0], q[1], { monitor: false }); put('box', q[0] + 0.5 + k * 0.2, q[1] + 1.3, 0, k * 0.7); if (k === 1) put('box', q[0] + 0.75, q[1] + 1.3, 0.43, 0.4, { s: 0.8 }); return; }
       const r = R(), who = R() < 0.22 ? 'person' : 'bot', away = k === 2 && R() < 0.5, status = r < 0.5 ? 'work' : r < 0.68 ? 'review' : r < 0.8 ? 'done' : null;
       desk(q[0], q[1], { who: away ? null : who, color: of.c, k: Math.floor(R() * 5), status: away || who === 'person' ? null : status, papers: status === 'review' ? 4 : R() < 0.3 ? 1 : 0 });
     });
     if (!of.dark) plant(x0 + 0.5, far ? 4.75 : 14.2, R() < 0.5);
     if (!far && !of.dark && i % 2 === 0) sofa(x0 + 1.5, 13.55, 1.8, light(of.c));
   });
-  elevator(22.6, 0); sofa(22.6, 3.4, 2.0, '#8fa3bf'); bx(23.2, 4.75, 0, 0.9, 0.5, 0.3, '#c9995c'); plant(25.5, 0.6, true); cooler(25.4, 2.2);
-  table(23.0, 10.7, 2.1, 1.4);
-  [[23.5, 10.4, 'person', 2], [24.6, 10.4, 'bot', 0], [22.7, 11.5, 'bot', 4], [25.45, 11.5, 'person', 3], [24.05, 12.5, 'bot', 5]].forEach(q => q[2] === 'bot' ? bot(q[0], q[1], 0, OFFICES[q[3]].c) : person(q[0], q[1], 0, q[3]));
+  elevator(22.6, 0); put('totem', 22.5, 1.5, 0, 0); put('rug', 24.0, 4.3, 0, 0, { s: 1.5 }); sofa(23.0, 3.3, 2.0, '#8fa3bf'); put('coffeetable', 24.0, 4.75, 0, 0); plant(25.5, 2.2, true); put('lamp', 22.6, 3.6, 0, 0.6);
+  table(22.95, 10.8, 2.2, 1.2);
+  for (const cx of [23.3, 24.05, 24.8]) { put('mchair', cx, 10.45, 0, 0); put('mchair', cx, 12.35, 0, Math.PI); }
+  [[23.3, 9.85, 'person', 2, 0.2], [24.8, 9.85, 'bot', 0, -0.2], [22.45, 11.4, 'bot', 4, 1.4], [25.6, 11.4, 'person', 3, -1.4], [24.05, 13.0, 'bot', 5, 3.0]].forEach(q => q[2] === 'bot' ? bot(q[0], q[1], 0, OFFICES[q[3]].c, { rot: q[4] }) : person(q[0], q[1], 0, q[3], q[4]));
   plant(25.5, 14.3, true);
   for (let k = 0; k < 4; k++) plant(k * OW + 1.2, H0 + 0.35, k % 2 === 0);
-  bx(9.4, H0 + 0.12, 0, 1.6, 0.42, 0.42, '#c9995c'); cooler(20.9, H0 + 0.1);
+  put('planter', 10.2, H0 + 0.3, 0, 0); put('printer', 20.9, H0 + 0.5, 0, 0); put('bin', 21.6, H0 + 0.3, 0, 0); put('bin', 4.6, H1 - 0.3, 0, 0);
   // Hallway life: agents on errands, and outside workers who never leave the hallway.
-  bot(3.6, 7.75, 0, OFFICES[0].c, { rot: 1.2 }); bot(12.7, 7.8, 0, OFFICES[2].c, { mail: true, rot: 1.3 }); bot(17.6, 7.2, 0, OFFICES[5].c, { rot: -1.2 }); bot(23.4, 7.5, 0, OFFICES[1].c, { mail: true, rot: 1.2 });
-  worker(0.95, 7.55, 'ladder', 0.9); worker(8.2, 7.3, 'toolbox', 1.1); worker(15.3, 7.25, 'cleaner', 1.5); worker(19.7, 7.75, 'courier', -1.5);
+  bot(3.6, 7.8, 0, OFFICES[0].c, { rot: Math.PI / 2, walk: true }); bot(12.7, 7.85, 0, OFFICES[2].c, { mail: true, rot: Math.PI / 2 }); bot(17.6, 7.15, 0, OFFICES[5].c, { rot: -Math.PI / 2, walk: true }); bot(23.4, 7.5, 0, OFFICES[1].c, { mail: true, rot: Math.PI / 2 });
+  worker(1.55, 7.5, 'ladder', -Math.PI / 2); worker(8.2, 7.2, 'toolbox', Math.PI / 2); worker(14.6, 7.15, 'cleaner', Math.PI / 2); worker(19.9, 7.85, 'courier', -Math.PI / 2);
 }
 function floorPills(y0 = 0) {
   OFFICES.forEach((of, i) => { const far = i < 4, x0 = (i % 4) * OW; far ? pill(x0 + OW / 2, -T, y0 + TALL + 0.5, of.name, of.c) : pill(x0 + OW / 2, FD + 0.9, y0 + 0.1, of.name, of.c); });
@@ -337,6 +323,7 @@ function scene1() {
   frame([-3, 6.5, 0], 138, 27, 13, 28);
   lights([-6, 8, 0], 62, [0.8, 0.75, 0.5]);
   backdrop(138, [[-0.86, 0.62, 1.05, 0.016, 1], [-0.6, 0.86, 1.2, 0.012], [0.32, 0.9, 1.25, 0.012], [-0.96, -0.16, 0.9, 0.012], [-0.3, 0.42, 1.1, 0.009]]);
+  for (const q of [[-52, -30, 13, 0.9], [44, -42, 24, 1.1], [-8, -55, 33, 0.75], [-70, -20, 30, 0.6]]) put('cloud', q[0], q[1], q[2] - 9 * q[3], q[0], { s: q[3] });
   for (const s of sites) {
     island(s.cx, s.cz, s.r, s.r * 0.86, s.depth, s.top);
     const g = group(s.cx - FP / 2, s.cz - FP / 2, s.top, 0, () => {
@@ -349,14 +336,13 @@ function scene1() {
       if (s.floors === 33) {
         for (const c of [[0.2, 0.2], [FP - 0.45, 0.2], [0.2, FP - 0.45], [FP - 0.45, FP - 0.45], [FP / 2 - 0.12, FP - 0.45], [FP - 0.45, FP / 2 - 0.12]]) bx(c[0], c[1], z + 0.08, 0.25, 0.25, 0.95, '#cbd5e1');
         bx(0.1, 0.1, z + 1.03, FP * 0.55, FP - 0.2, 0.12, '#e2e8f0');
-        const A = '#f59e0b'; bx(5.2, 1.2, z + 0.08, 0.32, 0.32, 6.2, A); bx(-2.6, 1.22, z + 5.6, 12.4, 0.28, 0.28, A); bx(5.0, 1.0, z + 6.2, 0.72, 0.72, 0.5, '#fbbf24'); bx(-2.6, 0.96, z + 5.0, 1.4, 0.8, 0.6, '#64748b');
-        bx(9.0, 1.33, z + 3.3, 0.05, 0.05, 2.3, '#334155'); bx(8.3, 0.8, z + 3.1, 1.5, 1.1, 0.16, '#e2e8f0');
+        put('cranemast', 5.4, 1.4, z + 0.08, 0, { s: 0.3 }); put('cranetop', 5.4, 1.4, z + 4.58, 0, { s: 0.3 });
       }
     });
     g.rotation.y = 0;
     for (const q of [[-0.72, 0.35, 1], [0.7, 0.5, 0.8], [-0.55, -0.6, 0.7], [0.75, -0.35, 0.9]]) tree(s.cx + q[0] * s.r, s.cz + q[1] * s.r * 0.86, s.top, q[2]);
     stone(s.cx + s.r * 0.35, s.cz + s.r * 0.66, s.top + 0.1, 0.6); stone(s.cx - s.r * 0.28, s.cz + s.r * 0.7, s.top + 0.08, 0.4);
-    bot(s.cx + 1.4, s.cz + FP / 2 + 2.6, s.top, '#3b82f6', { rot: 0.4 }); worker(s.cx - 1.0, s.cz + FP / 2 + 3.4, 'toolbox', 0.5).position.y = s.top;
+    put('robot', s.cx + 1.4, s.cz + FP / 2 + 2.6, s.top, 0.4, { pose: 'Idle', s: 0.5, tint: '#a9c6ff' }); put('ground', s.cx - 1.0, s.cz + FP / 2 + 3.4, s.top, 0.5, { pose: 'Walk', s: 0.5 }); put('courier', s.cx + 0.2, s.cz + FP / 2 + 1.6, s.top, -0.6, { pose: 'Walk', s: 0.5 });
   }
   draw();
   sites.forEach((s, i) => { const [x, y] = i === 2 ? toScreen(s.cx - s.r * 1.25, s.cz, s.top - s.depth * 0.55) : toScreen(s.cx, s.cz + s.r * 0.6, s.top - s.depth * 0.9); el('glass title', `<b>${s.t}</b><span>${s.n}</span>`, i === 2 ? x + 24 : x, i === 2 ? y + 112 : y + 26); });
@@ -365,7 +351,7 @@ function scene1() {
     const name = b.from === b.to ? b.name : `${b.name} <span>floors ${b.from + 1}–${b.to + 1}</span>`;
     callout([x0 + FP + 0.2, z0 + FP * 0.45, t.top + ((b.from + b.to + 1) / 2) * FH], [1410, 300 + i * 84], dot(b.c) + name, 'chip');
   });
-  callout([x0 + 4.5, z0 + 1.4, t.top + 33 * FH + 5.8], [1300, 70], dot('#f59e0b') + 'A floor is added when the top one fills', 'chip');
+  callout([x0 + 1.2, z0 + 1.4, t.top + 33 * FH + 5.5], [1300, 70], dot('#f59e0b') + 'A floor is added when the top one fills', 'chip');
 }
 function scene2() {
   const FH = 1.3, N = 4;
@@ -414,21 +400,21 @@ function scene4() {
   bookshelfX(0.5, 1.7); rackX(2.75); artX(4.0, 1.05, 1.3, 0.85);
   desk(1.2, 1.3, { who: 'bot', color: c, status: 'work' }); desk(3.2, 1.3, { who: 'bot', color: c, status: 'review', papers: 6 }); desk(5.2, 1.3, { who: 'person', k: 1 });
   desk(1.2, 3.5, { who: 'bot', color: c, status: 'done' }); desk(3.2, 3.5, {}); desk(5.2, 3.5, { who: 'bot', color: c, status: 'work', papers: 1 });
-  plant(7.0, 0.5, true); plant(0.5, 5.3, false); cooler(0.45, 6.25); bx(5.4, OY + 0.12, 0, 1.6, 0.42, 0.42, '#c9995c'); plant(2.4, OY + 0.4, true);
-  dashes([[3.95, 3.1], [4.85, 3.1], [4.85, 5.2], [3.8, 5.2], [3.8, 6.95], [1.9, 6.95]], '#cbd5e1');
+  plant(7.0, 0.5, true); plant(0.5, 5.3, false); put('teapoint', 1.0, 6.5, 0, 0); put('planter', 5.5, OY + 0.3, 0, 0); plant(2.4, OY + 0.45, true); put('bin', 0.5, 4.5, 0, 0);
+  dashes([[4.27, 2.95], [4.85, 2.95], [4.85, 5.2], [3.8, 5.2], [3.8, 7.45], [1.8, 7.45]], '#cbd5e1');
   dashes([[3.8, 7.6], [8.7, 7.6]], '#4f8dff');
-  bot(1.35, 6.95, 0, c, { rot: 1.0 }); bot(5.6, 7.6, 0, c, { mail: true, rot: 1.35 });
-  worker(7.6, 6.75, 'toolbox', 0.2); worker(2.9, 7.9, 'cleaner', 1.5);
+  bot(1.15, 7.45, 0, c, { rot: Math.PI }); bot(5.6, 7.6, 0, c, { mail: true, rot: Math.PI / 2 });
+  worker(7.0, 6.6, 'cleaner', Math.PI / 2); worker(2.9, 8.0, 'toolbox', Math.PI / 2);
   draw();
-  callout([0.36, 1.3, 1.6], [190, 250], dot('#f59e0b') + 'Knowledge', 'chip');
-  callout([0.7, 3.05, 1.65], [170, 345], dot('#34d399') + 'Connections', 'chip');
-  callout([2.25, 0.92, 1.5], [560, 56], dot(STATUS.work) + 'Agent working', 'chip', true);
-  callout([4.25, 0.92, 1.5], [1040, 56], dot(STATUS.review) + 'Waiting for review <span>papers stack up</span>', 'chip', true);
-  callout([6.6, 0.1, 1.75], [1380, 200], dot('#fde68a') + 'Goal board', 'chip');
-  callout([6.25, 0.92, 1.25], [1385, 420], dot('#f43f5e') + 'Company person <span>stays in the office</span>', 'chip');
-  callout([7.6, 6.75, 1.3], [1400, 640], dot('#f97316') + 'Outside worker <span>hallway only</span>', 'chip');
+  callout([0.3, 1.0, 2.2], [190, 250], dot('#f59e0b') + 'Knowledge', 'chip');
+  callout([0.45, 3.05, 1.5], [170, 345], dot('#34d399') + 'Connections', 'chip');
+  callout([2.27, 0.8, 2.08], [560, 56], dot(STATUS.work) + 'Agent working', 'chip', true);
+  callout([4.27, 0.8, 2.08], [1040, 56], dot(STATUS.review) + 'Waiting for review <span>papers stack up</span>', 'chip', true);
+  callout([6.3, 0.1, 2.05], [1380, 200], dot('#fde68a') + 'Goal board', 'chip');
+  callout([6.27, 0.8, 1.65], [1385, 420], dot('#f43f5e') + 'Company person <span>stays in the office</span>', 'chip');
+  callout([7.0, 6.6, 1.75], [1400, 640], dot('#f97316') + 'Outside worker <span>hallway only</span>', 'chip');
   callout([5.6, 7.6, 0.05], [1020, 940], dot('#4f8dff') + 'Request carried to Billing', 'chip', true);
-  callout([1.35, 6.95, 1.2], [215, 720], dot('#cbd5e1') + 'Idle agent <span>wanders from its desk</span>', 'chip');
+  callout([1.15, 7.45, 1.7], [215, 720], dot('#cbd5e1') + 'Idle agent <span>wanders from its desk</span>', 'chip');
 }
 function scene5() {
   frame([8.2, 0.6, 5.2], 37, 37, 38, 27);
@@ -436,7 +422,8 @@ function scene5() {
   backdrop(37, []);
   island(13, 7.5, 17.5, 10.5, 9, -0.5, false);
   buildFloor();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.07, 6, 48), mat('#9cc2ff', { e: '#4f8dff', ei: 6 })); ring.rotation.x = Math.PI / 2; ring.position.set(1.25, 0.08, 1.35); scene.add(ring);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.07, 6, 48), mat('#9cc2ff', { e: '#4f8dff', ei: 6 })); ring.rotation.x = Math.PI / 2; ring.position.set(1.2, 0.08, 1.45); scene.add(ring);
+  const pin = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 4), mat('#9cc2ff', { e: '#4f8dff', ei: 5 })); pin.rotation.x = Math.PI; pin.position.set(1.2, 3.0, 1.45); scene.add(pin);
   draw(); floorPills();
   const rows = [['9', 'Engineering', '#6366f1', 5], ['8', 'Engineering', '#6366f1', 5], ['7', 'Engineering', '#6366f1', 2], ['6', 'Support', '#10b981', 4], ['5', 'Sales', '#3b82f6', 5], ['4', 'Sales', '#3b82f6', 3], ['3', 'Sales', '#3b82f6', 1], ['2', 'Sales', '#3b82f6', 4], ['1', 'Lobby', '#94a3b8', 0]];
   document.getElementById('app').innerHTML = `
@@ -453,5 +440,5 @@ function scene5() {
   el('glass zoom', '<b>+</b><b>−</b><span>Fit</span>', rect.w - 52, rect.h - 110);
 }
 
-try { ({ 1: scene1, 2: scene2, 3: scene3, 4: scene4, 5: scene5 })[SC](); document.body.dataset.done = '1'; }
+try { await preload(); ({ 1: scene1, 2: scene2, 3: scene3, 4: scene4, 5: scene5 })[SC](); document.body.dataset.done = '1'; }
 catch (e) { document.body.dataset.done = 'error'; document.body.dataset.error = String(e && e.stack || e); }
