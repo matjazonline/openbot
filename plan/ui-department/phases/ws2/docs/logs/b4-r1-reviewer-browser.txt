@@ -1,0 +1,36 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 1 test
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5269 filtered out; finished in 10.62s
+
+export exit 0
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1428.076125ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1164.664125ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (557.693292ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (554.323125ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (288.559834ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (203.639708ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (584.91225ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (338.515291ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (340.737792ms)
+✔ department_workspace_detail_walk_from_map_and_directory_through_every_tab_and_back (1483.263625ms)
+✔ department_workspace_detail_stacks_on_narrow_screens_keeps_focus_and_closes_on_revocation (355.13925ms)
+✔ department_workspace_layouts_themes_and_focus_at_each_size (2500.514167ms)
+✔ department_workspace_reduced_motion_turns_off_transitions (199.606333ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10293.73225
+exit 0

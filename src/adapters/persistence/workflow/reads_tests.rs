@@ -29,6 +29,7 @@ fn parameters(shape: &Shape) -> Vec<(&'static str, &'static str)> {
     if shape.filter.state.is_some() {
         parameters.push(("state", " AND state = "));
     }
+    desk_parameters(shape, &mut parameters);
     if shape.cursor {
         parameters.push(("cursor_created", " AND (created_at, id) < ("));
         parameters.push(("cursor_id", ", "));
@@ -49,6 +50,7 @@ fn parameters(shape: &Shape) -> Vec<(&'static str, &'static str)> {
         if shape.filter.state.is_some() {
             parameters.push(("state", " AND state = "));
         }
+        desk_parameters(shape, &mut parameters);
         if shape.cursor {
             parameters.push(("cursor_created", " AND (created_at, id) < ("));
             parameters.push(("cursor_id", ", "));
@@ -57,6 +59,20 @@ fn parameters(shape: &Shape) -> Vec<(&'static str, &'static str)> {
         parameters.push(("limit", " LIMIT "));
     }
     parameters
+}
+
+/// The department's and the channel list's parameters, after the state's.
+fn desk_parameters(shape: &Shape, parameters: &mut Vec<(&'static str, &'static str)>) {
+    if shape.filter.department.is_some() {
+        parameters.push(("company", "WHERE desk.company_id = "));
+        parameters.push(("department", " AND desk.department_id = "));
+    }
+    if shape.filter.channels.is_some() {
+        parameters.push(("channels", " AND channel_id = ANY("));
+    }
+    if shape.filter.finished_since.is_some() {
+        parameters.push(("finished_since", " AND finished_at >= "));
+    }
 }
 
 fn shapes() -> Vec<Shape> {
@@ -74,6 +90,9 @@ fn shapes() -> Vec<Shape> {
             agent,
             lineage,
             department: None,
+            channels: None,
+            open: false,
+            finished_since: None,
         },
         cursor,
     };
@@ -106,6 +125,40 @@ fn shapes() -> Vec<Shape> {
     ]
 }
 
+/// The Departments workspace's Work tab (ui-department 03): a department's top-level runs on the
+/// desks the reader inspects, open, or succeeded since the period's start.
+fn workspace_shapes() -> Vec<Shape> {
+    let department = Some(crate::entities::department::DepartmentId::new(
+        Uuid::from_u128(7),
+    ));
+    let channels = Some(vec![Uuid::from_u128(8)]);
+    vec![
+        Shape {
+            name: "workspace_open",
+            filter: RunFilter {
+                lineage: RunLineage::TopLevel,
+                department,
+                channels: channels.clone(),
+                open: true,
+                ..RunFilter::default()
+            },
+            cursor: false,
+        },
+        Shape {
+            name: "workspace_succeeded",
+            filter: RunFilter {
+                lineage: RunLineage::TopLevel,
+                department,
+                channels,
+                state: Some("succeeded".into()),
+                finished_since: Some(DateTime::<Utc>::UNIX_EPOCH),
+                ..RunFilter::default()
+            },
+            cursor: false,
+        },
+    ]
+}
+
 fn statement(shape: &Shape) -> String {
     let cursor = shape
         .cursor
@@ -122,48 +175,93 @@ fn statement(shape: &Shape) -> String {
 
 #[test]
 fn run_list_query_binds_each_present_filter_once_in_placeholder_order() {
-    for shape in shapes() {
-        let sql = statement(&shape);
-        let parameters = parameters(&shape);
-        for (index, (role, after)) in parameters.iter().enumerate() {
-            let placeholder = format!("{after}${}", index + 1);
-            assert!(
-                sql.contains(&placeholder),
-                "{}: {role} {placeholder} in {sql}",
-                shape.name
-            );
-        }
-        assert!(
-            !sql.contains(&format!("${}", parameters.len() + 1)),
-            "{}: more placeholders than parameters in {sql}",
-            shape.name
-        );
-        assert_eq!(
-            sql.contains("agent_ids"),
-            shape.filter.agent.is_some(),
-            "{}: {sql}",
-            shape.name
-        );
-        assert_eq!(
-            sql.contains("binding_id ="),
-            shape.filter.binding.is_some(),
-            "{}: {sql}",
-            shape.name
-        );
-        // Filtered in SQL, so pages stay full and the cursor never passes rows nobody saw; inside
-        // each version's range when an agent is present.
-        assert_eq!(
-            sql.matches(" AND parent_run_id IS NULL").count(),
-            usize::from(shape.filter.lineage == RunLineage::TopLevel)
-                * if shape.filter.agent.is_some() { 2 } else { 1 },
-            "{}: {sql}",
-            shape.name
-        );
-        assert!(sql.ends_with(&format!(
-            "ORDER BY created_at DESC, id DESC LIMIT ${}",
-            parameters.len()
-        )));
+    for shape in shapes().into_iter().chain(workspace_shapes()) {
+        assert_binds_in_order(&shape);
     }
+}
+
+/// The department workspace's filters: a department, its inspectable desks and open states only.
+/// Not in [`shapes`]: the query-plan script's fixture has no desks to bind them to.
+#[test]
+fn run_list_query_binds_the_desk_filters_in_placeholder_order() {
+    let (agent, top) = (Some(Uuid::from_u128(3)), RunLineage::TopLevel);
+    for shape in [
+        Shape {
+            name: "department_desks_open",
+            filter: RunFilter {
+                department: Some(crate::entities::department::DepartmentId::new(
+                    Uuid::from_u128(7),
+                )),
+                channels: Some(vec![Uuid::from_u128(8)]),
+                open: true,
+                lineage: top,
+                ..RunFilter::default()
+            },
+            cursor: true,
+        },
+        Shape {
+            name: "agent_desks_open",
+            filter: RunFilter {
+                agent,
+                channels: Some(vec![Uuid::from_u128(8)]),
+                open: true,
+                ..RunFilter::default()
+            },
+            cursor: false,
+        },
+    ] {
+        assert_binds_in_order(&shape);
+    }
+}
+
+fn assert_binds_in_order(shape: &Shape) {
+    let sql = statement(shape);
+    let parameters = parameters(shape);
+    for (index, (role, after)) in parameters.iter().enumerate() {
+        let placeholder = format!("{after}${}", index + 1);
+        assert!(
+            sql.contains(&placeholder),
+            "{}: {role} {placeholder} in {sql}",
+            shape.name
+        );
+    }
+    assert!(
+        !sql.contains(&format!("${}", parameters.len() + 1)),
+        "{}: more placeholders than parameters in {sql}",
+        shape.name
+    );
+    assert_eq!(
+        sql.contains("agent_ids"),
+        shape.filter.agent.is_some(),
+        "{}: {sql}",
+        shape.name
+    );
+    assert_eq!(
+        sql.contains("binding_id ="),
+        shape.filter.binding.is_some(),
+        "{}: {sql}",
+        shape.name
+    );
+    // Filtered in SQL, so pages stay full and the cursor never passes rows nobody saw; inside
+    // each version's range when an agent is present.
+    assert_eq!(
+        sql.matches(" AND parent_run_id IS NULL").count(),
+        usize::from(shape.filter.lineage == RunLineage::TopLevel)
+            * if shape.filter.agent.is_some() { 2 } else { 1 },
+        "{}: {sql}",
+        shape.name
+    );
+    assert_eq!(
+        sql.matches(" AND state IN ('queued', 'running', 'waiting')")
+            .count(),
+        usize::from(shape.filter.open) * if shape.filter.agent.is_some() { 2 } else { 1 },
+        "{}: {sql}",
+        shape.name
+    );
+    assert!(sql.ends_with(&format!(
+        "ORDER BY created_at DESC, id DESC LIMIT ${}",
+        parameters.len()
+    )));
 }
 
 /// One board statement: the counts or the cards of a scope.
@@ -411,6 +509,22 @@ fn dump_run_list_query_shapes() {
             "parameters": roles(board_parameters(&shape)),
         })
     });
-    let shapes: Vec<Value> = lists.chain(boards).collect();
+    let workspace = workspace_shapes()
+        .into_iter()
+        .map(|shape| {
+            serde_json::json!({
+                "family": "workspace",
+                "name": shape.name,
+                "sql": statement(&shape),
+                "parameters": roles(parameters(&shape)),
+            })
+        })
+        .chain(std::iter::once(serde_json::json!({
+            "family": "workspace",
+            "name": "workspace_activity",
+            "sql": super::CHANNEL_ACTIVITY_SQL,
+            "parameters": ["company", "channels", "after_at", "after_run", "after_sequence", "limit"],
+        })));
+    let shapes: Vec<Value> = lists.chain(boards).chain(workspace).collect();
     std::fs::write(path, serde_json::to_string_pretty(&shapes).unwrap()).unwrap();
 }

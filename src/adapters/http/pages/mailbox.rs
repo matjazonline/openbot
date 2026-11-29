@@ -67,6 +67,8 @@ impl MailboxUser<'_> {
 /// Every workspace renders through [`ui_shell`], which uses this to highlight its rail icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiSection {
+    /// The Departments workspace: map, directory and department pages (ui-department).
+    Departments,
     Knowledge,
     Mailbox,
     Dashboard,
@@ -861,7 +863,7 @@ pub(super) fn ui_layout(title: &str, body: &str) -> String {
 
 pub(crate) fn application_javascript() -> String {
     format!(
-        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}",
+        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}\n{departments}",
         selected = icon(Icon::Check, BUTTON_ICON),
         add = icon(Icon::Plus, BUTTON_ICON),
         replied = icon(Icon::Check, BUTTON_ICON),
@@ -884,6 +886,7 @@ pub(crate) fn application_javascript() -> String {
         workflow_agent_picker = super::workflow_authoring::WORKFLOW_AGENT_PICKER_SCRIPT,
         workflow_runs = super::workflow_runs::WORKFLOW_RUNS_SCRIPT,
         thread_history = super::thread_activity::THREAD_HISTORY_SCRIPT,
+        departments = super::department_workspace::DEPARTMENT_WORKSPACE_SCRIPT,
     )
 }
 
@@ -900,6 +903,7 @@ function closeLiveStreamsForNavigation(event, link) {
     closeLiveStreams();
 }
 function closeLiveStreams() {
+    document.dispatchEvent(new Event('workspace:navigation'));
     if (!window.htmx) return;
     document.querySelectorAll('[sse-connect], [data-sse-connect]').forEach(function (owner) {
         window.htmx.trigger(owner, 'htmx:beforeCleanupElement');
@@ -1606,7 +1610,7 @@ fn icon_rail(user: &MailboxUser<'_>, company: &Company, section: UiSection) -> S
     )
 }
 
-fn rail_destinations() -> [RailDestination; 11] {
+fn rail_destinations() -> [RailDestination; 12] {
     let destination = |section, path, query, glyph, title| RailDestination {
         section,
         path,
@@ -1616,6 +1620,13 @@ fn rail_destinations() -> [RailDestination; 11] {
     };
     [
         destination(UiSection::Mailbox, "/ui", &[], Icon::Mail, "Mailbox"),
+        destination(
+            UiSection::Departments,
+            "/ui/departments",
+            &[],
+            Icon::Team,
+            "Departments",
+        ),
         destination(
             UiSection::Channels,
             "/ui/channels",
@@ -1703,7 +1714,7 @@ impl RailDestination {
 /// The rail mirrors route authorization instead of advertising workspaces the caller cannot open.
 fn rail_section_visible(user: &MailboxUser<'_>, section: UiSection) -> bool {
     match section {
-        UiSection::Mailbox | UiSection::Knowledge | UiSection::Work => {
+        UiSection::Mailbox | UiSection::Knowledge | UiSection::Work | UiSection::Departments => {
             user.company_membership.is_team()
         }
         // Unit configuration: anyone who manages a unit (Plan06 02A).

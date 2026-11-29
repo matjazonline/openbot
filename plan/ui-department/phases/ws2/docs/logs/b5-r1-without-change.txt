@@ -1,0 +1,27 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 18s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 1 test
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk' (67097349) panicked at src/adapters/persistence/workflow/department_workspace_live_tests.rs:354:5:
+Needs attention <span class="badge badge-sm">1</span></h2></header><ul class="dw-attention-list"><li data-dw-key="attention-decision-81a3f55a-c31e-477e-9b38-1b665377c7de"><div><strong>Business decision · Workflow</strong><small>1 reviewer</small><small><time datetime="2026-11-29T08:26:58.977095+00:00" data-local-time="date-time">Nov 29, 2026 08:26 UTC</time></small></div><small>Review and decide · no page to open from here</small></li></ul>
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5272 filtered out; finished in 2.09s
+
+error: test failed, to rerun pass `--lib`

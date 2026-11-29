@@ -8595,6 +8595,11 @@ CREATE INDEX workflow_wait_event_unconsumed ON public.workflow_wait_events USING
 -- Name: workflow_run_event_execution_kind; Type: INDEX; Schema: public; Owner: -
 --
 
+-- A department's Activity page reads its desks' newest run events (ui-department 03). Measured with
+-- scripts/tests/run-list-query-plan.py --workspace-only: a busy department's first page drops from
+-- 360 ms to under 1 ms; a quiet desk keeps reading its own runs first.
+CREATE INDEX workflow_run_events_newest ON public.workflow_run_events USING btree (company_id, created_at DESC, run_id DESC, sequence DESC);
+
 CREATE UNIQUE INDEX workflow_run_event_execution_kind ON public.workflow_run_events USING btree (company_id, run_id, execution_id, event_kind) WHERE (event_kind <> 'action_reconciled'::text AND decision_id IS NULL AND wait_id IS NULL);
 
 CREATE UNIQUE INDEX workflow_run_event_wait_kind ON public.workflow_run_events USING btree (company_id, run_id, wait_id, event_kind) WHERE (wait_id IS NOT NULL);
@@ -15763,6 +15768,8 @@ CREATE TABLE public.departments (
     parent_id uuid,
     is_root boolean NOT NULL DEFAULT false,
     charter text,
+    -- A fixed choice the UI maps to its own icon; never markup. The root is created with 'building'.
+    icon text NOT NULL DEFAULT 'team',
     created_by jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     -- Plan08 02A: an archived unit admits no work and accepts no configuration. Archiving a unit
@@ -15787,6 +15794,7 @@ CREATE TABLE public.departments (
     -- A department slug is a legal channel slug, so it can be the department desk's address.
     CONSTRAINT departments_slug_format CHECK ((((slug)::text = lower((slug)::text)) AND ((slug)::text ~ '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'::text))),
     CONSTRAINT departments_charter_size CHECK ((charter IS NULL) OR (octet_length(charter) <= 4096)),
+    CONSTRAINT departments_icon_known CHECK (icon IN ('building', 'team', 'chart', 'headset', 'coins', 'gear')),
     CONSTRAINT departments_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
     CONSTRAINT departments_archive_shape CHECK (((archived_at IS NULL) = (archived_by IS NULL))
         AND (archived_by IS NULL OR public.valid_creation_provenance(archived_by))),

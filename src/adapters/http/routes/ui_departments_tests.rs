@@ -945,6 +945,36 @@ async fn unit_budget_usage_page_department_caps_card_for_managers_only() {
         denied.as_ref().map(|_| ())
     );
 }
+
+/// The department form's icon field: a known choice is written, a blank one leaves the default
+/// or the stored choice, and anything else is refused before a write; a refused form keeps the
+/// choice it was submitted with.
+#[test]
+fn department_workspace_icon_form_field_parses_known_choices_only() {
+    let form = |icon: Option<&str>| DepartmentFormData {
+        name: "Support".into(),
+        icon: icon.map(str::to_owned),
+        ..Default::default()
+    };
+    assert_eq!(
+        form(Some("headset")).write().unwrap().icon,
+        Some(DepartmentIcon::Headset)
+    );
+    assert_eq!(
+        form(Some("gear")).edit().unwrap().icon,
+        Some(DepartmentIcon::Gear)
+    );
+    assert_eq!(form(Some("")).write().unwrap().icon, None);
+    assert_eq!(form(None).edit().unwrap().icon, None);
+    for bad in ["svg", "<svg onload=x>", "Headset"] {
+        assert!(matches!(
+            form(Some(bad)).write(),
+            Err(crate::app_error::AppError::BadRequest(_))
+        ));
+        assert!(form(Some(bad)).edit().is_err());
+    }
+    assert_eq!(form(Some("coins")).draft().icon, DepartmentIcon::Coins);
+}
 #[tokio::test]
 async fn department_sponsor_ui_mutations_hide_unauthorized_and_foreign_units() {
     let Some(f) = Fixture::new().await else {
@@ -1310,4 +1340,33 @@ async fn goal_rollup_goal_card_renders() {
     .await;
     assert!(refused.contains("Spend caps not saved:"), "{refused}");
     assert!(refused.contains("budget.total_goal_only"), "{refused}");
+}
+
+/// Every section the Departments workspace's settings menus link to is rendered with its anchor.
+/// The desks card has its own (`department-desks` names only a non-empty desk list).
+#[tokio::test]
+async fn department_workspace_settings_anchors_exist_on_the_departments_tab() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let sales = create(&f, "Sales", "sales").await;
+    let shown = show_department(
+        workspace(&f, &f.owner),
+        Path((f.company.id, sales.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    for anchor in [
+        "department-edit",
+        "department-members-card",
+        "department-lead",
+        "department-desks-card",
+        "department-budgets",
+    ] {
+        assert!(
+            shown.contains(&format!("id=\"{anchor}\"")),
+            "#{anchor} in {shown}"
+        );
+    }
 }

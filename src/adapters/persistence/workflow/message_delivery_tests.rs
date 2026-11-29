@@ -593,3 +593,108 @@ async fn run_counts_group_open_runs_by_state_and_readable_channel() {
     assert_eq!(both.channels[&setup.other].pending, 1);
     assert_eq!(both.company.pending, 3);
 }
+
+/// ui-department D1 F1: the manager attention entry lists a dead delivery on a desk the manager
+/// inspects, but links it only for a company administrator — `/ui/deliveries` is company
+/// administration, so a root lead who is not an admin gets the item without a destination.
+#[tokio::test]
+async fn department_workspace_attention_delivery_link_only_for_administrators() {
+    use crate::application::attention::AttentionUseCases;
+    use crate::entities::attention::AttentionSourceKind;
+    use crate::entities::department::DepartmentRole;
+
+    let (setup, delivery) = Box::pin(parked_user(&[To::User])).await;
+    deliver(setup.pool(), delivery, "dead").await;
+    let p = &setup.fixture.persistence;
+    let company = setup.scope().company.as_uuid();
+    let department: Uuid = sqlx::query_scalar(
+        "SELECT desk.department_id FROM message_deliveries AS delivery \
+         JOIN channels AS desk ON desk.company_id = delivery.company_id AND desk.id = delivery.channel_id \
+         WHERE delivery.id = $1",
+    )
+    .bind(delivery)
+    .fetch_one(setup.pool())
+    .await
+    .unwrap();
+    let lead = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES($1,$2,$3,'test')")
+        .bind(lead)
+        .bind(lead.simple().to_string())
+        .bind(format!("{}@example.test", lead.simple()))
+        .execute(setup.pool())
+        .await
+        .unwrap();
+    let principal = crate::adapters::persistence::test_support::insert_root_member(
+        setup.pool(),
+        setup.scope().company,
+        lead,
+        crate::entities::company_member::CompanyAccessRole::Member,
+        crate::entities::access_level::AccessLevel::PUBLIC,
+    )
+    .await;
+    let departments = crate::adapters::persistence::test_support::department_use_cases(p);
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+            .bind(company)
+            .fetch_one(setup.pool())
+            .await
+            .unwrap();
+    departments
+        .assign_role(
+            setup.owner,
+            company,
+            crate::entities::department::DepartmentId::new(root),
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    // The delivery's desk is the root's, so the root lead reads it as a holder of a root role.
+    assert_eq!(department, root);
+    let attention = AttentionUseCases::new(
+        std::sync::Arc::new(p.clone()),
+        std::sync::Arc::new(p.clone()),
+        std::sync::Arc::new(p.clone()),
+        std::sync::Arc::new(p.clone()),
+        std::sync::Arc::new(crate::adapters::monitoring::InMemoryMonitor::new()),
+    );
+    let viewer = async |user: Uuid| {
+        let email: String = sqlx::query_scalar("SELECT email::text FROM users WHERE id=$1")
+            .bind(user)
+            .fetch_one(setup.pool())
+            .await
+            .unwrap();
+        crate::entities::user::Viewer {
+            user_id: user,
+            email: email.into(),
+            email_verified_at: Some(chrono::Utc::now()),
+        }
+    };
+    let failure = |page: crate::entities::attention::AttentionPage| {
+        page.items
+            .into_iter()
+            .find(|item| item.source_kind == AttentionSourceKind::DeliveryFailure)
+            .expect("the dead delivery is listed")
+    };
+    let department = Some(crate::entities::department::DepartmentId::new(department));
+    let owner = failure(
+        attention
+            .managed_team_work(&viewer(setup.owner).await, company, department, None, 100)
+            .await
+            .unwrap(),
+    );
+    assert!(owner.href.is_some(), "an owner keeps the deliveries link");
+    let lead = failure(
+        attention
+            .managed_team_work(&viewer(lead).await, company, department, None, 100)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        lead.href, None,
+        "a root lead is not a company administrator"
+    );
+}

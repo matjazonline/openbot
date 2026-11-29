@@ -7,6 +7,21 @@ use crate::application::transport::{DeliveryComposer, TransportRenderers};
 use crate::application::workflow::{activation::*, decisions::*, waits::*};
 use tokio::sync::Barrier;
 
+/// A workflow whose first step parks a decision for `principals`, due in 20 minutes; either
+/// choice finishes the run.
+pub(super) fn decision_source(principals: &[Uuid]) -> Value {
+    let mut source: Value =
+        serde_json::from_str(&registry::example("decision.human").unwrap().source).unwrap();
+    source["steps"]["start"]["with"]["reviewers"] = json!({"literal":principals.iter().map(|id| json!({"kind":"principal","id":id})).collect::<Vec<_>>()});
+    source["steps"]["start"]["with"]["deadline"] =
+        json!({"literal":(chrono::Utc::now()+chrono::Duration::minutes(20)).to_rfc3339()});
+    source["steps"]["start"]["with"]["data_schema"] =
+        json!({"literal":{"type":"string","maxLength":32}});
+    source["steps"]["start"]["routes"]["choices"] = json!({"accept":"finish","revise":"finish"});
+    source["steps"]["finish"] = json!({"type":"data.map","with":{"value":{"literal":1},"output_schema":{"literal":{"type":"integer"}}},"routes":{"success":"$end"}});
+    source
+}
+
 pub(super) struct DecisionFixture {
     pub(super) admission: AdmissionFixture,
     pub(super) scope: ActivationRequest,
@@ -35,16 +50,7 @@ impl DecisionFixture {
         for user in &users {
             principals.push(fixture.principal(*user).await);
         }
-        let mut source: Value =
-            serde_json::from_str(&registry::example("decision.human").unwrap().source).unwrap();
-        source["steps"]["start"]["with"]["reviewers"] = json!({"literal":principals.iter().map(|id| json!({"kind":"principal","id":id})).collect::<Vec<_>>()});
-        source["steps"]["start"]["with"]["deadline"] =
-            json!({"literal":(chrono::Utc::now()+chrono::Duration::minutes(20)).to_rfc3339()});
-        source["steps"]["start"]["with"]["data_schema"] =
-            json!({"literal":{"type":"string","maxLength":32}});
-        source["steps"]["start"]["routes"]["choices"] =
-            json!({"accept":"finish","revise":"finish"});
-        source["steps"]["finish"] = json!({"type":"data.map","with":{"value":{"literal":1},"output_schema":{"literal":{"type":"integer"}}},"routes":{"success":"$end"}});
+        let mut source = decision_source(&principals);
         customize(&mut source);
         let admission =
             AdmissionFixture::with_binding(BindingFixture::from_fixture(fixture, source).await)

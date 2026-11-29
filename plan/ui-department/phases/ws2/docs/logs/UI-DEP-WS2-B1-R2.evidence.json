@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B1-R2",
+  "artifact": "f71d7da91f5a62b1d6b30fb461fd6c5be9b0078fbe16681a6e8beca01b632cd8",
+  "checks": [
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5",
+        "AC6"
+      ],
+      "command": "cargo test --lib department_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-department_.txt",
+          "sha256": "2afcf2cdae2397318adedb7e56cda3a937d625ef5bbb3cb3440ded5342223db3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-workspace.txt",
+          "sha256": "5d447bd7e21a2b90bf5ad439cd132742c9fe9ab9cb16497e832a8e764dc2b589"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "cargo test --lib attention",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-attention.txt",
+          "sha256": "fef2e5124b68e79b578d812da37b43f16b059da1f018db21541dfb5c2b92f025"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib workflow::reads::tests",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-workflow__reads__tests.txt",
+          "sha256": "2a1502cb6a7c3b26ecb1c58b541ea0fb4b79c7f998cc2ac832443437e250143e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib run_lineage_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-run_lineage_tests.txt",
+          "sha256": "a8aee1bd7702888cdee171b801b258ba3d3d7263a454ed193a281a29a2ef41f2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib ui::runs",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-ui__runs.txt",
+          "sha256": "3b9522b183f3fd326d2dae0915ddb75aec4e2e334d7ccd65d23c8713617465da"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib run_filter_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-run_filter_tests.txt",
+          "sha256": "3bcb360a072f85a6cc46a13d1ae5ee77964147371ea3fc7d1f3679a84160ab9c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib tenancy_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-tenancy_tests.txt",
+          "sha256": "1cc625b271fef218bf4a36a4eed95c680e51a7955985a66e4da92dc265492b99"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC9"
+      ],
+      "command": "cargo check --all-targets",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-check.txt",
+          "sha256": "7ffb9d3d6fb00e886dae6914d210c9b13212b4718eb17bf8d05e617fd770320c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "desk-bound retried run through the workspace path",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "accepted declared gap (B1-R1); stand-in run_finished_at_clears_on_retry_and_restamps_later"
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "several attention sources on one run",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "no fixture builds two sources on one run; stand-in: COUNT(DISTINCT (source_kind, source_id)) over the list's ranked CTE"
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "EXPLAIN of ATTENTION_DESK_COUNTS_SQL at realistic volume",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "fixture plan only (logs/b1-workspace-try6.txt); B4"
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "capability-move consumer filters rerun",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "unchanged by the correction delta; B1-R1 evidence logs/b1-filter-*.txt reused"
+    }
+  ]
+}

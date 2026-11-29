@@ -1,0 +1,23 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.63s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 10 tests
+test adapters::http::pages::tests::department_ui::administration_audit_pane_shows_recent_history_to_managers_only ... ok
+test adapters::persistence::department::tests::delegated_administration::desks::administration_audit_desk_binding_events_record_the_acting_role ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_replacing_a_lead_records_the_replaced_holder ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_root_removal_records_every_department_left ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_unmanaged_placement_is_refused_without_history ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_rows_are_immutable_and_forgery_is_refused ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_each_write_kind_records_its_admitting_role ... ok
+test adapters::persistence::department::tests::delegated_administration::agents::construction::administration_audit_agent_placement_records_membership_once_and_its_role ... ok
+test adapters::persistence::company_invite::delegated_invite_tests::administration_audit_team_page_root_role_and_removal_are_the_owners ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_competing_role_removal_and_management_write_in_both_orders ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 4983 filtered out; finished in 4.05s
+
+exit 0

@@ -1,0 +1,13 @@
+✔ ordinary page links release every stream before navigation (2.285292ms)
+✔ HTMX/prevented clicks, modified clicks, downloads and new tabs keep streams (2.009708ms)
+✔ anchors and non-document protocols keep streams (0.971667ms)
+✔ native filter submissions release all streams on every navigation (5.014834ms)
+✔ cancelled, HTMX, dialog and other-window submissions retain streams (1.625541ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66.197916

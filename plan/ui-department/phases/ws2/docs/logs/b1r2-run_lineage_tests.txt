@@ -1,0 +1,18 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.19s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 5 tests
+test adapters::persistence::workflow::tests::admission_tests::run_lineage_tests::run_top_level_rollup_counts_direct_children_by_state ... ok
+test adapters::persistence::workflow::tests::admission_tests::run_lineage_tests::run_top_level_leaves_out_children_and_keeps_reruns ... ok
+test adapters::persistence::workflow::tests::admission_tests::run_lineage_tests::run_top_level_rollup_refuses_more_parents_than_its_bound ... ok
+test adapters::persistence::workflow::tests::admission_tests::run_lineage_tests::run_top_level_rollup_reads_only_the_companys_runs ... ok
+test adapters::persistence::workflow::tests::admission_tests::run_lineage_tests::run_top_level_pages_stay_full_with_children_interleaved ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 4991 filtered out; finished in 3.38s
+
+exit 0

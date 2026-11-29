@@ -9,7 +9,8 @@ mod roles;
 use super::*;
 use crate::entities::company_member::CompanyMembership;
 use crate::entities::department::{
-    Department, DepartmentDesk, DepartmentId, DepartmentPrincipal, DepartmentRole, department_tree,
+    Department, DepartmentDesk, DepartmentIcon, DepartmentId, DepartmentPrincipal, DepartmentRole,
+    department_tree,
 };
 use crate::entities::participant::PrincipalKind;
 use crate::use_cases::department::DepartmentView;
@@ -21,6 +22,7 @@ pub struct DepartmentDraft {
     pub slug: String,
     pub description: String,
     pub charter: String,
+    pub icon: DepartmentIcon,
     pub parent_id: Option<Uuid>,
     /// Create only: who leads the new department.
     pub lead: Option<Uuid>,
@@ -38,6 +40,7 @@ impl DepartmentDraft {
             slug: department.slug.as_str().to_owned(),
             description: department.description.clone().unwrap_or_default(),
             charter: department.charter.clone().unwrap_or_default(),
+            icon: department.icon,
             parent_id: department.parent_id.map(DepartmentId::as_uuid),
             lead: None,
             kind: department.kind.as_str().to_owned(),
@@ -111,61 +114,43 @@ pub struct DepartmentSection<'a> {
 }
 
 impl DepartmentSection<'_> {
-    /// Manages at least one department, so may create one under it.
+    fn capabilities(&self) -> crate::use_cases::department::DepartmentCapabilities<'_> {
+        crate::use_cases::department::DepartmentCapabilities {
+            managed: self.managed,
+            membership: self.membership,
+        }
+    }
+
     fn administers(&self) -> bool {
-        !self.managed.is_empty()
+        self.capabilities().administers()
     }
 
     fn manages(&self, department: DepartmentId) -> bool {
-        self.managed.contains(&department)
+        self.capabilities().manages(department)
     }
 
     fn manages_root(&self) -> bool {
-        self.membership.administers_company()
-            || self
-                .departments
+        self.capabilities().manages_root(
+            self.departments
                 .iter()
-                .find(|department| department.is_root)
-                .is_some_and(|root| self.manages(root.id))
+                .find(|department| department.is_root),
+        )
     }
 
-    /// Editing or moving a department needs its parent; the root needs root management. An
-    /// archived department takes no configuration (Plan08 02B.4), so offers no form.
     fn manages_placement(&self, department: &Department) -> bool {
-        !department.is_archived()
-            && match department.parent_id {
-                Some(parent) => self.manages(parent),
-                None => self.manages(department.id),
-            }
+        self.capabilities().manages_placement(department)
     }
 
-    /// Archiving, restoring and deleting a department needs its parent's manager; the root has
-    /// none of the three.
     fn manages_lifecycle(&self, department: &Department) -> bool {
-        department
-            .parent_id
-            .is_some_and(|parent| self.manages(parent))
+        self.capabilities().manages_lifecycle(department)
     }
 
-    /// The lead of a department is assigned by its parent's manager; the root's roles by the owner.
     fn assigns_roles(&self, department: &Department) -> bool {
-        !department.is_archived()
-            && match department.parent_id {
-                Some(parent) => self.manages(parent),
-                None => self.membership.is_owner(),
-            }
+        self.capabilities().assigns_roles(department)
     }
 
-    /// Members follow the department's own manager. The root's membership is the company's
-    /// team: only company administrators add or remove root agents (persons: the owner).
     fn manages_members(&self, department: &Department) -> bool {
-        if department.is_archived() {
-            false
-        } else if department.is_root {
-            self.membership.administers_company()
-        } else {
-            self.manages(department.id)
-        }
+        self.capabilities().manages_members(department)
     }
 
     fn error_for(&self, form: DepartmentForm) -> String {
@@ -427,6 +412,8 @@ fn department_fields(
             <p class="text-xs opacity-60">{slug_help}</p>
             <label class="form-control"><span class="label text-xs opacity-70">Description</span>
                 <textarea class="textarea w-full" name="description" maxlength="500">{description}</textarea></label>
+            <label class="form-control"><span class="label text-xs opacity-70">Icon</span>
+                <select class="select w-full" name="icon">{icons}</select></label>
             <label class="form-control"><span class="label text-xs opacity-70">Charter</span>
                 <textarea class="textarea min-h-32 w-full" name="charter" maxlength="{max_charter}">{charter}</textarea>
                 <span class="label text-xs opacity-60">What the department is for. Its agents read it when they answer on its desks. At most {max_charter} bytes.</span></label>
@@ -465,6 +452,17 @@ fn department_fields(
             ""
         },
         readonly = if is_root { " readonly" } else { "" },
+        icons = DepartmentIcon::ALL
+            .into_iter()
+            .map(|icon| {
+                format!(
+                    r#"<option value="{value}"{selected}>{label}</option>"#,
+                    value = icon.as_str(),
+                    selected = if icon == draft.icon { " selected" } else { "" },
+                    label = icon.label(),
+                )
+            })
+            .collect::<String>(),
         parent_field = if is_root {
             r#"<input type="hidden" name="parent_id" value=""><p class="text-xs opacity-60">The company is the root department. Its name and slug follow company settings.</p>"#.to_owned()
         } else {
@@ -1219,7 +1217,7 @@ fn members_card(section: &DepartmentSection<'_>, view: &DepartmentView) -> Strin
         String::new()
     };
     format!(
-        r#"<div class="rounded-box border border-base-300 p-4">
+        r#"<div id="department-members-card" class="rounded-box border border-base-300 p-4">
             <h4 class="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Members</h4>
             {error}{list}{cut}{form}
         </div>"#,
@@ -1274,7 +1272,7 @@ fn desks_card(
         format!(r#"<ul id="department-desks" class="divide-y divide-base-300">{rows}</ul>"#)
     };
     format!(
-        r#"<div class="rounded-box border border-base-300 p-4">
+        r#"<div id="department-desks-card" class="rounded-box border border-base-300 p-4">
             <h4 class="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Desks</h4>
             {list}
         </div>"#

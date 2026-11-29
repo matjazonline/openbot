@@ -279,6 +279,43 @@ heavy tenant, scattered over the heap. Open columns and the open half of the cou
 open run through `workflow_runs_open_by_channel` and check `parent_run_id` on the heap. In
 production, open runs are the work in progress, not history.
 
+## Departments workspace (`ui-department` 03)
+
+Measured on 2026-11-28, PostgreSQL 18.7 / Apple arm64, with `--workspace-only`. The script seeds
+the dataset above, then gives each tenant's 32 desks four departments of eight, adds a quiet desk
+with no runs to department 0, and gives every run three events a minute apart (3.3 million).
+[Full output](department-workspace-query-plan.txt). The local server was shared with another
+session's test suite during the run, so times are noisy within a factor of about two. For that run
+the seed's 120 s timeout was raised locally; the measured statements kept the script's 15 s limit.
+
+Department 0 of a heavy tenant: 8 desks, 50,000 runs, 150,000 events.
+
+| Read | Plan mode | Shipped indexes | Without `workflow_run_events_newest` |
+| --- | --- | --- | --- |
+| Activity, 8 desks, first page | custom | 0.7 ms | 683 ms |
+| Activity, 8 desks, 200 events deep | custom | 1.4 ms | 600 ms |
+| Activity, 4 desks, first page | custom | 0.8 ms | 341 ms |
+| Activity, 1 desk, first page | custom | 136 ms | 103 ms |
+| Activity, a desk with no runs | custom | 30 ms | 29 ms |
+| Work, open, 8 desks | auto / generic | 25 / 47 ms | 26 / 47 ms |
+| Work, succeeded today, 8 desks | auto / generic | 0.03 / 398 ms | 0.03 / 470 ms |
+| Work, succeeded in 30 days, 4 desks | auto / generic | 276 / 174 ms | 256 / 147 ms |
+
+- **Activity** (`channel_activity`) walks `workflow_run_events_newest` for a busy department and
+  stops at the page. For a desk with few runs it reads that desk's runs first. Without the index
+  every page reads the department's whole history and sorts it.
+- **The Activity read is unprepared** (`persistent(false)`). A cached generic plan cannot tell
+  the two cases apart: in the measurements before it was unprepared, the generic plan took
+  520–580 ms with or without the index.
+- **The Work tab** needs no new index. Its generic plan reads every run on the department's desks
+  through `workflow_runs_company_id_id_channel_id_thread_id_key`.
+- **Rejected candidate.** A runs index on `(company_id, channel_id, created_at DESC, id DESC)` was
+  measured and rejected: the Work tab barely changed, and some Succeeded pages became slower, for
+  example 0.9 ms → 116 ms (8 desks, 7 days, custom plan).
+- **Revisit when** the workspace logs `Department workspace read is slow` (500 ms) for a
+  department page, or the run list's slow line shows `channels` with `state=succeeded` and
+  `finished_since=true`.
+
 ## Revisit when
 
 `list_runs` logs `Workflow run list is slow` at `warn` past `RUN_LIST_QUERY_WARN_THRESHOLD`

@@ -1,0 +1,2 @@
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 26.20s

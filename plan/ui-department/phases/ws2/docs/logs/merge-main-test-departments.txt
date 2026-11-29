@@ -1,0 +1,43 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 31 tests
+test adapters::http::pages::tests::department_ui::department_ui_company_pane_has_a_departments_tab_and_count ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_filters_and_desk_owner_picker_leave_archived_departments_out ... ok
+test adapters::http::pages::tests::department_ui::department_ui_member_sees_their_departments_without_forms ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_list_hides_archived_departments_behind_show_archived ... ok
+test adapters::http::pages::tests::department_ui::department_ui_agent_settings_show_its_direct_address_and_departments ... ok
+test adapters::http::routes::ui_departments::tests::goal_unit_archive_refusal_names_runs_in_other_departments ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_icon_form_field_parses_known_choices_only ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_attention_reads_only_the_departments_desks ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_a_member_filters_only_by_departments_they_may_see ... ok
+test adapters::http::routes::ui_departments::tests::goal_unit_form_creates_a_goal_and_edits_it_back_to_standing ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_member_sees_only_their_departments ... ok
+test adapters::http::routes::ui_departments::tests::knowledge::knowledge_scope_upload_department_pane_lists_owned_visible_documents_and_move_guidance ... ok
+test adapters::http::routes::ui_departments::tests::goal_rollup_goal_card_renders ... ok
+test adapters::http::routes::ui_departments::tests::department_sponsor_ui_mutations_hide_unauthorized_and_foreign_units ... ok
+test adapters::http::routes::ui_departments::tests::delegated_admin_routes_department_writes_follow_the_lead_unit ... ok
+test adapters::http::routes::ui_departments::tests::unit_archive_ui_routes_archive_restore_and_refuse_on_the_card ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_foreign_ids_under_the_owners_path_change_nothing ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_writes_answer_404_to_members_strangers_and_foreign_companies ... ok
+test adapters::http::routes::ui_departments::tests::unit_model_default_department_card_saves_for_managers_only ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_owner_writes_render_and_refusals_land_on_their_form ... ok
+test application::workflow::publication::tests::agent_tests::department::department_directory_tool_description_names_departments_and_desks ... ok
+test adapters::persistence::department::tests::department_write_removing_a_teammate_or_deleting_an_agent_leaves_their_departments ... ok
+test adapters::http::routes::ui_departments::tests::unit_budget_usage_page_department_caps_card_for_managers_only ... ok
+test adapters::persistence::department::tests::delegated_administration::delegated_admin_lists_departments_visible_managed_and_picker_scopes ... ok
+test adapters::persistence::department::tests::department_write_preflight_names_the_departments_in_a_cycle_or_too_deep ... ok
+test adapters::persistence::department::tests::department_write_shows_a_member_only_their_departments ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::delegated_admin_authoring_agent_usage_card_follows_the_agents_departments ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::directory::department_directory_picker_entries_name_departments_and_the_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::directory::department_directory_lists_departments_roles_and_desks ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_views_runs_narrow_to_the_departments_desks ... ok
+test adapters::http::routes::ui_departments::tests::knowledge::knowledge_scope_review_department_limit_refuses_only_knowledge_and_preserves_authorized_roster_and_desks ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 5213 filtered out; finished in 25.57s
+

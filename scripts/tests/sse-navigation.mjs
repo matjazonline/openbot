@@ -8,6 +8,7 @@ const script = source.split('const EVENT_DELEGATION_SCRIPT: &str = r##"')[1].spl
 
 function navigate(href, event = {}, attributes = {}) {
     const owners = [{ closed: false }, { closed: false }];
+    let workspacesClosed = 0;
     let click;
     const link = {
         href,
@@ -16,7 +17,9 @@ function navigate(href, event = {}, attributes = {}) {
     };
     vm.runInNewContext(script, {
         URL,
+        Event,
         document: {
+            dispatchEvent: event => { assert.equal(event.type, 'workspace:navigation'); workspacesClosed++; },
             baseURI: 'https://example.test/ui/work',
             querySelector: () => null,
             querySelectorAll: () => owners,
@@ -31,6 +34,7 @@ function navigate(href, event = {}, attributes = {}) {
         },
     });
     click({ button: 0, target: { closest: () => link }, ...event });
+    assert.equal(workspacesClosed, owners.every(owner => owner.closed) ? 1 : 0);
     return owners.every(owner => owner.closed);
 }
 
@@ -57,9 +61,12 @@ test('anchors and non-document protocols keep streams', () => {
 
 function submitForm({ prevented = false, attributes = {}, submitter = {}, baseTarget = null } = {}) {
     const owners = [{ closed: false }, { closed: false }];
+    let workspacesClosed = 0;
     let submit;
     vm.runInNewContext(script, {
+        Event,
         document: {
+            dispatchEvent: event => { assert.equal(event.type, 'workspace:navigation'); workspacesClosed++; },
             querySelector: () => baseTarget === null ? null : { getAttribute: () => baseTarget },
             querySelectorAll: () => owners,
         },
@@ -76,6 +83,7 @@ function submitForm({ prevented = false, attributes = {}, submitter = {}, baseTa
         target: { getAttribute: name => attributes[name] ?? null },
         submitter: { getAttribute: name => submitter[name] ?? null },
     });
+    assert.equal(workspacesClosed, owners.every(owner => owner.closed) ? 1 : 0);
     return owners.every(owner => owner.closed);
 }
 

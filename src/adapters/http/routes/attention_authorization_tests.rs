@@ -163,6 +163,18 @@ impl crate::application::attention::AttentionPersistence for RecordedQuery {
         })
     }
 
+    async fn attention_desk_counts(
+        &self,
+        query: crate::entities::attention::AttentionQuery<'_>,
+    ) -> crate::app_error::AppResult<Vec<(Uuid, u64)>> {
+        self.0.lock().unwrap().push((
+            query.visible_channel_ids.to_vec(),
+            query.manager,
+            query.company_items,
+        ));
+        Ok(Vec::new())
+    }
+
     async fn operational_summary(
         &self,
         _company_id: Uuid,

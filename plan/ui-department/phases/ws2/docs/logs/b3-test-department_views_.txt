@@ -1,0 +1,27 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 15 tests
+test adapters::http::pages::tests::department_ui::department_views_run_board_filters_by_department_and_waits_on_people ... ok
+test application::services::model_usage::aggregate::tests::department_views_usage_groups_by_department_with_no_department_last ... ok
+test adapters::http::pages::tests::department_ui::department_views_usage_page_groups_by_department ... ok
+test adapters::http::pages::attention::tests::department_views_attention_groups_and_keeps_the_department ... ok
+test application::use_cases::thread::tests::department_views_help_and_bounce_list_desks_under_their_department ... ok
+test adapters::http::pages::dashboard::tests::department_views_dashboard_groups_and_narrows_outstanding_jobs ... ok
+test application::use_cases::thread::tests::department_views_directory_orders_desks_by_department_root_first ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_attention_reads_only_the_departments_desks ... ok
+test adapters::http::routes::ui_dashboard::authorization_tests::department_views_dashboard_department_must_be_the_companys ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_a_member_filters_only_by_departments_they_may_see ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_attention_department_must_be_the_companys ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_views_runs_narrow_to_the_departments_desks ... ok
+test adapters::http::routes::workflows::ui::runs::tests::department_views_runs_department_scope_is_company_scoped ... ok
+test adapters::persistence::attention::tests::department_views_company_items_are_left_out_of_a_department_view ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_views_usage_names_the_department_of_the_runs_desk ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 5248 filtered out; finished in 15.94s
+

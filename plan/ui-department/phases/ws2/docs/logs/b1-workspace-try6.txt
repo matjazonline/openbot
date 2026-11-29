@@ -1,0 +1,227 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8m 45s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 11 tests
+test adapters::http::routes::ui_departments::tests::department_workspace_icon_form_field_parses_known_choices_only ... ok
+test adapters::http::routes::department::tests::department_workspace_icon_json_round_trip_and_unknown_choice ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_icon_round_trips_and_the_schema_refuses_unknown_values ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_counts_match_items_and_follow_inspection ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_listing_over_the_node_limit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_previews_cursors_and_desk_readability ... ok
+
+thread 'adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary' (42475190) panicked at src/adapters/persistence/workflow/department_workspace_tests.rs:475:60:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_restricted_states_and_hidden_parents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_inspectable_desks_equal_per_desk_inspect ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::department_workspace_attention_delivery_link_only_for_administrators ... ok
+ATTENTION DESK COUNTS PLAN
+GroupAggregate  (cost=751.48..752.43 rows=54 width=24) (actual time=4.916..4.934 rows=2.00 loops=1)
+  Group Key: "*SELECT* 2".channel_id
+  Buffers: shared hit=2374 dirtied=1
+  CTE params
+    ->  Result  (cost=0.00..0.01 rows=1 width=8) (actual time=0.001..0.001 rows=1.00 loops=1)
+  ->  Sort  (cost=751.47..751.61 rows=54 width=64) (actual time=4.901..4.910 rows=120.00 loops=1)
+        Sort Key: "*SELECT* 2".channel_id, (ROW("*SELECT* 2"."?column?", "*SELECT* 2".id))
+        Sort Method: quicksort  Memory: 38kB
+        Buffers: shared hit=2374 dirtied=1
+        ->  Nested Loop  (cost=0.27..749.92 rows=54 width=64) (actual time=1.159..4.788 rows=120.00 loops=1)
+              Buffers: shared hit=2360 dirtied=1
+              ->  CTE Scan on params  (cost=0.00..0.02 rows=1 width=0) (actual time=0.002..0.002 rows=1.00 loops=1)
+                    Storage: Memory  Maximum Storage: 17kB
+              ->  Append  (cost=0.27..749.36 rows=54 width=64) (actual time=1.155..4.768 rows=120.00 loops=1)
+                    Buffers: shared hit=2360 dirtied=1
+                    ->  Subquery Scan on "*SELECT* 2"  (cost=0.27..8.58 rows=1 width=64) (actual time=0.006..0.007 rows=0.00 loops=1)
+                          ->  Nested Loop  (cost=0.27..8.57 rows=1 width=392) (actual time=0.005..0.006 rows=0.00 loops=1)
+                                ->  Nested Loop  (cost=0.14..8.31 rows=1 width=64) (actual time=0.005..0.006 rows=0.00 loops=1)
+                                      ->  Nested Loop  (cost=0.00..0.01 rows=1 width=48) (actual time=0.005..0.006 rows=0.00 loops=1)
+                                            Join Filter: (wait.id = decision.wait_id)
+                                            ->  Seq Scan on workflow_decisions decision  (cost=0.00..0.00 rows=1 width=64) (actual time=0.005..0.005 rows=0.00 loops=1)
+                                                  Filter: ((submitted_at IS NULL) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid))
+                                            ->  Seq Scan on workflow_waits wait  (cost=0.00..0.00 rows=1 width=32) (never executed)
+                                                  Filter: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (state = 'waiting'::text))
+                                      ->  Index Scan using workflow_native_call_identity on workflow_runs run  (cost=0.14..8.16 rows=1 width=64) (never executed)
+                                            Index Cond: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (id = decision.run_id))
+                                            Filter: ((channel_id IS NOT NULL) AND (channel_id = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])))
+                                            Index Searches: 0
+                                ->  Index Only Scan using workflow_versions_pkey on workflow_versions version  (cost=0.12..0.24 rows=1 width=32) (never executed)
+                                      Index Cond: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (id = run.version_id))
+                                      Heap Fetches: 0
+                                      Index Searches: 0
+                    ->  Subquery Scan on "*SELECT* 3"  (cost=0.39..30.68 rows=10 width=64) (actual time=0.002..0.004 rows=0.00 loops=1)
+                          ->  Nested Loop  (cost=0.39..30.58 rows=10 width=392) (actual time=0.002..0.004 rows=0.00 loops=1)
+                                ->  Nested Loop Left Join  (cost=0.14..10.33 rows=1 width=80) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                      Join Filter: (refusal.id = escalation.admission_refusal_id)
+                                      Filter: ((COALESCE(run_1.channel_id, refusal.channel_id) IS NOT NULL) AND (COALESCE(run_1.channel_id, refusal.channel_id) = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])))
+                                      ->  Nested Loop Left Join  (cost=0.14..10.32 rows=1 width=96) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                            ->  Nested Loop  (cost=0.00..2.14 rows=1 width=96) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                                  ->  Nested Loop  (cost=0.00..1.05 rows=1 width=80) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                                        ->  Nested Loop  (cost=0.00..0.03 rows=1 width=80) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                                              Join Filter: (progress.case_id = escalation.id)
+                                                              ->  Nested Loop  (cost=0.00..0.01 rows=1 width=48) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                                                    Join Filter: (assignment.id = progress.current_decision_id)
+                                                                    ->  Seq Scan on workflow_escalation_progress progress  (cost=0.00..0.00 rows=1 width=48) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                                                          Filter: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (state = ANY ('{waiting,manual,owner_waiting}'::text[])))
+                                                                    ->  Seq Scan on workflow_escalation_decisions assignment  (cost=0.00..0.00 rows=1 width=32) (never executed)
+                                                                          Filter: ((settled_at IS NULL) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid))
+                                                              ->  Seq Scan on workflow_escalation_cases escalation  (cost=0.00..0.00 rows=1 width=64) (never executed)
+                                                                    Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                                        ->  Seq Scan on companies company  (cost=0.00..1.01 rows=1 width=16) (never executed)
+                                                              Filter: (id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                                  ->  Seq Scan on principals viewer  (cost=0.00..1.09 rows=1 width=32) (never executed)
+                                                        Filter: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (id = 'c1aaea9f-93b5-429c-81f5-96213420efbd'::uuid) AND (kind = 'person'::text))
+                                            ->  Index Scan using workflow_native_call_identity on workflow_runs run_1  (cost=0.14..8.16 rows=1 width=48) (never executed)
+                                                  Index Cond: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (id = escalation.run_id))
+                                                  Index Searches: 0
+                                      ->  Seq Scan on workflow_admission_refusals refusal  (cost=0.00..0.00 rows=1 width=48) (never executed)
+                                            Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                ->  Function Scan on membership_of member  (cost=0.25..10.25 rows=1000 width=0) (never executed)
+                    ->  Subquery Scan on "*SELECT* 4"  (cost=0.12..6.94 rows=1 width=64) (actual time=0.010..0.010 rows=0.00 loops=1)
+                          Buffers: shared hit=1
+                          ->  Nested Loop  (cost=0.12..6.93 rows=1 width=392) (actual time=0.010..0.010 rows=0.00 loops=1)
+                                Join Filter: (version_1.id = run_2.version_id)
+                                Buffers: shared hit=1
+                                ->  Index Scan using workflow_runs_open_by_channel on workflow_runs run_2  (cost=0.12..5.90 rows=1 width=64) (actual time=0.010..0.010 rows=0.00 loops=1)
+                                      Index Cond: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (channel_id = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])) AND (channel_id IS NOT NULL) AND (state = 'waiting'::text))
+                                      Filter: (waiting_reason = 'reconciliation'::text)
+                                      Index Searches: 1
+                                      Buffers: shared hit=1
+                                ->  Seq Scan on workflow_versions version_1  (cost=0.00..1.01 rows=1 width=32) (never executed)
+                                      Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                    ->  Subquery Scan on "*SELECT* 5"  (cost=23.47..692.93 rows=40 width=64) (actual time=1.136..4.717 rows=120.00 loops=1)
+                          Buffers: shared hit=2358 dirtied=1
+                          ->  Hash Anti Join  (cost=23.47..692.53 rows=40 width=392) (actual time=1.136..4.708 rows=120.00 loops=1)
+                                Hash Cond: (run_3.id = rerun.rerun_of_run_id)
+                                Buffers: shared hit=2358 dirtied=1
+                                ->  Nested Loop Left Join  (cost=16.07..684.63 rows=40 width=48) (actual time=1.132..4.681 rows=120.00 loops=1)
+                                      Buffers: shared hit=2356 dirtied=1
+                                      ->  Nested Loop Left Join  (cost=0.14..46.33 rows=40 width=64) (actual time=1.072..2.750 rows=120.00 loops=1)
+                                            Join Filter: EXISTS(SubPlan 2)
+                                            Buffers: shared hit=913 dirtied=1
+                                            ->  Nested Loop  (cost=0.00..34.43 rows=40 width=80) (actual time=0.013..0.105 rows=120.00 loops=1)
+                                                  Join Filter: (version_2.id = run_3.version_id)
+                                                  Buffers: shared hit=30 dirtied=1
+                                                  ->  Seq Scan on workflow_versions version_2  (cost=0.00..1.01 rows=1 width=32) (actual time=0.003..0.004 rows=1.00 loops=1)
+                                                        Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                                        Buffers: shared hit=1
+                                                  ->  Nested Loop  (cost=0.00..32.92 rows=40 width=96) (actual time=0.008..0.090 rows=120.00 loops=1)
+                                                        Join Filter: (run_3.created_at >= (params_1.as_of - '7 days'::interval))
+                                                        Buffers: shared hit=29 dirtied=1
+                                                        ->  CTE Scan on params params_1  (cost=0.00..0.02 rows=1 width=8) (actual time=0.000..0.001 rows=1.00 loops=1)
+                                                              Storage: Memory  Maximum Storage: 17kB
+                                                        ->  Seq Scan on workflow_runs run_3  (cost=0.00..31.10 rows=120 width=104) (actual time=0.005..0.063 rows=120.00 loops=1)
+                                                              Filter: ((channel_id IS NOT NULL) AND (channel_id = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (state = 'failed'::text))
+                                                              Buffers: shared hit=29 dirtied=1
+                                            ->  Memoize  (cost=0.14..0.27 rows=1 width=32) (actual time=0.000..0.000 rows=1.00 loops=120)
+                                                  Cache Key: run_3.actor_id
+                                                  Cache Mode: logical
+                                                  Hits: 119  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                                                  Buffers: shared hit=2
+                                                  ->  Index Scan using principals_company_user_key on principals actor  (cost=0.13..0.26 rows=1 width=32) (actual time=0.003..0.004 rows=1.00 loops=1)
+                                                        Index Cond: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (user_id = run_3.actor_id))
+                                                        Filter: (kind = 'person'::text)
+                                                        Index Searches: 1
+                                                        Buffers: shared hit=2
+                                            SubPlan 2
+                                              ->  Function Scan on membership_of member_1  (cost=0.25..10.25 rows=1000 width=0) (actual time=0.022..0.022 rows=1.00 loops=120)
+                                                    Buffers: shared hit=881
+                                      ->  Limit  (cost=15.93..15.94 rows=1 width=56) (actual time=0.016..0.016 rows=0.00 loops=120)
+                                            Buffers: shared hit=1443
+                                            ->  Sort  (cost=15.93..15.94 rows=1 width=56) (actual time=0.016..0.016 rows=0.00 loops=120)
+                                                  Sort Key: attempt.attempt_number DESC, task.id DESC
+                                                  Sort Method: quicksort  Memory: 25kB
+                                                  Buffers: shared hit=1443
+                                                  ->  Nested Loop  (cost=0.00..15.92 rows=1 width=56) (actual time=0.015..0.015 rows=0.00 loops=120)
+                                                        Join Filter: (attempt.task_id = task.id)
+                                                        Buffers: shared hit=1440
+                                                        ->  Nested Loop  (cost=0.00..15.91 rows=1 width=16) (actual time=0.008..0.015 rows=1.00 loops=120)
+                                                              Buffers: shared hit=1440
+                                                              ->  Seq Scan on background_tasks task  (cost=0.00..7.80 rows=1 width=48) (actual time=0.004..0.008 rows=1.00 loops=120)
+                                                                    Filter: ((company_id = run_3.company_id) AND (workflow_execution_id = run_3.terminal_execution_id))
+                                                                    Rows Removed by Filter: 119
+                                                                    Buffers: shared hit=720
+                                                              ->  Seq Scan on workflow_executions execution  (cost=0.00..8.10 rows=1 width=32) (actual time=0.003..0.005 rows=1.00 loops=120)
+                                                                    Filter: ((company_id = run_3.company_id) AND (id = run_3.terminal_execution_id) AND (run_id = run_3.id))
+                                                                    Rows Removed by Filter: 119
+                                                                    Buffers: shared hit=720
+                                                        ->  Seq Scan on task_attempts attempt  (cost=0.00..0.00 rows=1 width=20) (actual time=0.000..0.000 rows=0.00 loops=120)
+                                ->  Hash  (cost=5.89..5.89 rows=120 width=32) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                      Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                      Buffers: shared hit=2
+                                      ->  Index Only Scan using workflow_runs_reruns on workflow_runs rerun  (cost=0.12..5.89 rows=120 width=32) (actual time=0.001..0.001 rows=0.00 loops=1)
+                                            Index Cond: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                            Heap Fetches: 0
+                                            Index Searches: 1
+                                            Buffers: shared hit=2
+                    ->  Subquery Scan on "*SELECT* 6"  (cost=0.11..1.22 rows=1 width=64) (actual time=0.018..0.019 rows=0.00 loops=1)
+                          Buffers: shared hit=1
+                          ->  Nested Loop  (cost=0.11..1.21 rows=1 width=392) (actual time=0.018..0.018 rows=0.00 loops=1)
+                                Join Filter: (binding.id = "*SELECT* 1".binding_id)
+                                Buffers: shared hit=1
+                                ->  Seq Scan on workflow_bindings binding  (cost=0.00..1.04 rows=1 width=32) (actual time=0.004..0.004 rows=2.00 loops=1)
+                                      Filter: ((channel_id IS NOT NULL) AND (channel_id = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid))
+                                      Rows Removed by Filter: 1
+                                      Buffers: shared hit=1
+                                ->  HashAggregate  (cost=0.11..0.12 rows=2 width=64) (actual time=0.006..0.007 rows=0.00 loops=2)
+                                      Group Key: "*SELECT* 1".binding_id
+                                      Batches: 1  Memory Usage: 32kB
+                                      ->  Append  (cost=0.00..0.10 rows=2 width=16) (actual time=0.011..0.012 rows=0.00 loops=1)
+                                            ->  Subquery Scan on "*SELECT* 1"  (cost=0.00..0.05 rows=1 width=16) (actual time=0.008..0.009 rows=0.00 loops=1)
+                                                  ->  Nested Loop  (cost=0.00..0.04 rows=1 width=56) (actual time=0.008..0.008 rows=0.00 loops=1)
+                                                        Join Filter: (intent_binding.created_at >= (params_2.as_of - '7 days'::interval))
+                                                        ->  Seq Scan on workflow_message_intent_bindings intent_binding  (cost=0.00..0.00 rows=1 width=24) (actual time=0.008..0.008 rows=0.00 loops=1)
+                                                              Filter: ((outcome <> 'admitted'::text) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid))
+                                                        ->  CTE Scan on params params_2  (cost=0.00..0.02 rows=1 width=8) (never executed)
+                                                              Storage: Memory  Maximum Storage: 17kB
+                                            ->  Subquery Scan on "*SELECT* 2_1"  (cost=0.00..0.05 rows=1 width=16) (actual time=0.003..0.003 rows=0.00 loops=1)
+                                                  ->  Nested Loop  (cost=0.00..0.04 rows=1 width=56) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                                        Join Filter: (schedule_run.created_at >= (params_3.as_of - '7 days'::interval))
+                                                        ->  Seq Scan on schedule_runs schedule_run  (cost=0.00..0.00 rows=1 width=24) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                                              Filter: ((company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (materialization_status = 'failed'::text))
+                                                        ->  CTE Scan on params params_3  (cost=0.00..0.02 rows=1 width=8) (never executed)
+                                                              Storage: Memory  Maximum Storage: 17kB
+                    ->  Subquery Scan on "*SELECT* 7"  (cost=0.28..8.74 rows=1 width=64) (actual time=0.002..0.004 rows=0.00 loops=1)
+                          ->  Nested Loop  (cost=0.28..8.73 rows=1 width=392) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                Join Filter: (message.id = delivery.message_id)
+                                ->  Nested Loop Left Join  (cost=0.28..8.71 rows=1 width=64) (actual time=0.002..0.003 rows=0.00 loops=1)
+                                      Join Filter: (destination.delivery_id = delivery.id)
+                                      ->  Seq Scan on message_deliveries delivery  (cost=0.00..0.00 rows=1 width=64) (actual time=0.002..0.002 rows=0.00 loops=1)
+                                            Filter: ((channel_id IS NOT NULL) AND (channel_id = ANY ('{b6ccf118-3052-4961-b14d-96530a5881a8,c5aba84b-0999-450c-9f1c-99181e7ffa84}'::uuid[])) AND (status = ANY ('{outcome_unknown,dead_letter}'::text[])) AND (last_error_class IS DISTINCT FROM 'superseded'::text) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid))
+                                      ->  Nested Loop Left Join  (cost=0.28..8.70 rows=1 width=32) (never executed)
+                                            ->  Seq Scan on workflow_message_destinations destination  (cost=0.00..0.00 rows=1 width=48) (never executed)
+                                                  Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+                                            ->  Nested Loop Left Join  (cost=0.28..8.69 rows=1 width=32) (never executed)
+                                                  Join Filter: EXISTS(SubPlan 3)
+                                                  ->  Index Scan using workflow_native_call_identity on workflow_runs run_4  (cost=0.14..8.16 rows=1 width=48) (never executed)
+                                                        Index Cond: ((company_id = destination.company_id) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (id = destination.run_id))
+                                                        Index Searches: 0
+                                                  ->  Index Scan using principals_company_user_key on principals actor_1  (cost=0.13..0.26 rows=1 width=32) (never executed)
+                                                        Index Cond: ((company_id = run_4.company_id) AND (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid) AND (user_id = run_4.actor_id))
+                                                        Filter: (kind = 'person'::text)
+                                                        Index Searches: 0
+                                                  SubPlan 3
+                                                    ->  Function Scan on membership_of member_2  (cost=0.25..10.25 rows=1000 width=0) (never executed)
+                                ->  Seq Scan on messages message  (cost=0.00..0.00 rows=1 width=32) (never executed)
+                                      Filter: (company_id = 'cb217d5c-f270-46dd-9101-94621187e39a'::uuid)
+Planning:
+  Buffers: shared hit=3385 read=7
+Planning Time: 10.062 ms
+Execution Time: 5.232 ms
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_count_query_plan ... ok
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 4979 filtered out; finished in 9.21s
+
+error: test failed, to rerun pass `--lib`
+exit 101

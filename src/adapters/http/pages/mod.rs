@@ -54,6 +54,7 @@ mod dashboard;
 mod dashboard_query_health;
 mod dashboard_runtime;
 mod deliveries;
+pub(crate) mod department_workspace;
 mod fragment;
 mod icon;
 mod invite_settings;

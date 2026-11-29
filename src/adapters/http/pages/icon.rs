@@ -16,6 +16,12 @@ pub const BUTTON_ICON: &str = "h-4 w-4";
 /// One glyph from the Octicons 16px set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
+    /// A group of people: a department.
+    Team,
+    /// A support department.
+    Headset,
+    /// A finance department.
+    Coins,
     /// A condition that needs a human: a stalled lease, a missing setting.
     Alert,
     /// Something succeeded, or is selected.
@@ -83,6 +89,15 @@ impl Icon {
     /// The shapes inside the `<svg>`, on a 16×16 grid.
     fn paths(self) -> &'static str {
         match self {
+            Icon::Team => {
+                r#"<path d="M5 1a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM3.5 4a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM11 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM10 4.5a1 1 0 1 1 2 0 1 1 0 0 1-2 0ZM0 13a5 5 0 0 1 10 0v1H8.5v-1a3.5 3.5 0 0 0-7 0v1H0Zm11-5a5 5 0 0 1 5 5v1h-1.5v-1a3.5 3.5 0 0 0-3.5-3.5Z"/>"#
+            }
+            Icon::Headset => {
+                r#"<path d="M8 0a7 7 0 0 0-7 7v4a2 2 0 0 0 2 2h2V7H2.5a5.5 5.5 0 0 1 11 0H11v6h1.5a2 2 0 0 1-2 1.5H8V16h2.5a3.5 3.5 0 0 0 3.5-3.3 2 2 0 0 0 1-1.7V7a7 7 0 0 0-7-7ZM2.5 8.5h1v3h-1Zm10 0h1v3h-1Z"/>"#
+            }
+            Icon::Coins => {
+                r#"<path d="M8 0C4 0 1 1.5 1 3.5v9C1 14.5 4 16 8 16s7-1.5 7-3.5v-9C15 1.5 12 0 8 0Zm0 1.5c3.5 0 5.5 1.2 5.5 2s-2 2-5.5 2-5.5-1.2-5.5-2 2-2 5.5-2Zm-5.5 4C4 6.5 6 7 8 7s4-.5 5.5-1.5v3c0 .8-2 2-5.5 2s-5.5-1.2-5.5-2Zm0 5C4 11.5 6 12 8 12s4-.5 5.5-1.5v2c0 .8-2 2-5.5 2s-5.5-1.2-5.5-2Z"/>"#
+            }
             Icon::Alert => {
                 r##"<path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/>"##
             }

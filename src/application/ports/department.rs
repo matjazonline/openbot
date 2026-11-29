@@ -10,8 +10,9 @@ use crate::{
     entities::{
         creation::CreationProvenance,
         department::{
-            ArchivedUnits, Department, DepartmentDesk, DepartmentId, DepartmentMember,
-            DepartmentPrincipal, DepartmentRole, DepartmentRoleHolder, HeldDepartmentRole,
+            ArchivedUnits, Department, DepartmentDesk, DepartmentIcon, DepartmentId,
+            DepartmentMember, DepartmentPrincipal, DepartmentRole, DepartmentRoleHolder,
+            HeldDepartmentRole,
         },
         transport::PrincipalId,
     },
@@ -32,6 +33,8 @@ pub struct DepartmentWrite {
     pub charter: Option<String>,
     pub parent_id: Option<DepartmentId>,
     pub escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+    /// `None` selects [`DepartmentIcon::default`].
+    pub icon: Option<DepartmentIcon>,
     /// Set by the use case; persistence stores the system when it is absent.
     pub created_by: Option<CreationProvenance>,
     /// `Some` creates a goal unit (Plan08 03A.4); `None` a standing one.
@@ -57,6 +60,7 @@ pub struct DepartmentEdit {
     pub description: Option<Option<String>>,
     pub charter: Option<Option<String>>,
     pub parent_id: Option<Option<DepartmentId>>,
+    pub icon: Option<DepartmentIcon>,
     pub escalation: Option<Option<crate::entities::workflow_escalation::EscalationPolicy>>,
     /// Plan08 03A.3: a kind change rewrites no recorded goal.
     pub kind: Option<crate::entities::department::DepartmentKind>,
@@ -259,6 +263,30 @@ pub trait DepartmentPersistence:
         user_id: Uuid,
         company: CompanyId,
     ) -> AppResult<(Vec<(Uuid, String)>, bool)>;
+    /// Each listed department's counts and lead, in one statement (at most
+    /// [`MAX_DEPARTMENT_SUMMARIES`] ids). An id that is not the company's is left out.
+    async fn summaries(
+        &self,
+        company: CompanyId,
+        departments: &[DepartmentId],
+    ) -> AppResult<Vec<DepartmentSummary>>;
+    /// Up to `limit` members after `after` (name, then id), each with whether it holds `lead`.
+    async fn member_page(
+        &self,
+        company: CompanyId,
+        department: DepartmentId,
+        after: Option<&RosterPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<(DepartmentPrincipal, bool)>>;
+    /// Up to `limit` owned desks after `after`, in [`Self::desks`]'s order (own desk first, then
+    /// address, then id).
+    async fn desk_page(
+        &self,
+        company: CompanyId,
+        department: DepartmentId,
+        after: Option<&RosterPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<DepartmentDesk>>;
 }
 
 /// How many of a goal's newest runs its rollup counts (Plan08 03D.1, gate 08G-P03-D2 D2.4).
@@ -368,4 +396,27 @@ pub struct GoalSummary {
     /// The counts cover the newest `GOALS_LIST_RUN_LIMIT` runs; `truncated` when there are more.
     pub truncated: bool,
     pub spend: GoalSpend,
+}
+
+/// The most departments one [`DepartmentPersistence::summaries`] reads.
+pub const MAX_DEPARTMENT_SUMMARIES: usize = 101;
+
+/// What a department's card counts: its people and agents (members by kind), the desks it owns,
+/// and its lead, who need not be a member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DepartmentSummary {
+    pub id: DepartmentId,
+    pub people: u64,
+    pub agents: u64,
+    pub desks: u64,
+    pub lead: Option<PrincipalId>,
+}
+
+/// Where a roster page continues: the last row's sort key. Members sort by name; desks by
+/// whether they are the department's own (first) and address, which `name` then holds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RosterPosition {
+    pub own: bool,
+    pub name: String,
+    pub id: Uuid,
 }

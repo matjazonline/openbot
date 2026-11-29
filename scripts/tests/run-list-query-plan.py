@@ -2,12 +2,13 @@
 """Measure the shipped run-list and run-board statements on temporary tables with the migrated columns and indexes.
 
 Usage: python3 scripts/tests/run-list-query-plan.py postgres:///open_bots_test [--shapes FILE] [--out FILE]
-           [--board-out FILE]
+           [--board-out FILE] [--workspace-only]
 
 The statements come from the code, not from a copy: without --shapes the script runs
 `cargo test --lib dump_run_list_query_shapes -- --ignored`, which writes every shape `list_runs`,
-`run_board_counts` and `run_board_cards` can issue and what each of its parameters binds. The board
-section goes to --board-out when given, the rest to --out. Only TEMP tables are written; no triggers fire and
+`run_board_counts` and `run_board_cards` can issue and what each of its parameters binds, and the
+Departments workspace's Work and Activity statements. The board section goes to --board-out when
+given, the rest to --out; --workspace-only measures just the workspace. Only TEMP tables are written; no triggers fire and
 no application rows are read or modified. The database must be migrated: the temporary tables are
 `LIKE public.<table> INCLUDING ALL`, so they carry the shipped constraints and indexes.
 """
@@ -335,18 +336,143 @@ def child_history(shapes: list) -> str:
               " agent_top_level dense page 50 (plan_cache_mode = force_generic_plan)'\n" + measure)
 
 
+# The Departments workspace (ui-department 03), measured last on the same runs. Each tenant's 32
+# desks belong to four departments of eight (desk c to department c / 8); desk 32 of department 0
+# has no runs. Every run has three events a minute apart, by its tenant's one user.
+WORKSPACE_SEED = r"""
+SET statement_timeout = '300s';
+CREATE TEMP TABLE channels (LIKE public.channels INCLUDING ALL);
+CREATE TEMP TABLE workflow_run_events (LIKE public.workflow_run_events INCLUDING ALL);
+CREATE TEMP TABLE users (LIKE public.users INCLUDING ALL);
+INSERT INTO channels (id, company_id, name, created_by, department_id)
+SELECT md5('channel' || t || '-' || c)::uuid, md5('company' || t)::uuid, 'Desk ' || c,
+       '{"actor_type":"system","actor_id":null,"actor_name":"Plan fixture"}',
+       md5('department' || t || '-' || c / 8)::uuid
+FROM generate_series(1, 100) AS tenants(t), generate_series(0, 31) AS desks(c);
+INSERT INTO channels (id, company_id, name, created_by, department_id)
+SELECT md5('channel' || t || '-32')::uuid, md5('company' || t)::uuid, 'Quiet desk',
+       '{"actor_type":"system","actor_id":null,"actor_name":"Plan fixture"}',
+       md5('department' || t || '-0')::uuid
+FROM generate_series(1, 100) AS tenants(t);
+INSERT INTO users (id, username, email)
+SELECT md5('actor' || t)::uuid, 'plan-' || t, 'plan-' || t || '@example.test'
+FROM generate_series(1, 100) AS tenants(t);
+INSERT INTO workflow_run_events (company_id, run_id, sequence, event_kind, actor_id, created_at)
+SELECT run.company_id, run.id, step, (ARRAY['run_admitted', 'step_completed', 'run_finished'])[step],
+       run.actor_id, run.created_at + step * interval '1 minute'
+FROM workflow_runs AS run, generate_series(1, 3) AS steps(step);
+ANALYZE channels;
+ANALYZE workflow_run_events;
+ANALYZE users;
+SET statement_timeout = '15s';
+\echo '== Workspace table and index sizes (temporary clones)'
+SELECT class.relname, class.reltuples::bigint AS rows, pg_size_pretty(pg_relation_size(class.oid)) AS size
+  FROM pg_class AS class
+ WHERE class.relpersistence = 't' AND class.relkind IN ('r', 'i')
+   AND class.relname ~ '^(channels|workflow_run_events|users)'
+ ORDER BY class.relkind DESC, class.relname;
+"""
+# Department 0 of the heavy tenant: its eight run-carrying desks inspected, or four of them; the
+# completion periods the Work tab's Succeeded list follows; Activity on the department's desks, on
+# its quiet desk alone (in a busy company), and its page 200 events deep.
+# EXECUTE takes no subquery, so the desk arrays are psql variables, set as VISIBLE sets the board's.
+WORKSPACE_VISIBLE = r"""
+SELECT ARRAY(SELECT md5('channel1-' || c)::uuid FROM generate_series(0, 7) AS c)::text AS all_desks,
+       ARRAY(SELECT md5('channel1-' || c)::uuid FROM generate_series(0, 3) AS c)::text AS half_desks,
+       ARRAY[md5('channel1-0')::uuid]::text AS one_desk,
+       ARRAY[md5('channel1-32')::uuid]::text AS quiet_desk \gset workspace_
+"""
+WORKSPACE_DESKS = {
+    "8 of 8 desks": ":'workspace_all_desks'::uuid[]",
+    "4 of 8 desks": ":'workspace_half_desks'::uuid[]",
+}
+WORKSPACE_PERIODS = {"today": "date_trunc('day', now())", "7 days": "now() - interval '7 days'",
+                     "30 days": "now() - interval '30 days'"}
+ACTIVITY_DESKS = dict(WORKSPACE_DESKS, **{"1 of 8 desks": ":'workspace_one_desk'::uuid[]",
+                                          "quiet desk only": ":'workspace_quiet_desk'::uuid[]"})
+ACTIVITY_CURSOR = (
+    "SELECT event.created_at, event.run_id, event.sequence FROM workflow_run_events AS event "
+    "JOIN workflow_runs AS run ON run.company_id = event.company_id AND run.id = event.run_id "
+    f"WHERE event.company_id = {VALUES['company']} AND run.channel_id = ANY({WORKSPACE_DESKS['8 of 8 desks']}) "
+    "ORDER BY event.created_at DESC, event.run_id DESC, event.sequence DESC "
+    "OFFSET 199 LIMIT 1 \\gset activity_\n")
+
+
+# The workspace under its shipped indexes, then without the temporary clone of
+# `workflow_run_events_newest`, to show what it saves. (A runs index on (company_id, channel_id,
+# created_at DESC, id DESC) was measured and rejected: the Work tab needs none, and it made some
+# Succeeded pages slower.)
+WORKSPACE_INDEXES = {
+    "shipped indexes": "",
+    "without workflow_run_events_newest": r"""
+SELECT format('DROP INDEX %I.%I', schemaname, indexname) FROM pg_indexes
+ WHERE schemaname LIKE 'pg_temp%' AND tablename = 'workflow_run_events'
+   AND indexdef LIKE '%created_at DESC%' \gexec
+""",
+}
+# The Activity read is unprepared (`persistent(false)`), so it is always planned with its desks.
+WORKSPACE_MODES = {"workspace_activity": ("force_custom_plan",)}
+
+
+def workspace_measurements(shapes: list) -> str:
+    """The workspace's Work and Activity statements under each index candidate, in both plan
+    modes."""
+    sql = [WORKSPACE_SEED, WORKSPACE_VISIBLE, ACTIVITY_CURSOR]
+    workspace = [shape for shape in shapes if shape["family"] == "workspace"]
+    for variant, ddl in WORKSPACE_INDEXES.items():
+        sql.append(ddl)
+        sql.append(workspace_variant(workspace, variant))
+    return "".join(sql)
+
+
+def workspace_variant(workspace: list, variant: str) -> str:
+    sql = []
+    for shape in workspace:
+        name = shape["name"]
+        for mode in WORKSPACE_MODES.get(name, ("auto", "force_generic_plan")):
+            sql.append(f"SET plan_cache_mode = {mode};\n")
+            sql.append(f"DEALLOCATE ALL;\nPREPARE {name} AS {shape['sql']};\n")
+            cases = []
+            if name == "workspace_activity":
+                nothing = {"after_at": "NULL", "after_run": "'00000000-0000-0000-0000-000000000000'::uuid",
+                           "after_sequence": "0"}
+                for label, desks in ACTIVITY_DESKS.items():
+                    cases.append((f"{label} first page", dict(VALUES, channels=desks, limit="51", **nothing)))
+                cases.append(("8 of 8 desks 200 events deep", dict(
+                    VALUES, channels=WORKSPACE_DESKS["8 of 8 desks"], limit="51",
+                    after_at=":'activity_created_at'::timestamptz", after_run=":'activity_run_id'::uuid",
+                    after_sequence=":'activity_sequence'")))
+            else:
+                periods = WORKSPACE_PERIODS if "finished_since" in shape["parameters"] else {"": None}
+                for (label, desks), (period, since) in itertools.product(
+                        WORKSPACE_DESKS.items(), periods.items()):
+                    cases.append((" ".join(part for part in (label, period) if part), dict(
+                        VALUES, department="md5('department1-0')::uuid", channels=desks,
+                        state="'succeeded'", finished_since=since, limit="51")))
+            for title, values in cases:
+                arguments = ", ".join(values[role] for role in shape["parameters"])
+                sql.append(f"\\echo '== {name} {title} [{variant}] (plan_cache_mode = {mode})'\n")
+                sql.append(f"EXPLAIN (ANALYZE, BUFFERS) EXECUTE {name}({arguments});\n")
+    return "".join(sql)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("database_url")
     parser.add_argument("--shapes", help="a dump_run_list_query_shapes file; default: dump now")
     parser.add_argument("--out", help="also write the output here")
     parser.add_argument("--board-out", help="write the run-board section here, not to --out")
+    parser.add_argument("--workspace-only", action="store_true",
+                        help="seed the runs and measure only the Departments workspace")
     args = parser.parse_args()
     shapes = json.loads(pathlib.Path(args.shapes).read_text()) if args.shapes else dump_shapes()
     # The board runs before the child-only history, which changes the data.
-    script = ("SET statement_timeout = '120s';\n" + SEED
-              + "SET statement_timeout = '15s';\n" + measurements(shapes)
-              + board_measurements(shapes) + child_history(shapes))
+    seed = "SET statement_timeout = '120s';\n" + SEED + "SET statement_timeout = '15s';\n"
+    if args.workspace_only:
+        script = seed + workspace_measurements(shapes)
+    else:
+        script = (seed + measurements(shapes) + board_measurements(shapes)
+                  + workspace_measurements(shapes) + child_history(shapes))
     result = subprocess.run(["psql", args.database_url, "-X", "-q", "-v", "ON_ERROR_STOP=1"],
                             input=script, text=True, capture_output=True)
     # psql pads its column headers; strip the padding so the committed evidence passes

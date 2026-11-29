@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B2-R1",
+  "artifact": "8385095d2789043e059311c97de811c07d1df593a4ca8ccd5ae936cdd160ff3d",
+  "checks": [
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-department_workspace_.txt",
+          "sha256": "5346412849b05661ec4d4a72a5056314bbf62c5b846d038884448d2c1da3b749"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7",
+        "AC6"
+      ],
+      "command": "cargo test --lib ui_departments",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-ui_departments.txt",
+          "sha256": "d364e2190759359a1868537bfe341e65b06dbfdfb4aa2749e8102c4f3f46f1cd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib department_ui",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-department_ui.txt",
+          "sha256": "194ef8a2cca9bf77740ea4b096dbf85f1482454778dd560a075846020ff7e311"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo test --lib rail",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-rail.txt",
+          "sha256": "5ca1e0859e812d223e8eea10ae76a578dbd960db77a0c07b27bf57ea00ea55a6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo test --test source_modules",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-source_modules.txt",
+          "sha256": "57e395785f0e06e6865ea3a69afb8e6723019ea78a7086f413e23f88ca88675e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "scripts/tests/departments-browser.sh (export + node --test, Node 24, Playwright 1.55 chromium)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-browser.txt",
+          "sha256": "21ff7a27883bbc28ee542ca29d2cd73b66d1b578d69a71ad6cd626d58bef2a45"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "node --test scripts/tests/departments-browser.mjs x3 (repeat, previous fixtures)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-browser-repeat-1.txt",
+          "sha256": "e525e49f45074f05f7850b2af7345830a881bfe2172232854476718afc2feac1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "node --test scripts/tests/sse-navigation.mjs",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-sse-navigation.txt",
+          "sha256": "c6128980e1224d98ee1b9c3afad859cf726f1f2421dc6186a71e1fc78b9c20d8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "scripts/check-css.sh",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-css-check.txt",
+          "sha256": "57dc19a2c2b7a6f3e2c2762da95a389379cb9a52a9b8a53363e3618c7aa49467"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo check --all-targets",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-check.txt",
+          "sha256": "95503d693e543706809c6ac1e9115eb5f558b8ab20e3996927764df94b12d9cc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "/ui/departments/{id} detail links",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B3 route",
+      "files": []
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "narrow-screen layout in a browser",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 browser pass",
+      "files": []
+    },
+    {
+      "criteria": [
+        "B4"
+      ],
+      "command": "clippy, full suite, stack budget, CI/check.sh hooks",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    }
+  ]
+}

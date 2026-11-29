@@ -2931,6 +2931,7 @@ fn use_cases_with_departments(
                 is_root: false,
                 escalation: None,
                 archived: None,
+                icon: crate::entities::department::DepartmentIcon::Team,
                 id: ids[index],
                 company_id,
                 name: (*name).to_string(),

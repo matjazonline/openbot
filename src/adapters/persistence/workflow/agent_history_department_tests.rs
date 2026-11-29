@@ -244,3 +244,49 @@ async fn department_views_usage_names_the_department_of_the_runs_desk() {
         )]
     );
 }
+
+/// ui-department 03 (UI-DEP-WS2-B3-F3): a run's agents are those whose exchange is on one of its
+/// open steps. A claimed step with a prepared exchange names its agent; another run with no
+/// exchange names none; once the step completes, the run names none.
+#[tokio::test]
+async fn department_workspace_run_agents_name_the_agents_on_open_steps() {
+    use crate::application::workflow::reads::WorkflowReads;
+    let f = Box::pin(HistoryThread::new()).await;
+    let claim = f.next().await;
+    let idle = f.next().await;
+    f.s.p()
+        .prepare_agent(&claim, policy())
+        .await
+        .unwrap()
+        .expect_ready();
+    let company = claim.fence.scope.company;
+    let run = claim.fence.scope.run;
+    let agents =
+        f.s.p()
+            .run_agents(company, &[run, idle.fence.scope.run])
+            .await
+            .unwrap();
+    assert_eq!(
+        agents,
+        std::collections::HashMap::from([(run, vec!["History".to_owned()])]),
+        "only the run with an exchange on an open step"
+    );
+    // The completion as the schema records one: a time and the committed output.
+    sqlx::query(
+        "UPDATE workflow_executions SET completed_at=now(), committed_output='\"done\"'::jsonb \
+         WHERE company_id=$1 AND id=$2",
+    )
+    .bind(company.as_uuid())
+    .bind(claim.fence.scope.execution.as_uuid())
+    .execute(f.s.pool())
+    .await
+    .unwrap();
+    assert!(
+        f.s.p()
+            .run_agents(company, &[run])
+            .await
+            .unwrap()
+            .is_empty(),
+        "a completed step's agent is not on the run"
+    );
+}

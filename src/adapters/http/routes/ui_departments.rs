@@ -29,7 +29,7 @@ use crate::{
     application::ports::department::{DepartmentEdit, DepartmentWrite},
     entities::{
         company::CompanyAccess,
-        department::{DepartmentId, DepartmentRole},
+        department::{DepartmentIcon, DepartmentId, DepartmentRole},
         transport::PrincipalId,
     },
     infra::config::AppConfig,
@@ -384,6 +384,7 @@ struct DepartmentFormData {
     slug: Option<String>,
     description: Option<String>,
     charter: Option<String>,
+    icon: Option<String>,
     parent_id: Option<String>,
     lead: Option<String>,
     kind: Option<String>,
@@ -398,6 +399,7 @@ impl DepartmentFormData {
             slug: self.slug.clone().unwrap_or_default(),
             description: self.description.clone().unwrap_or_default(),
             charter: self.charter.clone().unwrap_or_default(),
+            icon: self.icon().ok().flatten().unwrap_or_default(),
             parent_id: optional_id(self.parent_id.as_deref()).ok().flatten(),
             lead: optional_id(self.lead.as_deref()).ok().flatten(),
             kind: self.kind.clone().unwrap_or_else(|| "standing".to_owned()),
@@ -438,6 +440,23 @@ impl DepartmentFormData {
             .unwrap_or_else(|| slugify(&self.name))
     }
 
+    /// One of the fixed choices; a blank or missing field leaves the choice to the default (create)
+    /// or unchanged (edit).
+    fn icon(&self) -> AppResult<Option<DepartmentIcon>> {
+        self.icon
+            .as_deref()
+            .map(str::trim)
+            .filter(|icon| !icon.is_empty())
+            .map(|icon| {
+                icon.parse().map_err(
+                    |error: crate::entities::department::InvalidDepartmentIcon| {
+                        AppError::BadRequest(error.to_string())
+                    },
+                )
+            })
+            .transpose()
+    }
+
     fn parent(&self) -> AppResult<Option<DepartmentId>> {
         Ok(optional_id(self.parent_id.as_deref())?.map(DepartmentId::new))
     }
@@ -450,6 +469,7 @@ impl DepartmentFormData {
             description: self.description.clone(),
             charter: self.charter.clone(),
             parent_id: self.parent()?,
+            icon: self.icon()?,
             created_by: None,
             goal: match self.kind()? {
                 crate::entities::department::DepartmentKind::Goal => {
@@ -483,6 +503,7 @@ impl DepartmentFormData {
             parent_id: Some(self.parent()?),
             kind: Some(self.kind()?),
             target_date: Some(self.target_date()?),
+            icon: self.icon()?,
         })
     }
 

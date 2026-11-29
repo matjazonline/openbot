@@ -310,6 +310,18 @@ fn push_run_page(
     if let Some(goal) = filter.goal {
         query.push(" AND goal_unit_id = ").push_bind(goal.as_uuid());
     }
+    if let Some(channels) = &filter.channels {
+        query
+            .push(" AND channel_id = ANY(")
+            .push_bind(channels.clone())
+            .push(")");
+    }
+    if filter.open {
+        query.push(" AND state IN ('queued', 'running', 'waiting')");
+    }
+    if let Some(since) = filter.finished_since {
+        query.push(" AND finished_at >= ").push_bind(since);
+    }
     if let Some((created, id)) = cursor {
         query
             .push(" AND (created_at, id) < (")
@@ -372,6 +384,9 @@ fn warn_if_run_list_is_slow(
         state = logged_state(filter.state.as_deref()),
         agent = filter.agent.is_some(),
         department = filter.department.is_some(),
+        channels = filter.channels.as_ref().map_or(0, Vec::len),
+        open = filter.open,
+        finished_since = filter.finished_since.is_some(),
         lineage = logged_lineage(filter.lineage),
         page_size,
         page_rows,
@@ -729,7 +744,90 @@ impl WorkflowReads for PostgresPersistence {
         .await?
         .map(CompanyId::new))
     }
+
+    async fn run_agents(
+        &self,
+        company: CompanyId,
+        runs: &[RunId],
+    ) -> AppResult<std::collections::HashMap<RunId, Vec<String>>> {
+        if runs.len() > MAX_ROLLUP_PARENTS {
+            return Err(AppError::BadRequest(format!(
+                "Read the agents of at most {MAX_ROLLUP_PARENTS} runs at once."
+            )));
+        }
+        let ids: Vec<Uuid> = runs.iter().map(|run| run.as_uuid()).collect();
+        // An open step is activated and not completed; its agent is the one its exchange names.
+        let rows: Vec<(Uuid, Vec<String>)> = sqlx::query_as(
+            "SELECT execution.run_id, array_agg(DISTINCT agent.name ORDER BY agent.name) \
+             FROM workflow_executions AS execution \
+             JOIN agent_history_exchanges AS exchange ON exchange.company_id = execution.company_id \
+              AND exchange.run_id = execution.run_id AND exchange.execution_id = execution.id \
+             JOIN agents AS agent ON agent.company_id = exchange.company_id AND agent.id = exchange.agent_id \
+             WHERE execution.company_id = $1 AND execution.run_id = ANY($2) \
+               AND execution.activated_at IS NOT NULL AND execution.completed_at IS NULL \
+             GROUP BY execution.run_id",
+        )
+        .bind(company.as_uuid())
+        .bind(&ids)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(run, names)| (RunId::new(run), names))
+            .collect())
+    }
+
+    async fn channel_activity(
+        &self,
+        company: CompanyId,
+        channels: &[Uuid],
+        after: Option<ActivityPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<ActivityEvent>> {
+        let rows: Vec<(Uuid, i64, String, DateTime<Utc>, Uuid, Uuid, Option<String>)> =
+            // Unprepared, so every read is planned with its own desks: a cached generic plan cannot
+            // tell a busy department (walk `workflow_run_events_newest`) from a quiet desk (read
+            // its runs first), and reads a busy one's whole history.
+            sqlx::query_as(CHANNEL_ACTIVITY_SQL)
+                .persistent(false)
+                .bind(company.as_uuid())
+                .bind(channels)
+                .bind(after.map(|position| position.at))
+                .bind(after.map_or(Uuid::nil(), |position| position.run))
+                .bind(after.map_or(0, |position| position.sequence))
+                .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+                .fetch_all(self.pool())
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(run, sequence, kind, at, workflow, channel, actor)| ActivityEvent {
+                    run: RunId::new(run),
+                    sequence,
+                    kind,
+                    at,
+                    workflow: WorkflowId::new(workflow),
+                    channel,
+                    actor,
+                },
+            )
+            .collect())
+    }
 }
+
+/// A department's Activity page (`WorkflowReads::channel_activity`): the newest run events on the
+/// given desks, after the (time, run, sequence) cursor in `$3..$5` when `$3` is set. Named so
+/// `scripts/tests/run-list-query-plan.py` measures this exact statement.
+pub(crate) const CHANNEL_ACTIVITY_SQL: &str = "SELECT event.run_id, event.sequence, event.event_kind, event.created_at, \
+        run.workflow_id, run.channel_id, account.username::text \
+ FROM workflow_run_events AS event \
+ JOIN workflow_runs AS run ON run.company_id = event.company_id AND run.id = event.run_id \
+ LEFT JOIN users AS account ON account.id = event.actor_id \
+ WHERE event.company_id = $1 AND run.channel_id = ANY($2) \
+   AND ($3::timestamptz IS NULL \
+        OR (event.created_at, event.run_id, event.sequence) < ($3, $4, $5)) \
+ ORDER BY event.created_at DESC, event.run_id DESC, event.sequence DESC \
+ LIMIT $6";
 
 type ActionRow = (Uuid, Uuid, Uuid, String, String, i32, DateTime<Utc>, bool);
 

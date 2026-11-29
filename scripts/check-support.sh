@@ -55,6 +55,8 @@ check_browser_fixtures() (
     dump_memory_settings_browser_fixtures dump_autonomous_agent_authoring_browser_fixtures
     dump_cloudroom_management_browser_fixtures dump_skill_bundle_browser_fixtures
     dump_autonomous_workflow_agent_picker_browser_fixtures dump_session_revocation_browser_fixtures
+    department_workspace_export_browser_fixtures
+    department_workspace_export_browser_fixtures_live
   )
   cargo test --locked --offline --lib -- --ignored --list "${fixtures[@]}" > "$CHECK_WORK/browser-fixtures-list"
   for fixture in "${fixtures[@]}"; do

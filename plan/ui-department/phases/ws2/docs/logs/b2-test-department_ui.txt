@@ -1,0 +1,36 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 24 tests
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_list_hides_archived_departments_behind_show_archived ... ok
+test adapters::http::pages::tests::department_ui::department_ui_company_pane_has_a_departments_tab_and_count ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_archived_department_says_when_and_offers_restore_and_delete_only ... ok
+test adapters::http::pages::tests::department_ui::department_ui_desk_lists_group_by_department_with_a_badge ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_filters_and_desk_owner_picker_leave_archived_departments_out ... ok
+test adapters::http::pages::tests::department_ui::administration_audit_pane_shows_recent_history_to_managers_only ... ok
+test adapters::http::pages::tests::department_ui::department_sponsor_ui_lists_decider_controls_and_named_inherited_escalation ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_active_department_offers_archive_and_cancel_on_open_work ... ok
+test adapters::http::pages::tests::department_ui::access_mode_ui_desk_form_requires_owner_defaults_root_and_offers_public ... ok
+test adapters::http::pages::tests::department_ui::department_ui_agent_settings_show_its_direct_address_and_departments ... ok
+test adapters::http::pages::tests::department_ui::department_ui_tree_orders_each_root_before_its_children ... ok
+test adapters::http::pages::tests::department_ui::department_views_run_board_filters_by_department_and_waits_on_people ... ok
+test adapters::http::pages::tests::department_ui::goal_unit_create_form_offers_kind_target_date_and_sponsor ... ok
+test adapters::http::pages::tests::department_ui::department_ui_member_sees_their_departments_without_forms ... ok
+test adapters::http::pages::tests::department_ui::delegated_admin_ui_pane_offers_each_control_only_where_its_server_rule_passes ... ok
+test adapters::http::pages::tests::department_ui::department_ui_pane_indents_the_tree_and_shows_the_selected_department ... ok
+test adapters::http::pages::tests::department_ui::department_ui_refusal_renders_on_the_form_that_made_it ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_usage_page_offers_archived_rows_and_marks_them ... ok
+test adapters::http::pages::tests::department_ui::department_views_usage_page_groups_by_department ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_member_sees_only_their_departments ... ok
+test adapters::persistence::department::tests::ui_reads::department_ui_reads_name_people_and_agents_and_list_owned_desks ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_foreign_ids_under_the_owners_path_change_nothing ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_owner_writes_render_and_refusals_land_on_their_form ... ok
+test adapters::http::routes::ui_departments::tests::department_ui_writes_answer_404_to_members_strangers_and_foreign_companies ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 5232 filtered out; finished in 1.56s
+

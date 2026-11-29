@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B1-R4",
+  "artifact": "e23ad85b60dca16aa4f18de4e2b55d90cf22c08338f181c52976debb11517b16",
+  "checks": [
+    {
+      "criteria": [
+        "F7",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r3fix-workspace.txt",
+          "sha256": "27ac9d4f2a05db8488536035071a3f4b86faa0bf4bda9a474d2c08dea78862e4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F7"
+      ],
+      "command": "cargo check --all-targets (SQLX_OFFLINE=true)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r3fix-check.txt",
+          "sha256": "5d2d61d110e6a81563b55d4d316e9e37e3618475491723dc391b53cd36e5525b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F7"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r3fix-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "UI-DEP-WS2-B1-R3 merge checks (logs/merge-main-*.txt), reused: unaffected by the workspace-only correction except department_workspace_, rerun above",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-department_.txt",
+          "sha256": "3eb9a67bbd502965ce5f3dd2c4017226083be72bff09f721628f2f79775ffee7"
+        },
+        {
+          "path": "logs/merge-main-test-attention.txt",
+          "sha256": "c48b2ee4927b107f5848b86f6e3c23312e0040ced5bb0b7efeb53a120813ca45"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "realistic-volume query plans",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    },
+    {
+      "criteria": [
+        "B4"
+      ],
+      "command": "clippy, full suite, stack budget",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 23 tests
+test adapters::http::pages::tests::the_rail_badge_can_be_sent_back_out_of_band_after_a_company_is_saved ... ok
+test adapters::http::pages::tests::the_team_tab_sits_inside_its_company_pane_and_lights_the_company_rail_icon ... ok
+test adapters::http::pages::tests::the_create_form_deselects_the_list_without_emptying_the_rail ... ok
+test adapters::http::pages::tests::every_workspace_rail_link_closes_live_streams_before_navigation ... ok
+test adapters::http::pages::tests::company_settings_page_uses_the_ui_shell_and_lights_its_own_rail_icon ... ok
+test adapters::http::pages::tests::the_icon_rail_only_advertises_company_workspaces_the_role_can_open ... ok
+test adapters::http::pages::tests::the_rail_ends_on_the_company_it_is_scoped_to_rather_than_on_a_way_out ... ok
+test adapters::http::pages::tests::delegated_admin_ui_lead_rail_and_read_only_desk_rows ... ok
+test adapters::http::pages::tests::icon_rail_lights_the_workspace_the_response_belongs_to ... ok
+test domain::entities::attention::tests::cursor_rejects_unknown_ranks_and_trailing_data ... ok
+test domain::entities::company_resend_api::tests::a_base_url_with_a_trailing_slash_does_not_double_it ... ok
+test domain::entities::unicode_sanitization::tests::hangul_and_braille_fillers_are_stripped ... ok
+test adapters::harness::rig::protocol::tests::every_supported_provider_receives_a_repair_as_a_trailing_user_turn ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_call_child_thread_reply_and_rerun_carry_the_goal ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_archive_cancels_goal_tree_with_call_child_elsewhere ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_inherited_child_carries_the_parent_goal ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::goal_trail_archive_counts_goal_runs_elsewhere ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_kind_change_keeps_history_and_admits_new_work ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_column_is_immutable_and_goal_only ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::native_mcp::goal_trail_native_workflow_session_call_carries_the_source_run_goal ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_resume_tests::channel_call_trail_agent_caller_continues ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::goal_trail_native_call_carries_the_thread_goal ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_response_tests::channel_call_trail_reply_and_note ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 5232 filtered out; finished in 23.75s
+

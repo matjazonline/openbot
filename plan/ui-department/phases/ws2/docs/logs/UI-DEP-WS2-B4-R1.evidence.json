@@ -1,0 +1,319 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B4-R1",
+ "artifact": "fa477a6046453cca72c1e787af73d60025b3926b5cece8323fc8999db45024de",
+ "checks": [
+  {
+   "criteria": [
+    "AC7",
+    "AC8",
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- department_workspace_ (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-workspace.txt",
+     "sha256": "4401d6f171184c6fa9eaaa4e84e4d8ef6b86e7cd258c4f6c23208eab5c8fef32"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- department_ui_agent_settings_show_its_direct_address_and_departments run_list_query_binds rendered_markup_carries_no_inline_javascript (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-affected.txt",
+     "sha256": "8bfbeb460b82e0a3407793f29c722a709836aeb97ce4957f356a90230d3b96de"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --ignored --exact department_workspace_export_browser_fixtures, then npm run test:departments with DEPARTMENT_BROWSER_SCREENSHOTS (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable); fixtures in session scratchpad dw-fixtures; Playwright Chromium",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-departments-browser.txt",
+     "sha256": "c7bd157d00d06da73f5602f38253eca112695e9f68016997d0487453fde201d7"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-1024x768-dark.png",
+     "sha256": "a7679ad5fe4c4505611325e4fbabb811fe288a4ef7a36a99d65aeae0fa3ba5e9"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-1024x768-light.png",
+     "sha256": "53d261233f37bb64f3fa019b0156f4f8839240475a3a2fcc1e26e48d4c99084b"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-1600x1000-dark.png",
+     "sha256": "4fac5bbe101089d35c8942391eb69d1e1ff50e3fa68a384ee96a3b5c181812e9"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-1600x1000-light.png",
+     "sha256": "37aff695c2151ee222237de59403d68b127440bf96817e2c2d5f572741e2e29a"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-390x844-dark.png",
+     "sha256": "57641a84ad9e0f3cfbbcf8ea6edce8ef72cdf6f0ec2c5ae0b68b71ec01ad9c4e"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-390x844-light.png",
+     "sha256": "bc64cc5ebf686b239053e942221bcc4ead63513ee1cc7d40812bef733112d030"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-zoom200-dark.png",
+     "sha256": "0f86f50de813ee020568e567e399b58865248f6b14cadca36afe791e5cb7cc47"
+    },
+    {
+     "path": "logs/b4-screenshots/detail-zoom200-light.png",
+     "sha256": "192e8f8d838bbc40e2941253658909ffc4d84680cce45972a6703f0ddceca4b9"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-1024x768-dark.png",
+     "sha256": "416a1c113b1976297ba321c94ca6de71735c67033b61dcee85d206507ea8e7ac"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-1024x768-light.png",
+     "sha256": "888ccb7a295c19659194ad1217aaa9c00ec86fabc6a1673f33157b7331071df4"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-1600x1000-dark.png",
+     "sha256": "cacd12b1b24ecde627242e860cbe2b9996e6fa347e0d070a57fde6d510dfe585"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-1600x1000-light.png",
+     "sha256": "0251435ca8e4805b18c7ec79f747e39812fa4f2bd2c59c5d4e6e47061bf21bb8"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-390x844-dark.png",
+     "sha256": "e57512a4e15b5fdbc4acb8be3a7e955112facc43b632eee62fda684e3a2ed83f"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-390x844-light.png",
+     "sha256": "38dfb8fa02837c7140039dc1d2d03912ac21c8bdae83797cedd3368c62e61b66"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-zoom200-dark.png",
+     "sha256": "e70e00d366178759b5adbdf847b7f8d6095ade4576812df3c51a7997e52e833b"
+    },
+    {
+     "path": "logs/b4-screenshots/directory-zoom200-light.png",
+     "sha256": "63a6934618d366ab3c1f2ec7b89a94e8e67e0e1e4ab6ca324591d74d0a1d8f1d"
+    },
+    {
+     "path": "logs/b4-screenshots/map-1024x768-dark.png",
+     "sha256": "c80d5099c9258e29b0705b8e601090f66cbec820ce53a58c9979ada2c0edd551"
+    },
+    {
+     "path": "logs/b4-screenshots/map-1024x768-light.png",
+     "sha256": "7e4f4b52c64899a557003a0bd0be20a86523dada09b7dcda6ecd0d9cd8ef4ea2"
+    },
+    {
+     "path": "logs/b4-screenshots/map-1600x1000-dark.png",
+     "sha256": "2065d1b68cafb41ac44530e2c6d7a0ec322066a30b80baa8173089263f511296"
+    },
+    {
+     "path": "logs/b4-screenshots/map-1600x1000-light.png",
+     "sha256": "9af56253ab6d5e824fd3ea24c24d0724bb2cb208f7c317184056686bfe4ff07b"
+    },
+    {
+     "path": "logs/b4-screenshots/map-390x844-dark.png",
+     "sha256": "a9e33b2faadf2ea02ab2e044499452b45d46a27fb441fdf82ff6c23fa802dbfa"
+    },
+    {
+     "path": "logs/b4-screenshots/map-390x844-light.png",
+     "sha256": "5d0e33f0c6e9c17be319c184fcd95525f3ec0884391355849c63766a78f3ddfe"
+    },
+    {
+     "path": "logs/b4-screenshots/map-zoom200-dark.png",
+     "sha256": "521ba210c1758004316c2910e8de808f1e8a7bf13d785ba1e84ac6dbc29b59a5"
+    },
+    {
+     "path": "logs/b4-screenshots/map-zoom200-light.png",
+     "sha256": "d87a0ecb2310a79f7297df6d3cb9b001ed535a33e8c40d603d75e0a4da83de43"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "narrowed scripts/check.sh (logs/b4-narrow-check.sh.txt) on the tree before the plural-label fix: quick gates, fmt, whitespace, offline check, clippy, migrations, sqlx prepare --check, DB suite, browser fixture producers, native-markup browser suites, stack budget",
+   "fixture": "postgres localhost:5432 per-run database openbot_check_<uuid> created and dropped by the narrowed check.sh, network isolated",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-narrow-check.sh.txt",
+     "sha256": "4a718259c729d5e0be462237038aee39d724c343e459de8866315aa645484efd"
+    },
+    {
+     "path": "logs/b4-narrow-check.txt",
+     "sha256": "1dd9e5dd12281ecec865a589641c29844a831dcf9d0417394675419ca65a85a5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "npm ci + plugin typecheck/test/guards, then parallel rerun of the narrowed gate's cloudroom and Doop failures (cloudroom 8/8 pass; 4 Doop document timeouts under load and the pre-existing version-7 test fail)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable); integrations/cloudroom-plugin node_modules from lockfile",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-narrow-failure-rerun.txt",
+     "sha256": "a2e0b070038f86e88cd1e74e2f1ac2ebd99a8a3ea64dac7e0e98c245c8056f5e"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --exact --test-threads=1 on the 6 Doop document tests that timed out under load",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-doop-serial-rerun.txt",
+     "sha256": "7f120a97cc36fef206e35909c521f94abe156e305bc7bf3bddd30e6aa2959d90"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/tests/run-list-query-plan.py workspace section via scratch runner with the seed timeout raised to 900 s (deviation in TASK)",
+   "fixture": "postgres localhost:5432 temporary plan database seeded by the tool (3.3M events)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-workspace-query-plan.txt",
+     "sha256": "18e08c000656f792512dcc632946d48be8db50d171486d334f0b9a7ec347464d"
+    },
+    {
+     "path": "logs/b4-query-shapes.json",
+     "sha256": "6f03a88b2df03c68884c8624699f4e701f3749b8642bb15f7e15033baab31278"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "trail build && trail check (5 keyword-overlap matches, dispositions in TASK)",
+   "fixture": "working tree at the frozen digest",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-trail.txt",
+     "sha256": "9aeccd375e2150d582839cce35912fcce43acac32d81c53053c712904bedd6f0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "full scripts/check.sh, stopped by the user part-way through the DB suite",
+   "fixture": "postgres localhost:5432 per-run database openbot_check_<uuid> created and dropped by the narrowed check.sh, network isolated",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-check.txt",
+     "sha256": "b0199e7763e39075a5c3cc5078bf860448f529a9b023a3762e61e0f21bd42769"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Local-agent plugin package, deployment scripts, knowledge preparation, Doop runner and probe gates",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Transport/workflow-sample/integration boundaries, integration docs, workflow evidence gates",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Query statistics prerequisites and conformance inventory",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Lease budget",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Knowledge, memory and attribution services and production images; managed Doop service",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Linux network-isolation scope (macOS host)",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Reference four-department visual fixture with live counts",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Query count measured with statement statistics",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  }
+ ]
+}

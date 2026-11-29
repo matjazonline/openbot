@@ -157,6 +157,16 @@ struct HttpComponents {
 }
 fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<AppState> {
     let p = f.persistence;
+    let department_workspace = Arc::new(
+        crate::application::department_workspace::DepartmentWorkspace::new(
+            c.cases.department.clone(),
+            c.workflow.departments(),
+            c.cases.attention.clone(),
+            p.clone(),
+            p.clone(),
+            c.cases.company.clone(),
+        ),
+    );
     Ok(AppState {
         attribution: f.attribution,
         local_machine_connections: Arc::new(
@@ -194,6 +204,7 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         company_resend_api_use_cases: c.cases.resend,
         company_resend_api_accounts: p.clone(),
         channel_use_cases: c.cases.channel,
+        department_workspace,
         department_use_cases: c.cases.department,
         schedule_use_cases: c.cases.schedules,
         agent_use_cases: c.cases.agent,

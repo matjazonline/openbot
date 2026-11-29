@@ -551,6 +551,9 @@ pub async fn runs(
         agent,
         lineage: query.lineage.unwrap_or_default(),
         department: None,
+        channels: None,
+        open: false,
+        finished_since: None,
     };
     let page = engine
         .reads()

@@ -65,8 +65,8 @@ pub(crate) async fn bootstrap_root_on(
     company: &Company,
 ) -> AppResult<PrincipalId> {
     sqlx::query(
-        "INSERT INTO departments (id, company_id, name, slug, is_root, created_by) \
-         VALUES ($1, $2, $3, $4, true, $5)",
+        "INSERT INTO departments (id, company_id, name, slug, is_root, icon, created_by) \
+         VALUES ($1, $2, $3, $4, true, 'building', $5)",
     )
     .bind(Uuid::new_v4())
     .bind(company.id)

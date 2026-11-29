@@ -1,0 +1,4 @@
+20260817000000/installed init schema
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 16s
+exit 0

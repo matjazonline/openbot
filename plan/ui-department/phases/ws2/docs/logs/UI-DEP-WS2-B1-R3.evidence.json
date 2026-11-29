@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B1-R3",
+  "artifact": "98763282b5a7b354f0f928f5e79853c59d5e65f890b5fafb72d9fbfe5cd34579",
+  "checks": [
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "cargo check --all-targets (SQLX_OFFLINE=true)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-check.txt",
+          "sha256": "c9cbca3110e70c9378d0f83799aac87498de15a9e8839924ef80906ad6756ac6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5",
+        "AC6",
+        "M1"
+      ],
+      "command": "cargo test --lib department_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-department_.txt",
+          "sha256": "3eb9a67bbd502965ce5f3dd2c4017226083be72bff09f721628f2f79775ffee7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4",
+        "M1"
+      ],
+      "command": "cargo test --lib attention",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-attention.txt",
+          "sha256": "c48b2ee4927b107f5848b86f6e3c23312e0040ced5bb0b7efeb53a120813ca45"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3",
+        "M1"
+      ],
+      "command": "cargo test --lib workflow::reads::tests",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-workflow__reads__tests.txt",
+          "sha256": "5c7534dd3f193fb02c71d85c7044c55bff77e0f80c918951e38953a181f26f02"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib run_lineage_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-run_lineage_tests.txt",
+          "sha256": "a8ac552c27fb2f7d84c64caf13125a85d039f423c397e7d6326891b4be2a4897"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3",
+        "M1"
+      ],
+      "command": "cargo test --lib ui::runs",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-ui__runs.txt",
+          "sha256": "7f00f43c286c2f938b99f421ab24d5957e990b9b80dbdb3f0c1720ebd9497650"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3",
+        "M1"
+      ],
+      "command": "cargo test --lib run_filter_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-run_filter_tests.txt",
+          "sha256": "e8ed676b0758ad85cfa64410fb9a37d1333109d9a59f6f34f77810056760c6d8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib tenancy_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-tenancy_tests.txt",
+          "sha256": "442e7d4dd29396d427b51c89a0d68f369d1d1828b2b9b6b7c0a1afc82756b09a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "cargo test --lib goal (Plan08 goals)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-goal.txt",
+          "sha256": "67a7f8744051b86c312360fd26693a6bacac4ec2fec3b392c3608da761698f65"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "cargo test --lib archive (Plan08 archive)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-archive.txt",
+          "sha256": "d147b44f9c77b929267a957804aaf7ad375cc7cd0acf9feaa0195a870b3a446a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "cargo test --lib departments",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, recreated 2026-11-28)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-test-departments.txt",
+          "sha256": "2521420edb615ba84cdafa6f3f01cd7ef7cd07371e414b11ca6f47dc8ee71d9b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "M1"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/merge-main-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "realistic-volume query plans",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    },
+    {
+      "criteria": [
+        "B4"
+      ],
+      "command": "clippy, full suite, stack budget",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    }
+  ]
+}
