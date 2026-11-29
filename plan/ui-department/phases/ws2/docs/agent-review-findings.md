@@ -312,6 +312,7 @@ originates in the gated decision.
   2026-11-28 recheck `UI-DEP-WS2-B1-R4`: carried into B2 by the author (label or docs line for goal cards); the bind-order note left as is. Remains open, optional.
 
   2026-11-29 round `UI-DEP-WS2-B5-R1` (digest `d1c8e7b2…7db7`): (a) **fixed**: `docs/departments.md` now says a goal's card counts its own desks, a run for the goal elsewhere counts under that desk's department, and the goal's status counts every run for it. (b) unchanged; no shape combines goal and channels.
+  2026-11-29 round `UI-DEP-WS2-B7-R1` (HEAD `3fab05bb`, digest `fd968c66…8c94`): (b) **fixed**. `desk_parameters` models the goal between the department and the channel list, as `push_run_page` binds them, and the bind-order test has a goal-only shape and a goal with department and desks. Finding closed.
 ---
 
 Common context for the `UI-DEP-WS2-B2-F*` entries: 2026-11-28 · workflow

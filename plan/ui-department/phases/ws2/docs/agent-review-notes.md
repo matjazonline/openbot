@@ -774,3 +774,57 @@ the two test files that now import the helpers, the trail learning, HANDOFF.
 ### Process and instruction feedback
 
 Nothing new.
+
+## UI-DEP-WS2-B7-R1 — batch review, B7 goal filter in the bind-order model — 2026-11-29
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B7 — B1-F8 (b)…"; review
+  [REVIEW.md](REVIEW.md); batch B7 (test-only), stage batch review; phase `ws2`; worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2`. Reviewer claude-fable-5-2, same
+  context; effort requested medium, not observable.
+- Review base = HEAD = `3fab05bb16278940e7f53fc7a26153d1935ddbb6` (= `origin/main`).
+- Digest `fd968c66eefe8d951038f4f2cbbb4f44cc29578e36534b4952d9c624f6fd8c94` (`LC_ALL=C`, GNU
+  coreutils, exclusions unchanged), confirmed at the start and after saving these records.
+- Requirement: the user's "yes, do it and push to main" to the proposal quoted in the
+  assignment; finding `UI-DEP-WS2-B1-F8` (b). Coordination revision 3, no notices. Manifest
+  `logs/UI-DEP-WS2-B7-R1.evidence.json` validated against the digest (1 PASS, 1 FAIL retained).
+
+### Coverage and evidence
+
+Executed by the reviewer: `SQLX_OFFLINE=true cargo test --locked --offline --lib --
+run_list_query_binds_`, no database needed.
+- First run: 1 passed, **1 failed** (`logs/b7-r1-reviewer-targeted.txt`), with the same message
+  as the author's forced-off run. Cause: a stale test binary. The author's forced-off build
+  finished about 10:42 and the test file was restored with its earlier modification time
+  (10:38:37), so cargo did not rebuild (`Finished … in 2.35s`, no `Compiling`). The tree's
+  content is correct; the build output was not.
+- The reviewer then ran `cargo clean -p open_bots --profile test` (build output only; it removed
+  19,437 files, 148 GiB, of this crate's accumulated test-profile artifacts) and reran: the
+  crate recompiled and **2 passed** (`logs/b7-r1-reviewer-targeted-rebuilt.txt`).
+Inspected: `logs/b7-r1-without-change.txt` (the `goal` shape fails without the model entry).
+The outcome below was first written before the first run's result was read and stands only on
+the rebuilt run.
+
+Read: the whole diff (one test file); the bind order of `push_run_page` (binding, workflow,
+state, department's two binds, goal, channels, finished-since, cursor, limit); `parameters`,
+which calls `desk_parameters` once for the plain statement and again for the agent statement,
+each of which is built by `push_run_page`; every reader of `shapes()` and `desk_parameters`.
+`shapes()` and `workspace_shapes()` are unchanged, so `dump_run_list_query_shapes` and
+`scripts/tests/run-list-query-plan.py` see the same list. No shape combines an agent with a
+goal; the agent statement's second call is exercised by the existing `agent_desks_open` shape
+and shares the helper.
+
+### Outcome
+
+**PASS** for batch B7 at digest
+`fd968c66eefe8d951038f4f2cbbb4f44cc29578e36534b4952d9c624f6fd8c94`. No new findings;
+`UI-DEP-WS2-B1-F8` closed. No reviewer finding of this phase remains open.
+
+### Process and instruction feedback
+
+A discriminating run that edits a file and then restores it with its old modification time
+leaves a stale binary that later runs trust. Candidate (scope: this workflow's forced-failure
+checks): after restoring, rebuild and rerun the passing check, and keep that log as the
+evidence. Evidence: the two reviewer logs of this round. The reviewer also wrote this round's
+pass into the records before reading its own first run's result, and corrected it here.

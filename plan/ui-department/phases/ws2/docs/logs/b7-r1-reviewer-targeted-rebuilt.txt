@@ -1,0 +1,16 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 15s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 2 tests
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_each_present_filter_once_in_placeholder_order ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5272 filtered out; finished in 0.00s
+
+exit 0

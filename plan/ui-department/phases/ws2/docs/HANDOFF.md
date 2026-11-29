@@ -12,8 +12,9 @@
 | B4 | R2 | `503fda21…7486` |
 | B5 | R1 | `d1c8e7b2…7db7` |
 | B6 | R1 | `82992b78…4d5c` |
+| B7 | R1 | `fd968c66…8c94` |
 
-**B6 is accepted in phase (`UI-DEP-WS2-B6-R1` PASS, digest `82992b78…4d5c`) and pushed to main on 2026-11-29.** It adds escalation links for non-admin managers. All findings are closed except B1-F8 (b), left as is. Nothing is pending except the full gate (`scripts/check.sh`).
+**B6 and B7 are accepted in phase and pushed to main (2026-11-29).** B6 (`82992b78…4d5c`) adds escalation links for non-admin managers. B7 (`fd968c66…8c94`) adds the goal filter to the run-list bind-order model. No reviewer finding remains open. **Next: the user asked for the full suite (`scripts/check.sh`) and for any issues to be resolved.** The ws2 test databases were dropped at the user's request; `check.sh` creates its own.
 
 - **Cleaned up on 2026-11-29.**
   - The superseded worktree `ui-departments` and its branch are deleted. The branch tip
@@ -24,8 +25,6 @@
     already gone.
 - **AC9.** The full gate was never run: the user asked for targeted tests only. Run
   `scripts/check.sh` once for full verification.
-- **Left as is.** B1-F8 (b), a bind-order modelling note; no such query shape exists.
-- **Retained by ws2.** The DBs `ui_department_ws2_schema` and `ui_department_ws2_test`.
 
 Reviewer B is agent `a32196d23139f48ce`.
 

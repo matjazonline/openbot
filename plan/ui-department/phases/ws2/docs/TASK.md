@@ -58,6 +58,7 @@ They predate Plans 04–07 on main; the re-baseline in HANDOFF.md is step 1.
 | B4 | 04 integration and final full gate | — | accepted in phase (B4-R2 PASS, digest `503fda21…7486`); full gate not run (user-narrowed) |
 | B5 | User decisions after acceptance: B1-F6 decision links, B1-F8 docs line, B4-F3 log names | — | accepted in phase (B5-R1 PASS, digest `d1c8e7b2…7db7`) |
 | B6 | Still-open items: escalation links for non-admin managers | — | accepted in phase (B6-R1 PASS, digest `82992b78…4d5c`); committed and pushed to main |
+| B7 | B1-F8 (b): goal filter in the run-list bind-order model (test only) | — | accepted in phase (B7-R1 PASS, digest `fd968c66…8c94`); committed and pushed to main |
 
 Focused checks per batch are those listed in each document (revised by D1). Final gate:
 `scripts/check.sh` including the database-backed suite, `scripts/tests/departments-browser.sh`
@@ -1224,4 +1225,50 @@ open items: escalation links for non-admin managers, and the stale handoff.
 - **Not exercised.**
   - The full gate (the user asked for targeted tests only).
   - The rendering of a restricted escalation payload, which B noted as unchecked.
+
+## B7 — B1-F8 (b), the goal filter in the bind-order model (2026-11-29)
+
+The user's instructions of 2026-11-29: "drop them" (the ws2 test databases), then "yes, do it
+and push to main" for B1-F8 (b), then "after that run full test suite and resolve any issues".
+
+- **Databases.** `ui_department_ws2_schema` and `ui_department_ws2_test` were dropped on
+  2026-11-29. The full suite will need a database again; see the full-gate section when it is
+  written.
+- **The gap.** `push_run_page` (`src/adapters/persistence/workflow/reads.rs`) binds department,
+  then goal, then channels. The test model `desk_parameters`
+  (`src/adapters/persistence/workflow/reads_tests.rs`) had no goal entry, so no shape with a
+  goal was checked. The runs board's goal filter is a production query.
+- **The change (test only).**
+  - `desk_parameters` gains `goal` → `" AND goal_unit_id = "` between department and channels.
+  - `run_list_query_binds_the_desk_filters_in_placeholder_order` gains two shapes: `goal`
+    (goal alone with a cursor, as the runs board sends it) and `goal_department_desks` (goal
+    with department, channels and `finished_since`, which pins the order).
+  - They are not in `shapes()`, because that list feeds `scripts/tests/run-list-query-plan.py`,
+    whose fixture has no goals.
+
+### Checks (B7 r1)
+
+- `cargo test --lib -- run_list_query_binds_`: **2 passed, 0 failed**. No database is needed.
+  Log: `logs/b7-r1-targeted.txt`.
+- **The test discriminates.** With the model's goal entry removed, the `goal` shape fails
+  (`cursor_created` expected at `$2`). Log: `logs/b7-r1-without-change.txt`. The file was then
+  restored.
+- `cargo fmt --check`: clean.
+
+### B7 accepted and integrated (2026-11-29)
+
+- **Reviewer verdict.** B returned **PASS** for `UI-DEP-WS2-B7-R1` at digest
+  `fd968c66eefe8d951038f4f2cbbb4f44cc29578e36534b4952d9c624f6fd8c94`, with no new findings.
+  `UI-DEP-WS2-B1-F8` is closed, and no reviewer finding of this phase remains open.
+- **Stale binary, the author's slip.** The forced-failure run restored `reads_tests.rs` with an
+  older modification time (`mv` of a copy), so Cargo did not rebuild.
+  - B's first run therefore failed on the stale binary: `logs/b7-r1-reviewer-targeted.txt`.
+  - B ran `cargo clean -p open_bots --profile test` and reran: 2 passed,
+    `logs/b7-r1-reviewer-targeted-rebuilt.txt`.
+  - Lesson: after a forced-failure check, restore by editing in place (new mtime), then rerun
+    the passing check and keep that log.
+- **Root's checks.** The recomputed digest matches, and origin/main is still `3fab05bb`.
+- **Integration.** Committed and pushed to `origin main` as a fast-forward.
+- **Next.** The user asked for the full suite (`scripts/check.sh`) and for any issues to be
+  resolved.
 

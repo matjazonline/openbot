@@ -16,6 +16,7 @@
 | `UI-DEP-WS2-B4-R2` (2026-11-28) | Correction recheck, B4 | HEAD `84746971`; digest `503fda2155becd89e331e964f6aef7d73a1f71031496c6fd0b4beab7ebd17486`; gate `UI-DEP-WS2-D1` r2; coordination r3 | **PASS** (full gate not run; see note) | [note](agent-review-notes.md) | `UI-DEP-WS2-B4-F1` fixed, `-F2` closed; new optional `UI-DEP-WS2-B4-F3` |
 | `UI-DEP-WS2-B5-R1` (2026-11-29) | Batch review, B5 | HEAD `84746971`; digest `d1c8e7b26c132813aa227aec3167af55e2781dad7931c5fa04990f7ae4087db7`; coordination r3 | **PASS** (targeted checks only) | [note](agent-review-notes.md) | none new; `UI-DEP-WS2-B1-F6` resolved for decisions, `-F8` (a) fixed, `UI-DEP-WS2-B4-F3` adopted |
 | `UI-DEP-WS2-B6-R1` (2026-11-29) | Batch review, B6 | HEAD `b1540d4b`; digest `82992b785657fe3f0335f0a4d138fddc2b44261b0695f42263cb993b65734d5c`; coordination r3 | **PASS** (targeted checks only) | [note](agent-review-notes.md) | none new; `UI-DEP-WS2-B1-F6` closed |
+| `UI-DEP-WS2-B7-R1` (2026-11-29) | Batch review, B7 (test-only) | HEAD `3fab05bb`; digest `fd968c66eefe8d951038f4f2cbbb4f44cc29578e36534b4952d9c624f6fd8c94`; coordination r3 | **PASS** | [note](agent-review-notes.md) | none new; `UI-DEP-WS2-B1-F8` closed |
 
 Coordination pinned for all rounds: `plan/ui-department/COORDINATION.md` revision 2, no notices.
-Rounds `UI-DEP-WS2-B1-R3` `-R4` `UI-DEP-WS2-B2-R1`, `-R2` `UI-DEP-WS2-B3-R1`, `-R2` `UI-DEP-WS2-B4-R1`, `-R2` `UI-DEP-WS2-B5-R1` and `UI-DEP-WS2-B6-R1` used coordination revision 3 (Plan08 integrated, no notices).
+Rounds `UI-DEP-WS2-B1-R3` `-R4` `UI-DEP-WS2-B2-R1`, `-R2` `UI-DEP-WS2-B3-R1`, `-R2` `UI-DEP-WS2-B4-R1`, `-R2` `UI-DEP-WS2-B5-R1` `UI-DEP-WS2-B6-R1` and `UI-DEP-WS2-B7-R1` used coordination revision 3 (Plan08 integrated, no notices).

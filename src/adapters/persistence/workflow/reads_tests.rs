@@ -61,11 +61,14 @@ fn parameters(shape: &Shape) -> Vec<(&'static str, &'static str)> {
     parameters
 }
 
-/// The department's and the channel list's parameters, after the state's.
+/// The department's, the goal's and the channel list's parameters, after the state's.
 fn desk_parameters(shape: &Shape, parameters: &mut Vec<(&'static str, &'static str)>) {
     if shape.filter.department.is_some() {
         parameters.push(("company", "WHERE desk.company_id = "));
         parameters.push(("department", " AND desk.department_id = "));
+    }
+    if shape.filter.goal.is_some() {
+        parameters.push(("goal", " AND goal_unit_id = "));
     }
     if shape.filter.channels.is_some() {
         parameters.push(("channels", " AND channel_id = ANY("));
@@ -180,12 +183,38 @@ fn run_list_query_binds_each_present_filter_once_in_placeholder_order() {
     }
 }
 
-/// The department workspace's filters: a department, its inspectable desks and open states only.
-/// Not in [`shapes`]: the query-plan script's fixture has no desks to bind them to.
+/// The department workspace's filters: a department, its inspectable desks and open states only;
+/// and a goal's, alone as the runs board sends it and with the desk filters to pin its place
+/// between them (ws2 B1-F8). Not in [`shapes`]: the query-plan script's fixture has no desks or
+/// goals to bind them to.
 #[test]
 fn run_list_query_binds_the_desk_filters_in_placeholder_order() {
     let (agent, top) = (Some(Uuid::from_u128(3)), RunLineage::TopLevel);
+    let goal = Some(crate::entities::department::DepartmentId::new(
+        Uuid::from_u128(9),
+    ));
     for shape in [
+        Shape {
+            name: "goal",
+            filter: RunFilter {
+                goal,
+                ..RunFilter::default()
+            },
+            cursor: true,
+        },
+        Shape {
+            name: "goal_department_desks",
+            filter: RunFilter {
+                goal,
+                department: Some(crate::entities::department::DepartmentId::new(
+                    Uuid::from_u128(7),
+                )),
+                channels: Some(vec![Uuid::from_u128(8)]),
+                finished_since: Some(DateTime::<Utc>::UNIX_EPOCH),
+                ..RunFilter::default()
+            },
+            cursor: false,
+        },
         Shape {
             name: "department_desks_open",
             filter: RunFilter {
