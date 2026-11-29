@@ -2,7 +2,7 @@
 
 ## Current state and next action
 
-**B1–B5 are accepted in phase on base `84746971`.**
+**B1–B5 are integrated: commit `b1540d4b`, pushed to `origin main` on 2026-11-29.**
 
 | Batch | Accepted round | Digest |
 | --- | --- | --- |
@@ -11,27 +11,21 @@
 | B3 | R2 | `4b77fbdb…c974` |
 | B4 | R2 | `503fda21…7486` |
 | B5 | R1 | `d1c8e7b2…7db7` |
+| B6 | R1 | `82992b78…4d5c` |
 
-B5 was accepted on 2026-11-29. It carries the user's decisions on B1-F6, B1-F8 and B4-F3.
+**B6 is accepted in phase (`UI-DEP-WS2-B6-R1` PASS, digest `82992b78…4d5c`) and pushed to main on 2026-11-29.** It adds escalation links for non-admin managers. All findings are closed except B1-F8 (b), left as is. Nothing is pending except the full gate (`scripts/check.sh`).
 
-The user authorized these on 2026-11-29: commit and push to main, with any merge of main
-through a Fable/xhigh sub-agent; delete the superseded worktree; clean up the retained
-resources.
-
-- **Resources cleaned up** (2026-11-29):
-  - The worktree `ui-departments` and its branch are deleted. The branch tip `2df562d6` is on
-    main.
-  - A patch and a tar of its untracked files are in the session scratchpad
-    (`ui-departments-superseded.diff`, `ui-departments-superseded-untracked.tgz`).
-  - The databases `ui_department_schema_20261116` and `ui_department_test_20261116` are dropped.
-  - The `/tmp` PG cluster and the baseline worktree were already gone.
-- **Next.** Run `trail check`, commit, and push to main. Main had not moved, so no merge was
-  needed.
+- **Cleaned up on 2026-11-29.**
+  - The superseded worktree `ui-departments` and its branch are deleted. The branch tip
+    `2df562d6` is on main.
+  - Backups are in the session scratchpad (`ui-departments-superseded.diff`,
+    `ui-departments-superseded-untracked.tgz`).
+  - The `…_20261116` databases are dropped. The `/tmp` cluster and the baseline worktree were
+    already gone.
 - **AC9.** The full gate was never run: the user asked for targeted tests only. Run
   `scripts/check.sh` once for full verification.
-- **Still open:**
-  - escalation links for non-admin managers, untraced;
-  - B1-F8 (b), the bind-order modelling note.
+- **Left as is.** B1-F8 (b), a bind-order modelling note; no such query shape exists.
+- **Retained by ws2.** The DBs `ui_department_ws2_schema` and `ui_department_ws2_test`.
 
 Reviewer B is agent `a32196d23139f48ce`.
 
@@ -39,15 +33,15 @@ Reviewer B is agent `a32196d23139f48ce`.
   fixture export is in the session scratchpad at `dw-fixtures/`.
 
 - Worktree `/Users/mac02/orca/workspaces/openbot/ui-departments-2`, branch `ui-departments-2`
-  (moved to `84746971`; no commits of its own; all work uncommitted). Backups of the
+  (B1–B5 committed as `b1540d4b`, pushed to main). Backups of the
   pre-merge state are `ws2-tracked.patch`, `ws2-tracked-files.tgz` and `ws2-untracked.tgz` in the
   session scratchpad
   `/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-ui-departments-2/4cbf4ef6-8d0f-4a46-8db3-7faf1c05e1e5/scratchpad/`.
 - DBs `ui_department_ws2_schema` and `_test` were recreated empty on 2026-11-28 (the init schema
   changed).
 - Coordination is at r3 with no notices. Before each batch, fetch origin and integrate main.
-  Authorized: root authors, Fable/medium reviewer, integrating main. Not authorized: commits,
-  pushes, deployment, production reset, external messages.
+  Authorized: root authors, Fable/medium reviewer, integrating main, and (2026-11-29) commit and
+  push to main. Not authorized: deployment, production reset, external messages.
 - Open gap recorded: a desk-bound retried run is not exercised (TASK.md cites the stand-in).
 
 ## What main changed in this plan

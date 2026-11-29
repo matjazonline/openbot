@@ -816,6 +816,62 @@ pub fn department_use_cases(
     ))
 }
 
+/// The attention queue over `persistence`, with an in-memory monitor.
+pub fn attention_use_cases(
+    persistence: &super::PostgresPersistence,
+) -> std::sync::Arc<crate::application::attention::AttentionUseCases> {
+    let persistence = std::sync::Arc::new(persistence.clone());
+    std::sync::Arc::new(crate::application::attention::AttentionUseCases::new(
+        persistence.clone(),
+        persistence.clone(),
+        persistence.clone(),
+        persistence,
+        std::sync::Arc::new(crate::adapters::monitoring::InMemoryMonitor::new()),
+    ))
+}
+
+/// `user` as a signed-in viewer whose email is verified.
+pub async fn verified_viewer(
+    persistence: &super::PostgresPersistence,
+    user: Uuid,
+) -> crate::entities::user::Viewer {
+    let email: String = sqlx::query_scalar("SELECT email::text FROM users WHERE id=$1")
+        .bind(user)
+        .fetch_one(persistence.pool())
+        .await
+        .unwrap();
+    crate::entities::user::Viewer {
+        user_id: user,
+        email: email.into(),
+        email_verified_at: Some(chrono::Utc::now()),
+    }
+}
+
+/// A new user who is a company person with `role` at the public level, and their principal.
+pub async fn company_person(
+    persistence: &super::PostgresPersistence,
+    company: Uuid,
+    role: crate::entities::company_member::CompanyAccessRole,
+) -> (Uuid, crate::entities::transport::PrincipalId) {
+    let user = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES($1,$2,$3,'test')")
+        .bind(user)
+        .bind(user.simple().to_string())
+        .bind(format!("{}@example.test", user.simple()))
+        .execute(persistence.pool())
+        .await
+        .unwrap();
+    let principal = insert_root_member(
+        persistence.pool(),
+        crate::domain::workflow::CompanyId::new(company),
+        user,
+        role,
+        crate::entities::access_level::AccessLevel::PUBLIC,
+    )
+    .await;
+    (user, principal)
+}
+
 pub fn provisioning_templates() -> super::workflow::provisioning::ProvisioningDeployment {
     super::workflow::provisioning::ProvisioningDeployment::new(
         std::sync::Arc::new(

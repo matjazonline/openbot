@@ -9,9 +9,12 @@
 //! "managed".
 use super::run_finished_at_tests::drive;
 use super::*;
-use crate::adapters::persistence::test_support::{department_use_cases, insert_root_member};
+use crate::adapters::persistence::test_support::{
+    attention_use_cases as attention_cases, company_person as person, department_use_cases,
+    verified_viewer as viewer,
+};
 use crate::application::{
-    attention::{AttentionPersistence, AttentionReadContext, AttentionUseCases},
+    attention::{AttentionPersistence, AttentionReadContext},
     department_workspace::*,
     ports::department::DepartmentWrite,
     workflow::{
@@ -23,7 +26,6 @@ use crate::entities::{
     company_member::CompanyAccessRole,
     department::{Department, DepartmentIcon, DepartmentId, DepartmentRole},
     transport::PrincipalId,
-    user::Viewer,
 };
 use chrono::{Duration, Utc};
 use std::sync::Arc;
@@ -44,17 +46,6 @@ struct Org {
     member: Uuid,
 }
 
-fn attention_cases(p: &PostgresPersistence) -> Arc<AttentionUseCases> {
-    let p = Arc::new(p.clone());
-    Arc::new(AttentionUseCases::new(
-        p.clone(),
-        p.clone(),
-        p.clone(),
-        p,
-        Arc::new(crate::adapters::monitoring::InMemoryMonitor::new()),
-    ))
-}
-
 fn workspace(p: &PostgresPersistence) -> DepartmentWorkspace {
     DepartmentWorkspace::new(
         department_use_cases(p),
@@ -71,44 +62,6 @@ fn workspace(p: &PostgresPersistence) -> DepartmentWorkspace {
             p.clone(),
         ))),
     )
-}
-
-async fn viewer(p: &PostgresPersistence, user: Uuid) -> Viewer {
-    let email: String = sqlx::query_scalar("SELECT email::text FROM users WHERE id=$1")
-        .bind(user)
-        .fetch_one(p.pool())
-        .await
-        .unwrap();
-    Viewer {
-        user_id: user,
-        email: email.into(),
-        email_verified_at: Some(Utc::now()),
-    }
-}
-
-/// A company person with `role`, and their principal.
-async fn person(
-    p: &PostgresPersistence,
-    company: Uuid,
-    role: CompanyAccessRole,
-) -> (Uuid, PrincipalId) {
-    let user = Uuid::new_v4();
-    sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES($1,$2,$3,'test')")
-        .bind(user)
-        .bind(user.simple().to_string())
-        .bind(format!("{}@example.test", user.simple()))
-        .execute(p.pool())
-        .await
-        .unwrap();
-    let principal = insert_root_member(
-        p.pool(),
-        crate::domain::workflow::CompanyId::new(company),
-        user,
-        role,
-        crate::entities::access_level::AccessLevel::PUBLIC,
-    )
-    .await;
-    (user, principal)
 }
 
 impl Org {

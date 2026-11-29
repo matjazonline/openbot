@@ -599,7 +599,6 @@ async fn run_counts_group_open_runs_by_state_and_readable_channel() {
 /// administration, so a root lead who is not an admin gets the item without a destination.
 #[tokio::test]
 async fn department_workspace_attention_delivery_link_only_for_administrators() {
-    use crate::application::attention::AttentionUseCases;
     use crate::entities::attention::AttentionSourceKind;
     use crate::entities::department::DepartmentRole;
 
@@ -616,20 +615,10 @@ async fn department_workspace_attention_delivery_link_only_for_administrators() 
     .fetch_one(setup.pool())
     .await
     .unwrap();
-    let lead = Uuid::new_v4();
-    sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES($1,$2,$3,'test')")
-        .bind(lead)
-        .bind(lead.simple().to_string())
-        .bind(format!("{}@example.test", lead.simple()))
-        .execute(setup.pool())
-        .await
-        .unwrap();
-    let principal = crate::adapters::persistence::test_support::insert_root_member(
-        setup.pool(),
-        setup.scope().company,
-        lead,
+    let (lead, principal) = crate::adapters::persistence::test_support::company_person(
+        p,
+        company,
         crate::entities::company_member::CompanyAccessRole::Member,
-        crate::entities::access_level::AccessLevel::PUBLIC,
     )
     .await;
     let departments = crate::adapters::persistence::test_support::department_use_cases(p);
@@ -654,24 +643,9 @@ async fn department_workspace_attention_delivery_link_only_for_administrators() 
         .unwrap();
     // The delivery's desk is the root's, so the root lead reads it as a holder of a root role.
     assert_eq!(department, root);
-    let attention = AttentionUseCases::new(
-        std::sync::Arc::new(p.clone()),
-        std::sync::Arc::new(p.clone()),
-        std::sync::Arc::new(p.clone()),
-        std::sync::Arc::new(p.clone()),
-        std::sync::Arc::new(crate::adapters::monitoring::InMemoryMonitor::new()),
-    );
+    let attention = crate::adapters::persistence::test_support::attention_use_cases(p);
     let viewer = async |user: Uuid| {
-        let email: String = sqlx::query_scalar("SELECT email::text FROM users WHERE id=$1")
-            .bind(user)
-            .fetch_one(setup.pool())
-            .await
-            .unwrap();
-        crate::entities::user::Viewer {
-            user_id: user,
-            email: email.into(),
-            email_verified_at: Some(chrono::Utc::now()),
-        }
+        crate::adapters::persistence::test_support::verified_viewer(p, user).await
     };
     let failure = |page: crate::entities::attention::AttentionPage| {
         page.items

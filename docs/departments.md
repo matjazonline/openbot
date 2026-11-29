@@ -265,9 +265,9 @@ goal's card can show nothing while the goal has work; the goal's status (see
   state instead of numbers.
 - A manager (the owner, a root admin, or the lead of the department or one above it) sees the
   attention items on the desks they inspect in every department they manage. Owners and admins
-  get a link on every item. Other managers get one on decisions only: a decision's page opens
-  for anyone who can read its desk, and submitting stays with its reviewers. Run, binding and
-  delivery pages are company administration, and an escalation opens for its recipient.
+  get a link on every item. Other managers get one on decisions and escalations only: those
+  pages open for anyone who can read the desk, and acting on them stays with the reviewers or
+  recipients. Run, binding and delivery pages are company administration.
 - Desk lists show every desk the department owns. Only a readable desk opens; the
   department's managers get **Configure** on every desk, readable or not.
 - Managers also get the **settings** menu, with only the entries their role allows (edit,

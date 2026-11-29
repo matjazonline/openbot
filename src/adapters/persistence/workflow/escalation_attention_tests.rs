@@ -193,3 +193,81 @@ async fn workflow_escalation_attention_actual_retirement_hands_waiting_work_to_t
     );
     assert_eq!(f.worker().drain_once().await.unwrap(), 0);
 }
+
+/// ws2 B1-F6: a department lead who is not a company administrator gets the escalation's link in
+/// that department's Team work, because the escalation page opens for whoever can read the run's
+/// desk. It opens read-only for the lead, while its recipient can act, and stays closed to a
+/// member who cannot read the desk.
+#[tokio::test]
+async fn department_workspace_attention_links_an_escalation_for_a_lead() {
+    use crate::adapters::persistence::test_support::{
+        attention_use_cases, company_person, department_use_cases, verified_viewer,
+    };
+    use crate::application::workflow::escalation::WorkflowEscalations;
+    use crate::entities::company_member::CompanyAccessRole;
+
+    let (f, decision) = Box::pin(pending(1)).await;
+    let p = f.p();
+    let company = f.scope.company.as_uuid();
+    let department = f.people.role.department;
+    let (lead, principal) = company_person(p, company, CompanyAccessRole::Member).await;
+    let (member, _) = company_person(p, company, CompanyAccessRole::Member).await;
+    department_use_cases(p)
+        .assign_role(
+            f.people.role.admission.binding.target.actor.user_id(),
+            company,
+            department,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    let page = attention_use_cases(p)
+        .managed_team_work(
+            &verified_viewer(p, lead).await,
+            company,
+            Some(department),
+            None,
+            100,
+        )
+        .await
+        .unwrap();
+    let item = page
+        .items
+        .iter()
+        .find(|item| item.source_kind == AttentionSourceKind::EscalationDecision)
+        .expect("the lead's Team work lists the escalation");
+    assert_eq!(
+        item.href.as_deref(),
+        Some(format!("/ui/workflow-decisions/escalations/{decision}").as_str())
+    );
+
+    let read = async |user: Uuid| {
+        p.read_escalation(
+            f.scope.company,
+            WorkflowActor::authenticated(user).unwrap(),
+            decision,
+        )
+        .await
+    };
+    let recipient = read(f.people.users[0]).await.unwrap();
+    assert!(recipient.can_acknowledge, "the recipient can act");
+    let view = read(lead).await.unwrap();
+    assert_eq!(view.decision, decision);
+    assert!(
+        !view.can_acknowledge && !view.can_reassign && view.cancel_revision.is_none(),
+        "it opens read-only for the lead"
+    );
+    let refused = read(member).await;
+    assert!(
+        matches!(
+            refused,
+            Err(crate::application::app_error::AppError::NotFound(_))
+        ),
+        "the escalation page stays closed to a member who cannot read the desk: {refused:?}"
+    );
+}

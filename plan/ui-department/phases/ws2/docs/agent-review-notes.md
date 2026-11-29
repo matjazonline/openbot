@@ -720,3 +720,57 @@ read: the `decision_source` extraction and the `Org::deciding` / `admitting` fix
 
 The author's first assumption about the page rule was wrong and the first test run caught it;
 the failing log was kept under its own name this time. Nothing new to propose.
+
+## UI-DEP-WS2-B6-R1 — batch review, B6 escalation links for managers — 2026-11-29
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B5 integrated" and "B6 —
+  still-open items"; review [REVIEW.md](REVIEW.md); batch B6, stage batch review; phase `ws2`;
+  worktree `/Users/mac02/orca/workspaces/openbot/ui-departments-2`. Reviewer claude-fable-5-2,
+  same context; effort requested medium, not observable.
+- Review base = HEAD = `b1540d4b07887fd3c471d0a0f92d1754294e572d` (= `origin/main`; B1–B5 are
+  committed there). The batch is the working tree on top.
+- Digest `82992b785657fe3f0335f0a4d138fddc2b44261b0695f42263cb993b65734d5c` (`LC_ALL=C`, GNU
+  coreutils, exclusions unchanged), confirmed at the start and after saving these records.
+- Requirement: the user's "finish still open" after the B5 report; finding `UI-DEP-WS2-B1-F6`.
+  The inspectable set and the entry's scope are unchanged; no gated decision moves.
+- Coordination revision 3, no notices. Manifest `logs/UI-DEP-WS2-B6-R1.evidence.json` validated
+  against the digest.
+
+### Coverage and evidence
+
+Executed by the reviewer (targeted only, `SQLX_OFFLINE=true`, `ui_department_ws2_test`):
+`cargo test --locked --offline --lib -- department_workspace_ attention_` — 58 passed, 2 ignored,
+including the new test and the delivery-link test on the hoisted helpers
+(`logs/b6-r1-reviewer-targeted.txt`). Inspected: `logs/b6-r1-without-change.txt` (new test fails
+with the kind removed). Not run: the decision tests, clippy, fmt, browser suite, any full gate.
+
+Read: the `attention.rs` and docs diffs; `scope_access_on`, `case_scope_on`,
+`payload_access_on`, the tail of `read_prelocked_on`; the refusal table's constraints; the
+hoisted helpers; the new test's assertions (by extract, not in full). Not read: the changes to
+the two test files that now import the helpers, the trail learning, HANDOFF.
+
+1. Authorization: the page admits exactly a company member who can read the case's desk; the
+   case's desk, principal and thread are the same `COALESCE(run, refusal)` values the list
+   filters on, so every escalation listed for a manager opens for them. A refusal's thread is
+   held in its desk by foreign key, so the thread check cannot fail for a listed item.
+2. Disclosure and actions: the view carries the recipients' labels and delivery states and the
+   case; payload is `Visible`, `Restricted` or `Unavailable` by the viewer's level, and
+   `inspect_run` needs a privileged viewer. Acknowledge, reassign, the assignment options and
+   cancel need a recipient or an owner/admin. This is what any reader of the desk could already
+   open with the link; the change adds the link. What the page renders when the payload is
+   restricted was not opened.
+3. The test discriminates; the hoisted helpers are the former local ones (same constructor
+   arguments, verified email, root member at the public level).
+4. The docs sentence agrees with the code.
+
+### Outcome
+
+**PASS** for batch B6 at digest
+`82992b785657fe3f0335f0a4d138fddc2b44261b0695f42263cb993b65734d5c`. No new findings;
+`UI-DEP-WS2-B1-F6` closed. The full gate has still not been run on this tree.
+
+### Process and instruction feedback
+
+Nothing new.

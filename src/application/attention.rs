@@ -294,9 +294,9 @@ impl AttentionUseCases {
     /// decision of 2026-11-21): only items on the desks they may inspect, of `department` when it
     /// is given, and never company-associated or direct-address items. Owners and admins read the
     /// same scope. Someone who manages nothing, or a department they do not manage, is told
-    /// nothing. A non-administrator's decisions link to their page, which opens for whoever can
-    /// read the run's desk; their other items carry no link, since run, binding and delivery
-    /// pages are company administration and an escalation page needs its recipient.
+    /// nothing. A non-administrator's decisions and escalations link to their page, which opens
+    /// for whoever can read the run's desk; their other items carry no link, since run, binding
+    /// and delivery pages are company administration.
     pub async fn managed_team_work(
         &self,
         viewer: &Viewer,
@@ -313,12 +313,15 @@ impl AttentionUseCases {
             .attention
             .list_attention(managed_query(&inspection, &desks, cursor, limit))
             .await?;
-        // A decision page opens for whoever can read its run's desk, and every desk here is one
-        // the manager reads (ws2 B1-F6). Run, binding and delivery pages are company
-        // administration and an escalation page needs its recipient, so their items carry no link.
+        // A decision or escalation page opens for whoever can read its run's desk, and every desk
+        // here is one the manager reads (ws2 B1-F6). Run, binding and delivery pages are company
+        // administration, so their items carry no link.
         if !manager {
             for item in &mut page.items {
-                if item.source_kind != AttentionSourceKind::Decision {
+                if !matches!(
+                    item.source_kind,
+                    AttentionSourceKind::Decision | AttentionSourceKind::EscalationDecision
+                ) {
                     item.href = None;
                 }
             }

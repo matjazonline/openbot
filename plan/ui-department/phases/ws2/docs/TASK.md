@@ -57,6 +57,7 @@ They predate Plans 04–07 on main; the re-baseline in HANDOFF.md is step 1.
 | B3 | 03 department detail and actions | — | accepted in phase (B3-R2 PASS, digest `4b77fbdb…`) |
 | B4 | 04 integration and final full gate | — | accepted in phase (B4-R2 PASS, digest `503fda21…7486`); full gate not run (user-narrowed) |
 | B5 | User decisions after acceptance: B1-F6 decision links, B1-F8 docs line, B4-F3 log names | — | accepted in phase (B5-R1 PASS, digest `d1c8e7b2…7db7`) |
+| B6 | Still-open items: escalation links for non-admin managers | — | accepted in phase (B6-R1 PASS, digest `82992b78…4d5c`); committed and pushed to main |
 
 Focused checks per batch are those listed in each document (revised by D1). Final gate:
 `scripts/check.sh` including the database-backed suite, `scripts/tests/departments-browser.sh`
@@ -1149,4 +1150,78 @@ Root authors B5. B is unchanged.
 - **Not exercised.**
   - The full gate (the user asked for targeted tests only).
   - Decision subject kinds other than a business decision; B checked them by reading.
+
+### B5 integrated (2026-11-29)
+
+B1–B5 were committed as `b1540d4b` and pushed to `origin main` (`84746971..b1540d4b`), as a
+fast-forward. Main had not moved, so no merge was needed and no merge sub-agent was used.
+`trail check`'s keyword overlaps are explained in the commit message. `gh` is not installed,
+so the CI run was not observed.
+
+## B6 — still-open items (2026-11-29)
+
+The user's instruction was "finish still open", after the B5 report. That report listed two
+open items: escalation links for non-admin managers, and the stale handoff.
+
+### What changed
+
+- **The escalation page rule, traced.** `escalations::page` → `read_escalation` →
+  `read_prelocked_on` → `scope_access_on`.
+  - `scope_access_on` applies the decision page's rules: `authorize_reviewer_on` (a company
+    person), a company association needs `privileged`, and then
+    `association::authorize_association` (desk read).
+  - Payload redaction is by `payload_access_on`.
+  - Acting (`can_acknowledge`, `can_reassign`, cancel) needs a recipient or an admin.
+  - Attention places the item on the same desk the page checks,
+    `COALESCE(run.channel_id, refusal.channel_id)`.
+  - The managed query leaves out company-wide and direct-address items.
+  - So the escalation page opens for every manager the item is listed for.
+- **`AttentionUseCases::managed_team_work`.** A non-administrator keeps links on `Decision`
+  and `EscalationDecision` items. The comment and doc are updated.
+- **Shared test helpers.** `attention_use_cases`, `verified_viewer` and `company_person` moved
+  into `adapters::persistence::test_support`. They replace the copies in
+  `department_workspace_tests.rs` (imported under their old local names) and in
+  `message_delivery_tests.rs`. The new test would otherwise have been a third copy.
+- **New test** in `escalation_attention_tests.rs`:
+  `department_workspace_attention_links_an_escalation_for_a_lead`.
+  - It opens a real escalation (`pending(1)`) on the Team desk, then makes a non-admin person
+    lead of Team.
+  - The lead's `managed_team_work` lists the escalation with
+    `/ui/workflow-decisions/escalations/{id}`.
+  - `read_escalation` lets the recipient act. It opens read-only for the lead (no acknowledge,
+    reassign or cancel) and refuses a member who cannot read the desk with `NotFound`.
+- **Docs.** In `docs/departments.md` "Who sees what", other managers now get links on
+  decisions and escalations, and acting stays with reviewers or recipients.
+- **Learning.** The B5 learning is replaced by `2026-11-29-decision-and-escalation-pages-open-for-mac02.md`.
+- **HANDOFF.** Updated to the integrated state.
+
+### Checks (B6 r1)
+
+- `cargo test --lib -- department_workspace_ attention_ workflow::tests::admission_tests::decision_tests`
+  - **101 passed, 0 failed**, 2 ignored. Log: `logs/b6-r1-targeted.txt`.
+  - That run includes the new test, the escalation attention tests, the delivery-link test
+    (now on the shared helpers), the B5 decision test and all workspace tests.
+- **The test discriminates.** With `EscalationDecision` removed from the kept kinds, the new
+  test fails at the href assertion. Log: `logs/b6-r1-without-change.txt`. The code was then
+  restored exactly.
+- `cargo fmt --check`: clean.
+- `cargo clippy --all-targets -- -D warnings`: only main's 9 `redundant_field_names` errors.
+  Log: `logs/b6-r1-clippy.txt`.
+- **Not run.** The full gate (the user asked for targeted tests only) and the browser suite (no
+  markup change).
+
+### B6 accepted and integrated (2026-11-29)
+
+- **Reviewer verdict.** B returned **PASS** for `UI-DEP-WS2-B6-R1` at digest
+  `82992b785657fe3f0335f0a4d138fddc2b44261b0695f42263cb993b65734d5c`, with no new findings.
+  `UI-DEP-WS2-B1-F6` is closed. B's own run of 58 tests passed:
+  `logs/b6-r1-reviewer-targeted.txt`.
+- **Root's checks.**
+  - The recomputed digest matches.
+  - The manifest validates.
+  - origin/main is still `b1540d4b`, so nothing needed merging.
+- **Integration.** Committed and pushed to `origin main` as a fast-forward.
+- **Not exercised.**
+  - The full gate (the user asked for targeted tests only).
+  - The rendering of a restricted escalation payload, which B noted as unchecked.
 
