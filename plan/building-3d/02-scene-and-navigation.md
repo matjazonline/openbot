@@ -24,8 +24,8 @@ the design can change later without touching data or behaviour. Second of four b
 
 1. Vendor three.js as pinned, versioned module files under `assets/`, the way htmx is vendored:
    the core, the glTF loader, and the two helper modules the loader and rigged figures need, all
-   from one release. The concept renders used 0.170.0; pin the current release at implementation
-   time. Load them only on the Building view, as module scripts. No CDN, no bundler, no second
+   from the same release. Pin the current release at implementation time; the concept renders
+   used three.js 0.170.0. Load them only on the Building view, as module scripts. No CDN, no bundler, no second
    library.
 2. Split the browser code in two modules:
    - **Scene kit**: every model, shape, colour, light and size. Offices, desks, agents, people,
