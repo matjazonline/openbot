@@ -1,0 +1,181 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B8-R1",
+ "artifact": "fd39f7c404fc0a57024dde08b631866c21ccd479bfb95d7b92489425b2bc195f",
+ "checks": [
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check.sh (first run, HEAD b2b7c6c9, shared Postgres on 5432)",
+   "fixture": "shared localhost:5432; check.sh-owned database",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b8-full-check-started.txt",
+     "sha256": "df3f63b379a2aaf2aa523a834173f187430e38c9242d17348c1181ddd9eb4b72"
+    },
+    {
+     "path": "logs/b8-full-check.txt",
+     "sha256": "5ea1c15a3e27dd968f9ece91ce007194405e9d2bca56f59be76acf770ff8e8ad"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-clippy.txt",
+     "sha256": "70e8b357d66d64484bf74e2cc32b53114b43c7c08a5bd50d6b6180c45e9bf468"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- --exact <the three first-run failures>",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned, disposable); check.sh creates and drops openbot_check_<uuid>",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-targeted.txt",
+     "sha256": "6961960a9c32e89ed412f742b5d0afaa4eff69d9053089fd632da757338c9ddd"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "twelve environment gates through a gate-filtered copy of scripts/check.sh (default TMPDIR)",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned, disposable); check.sh creates and drops openbot_check_<uuid>",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-subset.txt",
+     "sha256": "fd4a4e181f18b7c13a71604d2980bb6e5a475927b3e2747a11fbfccce892d556"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/transport-boundary-check.sh with rg removed from PATH (expects exit 2)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-boundary-without-rg.txt",
+     "sha256": "a12e1e7ae8b58cb9fe93556d2fffafc1834556bb32ac1882de9e8d3f7c623d47"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check.sh (full rerun, HEAD b2b7c6c9 plus r1 changes): 39 PASS, 5 FAIL; database suite 5241 passed 0 failed",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned, disposable); check.sh creates and drops openbot_check_<uuid>",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b8-r1-full-check-rerun-started.txt",
+     "sha256": "0b60fe88bb79840ac3ea78a2c93a05909a37e9e0531153ff396077953c33a793"
+    },
+    {
+     "path": "logs/b8-r1-full-check-rerun.txt",
+     "sha256": "7baa5dfa5ef8f386103dee554b4394a8fbd92f3974b0bb5dee9c313b9c6a54a6"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/tests/knowledge-browser.mjs: 8-way stress before/after, both Chromium 1193 builds, mutant fixture",
+   "fixture": "fixtures exported by the rerun's ignored browser fixture producers",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-knowledge-browser-stress.txt",
+     "sha256": "461775f12f4a12f3968eea7c5797600584ae2442463cc70c5ae7053eede31226"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "services/attribution: cargo test --locked --offline --lib, 6 runs before, 12 after, plus a forced-failure check",
+   "fixture": "ATTRIBUTION_TEST_ADMIN_URL on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-attribution-log-capture.txt",
+     "sha256": "d88c367198f4cb350f6cd94cc899c37155411e86491f3e20ed46ea0a03cbfb4c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "after fast-forward to d2152d1b: check-integration-docs.py, cargo fmt --check, git diff HEAD --check, cargo check and clippy (all targets, offline)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b8-r1-integrated-checks.txt",
+     "sha256": "167ceb644e7d937757c0d17e4350d48544b7be15028dcad8686c6c41e9f2c743"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Doop document agent tests at a 2 MiB stack: groups, alone, serial, index on/off, step profile (deferred to the Doop stage)",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned, disposable); check.sh creates and drops openbot_check_<uuid>",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b8-r1-doop-document-timing.txt",
+     "sha256": "3eeaa5a4e6fb6423aa1a3fb248c99c13e5e962c3a4a1b99c9ff7b405086c6a83"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "managed Doop gate pieces: service suite with short/shared TMPDIR, acceptance after the suite (deferred to the Doop stage)",
+   "fixture": "colima ui-dep-ws2; postgres 18 cluster localhost:55432 (session-owned, disposable); check.sh creates and drops openbot_check_<uuid>",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b8-r1-doop.txt",
+     "sha256": "c035ce6cd3ab4446fb13bc3098a3f9e79312940997768561db4e186d2fa3ceb7"
+    },
+    {
+     "path": "logs/b8-r1-doop-short-tmp.txt",
+     "sha256": "18071a864dd870309837c53bd69aa4cb55fb571181022e4c58d1645152b7816d"
+    },
+    {
+     "path": "logs/b8-r1-doop-shared-tmp.txt",
+     "sha256": "1b5536b7c467a133226c5fbdbf605de967749f3da7e851cc9967d3d156b1f4b4"
+    },
+    {
+     "path": "logs/b8-r1-doop-after-suite.txt",
+     "sha256": "6781d30f537c4b76d163b29a60747c4e62cfb84e48446ee25c332d91cab06a82"
+    }
+   ]
+  }
+ ]
+}

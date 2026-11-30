@@ -12,8 +12,46 @@ impl std::io::Write for LogOutput {
     }
 }
 
-#[tokio::test]
-async fn attribution_company_lifecycle_operator_signal_survives_restart_and_repair() {
+/// Runs a log-capturing test body in its own test process. Tracing callsite interest is
+/// process-global, so another test registering a callsite with no subscriber can disable an
+/// event for a thread-local subscriber; the child process has no other tests.
+pub(super) fn in_log_fixture_process<F: std::future::Future<Output = ()>>(
+    module: &str,
+    name: &str,
+    body: impl FnOnce() -> F,
+) {
+    if std::env::var_os("ATTRIBUTION_LOG_FIXTURE_CHILD").is_some() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(body());
+        return;
+    }
+    let test = format!("{}::{name}", module.split_once("::").unwrap().1);
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test, "--nocapture"])
+        .env("ATTRIBUTION_LOG_FIXTURE_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+}
+
+#[test]
+fn attribution_company_lifecycle_operator_signal_survives_restart_and_repair() {
+    in_log_fixture_process(
+        module_path!(),
+        "attribution_company_lifecycle_operator_signal_survives_restart_and_repair",
+        operator_signal,
+    );
+}
+async fn operator_signal() {
     use crate::adapters::identity::worker;
     let f = Fixture::new().await;
     let output = LogOutput::default();

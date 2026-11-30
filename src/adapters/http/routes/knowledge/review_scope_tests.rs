@@ -19,7 +19,7 @@ async fn grant(s: &Setup, unit: DepartmentId) {
             unit,
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: DepartmentRole::Reviewer,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )

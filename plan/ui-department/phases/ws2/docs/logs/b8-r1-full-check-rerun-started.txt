@@ -1,0 +1,11 @@
+2026-11-29T14:26:50Z
+b2b7c6c9fec1a51fc5504a6eb402061e518c0a6a
+ 13 files changed, 29 insertions(+), 121 deletions(-)
+# Local prerequisites for scripts/check.sh (README "Running Checks"), kept out of the system.
+export PATH=<scratchpad>/env/node-v24.21.0-darwin-arm64/bin:<scratchpad>/env/bin:/opt/homebrew/opt/postgresql@18/bin:$PATH
+export DATABASE_URL=postgres://mac02@localhost:55432/postgres
+export DOOP_TEST_UI_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export DOCKER_CONFIG=<scratchpad>/env/docker
+export DOCKER_HOST=unix:///Users/mac02/.colima/ui-dep-ws2/docker.sock
+export ATTRIBUTION_CONTRACT_PYTHON=/Users/mac02/orca/workspaces/openbot/ui-departments-2/tmp/attribution-contract-env/bin/python
+export TMPDIR=/Users/mac02/.cache/ws2-check

@@ -45,7 +45,7 @@ pub(super) async fn grant(f: &Fixture, unit: DepartmentId, role: DepartmentRole)
             f.owner.company.as_uuid(),
             unit,
             crate::application::ports::department::DepartmentRoleAssignment {
-                role: role,
+                role,
                 principal: person(f).await,
                 decider: false,
             },

@@ -828,3 +828,67 @@ leaves a stale binary that later runs trust. Candidate (scope: this workflow's f
 checks): after restoring, rebuild and rerun the passing check, and keep that log as the
 evidence. Evidence: the two reviewer logs of this round. The reviewer also wrote this round's
 pass into the records before reading its own first run's result, and corrected it here.
+
+## UI-DEP-WS2-B8-R1 — batch review, B8 the full suite and the issues it reported — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B8 — the full suite and what it
+  reported"; HANDOFF.md "Current state"; review [REVIEW.md](REVIEW.md); batch B8, stage batch
+  review; phase `ws2`; worktree `/Users/mac02/orca/workspaces/openbot/ui-departments-2`. Reviewer
+  claude-fable-5-2, same context; effort requested medium, not observable.
+- Review base = HEAD = `d2152d1b2cec45cd75bc2454310a542432a1f606`. The batch is the working tree
+  on top; main's three incoming commits are not part of it.
+- Digest: assigned `415cd805…b595`, confirmed at the start; replaced during the round by
+  `fd39f7c404fc0a57024dde08b631866c21ccd479bfb95d7b92489425b2bc195f` (one added learning file),
+  confirmed after the update and again after saving these records. The reviewer's reading and
+  checks of everything else were done on the first digest; the stated delta is that one file,
+  which was read.
+- Requirements: the user's "after that run full test suite and resolve any issues" and, on
+  2026-11-30, resolve the non-Doop issues, commit and push, then Doop separately.
+- Coordination revision 3, no notices, rechecked. Manifest `logs/UI-DEP-WS2-B8-R1.evidence.json`
+  validated against the final digest (7 PASS, 4 FAIL retained).
+
+### Coverage and evidence
+
+Executed by the reviewer (author's environment file; no project edits; `scripts/check.sh` not
+run):
+- `node --test scripts/tests/knowledge-browser.mjs` on the real fixtures — pass; on the mutant
+  fixtures (only `app.js` differs) — fails at line 95, the duplicate-prevented assertion
+  (`logs/b8-r1-reviewer-knowledge-browser.txt`);
+- `services/attribution`: `cargo test --locked --offline --lib` — 120 passed, 3 ignored,
+  including both child-process tests (`logs/b8-r1-reviewer-attribution.txt`).
+Inspected: the gate summary of `logs/b8-r1-full-check-rerun.txt` (39 PASS, 5 FAIL, the five
+named in TASK.md). Not run or opened: clippy, the three formerly failing tests, the subset log,
+the stress logs, the boundary-without-rg log, the first full run, the Doop logs.
+
+Read: every source and script diff of the batch; the amended B4-R1 manifest's changed entries;
+the new learning in full and one of the three other-session learnings in full, the other two by
+header and a secret-pattern search only (no credential, URL or address found; their content is
+another session's and was not checked for truth).
+
+| Change | Judgement |
+| --- | --- |
+| Clippy edits | Nine field-init shorthands, nothing else. |
+| Version assertion → `PREPARED_AGENT_VERSION` | Asserts the current preparation carries the current version, as the test's name says; a literal would go stale again at the next bump. Recorded in TASK.md as told to the user and as one line to revert. |
+| B4-R1 manifest | Honest repair of a stale manifest; see `UI-DEP-WS2-B8-F1`. |
+| `check.sh` physical work directory | Harmless elsewhere; reason documented in place. |
+| Boundary check without `rg` | Now refuses (exit 2) where it silently passed; this closes a false green. |
+| README | Matches what the gates need. |
+| Knowledge browser test | Not weakened: the duplicate submit still happens while the first is pending, both snapshots and the single accepted submission are still asserted, and the mutant fails. The duplicate now follows the first submit by a timer tick instead of a later protocol call. `waitForLoadState` only orders the test's listener after the app's. |
+| Attribution helper | The existing child-process scaffold moved into one helper; both tests pass through it. |
+| New learning | Agrees with TASK.md's figures and with the test as written. |
+| Doop deferral | Recorded item by item with causes found, what was ruled out and what is open; not presented as fixed. |
+
+### Outcome
+
+**PASS** for batch B8 at digest
+`fd39f7c404fc0a57024dde08b631866c21ccd479bfb95d7b92489425b2bc195f`, as "non-Doop issues
+resolved", **not** as a green gate: the last full run had five failing gates, two of which were
+fixed afterwards and verified by focused runs only, and three are the deferred Doop items. One
+optional finding, `UI-DEP-WS2-B8-F1`.
+
+### Process and instruction feedback
+
+The digest changed during the round again, by a learning note written after freezing (as in
+D1-R1); the candidate recorded there stands. Nothing else new.

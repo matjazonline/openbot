@@ -684,7 +684,7 @@ async fn delegated_admin_lists_unit_entry_gate_and_hint_follow_the_predicate() {
             DepartmentId::new(root),
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: DepartmentRole::Lead,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )

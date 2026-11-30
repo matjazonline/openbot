@@ -1,0 +1,220 @@
+Linux network-isolation scope: NOT EXERCISED locally; required in CI
+
+==> Test database for this run
+migrations and tests run against openbot_check_8e95e6ccc4f74a52bdfb8fa31bafc4f7
+
+==> Migrations
+Applied 20260817000000/migrate init schema (659.721ms)
+
+==> Managed Doop service and private integration
+Google Chrome 158.0.8127.37 
+Installing pinned Doop test dependencies; this first step needs network access.
+
+added 2 packages in 4s
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+841 packages installed [982.00ms]
+Ready: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/css-tree@3.2.0
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ css-tree@3.1.0
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ srcset@5.0.2
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+845 packages installed [18.18s]
+Managed source ready: 351a2180b4ca8cf7489d21cbdc3aa3ce7d275fc5b08ba56eb045592a43e34e1f
+npm notice
+npm notice New major version of npm available! 11.19.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun install --frozen-lockfile --ignore-scripts
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run format:check
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run typecheck
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run lint
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run doc-lint
+Doop gate: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run test -- --maxWorkers=2
+::error::Doop gate failed: /Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun run test -- --maxWorkers=2%0A[49m[39m tests/commentsPanel.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 31[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/exportModal.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 78[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameLockActivity.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameActorClientId.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2171[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localAgentEffort.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2208[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/commentHandBack.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1305[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/syncMigrations.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1187[2mms[22m[39m%0A   [33m[2m✓[22m[39m upgrades an existing OSS database without the deferred Figma migration[33m 1186[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameLock.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 4173[2mms[22m[39m%0A   [33m[2m✓[22m[39m keeps the lock across a server restart[33m 1995[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/canvasShares.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/workspaceCache.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/panelWidths.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/componentLayerLint.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 531[2mms[22m[39m%0A   [32m✓[39m component-layer lint rule [2m(20)[22m%0A     [33m[2m✓[22m[39m reports raw button[33m 508[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/geminiCloudImport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 4511[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/notificationPrefs.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/shell.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/spaceScroll.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/webpageImport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m%0A[90mstderr[2m | tests/accountMenu.test.tsx%0A[22m[39mVITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.%0A%0A [32m✓[39m [30m[46m parallel [49m[39m tests/accountMenu.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 72[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/avatarFace.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 21[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateMcpLifetime.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 30186[2mms[22m[39m%0A   [33m[2m✓[22m[39m the actual default 30s preview deadline retains all four slots until begun current-reader leaves settle[33m 30185[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameSnapshot.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/translateGuard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/presentShortcut.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/agentFeedbackHttp.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2211[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/chatgptTokenRefresh.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/composerPlacement.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/userEventsObservers.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/locate.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/viewFit.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/panelLayout.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/canvasClipboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 160[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/website.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/claudeModels.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localFonts.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/desktopLinks.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 55[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/guardedBatch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/authError.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localAgentSelection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/identity.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/pageBackground.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/viewMenu.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/pageSelection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localClaudeBrowser.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 16[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/homePrompt.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/escapedHtml.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/geminiCloudAllowance.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/legacyPagesMigration.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1506[2mms[22m[39m%0A   [33m[2m✓[22m[39m persists legacy membership before reordering, including after reopening the database[33m 1501[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateMediaLimits.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/signupLanding.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/cn.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateStorageLifecycle.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 224[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/signupRestrictions.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2323[2mms[22m[39m%0A [32m✓[39m [30m[43m clipboard [49m[39m tests/elementContextMenuBrowser.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 8876[2mms[22m[39m%0A   [32m✓[39m frame and element context menus [2m(16)[22m%0A     [33m[2m✓[22m[39m renames a frame from the Layers panel without losing editor focus[33m 718[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames a image from the Layers panel without losing editor focus[33m 434[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #photo and restores its name after reload[33m 787[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #text and restores its name after reload[33m 818[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #box and restores its name after reload[33m 824[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens the frame menu only from its title, and targets the clicked element[33m 590[2mms[22m[39m%0A     [33m[2m✓[22m[39m shares hide, unlock, and link actions with the layer panel[33m 646[2mms[22m[39m%0A     [33m[2m✓[22m[39m keeps rename undo and redo in sync with an actively edited text layer[33m 698[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens the element menu during inline text editing and preserves the final text[33m 335[2mms[22m[39m%0A     [33m[2m✓[22m[39m ignores a delayed hit from a dismissed menu when another element is right-clicked[33m 329[2mms[22m[39m%0A     [33m[2m✓[22m[39m keeps group actions on titles but restricts a surface action to its element[33m 469[2mms[22m[39m%0A     [33m[2m✓[22m[39m waits for the matching iframe document before using a position-based selector[33m 583[2mms[22m[39m%0A     [33m[2m✓[22m[39m copies table rows and cells through the Layers menu[33m 634[2mms[22m[39m%0A [2m[90m↓[39m[22m [30m[43m clipboard [49m[39m tests/canvasClipboardBrowser.test.ts [2m([22m[2m17 tests[22m[2m | [22m[33m17 skipped[39m[2m)[22m%0A [32m✓[39m [30m[43m clipboard [49m[39m tests/pageCanvasBrowser.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 2954[2mms[22m[39m%0A   [32m✓[39m page camera and snapping [2m(11)[22m%0A     [33m[2m✓[22m[39m centers the linked frame on a different page instead of fitting its distant siblings[33m 325[2mms[22m[39m%0A     [33m[2m✓[22m[39m selects a linked element after its frame mounts on the first page[33m 385[2mms[22m[39m%0A     [33m[2m✓[22m[39m selects a linked element after its frame mounts on the second page[33m 354[2mms[22m[39m%0A     [33m[2m✓[22m[39m stamps an element that has no id yet when its link is copied[33m 331[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens links to script-created elements on the first page[33m 336[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens links to script-created elements on the second page[33m 351[2mms[22m[39m%0A%0A[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m%0A%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/privateMediaStorage.test.ts[2m [ tests/privateMediaStorage.test.ts ][22m%0A[31m[1mError[22m: Private S3 fixture requires Docker, Python3, the pinned Garage image and a Docker-shared checkout parent; setup failed[39m%0A[36m [2m❯[22m startPrivateStorageFixture tests/privateStorageFixture.ts:[2m96:11[22m[39m%0A    [90m 94|[39m   } catch {%0A    [90m 95|[39m     await close()%0A    [90m 96|[39m     throw new Error(%0A    [90m   |[39m           [31m^[39m%0A    [90m 97|[39m       'Private S3 fixture requires Docker, Python3, the pinned Garage …%0A    [90m 98|[39m     )%0A[90m [2m❯[22m tests/privateMediaStorage.test.ts:[2m19:12[22m[39m%0A%0A[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯[22m[39m%0A%0A%0A[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 10 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m%0A%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22medits flex direction, alignment, spacing and padding without overwriting the other axes; saves and undoes%0A[31m[1mTimeoutError[22m: Waiting failed: 5000ms exceeded[39m%0A[90m [2m❯[22m new WaitTask node_modules/puppeteer-core/src/common/WaitTask.ts:[2m77:28[22m[39m%0A[90m [2m❯[22m IsolatedWorld.waitForFunction node_modules/puppeteer-core/src/api/Realm.ts:[2m170:22[22m[39m%0A[90m [2m❯[22m CdpFrame.waitForFunction node_modules/puppeteer-core/src/api/Frame.ts:[2m813:36[22m[39m%0A[90m [2m❯[22m CdpFrame.<anonymous> node_modules/puppeteer-core/src/util/decorators.ts:[2m63:21[22m[39m%0A[36m [2m❯[22m tests/elementPanelBrowser.test.ts:[2m629:17[22m[39m%0A    [90m627|[39m     )%0A    [90m628|[39m     await page.click('[aria-label="Align children bottom right"]')%0A    [90m629|[39m     await frame.waitForFunction(() => getComputedStyle(document.queryS…%0A    [90m   |[39m                 [31m^[39m%0A    [90m630|[39m     expect(await frame.$eval('#flex', (el) => getComputedStyle(el).jus…%0A    [90m631|[39m     await number('Gap', 14)%0A%0A[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯[22m[39m%0A%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row / ltr / horizontal-tb / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in column / ltr / horizontal-tb / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row-reverse / ltr / horizontal-tb / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in column-reverse / ltr / horizontal-tb / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row / rtl / horizontal-tb / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row / ltr / vertical-rl / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in column / ltr / vertical-lr / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row / ltr / sideways-lr / nowrap%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/elementPanelBrowser.test.ts[2m > [22melement design controls[2m > [22maligns children to the physical bottom right in row / ltr / horizontal-tb / wrap-reverse%0A[31m[1mError[22m: Test timed out in 5000ms.%0AIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m%0A[36m [2m❯[22m tests/elementPanelBrowser.test.ts:[2m671:5[22m[39m%0A    [90m669|[39m     ['row', 'ltr', 'sideways-lr', 'nowrap'],%0A    [90m670|[39m     ['row', 'ltr', 'horizontal-tb', 'wrap-reverse'],%0A    [90m671|[39m   ])('aligns children to the physical bottom right in %25s / %25s / %25s / %25…%0A    [90m   |[39m     [31m^[39m%0A    [90m672|[39m     const frame = await seedPanel(%0A    [90m673|[39m       `<!doctype html><html><head><style>%0A%0A[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/11]⎯[22m[39m%0A%0A%0A[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m300 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (303)[39m%0A[2m      Tests [22m [1m[31m10 failed[39m[22m[2m | [22m[1m[32m2692 passed[39m[22m[2m | [22m[33m26 skipped[39m[90m (2728)[39m%0A[2m   Start at [22m 15:06:07%0A[2m   Duration [22m 416.30s[2m (tests 87%25, import 10%25, environment 1%25, transform 1%25)[22m%0A%0Aclose timed out after 10000ms%0ATests closed successfully but something prevents 2 Vite servers from exiting%0AYou can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter%0Aerror: script "test" exited with code 1%0A
+::error::Doop gate failed: check-doop.py%0ACommand '('/Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun', 'run', 'test', '--', '--maxWorkers=2')' returned non-zero exit status 1.
+Traceback (most recent call last):
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 145, in <module>
+    main()
+    ~~~~^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 122, in main
+    service_gate(runner, setup, output, chrome, database)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 63, in service_gate
+    run(*command, cwd=source, env=environment, timeout=1200,
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        stdout=log, stderr=subprocess.STDOUT)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 32, in run
+    subprocess.run(args, cwd=cwd, check=True, **kwargs)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '('/Users/mac02/.cache/ws2-check/openbot-check.DC818v/doop/source/tools/node_modules/.bin/bun', 'run', 'test', '--', '--maxWorkers=2')' returned non-zero exit status 1.
+
+==> Summary
+PASS 0s    Test database for this run
+PASS 1s    Migrations
+FAIL 471s  Managed Doop service and private integration
+exit 1

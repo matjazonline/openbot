@@ -276,9 +276,15 @@ source fails its gates.
 
 Prerequisites are PostgreSQL 18 with pgvector, a maintenance superuser, matching PostgreSQL
 client tools, `sqlx-cli` 0.8.6, the repository's Rust toolchains (including 1.95.0), Docker,
-Node 24.21.0/npm 11.19.0, Python, OpenSSL, rsync and an installed sandboxed system Chrome.
+Node 24.21.0/npm 11.19.0, Python 3.11 or later, ripgrep, OpenSSL, rsync and an installed sandboxed
+system Chrome.
 Set `DOOP_TEST_UI_CHROME` to that Chrome executable. `MEMORY_PG_BIN` can select the directory
 containing PostgreSQL 18's `pg_dump`, `pg_restore` and `psql` when it is not on `PATH`.
+
+The Doop gate works under `TMPDIR` and runs its tools with only `PATH` and `HOME`. On macOS, set
+`TMPDIR` to a short directory that Docker shares, such as one under your home directory: the
+default is too long for the Unix sockets those tools open, and the storage fixture bind-mounts
+it. `docker` must also reach the daemon without `DOCKER_HOST`.
 
 Install the locked JavaScript and contract dependencies and both pinned Chromium versions first:
 

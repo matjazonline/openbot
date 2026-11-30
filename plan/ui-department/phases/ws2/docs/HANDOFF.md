@@ -14,7 +14,26 @@
 | B6 | R1 | `82992b78…4d5c` |
 | B7 | R1 | `fd968c66…8c94` |
 
-**B6 and B7 are accepted in phase and pushed to main (2026-11-29).** B6 (`82992b78…4d5c`) adds escalation links for non-admin managers. B7 (`fd968c66…8c94`) adds the goal filter to the run-list bind-order model. No reviewer finding remains open. **Next: the user asked for the full suite (`scripts/check.sh`) and for any issues to be resolved.** The ws2 test databases were dropped at the user's request; `check.sh` creates its own.
+**B6 and B7 are accepted in phase and pushed to main (2026-11-29).** B6 (`82992b78…4d5c`) adds escalation links for non-admin managers. B7 (`fd968c66…8c94`) adds the goal filter to the run-list bind-order model.
+
+**B8 (full suite and its issues) is accepted in phase: round `UI-DEP-WS2-B8-R1`, B's PASS at digest
+`fd39f7c4…195f` on base `d2152d1b`** (main fast-forwarded on 2026-11-30 by a Fable/xhigh sub-agent). See TASK.md "B8".
+The non-Doop failures are fixed. The user said (2026-11-30): resolve the rest, commit and push to
+main (including the three untracked building-view learnings from another session in this
+worktree), **then** start the Doop items. Next: commit and push (done if `git log origin/main` shows the B8 commit); then the Doop stage, ending with one full `check.sh` run (B8-F1).
+
+- **Doop stage, pending.** (1) `scripts/doop-test/ingress.py` certificates lack key identifiers,
+  which Python 3.13 rejects (also the acceptance readiness timeout); fix drafted in the scratchpad
+  as `doop-pending.patch`, together with a trial wait-counting bound for `Document::drive` that is
+  not adopted. (2) Chrome 158 alignment: backport upstream `3f1bd4e6`
+  (`flexAlignment`) into `src/lib/frameRuntime.ts` of the managed source via `doop-test.py package`;
+  scratch clone `doop-src` matches the pinned fingerprint `351a2180…` and is untouched. (3) Doop
+  document agent tests run 48–70 s against ~56–60 s bounds (stack-budget failure). A past learning
+  covers temporary-TLS key identifiers (`.trail/learnings/2026-11-16-include-key-identifiers-…`).
+- **Local resources** (session scratchpad `env/`): Postgres 18 cluster on 55432 (`env/pg`), colima
+  VM `ui-dep-ws2`, `TMPDIR=/Users/mac02/.cache/ws2-check`, `tmp/attribution-contract-env`,
+  `services/attribution/browser/node_modules`. Leave `openbot-plan04` and
+  `as-attribution-integration` colima profiles alone.
 
 - **Cleaned up on 2026-11-29.**
   - The superseded worktree `ui-departments` and its branch are deleted. The branch tip
@@ -23,8 +42,9 @@
     `ui-departments-superseded-untracked.tgz`).
   - The `…_20261116` databases are dropped. The `/tmp` cluster and the baseline worktree were
     already gone.
-- **AC9.** The full gate was never run: the user asked for targeted tests only. Run
-  `scripts/check.sh` once for full verification.
+- **AC9.** `scripts/check.sh` ran twice in B8 (logs `b8-full-check.txt`, `b8-r1-full-check-rerun.txt`):
+  formatting, offline compilation, migrations and the database suite (5241 passed, 0 failed) pass.
+  It is not fully green until the Doop stage closes; run it again after that.
 
 Reviewer B is agent `a32196d23139f48ce`.
 

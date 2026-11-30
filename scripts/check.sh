@@ -51,6 +51,9 @@ export TEST_DATABASE_URL="${database_url_base%/*}/${check_database}${database_ur
 export DATABASE_URL="$TEST_DATABASE_URL"
 check_database_created=false
 check_work="$(mktemp -d "${TMPDIR:-/tmp}/openbot-check.XXXXXX")" || exit 1
+# The physical path: macOS keeps its temporary directory behind the /var symlink, and `npm ci`
+# refuses a package directory it reaches through a symlink ("Missing: plugin from lock file").
+check_work="$(cd "$check_work" && pwd -P)" || exit 1
 export CHECK_WORK="$check_work"
 export MEMORY_TEST_DATABASE_URL="${MEMORY_TEST_DATABASE_URL:-${database_url_base%/*}/postgres${database_url_query}}"
 export MEMORY_INTEGRATION_ADMIN_URL="${MEMORY_INTEGRATION_ADMIN_URL:-$MEMORY_TEST_DATABASE_URL}"

@@ -59,6 +59,7 @@ They predate Plans 04–07 on main; the re-baseline in HANDOFF.md is step 1.
 | B5 | User decisions after acceptance: B1-F6 decision links, B1-F8 docs line, B4-F3 log names | — | accepted in phase (B5-R1 PASS, digest `d1c8e7b2…7db7`) |
 | B6 | Still-open items: escalation links for non-admin managers | — | accepted in phase (B6-R1 PASS, digest `82992b78…4d5c`); committed and pushed to main |
 | B7 | B1-F8 (b): goal filter in the run-list bind-order model (test only) | — | accepted in phase (B7-R1 PASS, digest `fd968c66…8c94`); committed and pushed to main |
+| B8 | Full suite (`scripts/check.sh`) and the issues it reported | R1 | accepted in phase; Doop items deferred to the next stage |
 
 Focused checks per batch are those listed in each document (revised by D1). Final gate:
 `scripts/check.sh` including the database-backed suite, `scripts/tests/departments-browser.sh`
@@ -1272,3 +1273,205 @@ and push to main" for B1-F8 (b), then "after that run full test suite and resolv
 - **Next.** The user asked for the full suite (`scripts/check.sh`) and for any issues to be
   resolved.
 
+## B8 — the full suite and what it reported (2026-11-29)
+
+The user asked: "after that run full test suite and resolve any issues". This is the AC9 gate that
+B4 left unrun.
+
+### First run (HEAD `b2b7c6c9`, shared Postgres on 5432)
+
+Log: `logs/b8-full-check.txt` (started `logs/b8-full-check-started.txt`). 26 gates passed and 17
+failed. The database suite ran **5238 passed, 3 failed, 33 ignored**.
+
+| Failed gate | Cause | Kind |
+| --- | --- | --- |
+| Clippy | nine `redundant_field_names` in test files (already on main) | code |
+| Database-backed test suite | the version assertion below, plus two reconciliation tests under load | code, load |
+| Stack budget | the same version assertion only (5240 passed, 1 failed); no stack overflow | code |
+| Retained workflow evidence | `UI-DEP-WS2-B4-R1.evidence.json` hashed two outputs that the R2 reruns overwrote | **this phase** |
+| Reproducible plugin package | Node 24.22.3 instead of the pinned 24.21.0; then `npm ci` through the `/var` symlink | environment, runner |
+| Transport abstraction boundary | no `rg` on `PATH` | environment |
+| Query statistics prerequisites | the shared server does not preload `pg_stat_statements` | environment |
+| Memory extracted suite, Memory standalone journey, Attribution extracted service | system Python 3.9 has no `tomllib` | environment |
+| Attribution browser integration | the service's pinned Playwright 1.65.1 was not installed, so 1.55.1 was used | environment |
+| Knowledge, Memory, Attribution production images | no Docker daemon | environment |
+| Managed Doop service | `DOOP_TEST_UI_CHROME` unset | environment |
+
+### What changed in the repository
+
+- **Clippy.** `principal: principal` → `principal` (eight places) and `role: role` → `role` (one)
+  in nine test-only initialisers across eight files.
+- **Preparation version assertion.**
+  `doop_agent_current_preparation_reaches_ready_before_model_io` asserted version `7`. It now
+  asserts `PREPARED_AGENT_VERSION` (9), as its sibling tests do.
+  - This is the "deferred Doop assertion" that Plans 05 and 06 and agent-workflow-call left red
+    (05SC-C001: "we'll check doop separately"). The constant was bumped while Doop tests were
+    filtered out, so the literal went stale.
+  - Root read "resolve any issues" as covering it and told the user so. Reverting is one line.
+- **`UI-DEP-WS2-B4-R1.evidence.json`.** Checks 1 and 3 (the `department_workspace_` run and the
+  browser run with its screenshots) are now `NOT EXERCISED`, with the reason that their retained
+  output was overwritten in R2. B4-R2's manifest hashes the current files. This manifest went to
+  main stale in `b1540d4b`; the gate was red on main because of it.
+- **`scripts/check.sh`.** The work directory is resolved to its physical path. `npm ci` refuses a
+  package directory reached through a symlink ("Missing: plugin@0.2.0 from lock file"), and both
+  macOS's default `TMPDIR` and `/tmp` are symlinks.
+- **`scripts/transport-boundary-check.sh`.** It exits 2 with "ripgrep (rg) is required" when `rg`
+  is missing. Before, every rule read the failed `rg` as "no match" and the check passed.
+- **`README.md` (Running Checks).** Prerequisites now name Python 3.11 or later and ripgrep, and
+  a note covers `TMPDIR` and `docker` for the Doop gate.
+
+### Local prerequisites (nothing installed system-wide)
+
+All under the session scratchpad's `env/` unless noted. `env/check-env.sh` exports them.
+
+- Node 24.21.0 with npm 11.19.0 (official tarball, checksum verified), ripgrep 14.1.1 (release
+  tarball, checksum verified), and a `python3` link to Homebrew's Python 3.13.
+- A disposable PostgreSQL 18 cluster on port 55432 (`env/pg`, locale `en_US.UTF-8`, `fsync` on)
+  with `pg_stat_statements` preloaded and the four settings the README names. The shared server on
+  5432 was not reconfigured. Nothing else uses this cluster.
+- A colima VM `ui-dep-ws2` (6 CPU, 12 GiB, 40 GiB). Docker is reached through `DOCKER_HOST`, a
+  private `DOCKER_CONFIG` carrying the buildx plugin, and a `docker` wrapper on `PATH` for the
+  Doop gate's stripped environment. The global Docker context is unchanged.
+  - Slip: root first ran a bare `colima start`, which created a `default` profile and switched
+    the global context. Root deleted that profile and restored the context within two minutes.
+    The `openbot-plan04` profile was never touched.
+- `services/attribution/browser/node_modules` and `tmp/attribution-contract-env` (both
+  git-ignored), and both pinned Chromium builds, as the README instructs.
+- `DOOP_TEST_UI_CHROME` set to the installed Google Chrome (158.0.8127.37).
+- `TMPDIR=/Users/mac02/.cache/ws2-check`: short enough for Unix sockets and shared with the VM.
+
+### Reruns of the failed gates (r1)
+
+- **Clippy**, all targets: exit 0. `logs/b8-r1-clippy.txt`.
+- **The three failing tests**, alone on the dedicated cluster: 3 passed.
+  `logs/b8-r1-targeted.txt`.
+- **Retained workflow evidence**: 253 manifests validated, exit 0.
+- **Twelve environment gates** through a gate-filtered copy of `check.sh` (since deleted): plugin
+  package, transport boundary, query statistics, the three production images, both memory gates
+  and all three attribution gates **PASS**. `logs/b8-r1-subset.txt`.
+
+### Managed Doop gate: still red, not fixed here
+
+Four separate things were found. The first two are environment and are solved above.
+
+1. **Socket path length.** Doop's test server (`tsx`) opens a Unix socket under the gate's
+   `TMPDIR`. Under macOS's default it is 117 bytes against a 103-byte limit, so the server dies
+   before binding ("server did not bind port"). `logs/b8-r1-doop.txt`.
+2. **Docker in a stripped environment.** The gate runs Doop's tools with only `PATH` and `HOME`,
+   and the storage fixture bind-mounts a directory beside the checkout. With that solved,
+   `privateMediaStorage` and `privatePdfRendering` pass (2 files, 11 tests, run alone). These are
+   the two files Plan 06 recorded as the deferred Doop failures.
+3. **Chrome 158, upstream Doop — open.** Ten tests in `tests/elementPanelBrowser.test.ts` time
+   out, alone as well as in the suite. `logs/b8-r1-doop-shared-tmp.txt`: 2692 passed, 10 failed
+   (plus `privateMediaStorage` in that run, at fixture setup).
+   - Instrumented once in a disposable checkout: the click lands on "Align children bottom
+     right", the inline style becomes `align-items: flex-end; justify-content: flex-end`, and the
+     children do sit at the bottom right.
+   - But `getComputedStyle` reports `flow-end` for both, so Doop's inspector never matches
+     `flex-end`, the button never shows as pressed, and the wait times out.
+   - The code is upstream Doop (`src/components/FlexLayoutControls.tsx`), which `managed.patch`
+     does not touch. Fixing it means patching Doop or pinning Chrome. Left alone under the
+     standing Doop deferral.
+4. **Acceptance under colima — open, cause not established.** `check-doop.py` stops at the
+   service suite, so root ran its later steps by hand. The helper compiled and the Doop image
+   built, but acceptance failed with "Local Doop image readiness exceeded 90 seconds".
+   `logs/b8-r1-doop-after-suite.txt`.
+   - Ruled out: the image itself. Started by hand with the same hardening flags, it answers
+     `/healthz` through a loopback-published port, and the runtime check script passes (non-root,
+     no capabilities, Chromium sandbox present).
+   - Not examined: the harness's relay, its Docker network and the seed-metadata read. Its
+     readiness loop swallows `OSError` and `ValueError`, so the log does not say which failed.
+
+### Verification mapping (B8)
+
+| Criterion | Evidence |
+| --- | --- |
+| AC9: formatting, offline compilation, migrations, database-backed suite | full rerun (below): all four PASS, suite 5241 passed / 0 failed |
+| The version test follows the constant | `logs/b8-r1-targeted.txt`; the first run shows it failing at 7 |
+| Clippy is clean on all targets | `logs/b8-r1-clippy.txt`; PASS again in the full rerun |
+| Retained evidence validates | PASS in the full rerun |
+| `check.sh` survives a symlinked `TMPDIR` | the plugin package gate in the full rerun (`TMPDIR` is under `$HOME`, not a symlink) and in `logs/b8-r1-subset.txt` (default `TMPDIR`, a symlink) |
+| The boundary check refuses to run without `rg` | `logs/b8-r1-boundary-without-rg.txt` (exit 2) |
+| The knowledge browser test cannot deadlock on a held navigation and still catches an unblocked duplicate | `logs/b8-r1-knowledge-browser-stress.txt` |
+| The attribution lifecycle test captures its log lines reliably and still fails when they are missing | `logs/b8-r1-attribution-log-capture.txt` |
+
+### Full rerun (HEAD `b2b7c6c9` plus the changes above, cluster on 55432)
+
+Log: `logs/b8-r1-full-check-rerun.txt` (started `logs/b8-r1-full-check-rerun-started.txt`). 39 gates
+passed and 5 failed. The database-backed suite: **5241 passed, 0 failed, 33 ignored**. Every gate
+that failed in the first run for code or environment reasons passed, except as listed.
+
+| Failed gate | Cause | Disposition |
+| --- | --- | --- |
+| Browser protocols using native markup | `knowledge-browser.mjs` hung ~16 h at line 89 (32 passed, 1 failed once root stopped its Chromium) | **fixed, below** |
+| Attribution extracted service | `attribution_company_lifecycle_operator_signal_survives_restart_and_repair` missed one log line | **fixed, below** |
+| Stack budget | 5240 passed, 1 failed: a Doop document agent test timed out; the script reports "unrelated to the stack budget" | Doop stage |
+| Doop runner boundaries | `test_tls_ingress_…` fails under Python 3.13 ("Missing Authority Key Identifier") | Doop stage |
+| Managed Doop service | as above, plus the open items 3 and 4 | Doop stage |
+
+### Further fixes (r1)
+
+- **`scripts/tests/knowledge-browser.mjs` (from Plan 05, not this phase).** While the test server
+  holds the upload's native POST navigation, the test sent `page.evaluate(() => requestSubmit())`.
+  Chromium can leave a protocol call to that page unanswered until the navigation commits, and the
+  server releases it only after the test's checks: a deadlock, and `page.evaluate` has no timeout.
+  - Evidence: a hung copy inspected through the Node inspector had Playwright's main and utility
+    contexts present and resolved, one pending `evaluateExpression`, and a pending document for
+    the held `POST /ui/knowledge/upload`. Deferring `requestSubmit` inside the page still hung, so
+    any protocol call there can hang. Full Chromium (new headless) hung 21 of 24 copies; the
+    gate's headless shell 4 of 16 under 8-way load; alone it passed 20 of 20.
+  - Fix: the duplicate submit is armed in the page (a one-shot `submit` listener added before the
+    first click), so nothing is sent to the page while its navigation is held. The test asserts
+    the same two snapshots and `submissions === 1`.
+  - Second race found by the same stress: after the "Move document" and "Back to library" link
+    clicks, `click()` returns at commit, before `app.js` (a plain script at the end of `<body>`) has
+    registered its submit handler. `watchSubmit()` then ran first and recorded the form before it
+    was busy (`busy: null, label: "Move document"`). Fix: `page.waitForLoadState()` after both clicks.
+  - After: 64 of 64 on the headless shell and 24 of 24 on full Chromium, 8-way. A mutant fixture
+    whose busy-once handler no longer prevents the duplicate fails at line 95 in 0.7 s.
+- **Attribution log capture (`services/attribution`, not this phase).** The test captures logs with
+  a thread-local `tracing` subscriber. Callsite interest is process-global, so a parallel test can
+  disable the `info!` "company status healthy" event for it; it failed 1 of 6 full lib runs on a
+  quiet machine. A sibling test (`retention/http_tests.rs`) already runs its body in a child test
+  process for exactly this reason. That scaffolding is now one helper, `in_log_fixture_process`
+  in `http_boundary_tests.rs`, used by both tests. After: 12 of 12 full lib runs; with the expected
+  text broken on purpose the parent fails with the child's assertion. `cargo fmt --check` and
+  `cargo clippy --all-targets -D warnings` pass in the service.
+
+### Deferred to the Doop stage (user, 2026-11-30: resolve the rest, push, then Doop)
+
+- **Doop document agent tests at their ~60 s bounds** (the stack-budget failure). They take 48–70 s
+  alone on this machine against `5 + 3 × steps` ≈ 56 s in `Document::drive` and a 60 s scripted
+  model lifetime; the `workflow_run_events_newest` index added in this phase was ruled out (with
+  48–55 s, without 53–60 s). Plain steps take ~2 polls; each wait resumption costs another ~3 s
+  that the bound does not count. A bound counting waits was tried and is not adopted: the group
+  still failed 2 of 3 runs under load. `logs/b8-r1-doop-document-timing.txt`.
+- **Python 3.13 and the run-local certificates.** `scripts/doop-test/ingress.py` issues
+  certificates without key identifiers; Python 3.13 rejects them. This is also why acceptance's
+  HTTPS readiness probe (item 4 above) never succeeded: the loop swallows the `OSError`. A fix is
+  drafted outside the tree.
+- **Chrome 158 alignment** (item 3): upstream Doop fixed it on 2026-11-24 (`3f1bd4e6`); the backport
+  goes through `doop-test.py package`.
+
+### Main integrated (2026-11-30)
+
+`origin/main` moved to `d2152d1b` (three building-view plan commits, plus five
+`NO_BACKWARD_COMPATIBILITY_NOTES` entries in `src/main.rs`). A Fable/xhigh sub-agent fast-forwarded
+the branch, as the user requires for merges of main; the working-tree diff hash was identical
+before and after. The three untracked building-view learnings in `.trail/learnings/` come from
+another session in this worktree; the user asked for them to be committed with this batch.
+
+
+### B8 accepted in phase on base `d2152d1b` (2026-11-30)
+
+- **Review.** B returned PASS for `UI-DEP-WS2-B8-R1` at digest `fd39f7c4…195f`, "as non-Doop issues
+  resolved, not as a green gate". B reran the knowledge browser test (real and mutant fixtures) and
+  the attribution lib suite: `logs/b8-r1-reviewer-knowledge-browser.txt`,
+  `logs/b8-r1-reviewer-attribution.txt`.
+- **`UI-DEP-WS2-B8-F1` (low, optional).** The B4-R1 manifest amendment is accepted by B; the
+  knowledge browser and attribution gates have been seen to pass only in focused runs, not inside
+  `check.sh`. Disposition: one full `scripts/check.sh` run when the Doop stage closes, kept as the
+  AC9 evidence.
+- **Root's checks.** The recomputed digest matches; origin/main is still `d2152d1b`; no files
+  other than this batch's and the three learnings the user asked to include.
+- **Next.** Commit and push to main, then the Doop stage.

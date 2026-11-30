@@ -579,3 +579,30 @@ revision 2 · coordination revision 3.
 - **Resolution history:** 2026-11-28 open (optional).
 
   2026-11-29 round `UI-DEP-WS2-B5-R1` (digest `d1c8e7b2…7db7`): **adopted**: B5 logs are named `b5-r1-*`, with the first failing run and the forced-off run kept in their own files.
+  2026-11-30 round `UI-DEP-WS2-B8-R1`: the stale R1 manifest turned the repository's retained-evidence gate red on main. B8 re-declares its two overwritten checks NOT EXERCISED with the reason and a pointer to R2. See `UI-DEP-WS2-B8-F1`.
+---
+
+## UI-DEP-WS2-B8-F1 — Optional: a historical round's manifest was amended, and the gate is not yet green
+
+- **Context:** 2026-11-30 · workflow `implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("B8 —
+  the full suite and what it reported") · review [REVIEW.md](REVIEW.md) · batch B8 · stage batch
+  review · round note `UI-DEP-WS2-B8-R1` in [agent-review-notes.md](agent-review-notes.md) ·
+  reviewer claude-fable-5-2, effort requested medium (not observable) · phase `ws2` · worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2` · HEAD `d2152d1b` · digest
+  `fd39f7c404fc0a57024dde08b631866c21ccd479bfb95d7b92489425b2bc195f` · coordination revision 3.
+- **Classification:** optional suggestion · low · evidence retention / reporting.
+- **Evidence:**
+  1. `logs/UI-DEP-WS2-B4-R1.evidence.json` is edited: two checks that were PASS are now NOT
+     EXERCISED because their files were overwritten in R2. The verification-contract reference
+     says not to rewrite historical rounds; here the alternative was a permanently failing
+     repository gate, the reason is written into each entry, R1 was a changes-required round and
+     B4's acceptance rests on R2. Accepted as the honest repair; the original is in git history
+     (`b1540d4b`).
+  2. `scripts/check.sh` has not been run in full since the last two fixes (the knowledge browser
+     test and the attribution log capture). Each has focused evidence, the author's stress runs
+     and the reviewer's own runs, but the two gates they belong to have not been seen PASS inside
+     the gate. Three further gates are red for Doop reasons the user deferred. TASK.md and
+     HANDOFF.md say so ("not fully green until the Doop stage closes; run it again after that").
+- **Suggested:** when the Doop stage closes, one full `scripts/check.sh` whose summary is kept as
+  the AC9 evidence.
+- **Resolution history:** 2026-11-30 open (optional).

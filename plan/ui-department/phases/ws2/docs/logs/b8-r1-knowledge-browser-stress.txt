@@ -1,0 +1,180 @@
+# knowledge-browser.mjs hang (B8): before/after under parallel load
+# Each copy: KNOWLEDGE_BROWSER_FIXTURES=<check fixtures> gtimeout -k 5 60 node [--test] <file>; 8 copies at once per round.
+# Last MARK = last statement reached in an instrumented copy (line numbers of the pre-fix file).
+
+## Before the fix: original logic, headless shell 1193 (gate's browser), 16 copies
+kbp-a-1-1.txt pass
+kbp-a-1-2.txt hang last=MARK 89
+kbp-a-1-3.txt pass
+kbp-a-1-4.txt hang last=MARK 89
+kbp-a-1-5.txt pass
+kbp-a-1-6.txt pass
+kbp-a-1-7.txt pass
+kbp-a-1-8.txt pass
+kbp-a-2-1.txt pass
+kbp-a-2-2.txt pass
+kbp-a-2-3.txt pass
+kbp-a-2-4.txt hang last=MARK 89
+kbp-a-2-5.txt pass
+kbp-a-2-6.txt pass
+kbp-a-2-7.txt pass
+kbp-a-2-8.txt hang last=MARK 89
+
+## Before the fix: second submit deferred in-page (rules out requestSubmit itself), 24 copies
+kbp-b-1-1.txt pass
+kbp-b-1-2.txt pass
+kbp-b-1-3.txt pass
+kbp-b-1-4.txt pass
+kbp-b-1-5.txt hang/fail last=MARK 89
+kbp-b-1-6.txt hang/fail last=MARK 115
+kbp-b-1-7.txt pass
+kbp-b-1-8.txt pass
+kbp-b-2-1.txt pass
+kbp-b-2-2.txt hang/fail last=MARK 89
+kbp-b-2-3.txt pass
+kbp-b-2-4.txt pass
+kbp-b-2-5.txt pass
+kbp-b-2-6.txt pass
+kbp-b-2-7.txt pass
+kbp-b-2-8.txt pass
+kbp-b-3-1.txt pass
+kbp-b-3-2.txt pass
+kbp-b-3-3.txt pass
+kbp-b-3-4.txt pass
+kbp-b-3-5.txt hang/fail last=MARK 89
+kbp-b-3-6.txt pass
+kbp-b-3-7.txt hang/fail last=MARK 128
+kbp-b-3-8.txt pass
+
+## Before the fix: original logic, full Chromium 1193 new headless, 24 copies
+kbp-c-1-1.txt pass
+kbp-c-1-2.txt hang last=MARK 89
+kbp-c-1-3.txt hang last=MARK 89
+kbp-c-1-4.txt pass
+kbp-c-1-5.txt hang last=MARK 89
+kbp-c-1-6.txt hang last=MARK 89
+kbp-c-1-7.txt hang last=MARK 89
+kbp-c-1-8.txt hang last=MARK 89
+kbp-c-2-1.txt hang last=MARK 89
+kbp-c-2-2.txt hang last=MARK 89
+kbp-c-2-3.txt hang last=MARK 89
+kbp-c-2-4.txt hang last=MARK 89
+kbp-c-2-5.txt hang last=MARK 89
+kbp-c-2-6.txt hang last=MARK 89
+kbp-c-2-7.txt hang last=MARK 89
+kbp-c-2-8.txt hang last=MARK 89
+kbp-c-3-1.txt hang last=MARK 89
+kbp-c-3-2.txt hang last=MARK 89
+kbp-c-3-3.txt hang last=MARK 89
+kbp-c-3-4.txt hang last=MARK 89
+kbp-c-3-5.txt hang last=MARK 89
+kbp-c-3-6.txt hang last=MARK 89
+kbp-c-3-7.txt hang last=MARK 89
+kbp-c-3-8.txt pass
+
+## Hung copy inspected via the Node inspector: Playwright main/utility contexts present and resolved; pending protocol call evaluateExpression; pendingDocument = POST /ui/knowledge/upload (held by the test server)
+
+## After the fix, real test file under node --test: headless shell 1193, 64 copies
+kbf-shell-1-1.txt pass
+kbf-shell-1-2.txt pass
+kbf-shell-1-3.txt pass
+kbf-shell-1-4.txt pass
+kbf-shell-1-5.txt pass
+kbf-shell-1-6.txt pass
+kbf-shell-1-7.txt pass
+kbf-shell-1-8.txt pass
+kbf-shell-2-1.txt pass
+kbf-shell-2-2.txt pass
+kbf-shell-2-3.txt pass
+kbf-shell-2-4.txt pass
+kbf-shell-2-5.txt pass
+kbf-shell-2-6.txt pass
+kbf-shell-2-7.txt pass
+kbf-shell-2-8.txt pass
+kbf-shell-3-1.txt pass
+kbf-shell-3-2.txt pass
+kbf-shell-3-3.txt pass
+kbf-shell-3-4.txt pass
+kbf-shell-3-5.txt pass
+kbf-shell-3-6.txt pass
+kbf-shell-3-7.txt pass
+kbf-shell-3-8.txt pass
+kbf-shell-4-1.txt pass
+kbf-shell-4-2.txt pass
+kbf-shell-4-3.txt pass
+kbf-shell-4-4.txt pass
+kbf-shell-4-5.txt pass
+kbf-shell-4-6.txt pass
+kbf-shell-4-7.txt pass
+kbf-shell-4-8.txt pass
+kbf-shell-5-1.txt pass
+kbf-shell-5-2.txt pass
+kbf-shell-5-3.txt pass
+kbf-shell-5-4.txt pass
+kbf-shell-5-5.txt pass
+kbf-shell-5-6.txt pass
+kbf-shell-5-7.txt pass
+kbf-shell-5-8.txt pass
+kbf-shell-6-1.txt pass
+kbf-shell-6-2.txt pass
+kbf-shell-6-3.txt pass
+kbf-shell-6-4.txt pass
+kbf-shell-6-5.txt pass
+kbf-shell-6-6.txt pass
+kbf-shell-6-7.txt pass
+kbf-shell-6-8.txt pass
+kbf-shell-7-1.txt pass
+kbf-shell-7-2.txt pass
+kbf-shell-7-3.txt pass
+kbf-shell-7-4.txt pass
+kbf-shell-7-5.txt pass
+kbf-shell-7-6.txt pass
+kbf-shell-7-7.txt pass
+kbf-shell-7-8.txt pass
+kbf-shell-8-1.txt pass
+kbf-shell-8-2.txt pass
+kbf-shell-8-3.txt pass
+kbf-shell-8-4.txt pass
+kbf-shell-8-5.txt pass
+kbf-shell-8-6.txt pass
+kbf-shell-8-7.txt pass
+kbf-shell-8-8.txt pass
+
+## After the fix: full Chromium 1193 new headless, 24 copies
+kbf-full-1-1.txt pass
+kbf-full-1-2.txt pass
+kbf-full-1-3.txt pass
+kbf-full-1-4.txt pass
+kbf-full-1-5.txt pass
+kbf-full-1-6.txt pass
+kbf-full-1-7.txt pass
+kbf-full-1-8.txt pass
+kbf-full-2-1.txt pass
+kbf-full-2-2.txt pass
+kbf-full-2-3.txt pass
+kbf-full-2-4.txt pass
+kbf-full-2-5.txt pass
+kbf-full-2-6.txt pass
+kbf-full-2-7.txt pass
+kbf-full-2-8.txt pass
+kbf-full-3-1.txt pass
+kbf-full-3-2.txt pass
+kbf-full-3-3.txt pass
+kbf-full-3-4.txt pass
+kbf-full-3-5.txt pass
+kbf-full-3-6.txt pass
+kbf-full-3-7.txt pass
+kbf-full-3-8.txt pass
+
+## Mutation: fixture app.js with busy-once no longer calling preventDefault
+ℹ pass 0
+ℹ fail 1
+test at scripts/tests/knowledge-browser.mjs:13:1
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+      at TestContext.<anonymous> (file:///Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/tests/knowledge-browser.mjs:95:12)
+    actual: false,
+    expected: true,
+
+## Alone, before the fix: 20 sequential runs
+runs: 20
+passed: 20

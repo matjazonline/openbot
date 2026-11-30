@@ -80,14 +80,19 @@ test('library native forms validate before showing progress, prevent duplicate w
     assert.equal(await upload.getAttribute('aria-busy'), null);
     await department.selectOption('00000000-0000-0000-0000-000000000004');
     assert.deepEqual(errors,[]);
+    // While the server holds a native navigation, Chromium can leave a protocol call to the page
+    // unanswered until that navigation commits, and the server releases it only after these
+    // checks. So the page submits the duplicate itself, armed before the first submit.
+    await page.evaluate(()=>document.addEventListener('submit',event=>{
+      const form=event.target.closest('form[enctype="multipart/form-data"]');if(form)setTimeout(()=>form.requestSubmit());
+    },{once:true}));
     const navigation = page.waitForNavigation().catch(error=>error);
     await upload.getByRole('button', { name: 'Upload and index' }).click({ noWaitAfter: true });
     // Native navigation is pending: observe the actual accepted submit synchronously in-page.
     // Locator assertions wait for navigation and cannot inspect that interval.
-    await expect.poll(()=>snapshots.length).toBe(1);
+    await expect.poll(()=>snapshots.length).toBe(2);
     assert.deepEqual(snapshots[0],{busy:'true',label:'Indexing…',progressVisible:true,duplicatePrevented:false});
-    await page.evaluate(()=>document.querySelector('form[enctype="multipart/form-data"]').requestSubmit());
-    await expect.poll(()=>snapshots.length).toBe(2);assert.equal(snapshots[1].duplicatePrevented,true);
+    assert.equal(snapshots[1].duplicatePrevented,true);
     await expect.poll(() => ready).toBe(1);
     assert.ok(acceptedBodies[0].includes('name="unit_id"'));
     assert.ok(acceptedBodies[0].indexOf('name="unit_id"') < acceptedBodies[0].indexOf('name="files"'));
@@ -106,6 +111,9 @@ test('library native forms validate before showing progress, prevent duplicate w
     release();const deletionResult=await deleted;if(deletionResult instanceof Error) throw deletionResult;
     assert.equal(submissions, 2);
     await page.getByRole('link', { name: 'Move document', exact: true }).click();
+    // A click returns once the navigation commits, and app.js, at the end of the body, may not
+    // have run yet. Watching before its submit handler would observe the form before it is busy.
+    await page.waitForLoadState();
     await watchSubmit();
     const moving = page.locator('form[action*="/move"]');
     await moving.getByLabel('Move all levels to', { exact: true }).selectOption('00000000-0000-0000-0000-000000000005');
@@ -118,6 +126,7 @@ test('library native forms validate before showing progress, prevent duplicate w
     release(); await moved;
     await expect(page.locator('form[action*="/move"]')).not.toHaveAttribute('aria-busy', 'true');
     await page.getByRole('link', { name: 'Back to library', exact: true }).click();
+    await page.waitForLoadState();
     await watchSubmit();
     const searching = page.locator('form[action*="/search"]');
     const question = '😀'.repeat(1000);

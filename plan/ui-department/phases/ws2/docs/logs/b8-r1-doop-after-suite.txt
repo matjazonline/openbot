@@ -1,0 +1,57 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+docker.io/library/postgres@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395: Pulling from library/postgres
+b90627b8f429: Pulling fs layer
+1636401909fe: Pulling fs layer
+8d8e256c4dbb: Pulling fs layer
+85f0bdc54780: Pulling fs layer
+bd55ea5c71cd: Pulling fs layer
+8a9967ff79bf: Pulling fs layer
+fed66866fab0: Pulling fs layer
+284a2c96f7d3: Pulling fs layer
+4dabfc2d1ead: Pulling fs layer
+bd55ea5c71cd: Download complete
+8d8e256c4dbb: Download complete
+284a2c96f7d3: Download complete
+4dabfc2d1ead: Download complete
+85f0bdc54780: Download complete
+fed66866fab0: Download complete
+b90627b8f429: Download complete
+1636401909fe: Download complete
+8d8e256c4dbb: Pull complete
+4dabfc2d1ead: Pull complete
+b90627b8f429: Pull complete
+1636401909fe: Pull complete
+362fea9ff8b4: Download complete
+bd5cc639d962: Download complete
+8a9967ff79bf: Download complete
+bd55ea5c71cd: Pull complete
+284a2c96f7d3: Pull complete
+85f0bdc54780: Pull complete
+fed66866fab0: Pull complete
+8a9967ff79bf: Pull complete
+Digest: sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+Status: Downloaded newer image for postgres@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+docker.io/library/postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+docker.io/dxflrs/garage@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5: Pulling from dxflrs/garage
+Digest: sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+Status: Image is up to date for dxflrs/garage@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+docker.io/dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+Image ready: sha256:b25e4dd637f6e872317300e224343928026e44496c98ca8dbd20a7525be18b71
+::error::Doop gate failed: python3 scripts/doop-test.py acceptance --directory /Users/mac02/.cache/ws2-check/dd --image /Users/mac02/.cache/ws2-check/dd/out/image/image.json --output /Users/mac02/.cache/ws2-check/dd/out/acceptance --openbot-test-binary /Users/mac02/.cache/ws2-check/dd/out/openbot-doop-libtest --openbot-test-database postgres://mac02@localhost:55432/ui_dep_ws2_doop --ui-chrome /Applications/Google Chrome.app/Contents/MacOS/Google Chrome%0ADoop test setup/run failed: Local Doop image readiness exceeded 90 seconds%0A
+Doop test setup/run failed: Local Doop image readiness exceeded 90 seconds
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-ui-departments-2/4cbf4ef6-8d0f-4a46-8db3-7faf1c05e1e5/scratchpad/doop-rest.py", line 14, in <module>
+    gate.run("python3", "scripts/doop-test.py", "acceptance", "--directory", str(setup),
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             "--image", str(output / "image/image.json"), "--output", str(output / "acceptance"),
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+             "--openbot-test-binary", str(helper), "--openbot-test-database", database, "--ui-chrome", chrome)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 36, in run
+    subprocess.run(args, cwd=cwd, check=True, stderr=errors, **kwargs)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '('python3', 'scripts/doop-test.py', 'acceptance', '--directory', '/Users/mac02/.cache/ws2-check/dd', '--image', '/Users/mac02/.cache/ws2-check/dd/out/image/image.json', '--output', '/Users/mac02/.cache/ws2-check/dd/out/acceptance', '--openbot-test-binary', '/Users/mac02/.cache/ws2-check/dd/out/openbot-doop-libtest', '--openbot-test-database', 'postgres://mac02@localhost:55432/ui_dep_ws2_doop', '--ui-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')' returned non-zero exit status 1.
+exit 1

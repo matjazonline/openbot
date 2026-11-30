@@ -92,7 +92,7 @@ async fn knowledge_scope_search_manual_rechecks_revoked_grant_after_embedding() 
             department,
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: crate::entities::department::DepartmentRole::Reviewer,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )
@@ -122,7 +122,7 @@ async fn knowledge_scope_search_manual_rechecks_revoked_grant_after_embedding() 
                 department,
                 crate::application::ports::department::DepartmentRoleRemoval {
                     role: crate::entities::department::DepartmentRole::Reviewer,
-                    principal: principal,
+                    principal,
                     successor: None,
                 },
             )

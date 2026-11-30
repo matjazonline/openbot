@@ -65,7 +65,7 @@ async fn lead_units(f: &Fixture, agent: Uuid) -> crate::entities::department::De
                 unit,
                 crate::application::ports::department::DepartmentRoleAssignment {
                     role: DepartmentRole::Lead,
-                    principal: principal,
+                    principal,
                     decider: false,
                 },
             )

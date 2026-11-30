@@ -25,7 +25,7 @@ async fn limited_card(children: usize) {
             unit,
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: crate::entities::department::DepartmentRole::Lead,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )
