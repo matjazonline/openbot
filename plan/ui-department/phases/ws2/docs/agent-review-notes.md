@@ -892,3 +892,308 @@ optional finding, `UI-DEP-WS2-B8-F1`.
 
 The digest changed during the round again, by a learning note written after freezing (as in
 D1-R1); the candidate recorded there stands. Nothing else new.
+
+## UI-DEP-WS2-B10-D1-R1 — architecture gate, decision UI-DEP-WS2-B10-D1 revision 1 — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B10 — workflow workers chain a
+  run's steps without waiting a poll"; review [REVIEW.md](REVIEW.md); batch B10, stage
+  architecture gate (nothing implemented); phase `ws2`; worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2`. Reviewer claude-fable-5-2, same
+  context; effort requested medium, not observable.
+- HEAD `6781cde21e5519ab91500edbf7b82e4a76a24949`. No digest was assigned for this gate and none
+  was computed: a Doop gate run was writing in the worktree, and the review is of the decision
+  text in TASK.md (a record file) against code at HEAD.
+- Gated decision: `UI-DEP-WS2-B10-D1` revision 1. Requirement: the user's choice of 2026-11-30,
+  "Wake worker on step done", as quoted in TASK.md.
+- Coordination revision 3, no notices.
+
+### Coverage and evidence
+
+Read-only inspection; nothing executed (cargo was excluded by the assignment). Read:
+`src/application/workflow/worker.rs` lines 1–340 (`run`, `process`, `process_once`, `execute_io`,
+`complete_confirmed`, `fail_on_guard`, `WorkDisposition`); `fair_polling.rs` in full;
+the head of `CANDIDATES_SQL`; the signatures and result types of `expire_run`, `resume_wait`
+(`WaitProgress`), `park_*`, `advance_pure` (`BatchResult`, `BatchDisposition`), `complete_io`
+(`CommittedWorkflowStep`), `retire_*`, `consume_message_receipts`; `src/application/AGENTS.md`
+(read in D1-R1 of this phase) for the zero-delay and poison-batch rules. Not read: the
+persistence implementations of those ports, `supervise_io`, how a failed handler result is
+retried and when its job becomes claimable again, what creates `workflow_dispatch_demand`,
+`src/infra/workflow.rs`, any existing worker tests. Statements about retry timing in
+`UI-DEP-WS2-B10-D1-F2` are therefore questions the decision must answer, not established facts.
+
+Holds: the 50 ms floor and one-scan-per-loop structure make any early-rescan scheme bounded;
+`next_delay` as a pure function adds no async frame; claims and fencing are untouched, so a
+rescan that finds a job another worker took is refused as today. Does not hold as written: that
+two rescans reach the successor (F1), that `Advanced` means a next step is ready (F2).
+
+### Outcome
+
+Changes required. No pass for `UI-DEP-WS2-B10-D1` revision 1.
+Actionable: `UI-DEP-WS2-B10-D1-F1` (medium), `-F2` (medium), `-F3` (low to medium), `-F4` (low).
+Details in [agent-review-findings.md](agent-review-findings.md).
+
+### Process and instruction feedback
+
+The gate was warranted (a concurrency pacing change in shared infrastructure) and the decision
+text was specific enough to check against code. It sits in the ui-department phase although it
+changes workflow workers for every plan; a separate plan or phase would give it its own records.
+No instruction change proposed.
+
+## UI-DEP-WS2-B10-D1-R2 — architecture gate recheck, decision UI-DEP-WS2-B10-D1 revision 2 — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "Decision D1, revision 2 (for
+  the gate)" to the end of the file (revision 1 is kept above it, marked withdrawn); review
+  [REVIEW.md](REVIEW.md); batch B10, stage architecture gate recheck; phase `ws2`; same worktree.
+  Reviewer claude-fable-5-2, same context; effort requested medium, not observable.
+- HEAD `6781cde21e5519ab91500edbf7b82e4a76a24949`; no digest (decision text against code; a Doop
+  gate was writing in the worktree). Nothing implemented. Coordination revision 3, no notices.
+
+### Coverage and evidence
+
+Read-only; nothing executed. In addition to R1's reading: `lease_claim.rs` around the due-time
+check, `batch.rs` (every place `continuation` is set, the eligibility query, the dispositions),
+the three producers of `WaitProgress::Continued` (`agent_history/turn_waits.rs`,
+`wait_commit.rs`, `workflow_tool_calls.rs`) and `reopen_job`. Still not read: `complete_io`'s
+persistence and how the successor job row is created, `supervise_io`, the capacity and demand
+code behind `claim_io`, `resume_finalization`.
+
+Answers to the four challenges:
+- (a) `Continued` → the candidate's own scope: **yes**. Each producer ends with
+  `reopen_job(db, scope)`, which sets that job (`scope.job`, `scope.execution`) pending with
+  `run_at = clock_timestamp()` and counts a continuation against the job's limit.
+- (b) Successor as `PollWork::Job`: valid by reading. A fresh successor is a pending job with no
+  wait; the `Job` branch resolves its kind and routes pure, wait, child, decision and I/O kinds
+  as for a polled job. The poll's other classifications (deadline, expired lease, exhausted,
+  receipt, wait) are snapshots the ports re-check: `claim_io` returns `None` for a job that is
+  processing, exhausted or not due, and the pure batch checks eligibility under a row lock. A
+  run whose deadline passes mid-chain reaches the ports' own deadline checks rather than
+  `expire_run`; this rests on `process`'s documented re-run rule and was not traced.
+- (c) A named successor that is not yet claimable: `claim_io` checks `run_at <= now` and returns
+  `None`, so the handler does not run; the worker sees `Deferred`. What `Deferred` then does is
+  `UI-DEP-WS2-B10-D1-F5`. Whether a committed completion can create a successor with a future
+  due time was not established (creation code not read).
+- (d) Fairness: per chain the bound is sound; per page it is not stated (F5).
+
+### Outcome
+
+Changes required, narrowly. No pass for `UI-DEP-WS2-B10-D1` revision 2.
+`UI-DEP-WS2-B10-D1-F1`, `-F3` resolved; `-F2` resolved except the pure source; `-F4` resolved in
+the plan. New: `UI-DEP-WS2-B10-D1-F5` (low to medium), `-F6` (low). The approach itself — continue
+on the named successor through the unchanged `process()` — is sound and the reviewer has no
+objection to it.
+
+### Process and instruction feedback
+
+Revision 2 answered each finding by ID and kept revision 1 in place, which made the recheck
+direct. Nothing new.
+
+## UI-DEP-WS2-B10-D1-R3 — architecture gate recheck, decision UI-DEP-WS2-B10-D1 revision 3 — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "Decision D1, revision 3 (for
+  the gate)" to the end of the file; review [REVIEW.md](REVIEW.md); batch B10, stage architecture
+  gate recheck; phase `ws2`; same worktree. Reviewer claude-fable-5-2, same context; effort
+  requested medium, not observable.
+- HEAD `6781cde21e5519ab91500edbf7b82e4a76a24949`; no digest (decision text against code).
+  Nothing implemented. Coordination revision 3, no notices.
+
+### Coverage and evidence
+
+Read-only; nothing executed. Read revision 3 in full and, for F6, the replay result
+(`batch.rs:398-432`) and `progression_result` (`:335-360`). Everything else reuses the reading
+of R1 and R2; the same parts remain unread (successor job creation in `complete_io`,
+`supervise_io`, capacity and demand behind `claim_io`, `resume_finalization`, the deadline path
+when a run expires mid-chain).
+
+Revision 3 against the findings: F5 and F6 are answered point by point (see their resolution
+histories); points 1, 2 (I/O and waits), 5, the alternatives and the invariants are revision 2's,
+already reviewed.
+
+### Outcome
+
+**PASS** for decision `UI-DEP-WS2-B10-D1` revision 3. `UI-DEP-WS2-B10-D1-F1`…`-F6` resolved in the
+decision text; new optional `-F7` (records). The pass accepts the design and the verification
+plan, not the tests, all of which are NOT EXERCISED. For the batch review to establish in code:
+that a committed completion never names a successor with a future due time, or that `Deferred`
+then ends the chain as stated; what happens to a run whose deadline passes mid-chain; the
+measured before/after of the Doop document tests; and the stack budget with the loop in `run`.
+
+### Process and instruction feedback
+
+Three revisions in one sitting, each answering findings by ID. The earlier revisions' texts were
+not kept (F7). Nothing else.
+
+## UI-DEP-WS2-B9-R1 and UI-DEP-WS2-B10-R1 — batch reviews on one artifact — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B9 — the Doop stage" and "B10 —
+  workflow workers chain a run's steps…"; review [REVIEW.md](REVIEW.md); batches B9 and B10, stage
+  batch review; phase `ws2`; worktree `/Users/mac02/orca/workspaces/openbot/ui-departments-2`.
+  Reviewer claude-fable-5-2, same context; effort requested medium, not observable.
+- Review base = HEAD = `6781cde21e5519ab91500edbf7b82e4a76a24949`; one artifact for both rounds,
+  digest `b138fbcb11622a089c276edf2e1e48bc2aef965165d9e74fa6a0998b4df82f99` (`LC_ALL=C`, GNU
+  coreutils, exclusions unchanged), confirmed at the start and after saving these records.
+- Gate for B10: `UI-DEP-WS2-B10-D1` revision 3. Coordination revision 3, no notices.
+- Manifests validated against the digest: B9 (3 PASS, 1 FAIL retained), B10 (4 PASS, 1 NOT
+  EXERCISED: the stack budget and whole suite, deferred to the final `scripts/check.sh`).
+
+### B9 — coverage and evidence
+
+Inspection only; `check-doop.py` and `check.sh` not run. Read the diffs of
+`scripts/doop-test/ingress.py`, `integrations/doop/source.json`, `integrations/doop/README.md`,
+`docs/doop-operations.md` and the changed lines of `integrations/doop/managed.patch`. Checked:
+the patch file's SHA-256 equals `patch_sha256` in `source.json`; the patch delta is the
+`flexAlignment` helper with its two read sites, one test wait and the `runnerQueue` test ages,
+plus shifted hunk headers and index lines; the gate log ends `exit 0`; the retained service-test
+output reads 2711 passed, 17 skipped; four acceptance reports are retained. Not done: comparing
+the backports with upstream commits `3f1bd4e6` and `c306a992` (no access was attempted), counting
+the acceptance PASS lines, running `doop-test.py`, the element-panel before/after logs.
+
+The README section says what the retained image is, what the current package adds, that one of
+the backports changes production bytes, and that a new image must be built and retained before
+deploying; `docs/doop-operations.md` points to it. Nothing claims the retained image contains
+the changes.
+
+### B10 — coverage and evidence
+
+Executed by the reviewer (author's environment, database `openbot_b10`):
+`cargo test --locked --offline --lib -- workflow_chain_ workflow::worker::tests` — 9 passed
+(`logs/b10-r1-reviewer-focused.txt`). Inspected: the tail of one Doop document run (37 passed, 1
+ignored, 157.7 s). Not run: the forced-no-chain run, the Doop document tests, clippy, stack
+budget, any full gate.
+
+Read: the whole `worker.rs` diff; the outline of `chain_tests.rs` (helper and test names, not
+bodies); the deadline checks in `batch_commit.rs` and `lease_claim.rs`.
+
+Against decision revision 3: successors come only from the three helpers with the decided rules;
+both `resume_wait` sites feed `wait_successor`; the polled candidate's page reactions are
+unchanged and run before its chain; a successor's `Deferred` or `Unsupported` ends the chain
+only and an error is logged; one `ChainBudget` per page is checked before each successor and
+charged the successor's elapsed time; shutdown is selected around each successor; the loop is in
+`run` and `process_step` is boxed as before, so no async level is added. The refactor of the
+three park-then-resume branches keeps their behaviour.
+
+The gate's four open points: a successor that is not due → `claim_io` gives `None`, the worker
+sees `Deferred` and the chain ends (code read; whether such a successor can be created was not
+established); a deadline passing mid-chain → refused by the ports, logged, expired by the next
+poll (`UI-DEP-WS2-B10-F2`); timings → recorded by the author, one log's summary seen; stack
+budget → NOT EXERCISED, deferred to the final full check.
+
+### Outcome
+
+- **`UI-DEP-WS2-B9-R1`: PASS** at digest
+  `b138fbcb11622a089c276edf2e1e48bc2aef965165d9e74fa6a0998b4df82f99`. No findings.
+- **`UI-DEP-WS2-B10-R1`: changes required.** The implementation matches the gated decision by
+  reading; the verification does not match the plan the gate accepted. Actionable
+  `UI-DEP-WS2-B10-F1` (medium); optional `UI-DEP-WS2-B10-F2`. `UI-DEP-WS2-B10-D1-F7` fixed.
+
+### Process and instruction feedback
+
+One artifact for two rounds worked because the two batches touch disjoint files; a correction to
+B10 will change the digest B9 passed on, so B9's pass must be restated on the new digest (its
+files unchanged). Candidate recorded under `UI-DEP-WS2-B10-F1`.
+
+## UI-DEP-WS2-B10-R2 and UI-DEP-WS2-B9-R2 — correction recheck and restated pass — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B10 r1 review and corrections
+  (for recheck `UI-DEP-WS2-B10-R2`)"; review [REVIEW.md](REVIEW.md); batches B10 (correction
+  recheck for `UI-DEP-WS2-B10-F1`, `-F2`) and B9 (pass restated on the new digest); phase `ws2`;
+  same worktree. Reviewer claude-fable-5-2, same context; effort requested medium, not
+  observable.
+- Review base = HEAD = `6781cde21e5519ab91500edbf7b82e4a76a24949`. Digest
+  `795716d23e855f139c23d3efc5473b3b7d4baab1db890ebb4e5242008281b76c` (`LC_ALL=C`, GNU coreutils,
+  exclusions unchanged), confirmed at the start and after saving these records.
+- Gate `UI-DEP-WS2-B10-D1` revision 3. Coordination revision 3, no notices. Manifests validated
+  against the digest: B10-R2 (6 PASS, 1 NOT EXERCISED), B9-R2 (3 PASS, 1 FAIL retained).
+
+### Coverage and evidence
+
+Executed by the reviewer (author's environment, `openbot_b10`): `cargo test --locked --offline
+--lib -- workflow::worker:: workflow_chain_` — 17 passed: the 8 new scripted-port tests, the 4
+helper unit tests and the 5 database tests (`logs/b10-r2-reviewer-focused.txt`). Inspected: the
+summary of `logs/b10-r2-forced-no-budget.txt` (three budget-dependent tests fail with the budget
+forced open). Not run: clippy, fmt, the Doop document tests, the stack budget, any full gate.
+
+Read: the eight test bodies in `worker_chain_tests.rs` (the scripted port above them by use
+only), the one added `debug` line in `run`. The rest of `worker.rs` is as reviewed in R1.
+
+B9: its five files have the same diff size as at R1, and the patch's SHA-256 is still
+`586479ba…b21f`; nothing of B9 was reread.
+
+### Outcome
+
+- **`UI-DEP-WS2-B10-R2`: PASS** at digest
+  `795716d23e855f139c23d3efc5473b3b7d4baab1db890ebb4e5242008281b76c`. `UI-DEP-WS2-B10-F1` fixed,
+  `-F2` closed. No new findings. Not exercised and stated as such: the stack budget and the whole
+  suite with the worker change, deferred to the final `scripts/check.sh`.
+- **`UI-DEP-WS2-B9-R2`: PASS** restated on the same digest; B9's files unchanged since R1.
+
+### Process and instruction feedback
+
+Nothing new. The stale-binary risk noted at B7 did not recur here: the forced run's restore was
+followed by a rebuild (the reviewer's run compiled the new tests).
+
+## UI-DEP-WS2-B10-R3 — recheck after the final full gate — 2026-11-30
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "Final full gate (B8-F1) and what
+  it found (2026-11-30)"; review [REVIEW.md](REVIEW.md); batch B10, stage recheck of one
+  test-only change and one failure disposition; phase `ws2`; same worktree. Reviewer
+  claude-fable-5-2, same context; effort requested medium, not observable.
+- Review base = HEAD = `6781cde21e5519ab91500edbf7b82e4a76a24949`. Digest
+  `f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788` (`LC_ALL=C`, GNU coreutils,
+  exclusions unchanged), confirmed at the start and after saving these records.
+- Gate `UI-DEP-WS2-B10-D1` revision 3. Coordination revision 3, no notices.
+
+### Coverage and evidence
+
+Read-only; no cargo (both suite gates were running in the worktree). Read: the diff of
+`provisioning_dispatch_tests.rs` and the assertion after it; `wait_until_backends_are_blocked`
+(`test_support.rs:746`); `Workers::start` and `ready()` in `local_agent_e2e_tests.rs`; the
+failing test's two result lines and the gate summary lines of `logs/b10-full-check.txt`. Not
+read: the cut-point test's body, the local-agent handler, `logs/b10-r3-provisioning-race.txt`,
+the unfinished `logs/b10-r3-suites.txt`. No manifest was named for this round and none was
+validated.
+
+1. `provisioning_losing_an_address_race_is_a_conflict_refusal`: the cause holds. The shared
+   helper returns when any backend of the shared test database waits on a lock; the test then
+   counted its own `INSERT INTO addresses` waiters once and could read zero. The change polls
+   that own count with the helper's bound (500 × 10 ms) and keeps the assertion `waiting > 0`
+   and everything after it. It does not weaken the test; it removes a way to pass the wait
+   without the condition the assertion needs.
+2. The cloudroom timeout: retained as `UI-DEP-WS2-B10-F3`, an unresolved verification gap.
+
+### Outcome
+
+**PASS** for the R3 delta at digest
+`f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788`, **conditional** for the batch:
+the worker change's acceptance now also depends on `UI-DEP-WS2-B10-F3` closing, that is on the
+rerun of both suite gates with the cloudroom test passing in the stack-budget run. Until then
+the stack budget with the worker change is FAIL in the one run that exercised it, not PASS.
+
+### Process and instruction feedback
+
+Nothing new.
+
+Follow-up to `UI-DEP-WS2-B10-R3` (2026-11-30, same digest `f98a3656…f788`, recomputed; read-only):
+the author's load investigation was reviewed (TASK.md "Rerun result and stop" and "F3
+investigation", `logs/b10-r3-ab.txt`, `logs/b10-r3-load/alternating-summary.txt`, the head of
+`ab2-off-3.txt` and of `trace-run-0dd05da0.txt`, `supervise.rs:40-70`, the heartbeat and guard
+in `lease.rs`). `UI-DEP-WS2-B10-F3` is closed as not caused by B10, with the limits written in
+its resolution history. Reviewer's position on acceptance: B10 is acceptable for commit on the
+reviewed evidence (decision, code, focused tests, the A/B), with the database suite and the
+stack budget recorded as **not passed on the final tree** because of machine load — FAIL and
+stopped, not PASS and not "environment only" without the A/B reference. That is this
+workflow's rule for confirmed unrelated failures; it is not a green gate, and whether to push
+to main with the gate red is the user's decision ("push once everything is resolved"), not the
+reviewer's or the author's. Separately worth its own item, outside this batch: an I/O step that
+outlives its first heartbeat is interrupted when one renewal misses a 2.5 s bound.

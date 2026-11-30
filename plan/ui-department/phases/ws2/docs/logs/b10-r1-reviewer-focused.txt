@@ -1,0 +1,22 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 9 tests
+test application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval ... ok
+test application::workflow::worker::tests::worker_chain_a_pure_batch_continues_only_after_committing_a_step ... ok
+test application::workflow::worker::tests::worker_chain_only_a_committed_step_names_its_successor ... ok
+test application::workflow::worker::tests::worker_chain_waits_continue_on_a_committed_successor_or_a_reopened_job ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_failed_step_names_no_successor ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 5274 filtered out; finished in 6.77s
+
+exit 0

@@ -1,0 +1,49 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 14s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 5 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_failed_step_names_no_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor' (72142735) panicked at src/adapters/persistence/workflow/polling_tests.rs:62:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once' (72142738) panicked at src/adapters/persistence/workflow/polling_tests.rs:62:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling' (72142736) panicked at src/adapters/persistence/workflow/polling_tests.rs:62:6:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll' (72142737) panicked at src/adapters/persistence/workflow/chain_tests.rs:85:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once
+
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 5278 filtered out; finished in 8.57s
+
+error: test failed, to rerun pass `--lib`

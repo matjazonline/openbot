@@ -1,0 +1,29 @@
+commit c306a99299f6c647d89890111948241aaf6d0c7d
+Author: Kevin Goedecke <kevin.goedecke@gmail.com>
+Date:   Fri Nov 6 15:17:18 2026 -0800
+
+    test(agent): give the runner-queue cards distinct ages (#431)
+    
+    Three cards queued back to back can share a millisecond, and a tie goes
+    to the newest card scanned: with the first two in one millisecond and
+    the third in the next, the ChatGPT card counted as oldest and main's CI
+    went red. Each card is now a step older than the next, as the test
+    below it already does.
+    
+    Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+diff --git a/tests/runnerQueue.test.ts b/tests/runnerQueue.test.ts
+index 659148ad..53505c99 100644
+--- a/tests/runnerQueue.test.ts
++++ b/tests/runnerQueue.test.ts
+@@ -61,6 +61,10 @@ describe('claiming work per connection', () => {
+     const first = actions.addQueuedCard(canvasId, 'one', 'alice', ['doop'], [], 'alice', undefined, plan)!
+     const second = actions.addQueuedCard(canvasId, 'two', 'alice', ['doop'], [], 'alice', undefined, chatgpt)!
+     const third = actions.addQueuedCard(canvasId, 'three', 'alice', ['doop'], [], 'alice', undefined, plan)!
++    /* cards queued in one millisecond tie on age, and a tie goes to the
++       newest scanned: a step apart each, so the oldest is unambiguous */
++    first.startedAt -= 2
++    second.startedAt -= 1
+     const work = actions.nextWork(canvasId, DOOP)
+     expect(work).toMatchObject({ payer: 'alice', runner: plan })
+     const key = actions.workKey('alice', plan)

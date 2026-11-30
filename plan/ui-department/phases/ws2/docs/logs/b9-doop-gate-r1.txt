@@ -1,0 +1,206 @@
+Google Chrome 158.0.8127.37 
+Installing pinned Doop test dependencies; this first step needs network access.
+
+added 2 packages in 4s
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+841 packages installed [1.80s]
+Ready: /Users/mac02/.cache/ws2-check/doop-gate-b9/source
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/css-tree@3.2.0
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ css-tree@3.1.0
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ srcset@5.0.2
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+845 packages installed [14.90s]
+Managed source ready: c93447f6c3c57423d425afe5ceb9694bf2cb241655e0cd02e1cca62b5023ef3f
+npm notice
+npm notice New major version of npm available! 11.19.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun install --frozen-lockfile --ignore-scripts
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run format:check
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run typecheck
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run lint
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run doc-lint
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run test -- --maxWorkers=2
+::error::Doop gate failed: /Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun run test -- --maxWorkers=2%0Asts/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2mscrubs a fractional start onto whole values%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2mscrubs a fractional start onto whole values%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2msnaps to tens with Shift and tenths with Alt%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2msnaps to tens with Shift and tenths with Alt%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2madds up fractional pointer moves instead of rounding each away%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0AWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2madds up fractional pointer moves instead of rounding each away%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2mleaves a whole start alone until the pointer moves%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0A%0A[90mstderr[2m | tests/valueScrub.test.tsx[2m > [22m[2museValueScrub[2m > [22m[2mleaves a whole start alone until the pointer moves%0A[22m[39mWarning: The current testing environment is not configured to support act(...)%0A%0A [32m✓[39m [30m[46m parallel [49m[39m tests/valueScrub.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 15[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameRenameBrowser.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 182[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameHidden.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1889[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privatePdfBudget.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/linear.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 20[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/codexConnection.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/mcpTokens.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 802[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/rulers.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameStackActions.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/commentsPanel.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 32[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/exportModal.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 75[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameLockActivity.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameActorClientId.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1866[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localAgentEffort.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1849[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/commentHandBack.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 920[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/syncMigrations.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 913[2mms[22m[39m%0A   [33m[2m✓[22m[39m upgrades an existing OSS database without the deferred Figma migration[33m 912[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameLock.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 3409[2mms[22m[39m%0A   [33m[2m✓[22m[39m keeps the lock across a server restart[33m 1575[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/canvasShares.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/workspaceCache.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/panelWidths.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/componentLayerLint.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 380[2mms[22m[39m%0A   [32m✓[39m component-layer lint rule [2m(20)[22m%0A     [33m[2m✓[22m[39m reports raw button[33m 361[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/geminiCloudImport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 3345[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/notificationPrefs.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/shell.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/spaceScroll.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/webpageImport.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m%0A[90mstderr[2m | tests/accountMenu.test.tsx%0A[22m[39mVITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.%0A%0A [32m✓[39m [30m[46m parallel [49m[39m tests/accountMenu.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 66[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/avatarFace.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 20[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/agentFeedbackHttp.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1941[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/frameSnapshot.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/translateGuard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/presentShortcut.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/chatgptTokenRefresh.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/composerPlacement.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/locate.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/userEventsObservers.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/viewFit.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/canvasClipboard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 162[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/panelLayout.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/website.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/desktopLinks.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 55[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/claudeModels.test.ts [2m([22m[2m22 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localFonts.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/guardedBatch.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/authError.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localAgentSelection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/identity.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/pageBackground.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/localClaudeBrowser.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 14[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/viewMenu.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 3[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/pageSelection.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateMcpLifetime.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 30172[2mms[22m[39m%0A   [33m[2m✓[22m[39m the actual default 30s preview deadline retains all four slots until begun current-reader leaves settle[33m 30171[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/homePrompt.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/escapedHtml.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/legacyPagesMigration.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1009[2mms[22m[39m%0A   [33m[2m✓[22m[39m persists legacy membership before reordering, including after reopening the database[33m 1008[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/geminiCloudAllowance.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateMediaLimits.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/signupLanding.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 2[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/cn.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/privateStorageLifecycle.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 169[2mms[22m[39m%0A [32m✓[39m [30m[46m parallel [49m[39m tests/signupRestrictions.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1876[2mms[22m[39m%0A [32m✓[39m [30m[43m clipboard [49m[39m tests/elementContextMenuBrowser.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 7840[2mms[22m[39m%0A   [32m✓[39m frame and element context menus [2m(16)[22m%0A     [33m[2m✓[22m[39m renames a frame from the Layers panel without losing editor focus[33m 519[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames a image from the Layers panel without losing editor focus[33m 348[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #photo and restores its name after reload[33m 705[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #text and restores its name after reload[33m 683[2mms[22m[39m%0A     [33m[2m✓[22m[39m renames nested layer #box and restores its name after reload[33m 669[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens the frame menu only from its title, and targets the clicked element[33m 525[2mms[22m[39m%0A     [33m[2m✓[22m[39m shares hide, unlock, and link actions with the layer panel[33m 585[2mms[22m[39m%0A     [33m[2m✓[22m[39m keeps rename undo and redo in sync with an actively edited text layer[33m 727[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens the element menu during inline text editing and preserves the final text[33m 330[2mms[22m[39m%0A     [33m[2m✓[22m[39m ignores a delayed hit from a dismissed menu when another element is right-clicked[33m 349[2mms[22m[39m%0A     [33m[2m✓[22m[39m keeps group actions on titles but restricts a surface action to its element[33m 316[2mms[22m[39m%0A     [33m[2m✓[22m[39m waits for the matching iframe document before using a position-based selector[33m 581[2mms[22m[39m%0A     [33m[2m✓[22m[39m copies table rows and cells through the Layers menu[33m 623[2mms[22m[39m%0A [2m[90m↓[39m[22m [30m[43m clipboard [49m[39m tests/canvasClipboardBrowser.test.ts [2m([22m[2m17 tests[22m[2m | [22m[33m17 skipped[39m[2m)[22m%0A [32m✓[39m [30m[43m clipboard [49m[39m tests/pageCanvasBrowser.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 2919[2mms[22m[39m%0A   [32m✓[39m page camera and snapping [2m(11)[22m%0A     [33m[2m✓[22m[39m selects a linked element after its frame mounts on the first page[33m 392[2mms[22m[39m%0A     [33m[2m✓[22m[39m selects a linked element after its frame mounts on the second page[33m 338[2mms[22m[39m%0A     [33m[2m✓[22m[39m stamps an element that has no id yet when its link is copied[33m 328[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens links to script-created elements on the first page[33m 335[2mms[22m[39m%0A     [33m[2m✓[22m[39m opens links to script-created elements on the second page[33m 360[2mms[22m[39m%0A%0A[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m%0A%0A[41m[1m FAIL [22m[49m [30m[46m parallel [49m[39m tests/runnerQueue.test.ts[2m > [22mclaiming work per connection[2m > [22mworks the oldest card first and claims only the cards that share its pick%0A[31m[1mAssertionError[22m: expected { payer: 'alice', …(2) } to match object { payer: 'alice', runner: { …(2) } }%0A(2 matching properties omitted from actual)[39m%0A%0A[32m- Expected[39m%0A[31m+ Received[39m%0A%0A[2m  {[22m%0A[2m    "payer": "alice",[22m%0A[2m    "runner": {[22m%0A[32m-     "model": "opus",[39m%0A[32m-     "provider": "claude-local",[39m%0A[31m+     "model": "gpt-5.6-sol",[39m%0A[31m+     "provider": "chatgpt",[39m%0A[2m    },[22m%0A[2m  }[22m%0A%0A[36m [2m❯[22m tests/runnerQueue.test.ts:[2m66:18[22m[39m%0A    [90m 64|[39m     const third = actions.addQueuedCard(canvasId, 'three', 'alice', ['…%0A    [90m 65|[39m     const work = actions.nextWork(canvasId, DOOP)%0A    [90m 66|[39m     expect(work).toMatchObject({ payer: 'alice', runner: plan })%0A    [90m   |[39m                  [31m^[39m%0A    [90m 67|[39m     const key = actions.workKey('alice', plan)%0A    [90m 68|[39m     expect(work?.key).toBe(key)%0A%0A[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m%0A%0A%0A[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m301 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (303)[39m%0A[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2710 passed[39m[22m[2m | [22m[33m17 skipped[39m[90m (2728)[39m%0A[2m   Start at [22m 12:18:40%0A[2m   Duration [22m 339.30s[2m (tests 87%25, import 11%25, environment 1%25, transform 1%25)[22m%0A%0Aclose timed out after 10000ms%0ATests closed successfully but something prevents 2 Vite servers from exiting%0AYou can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter%0Aerror: script "test" exited with code 1%0A
+::error::Doop gate failed: check-doop.py%0ACommand '('/Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun', 'run', 'test', '--', '--maxWorkers=2')' returned non-zero exit status 1.
+Traceback (most recent call last):
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 145, in <module>
+    main()
+    ~~~~^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 122, in main
+    service_gate(runner, setup, output, chrome, database)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 63, in service_gate
+    run(*command, cwd=source, env=environment, timeout=1200,
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        stdout=log, stderr=subprocess.STDOUT)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/mac02/orca/workspaces/openbot/ui-departments-2/scripts/check-doop.py", line 32, in run
+    subprocess.run(args, cwd=cwd, check=True, **kwargs)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '('/Users/mac02/.cache/ws2-check/doop-gate-b9/source/tools/node_modules/.bin/bun', 'run', 'test', '--', '--maxWorkers=2')' returned non-zero exit status 1.
+exit 1

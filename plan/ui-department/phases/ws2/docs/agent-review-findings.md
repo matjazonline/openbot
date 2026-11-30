@@ -606,3 +606,274 @@ revision 2 · coordination revision 3.
 - **Suggested:** when the Doop stage closes, one full `scripts/check.sh` whose summary is kept as
   the AC9 evidence.
 - **Resolution history:** 2026-11-30 open (optional).
+
+---
+
+Common context for the `UI-DEP-WS2-B10-D1-F*` entries: 2026-11-30 · workflow
+`implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("B10 — workflow workers chain a run's
+steps without waiting a poll") · review [REVIEW.md](REVIEW.md) · batch B10 · stage architecture
+gate · round note `UI-DEP-WS2-B10-D1-R1` in [agent-review-notes.md](agent-review-notes.md) ·
+reviewer claude-fable-5-2, effort requested medium (not observable) · phase `ws2` · worktree
+`/Users/mac02/orca/workspaces/openbot/ui-departments-2` · HEAD `6781cde2` · decision
+`UI-DEP-WS2-B10-D1` revision 1 (nothing implemented). All originate in the gated decision.
+
+## UI-DEP-WS2-B10-D1-F1 — Two early rescans reach the successor only when one company has work and the pass was at its end
+
+- **Classification:** actionable defect · medium · architecture / correctness of the stated
+  outcome.
+- **Evidence:** `discover` (`src/adapters/persistence/workflow/fair_polling.rs:55-83`) serves one
+  company per scan, the next after `after_company` among companies with any eligible job
+  (`company_query`, not horizon-bounded), and wraps a company's horizon only on a scan of *that
+  company* that returns no row. So after a step of company X commits:
+  - with K companies holding eligible work, X is scanned again only after the other K−1; its
+    wrap scan and the scan that sees the successor are 2K scans away. The two granted rescans go
+    to other companies, and if their candidates are `Settled` nothing further is granted;
+  - even alone, if the page that advanced was not the last of X's pass (more jobs past
+    `after_job`, including waits that are candidates but not yet resumable), further non-empty
+    scans come before the wrap.
+  Decision item 2 says "the second covers the horizon wrap" and the user was told real runs get
+  about a second faster per step. That holds for a single busy tenant at the end of its pass,
+  which is the test fixture, not production in general. Nothing breaks in the other cases; the
+  benefit silently disappears.
+- **Required:** either state the bound and when it applies, and choose the grant accordingly, or
+  pick a mechanism that does not depend on the scan order (see F3). The verification plan needs
+  a two-company case that shows what the design actually delivers.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R2` (decision revision 2): **resolved by the change of approach**: the worker continues on the successor persistence names, so nothing depends on scan order, company count or the horizon.
+
+## UI-DEP-WS2-B10-D1-F2 — `Advanced` is defined by "something committed", not by "a next step is ready"
+
+- **Classification:** actionable defect · medium · architecture (hot-loop rule, and the goal).
+- **Evidence:** the user's choice is "when a step completes and the run's next step is ready".
+  The ports already say that exactly: `CommittedWorkflowStep.successor: Option<ActivationRequest>`
+  (`completion.rs:15-22`, returned by `complete_io` and inside `WaitProgress::Completed`) and
+  `BatchResult.continuation` (`batch.rs:55-62`). Decision item 1 instead lists committed
+  transitions, which is both too wide and too narrow:
+  - too wide: `expire_run → true`, `WaitProgress::Expired` and `Failed`, a committed guard
+    failure and a completion without a successor end work; they create nothing to rescan for.
+    `src/application/AGENTS.md` allows a zero-delay decision only when rows left the claimable
+    set *and* is explicit that failed rows are not evidence of backlog; item 1's "an I/O
+    completion that committed" does not say whether a durable failure retirement
+    (`complete_io → None`) or a retryable failure that leaves the same job claimable counts, and
+    if either does, a failing step is re-scanned at the 50 ms floor until its attempts run out;
+  - too narrow: `WaitProgress::Continued` ("its parked agent job was reopened") and `NextRound`
+    ("the next round's child and wait now exist") are not listed, so they are `Settled`.
+    `Continued` is the agent tool-call path, the one TASK.md's own B8 timing names as the Doop
+    tests' extra cost ("each wait resumption costs another ~3 s").
+  `retire_expired_io`, `retire_exhausted_work` (both `bool`), `consume_message_receipts` (`u16`),
+  `resume_finalization` and the suspended and released outcomes of `supervise_io` are not mapped
+  at all.
+- **Required:** define `Advanced` as "this call left a job that is claimable now" and give the
+  full table, one row per `Done` path of `process_once`, `execute_io`, `complete_confirmed` and
+  `fail_on_guard`, with the field that decides it; say explicitly that a failed or retried
+  attempt is `Settled`.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R2` (decision revision 2): **resolved for I/O steps and waits**: continuation needs `Committed` and a named successor; `Continued` continues on the same job, which the reviewer confirmed (all three producers call `reopen_job(db, scope)` on the candidate's own job, due now); failures, refusals, replays, expiry, retirement and `NextRound` do not continue. The pure-batch source is not yet conditioned the same way: see `UI-DEP-WS2-B10-D1-F6`.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R3` (decision revision 3): the pure source is now conditioned (`UI-DEP-WS2-B10-D1-F6`). Fully resolved.
+
+## UI-DEP-WS2-B10-D1-F3 — Simpler alternatives are not weighed, and one of them is where the delay comes from
+
+- **Classification:** actionable defect · low to medium · architecture (the gate asks for the
+  decision and its alternatives).
+- **Evidence:** the two-scan delay is a property of the horizon, not of the worker's pacing: a
+  job created after a company's last empty scan is invisible to the next scan of that company
+  and only wraps it. That applies equally to the existing `worker_wakeups` hint for a newly
+  admitted run, which by this reading buys a wrap scan and then waits a full interval. D1 keeps
+  the horizon and adds scans around it. Not discussed:
+  1. the worker already holds the successor's identity (`successor`, `continuation`); it could
+     process it directly, with a small per-page bound, without any rescan — or hand it to the
+     existing sticky path (`workflow_dispatch_demand`, which `poll_fair` serves before
+     discovery);
+  2. `discover` could wrap and query once more in the same transaction when a company's pass
+     comes back empty, which halves the delay for successors and admissions alike and makes one
+     hint enough;
+  3. notifying `worker_wakeups` from the completion path, which alone yields the wrap scan only.
+  Each has a fairness cost (1 lets one run hold a slot for its bound; 2 changes when new arrivals
+  join a pass) that the decision should state and choose between.
+- **Required:** record the alternatives with their fairness and hot-loop risks and why the chosen
+  one is preferred; if the horizon stays, say why.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R2` (decision revision 2): **resolved**: early rescans, a completion wakeup, a re-query inside `discover` and sticky demand are each weighed with a reason.
+
+## UI-DEP-WS2-B10-D1-F4 — The planned tests would not show the change or its limits
+
+- **Classification:** actionable defect · low · verification.
+- **Evidence:**
+  1. "A multi-step pure run … finishes in well under one poll per step": `process_once` already
+     advances pure steps sixteen at a time (`advance_pure` with `BatchBudget::new(16, 100 ms)`),
+     so a pure run may meet that today. The discriminating runs are an I/O step followed by
+     another step and a wait resumption that reopens a job, each failing before the change.
+  2. The poison test covers `Settled` pages only. The rule in `src/application/AGENTS.md` is
+     about failures: a page of candidates whose handler fails, run twice without advancing time,
+     must not be rescanned early (ties to F2).
+  3. No case with two companies (F1), none for a page that advances and is not the end of the
+     pass, none for the cost side: scans per second per worker for a long-running loop, which
+     rises from one to up to twenty and should be bounded or at least measured and logged.
+  4. "Competing-claimant tests unchanged and passing" is not a competing-claimant test of the
+     new behaviour: two workers that both hold early rescans for the same successor.
+- **Required:** add these to the verification plan.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R2` (decision revision 2): **resolved in the plan**: I/O→I/O and a `Continued` agent job as the discriminating runs, a failing-handler poison page, two worker groups with handler call counts, a second company progressing while the first chains. Cases for `UI-DEP-WS2-B10-D1-F5` and `-F6` are still to be added.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R3` (decision revision 3): the cases for F5 and F6 are in the plan. Resolved; the tests remain NOT EXERCISED until the batch.
+
+## UI-DEP-WS2-B10-D1-F5 — What a continuation's result does to the page, and the bound per page, are not stated
+
+- **Context:** 2026-11-30 · round `UI-DEP-WS2-B10-D1-R2` · decision `UI-DEP-WS2-B10-D1` revision 2 ·
+  otherwise as the B10 entries. Originates in the gated decision.
+- **Classification:** actionable defect · low to medium · architecture (fairness, demand protocol).
+- **Evidence:**
+  1. `WorkflowWorker::run` (`worker.rs:96-115`) reacts to each candidate's result: `Unsupported`
+     with a sticky page withdraws `page.demand`; `Deferred` breaks out of the page ("Outstanding
+     supported demand must get the very next retry"). A continuation goes through the same
+     `process()` and can return either: `claim_io` returns `None` → `Deferred` whenever the
+     successor is already held by another worker, is not yet due (`lease_claim.rs:60-66`) or is
+     refused capacity; an unsupported kind returns `Unsupported`. Revision 2 says the loop sits
+     "in `run` around the existing `process`" but not whether a continuation's `Deferred` drops
+     the rest of the polled page, or whether its `Unsupported` withdraws a demand ticket that
+     belongs to the polled candidate. The first would delay the page's other candidates to the
+     next poll whenever a chain meets a busy successor; the second would withdraw the wrong
+     ticket.
+  2. The bound is per chain: 16 continuations or one poll interval. A page holds up to
+     `page_size` candidates, all of one company, each of which may start a chain, so one worker
+     can spend `page_size` × one interval of chain time, plus its steps' own durations, before it
+     scans another company. Item 3's "at most about one poll interval longer than today's single
+     candidate" is per candidate, not per scan.
+- **Required:** state that any continuation result other than a further named successor ends the
+  chain and nothing else (no page break, no demand withdrawal, error logged as for a candidate),
+  and bound chain time per page (one budget shared by the page's chains) or state and justify
+  the per-page worst case. Add both to the unit tests: a `Deferred` continuation followed by a
+  remaining page candidate that is still processed in the same pass; a sticky page whose
+  continuation is `Unsupported` leaves the ticket alone; a full page of chaining candidates stays
+  inside the stated bound.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R3` (decision revision 3): **fixed in the decision text**. Point 3: page reactions apply to the polled candidate's result only; any continuation result other than a further named successor ends the chain and nothing else. Point 4: one budget per polled page (at most `page_size` continuations and one poll interval of continuation time, checked before each). Both have unit tests in the plan.
+
+## UI-DEP-WS2-B10-D1-F6 — The pure-batch continuation is not tied to a committed step
+
+- **Context:** as `UI-DEP-WS2-B10-D1-F5`.
+- **Classification:** actionable defect · low · architecture (consistency with the stated
+  invariant).
+- **Evidence:** the invariant says a continuation needs a committed step and a named successor,
+  and for I/O steps and waits item 2 excludes `Replayed`. For pure steps it takes
+  `BatchResult.continuation` unconditionally. `batch.rs` sets it for `Boundary` (the job the
+  batch stopped at, `:258-264`), for a yielded batch (`:358`) and for a **replay** of an already
+  completed execution (`:403-430`), where nothing was committed by this call. A page of replayed
+  candidates would then each walk up to sixteen already-finished executions, read-only and
+  bounded, but against the rule the decision cites. Also unstated: that both `resume_wait` call
+  sites count (the `Wait` candidate and the park-then-resume inside the `Job` branch), and what
+  `completed == 0` with a continuation means.
+- **Required:** condition the pure continuation on the batch's disposition and `completed`
+  (not `Replay`, at least one step committed, or say why a replay may continue), name both wait
+  sites, and add the replay case to the "no continuation" tests.
+- **Resolution history:** 2026-11-30 open.
+
+  2026-11-30 recheck `UI-DEP-WS2-B10-D1-R3` (decision revision 3): **fixed in the decision text**. The pure continuation requires `completed > 0`; checked against `batch.rs`: the replay result has `completed: 0`, a yielded batch and a boundary after progress carry the next job, failed and deferred results carry none. Both `resume_wait` sites are named; the replay and boundary-at-zero cases are in the no-continuation tests.
+## UI-DEP-WS2-B10-D1-F7 — Optional: the texts of decision revisions 1 and 2 are no longer in TASK.md
+
+- **Context:** 2026-11-30 · round `UI-DEP-WS2-B10-D1-R3` · decision `UI-DEP-WS2-B10-D1` revision 3 ·
+  otherwise as the B10 entries.
+- **Classification:** optional suggestion · low · records.
+- **Evidence:** TASK.md now holds a four-line summary under "Decision D1, revision 1 — changes
+  required" and the full text of revision 3; revision 2's text was edited into revision 3 and
+  revision 1's was replaced by the summary. TASK.md's B10 section is uncommitted, so git does
+  not hold them either. The review-notes reference asks that a gated decision's original text be
+  kept before it is revised. What each revision said survives only as described in the
+  reviewer's notes and findings for R1 and R2.
+- **Suggested:** restore both texts under their own headings if they can be recovered; otherwise
+  say in TASK.md that they were not kept.
+- **Resolution history:** 2026-11-30 open (optional).
+
+  2026-11-30 round `UI-DEP-WS2-B10-R1`: **fixed**. Revisions 1 and 2 are kept as `logs/b10-d1-r1.md` and `logs/b10-d1-r2.md` (presence checked, content not compared).
+---
+
+## UI-DEP-WS2-B10-F1 — Most of the tests the gate accepted are not in the batch, and the record does not say so
+
+- **Context:** 2026-11-30 · workflow `implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("B10 —
+  …", "Verification plan (F4)", "Implementation (r1)", "Checks (B10 r1)") · review
+  [REVIEW.md](REVIEW.md) · batch B10 · stage batch review · round note `UI-DEP-WS2-B10-R1` in
+  [agent-review-notes.md](agent-review-notes.md) · reviewer claude-fable-5-2, effort requested
+  medium (not observable) · phase `ws2` · worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2` · HEAD `6781cde2` · digest
+  `b138fbcb11622a089c276edf2e1e48bc2aef965165d9e74fa6a0998b4df82f99` · gate `UI-DEP-WS2-B10-D1`
+  revision 3. Originates in the implementation's verification, not in the gated decision.
+- **Classification:** actionable defect · medium · verification.
+- **Evidence:** the batch has four unit tests of the three successor helpers and `ChainBudget`,
+  and five database tests (three I/O steps in one pass; a one-candidate page stops after one
+  successor; two workers run each step once; a failed step names no successor; a resumed wait
+  continues on its pure successor). Decision revision 3's plan, which the gate pass accepted,
+  also lists these, none of which exists and none of which TASK.md or the manifest records as
+  dropped or NOT EXERCISED:
+  1. a successor that returns `Deferred` ends the chain and **the rest of the page is still
+     processed**; a successor that returns `Unsupported` **does not withdraw the page's demand
+     ticket** — the two tests required by `UI-DEP-WS2-B10-D1-F5`. The code does this
+     (`Ok(_) => {}` in the successor loop), by reading only;
+  2. the **poison batch**: a full page of failing handlers, two iterations without advancing
+     time, no continuation and no extra processing — the regression test
+     `src/application/AGENTS.md` requires for a retryable worker queue. The one failed-step test
+     is a single run, once;
+  3. the time budget ending chaining inside `run` (only `ChainBudget` is unit-tested), and
+     shutdown in the middle of a chain;
+  4. a second company's run progressing while the first chains;
+  5. a reopened agent job (`Continued`) continuing without a poll, asserted. The Doop document
+     timings (157 s against 264–281 s; 30 s against 60–70 s) are consistent with it but assert
+     nothing about which path ran;
+  6. a replayed completion and an error not continuing, at the worker level (the helpers are
+     unit-tested).
+  The scripted-port, paused-time worker tests the plan describes were replaced by helper unit
+  tests and database tests without a note.
+- **Required:** add 1 and 2 at least as worker-level tests with a scripted port; add 3–5 or
+  record each as NOT EXERCISED with its stand-in and what that leaves unproved; update the
+  acceptance mapping and the manifest.
+- **Instruction lesson:** observation, third occurrence in this phase (`UI-DEP-WS2-B1-F3`,
+  `UI-DEP-WS2-B2-F4`): tests named in a passed gate's plan were not carried into the batch and
+  the mapping did not show it. Candidate (scope: this workflow, TASK.md): at freeze, list each
+  planned check of the gate with its test name or an explicit NOT EXERCISED.
+- **Resolution history:** 2026-11-30 open.
+  2026-11-30 recheck `UI-DEP-WS2-B10-R2` (digest `795716d2…b76c`): **fixed**. `worker_chain_tests.rs` drives `WorkflowWorker::run` against a scripted port under paused time, one test per missing item: a `Deferred` successor with the rest of the page run in the same poll; an `Unsupported` successor leaving the page's ticket while a polled `Unsupported` withdraws its own; a failing page twice with one run per candidate per page and a full interval between polls; the time budget stopping after three 400 ms successors; shutdown during a successor; a second company's job after the first run's sixteen successors in one poll; a `Continued` wait running the reopened job in the same poll; a pure replay and an error not continuing. Each assertion fails under the wrong behaviour by construction; the author's forced run without a budget fails the three budget-dependent tests. Reviewer run: 17 passed. Limits stated by the author and accepted: the scripted port refuses every I/O claim, so the poison page is made of erroring pure steps, and a failing handler's no-successor is covered by the single database test and the helper's unit test.
+
+## UI-DEP-WS2-B10-F2 — Optional: smaller observations on the chain
+
+- **Context:** as `UI-DEP-WS2-B10-F1`.
+- **Classification:** optional suggestion · low.
+- **Evidence:** (a) a run whose deadline passes mid-chain: the pure batch's deadline check
+  returns a conflict and `claim_io` refuses a run past its deadline, so the successor is not
+  executed; the worker logs "Workflow successor failed" at `warn` for what is an expected expiry,
+  and the next poll expires the run as before. Read in `batch_commit.rs` and `lease_claim.rs`,
+  not tested. (b) `ChainBudget` charges a successor's whole elapsed time, so one model call ends
+  chaining for the rest of that page, as decided; nothing logs how often a budget ends a chain,
+  so there is no signal for tuning it. (c) Whether a committed completion can name a successor
+  with a future due time was not established; if it can, `claim_io` returns `None` and the
+  chain ends, which the code handles.
+- **Resolution history:** 2026-11-30 open (optional).
+
+  2026-11-30 recheck `UI-DEP-WS2-B10-R2` (digest `795716d2…b76c`): (b) adopted: a `debug` line marks each chain a budget ends. (a) declined with a reason the reviewer accepts: a successor's error is logged at the level a polled candidate's is, and that path is unchanged. (c) unchanged. Closed.
+## UI-DEP-WS2-B10-F3 — Unresolved: a local-agent end-to-end test timed out once with the worker change in its path
+
+- **Context:** 2026-11-30 · workflow `implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("Final
+  full gate (B8-F1) and what it found") · review [REVIEW.md](REVIEW.md) · batch B10 · stage
+  recheck after the final gate · round note `UI-DEP-WS2-B10-R3` in
+  [agent-review-notes.md](agent-review-notes.md) · reviewer claude-fable-5-2, effort requested
+  medium (not observable) · phase `ws2` · worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2` · HEAD `6781cde2` · digest
+  `f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788`.
+- **Classification:** verification gap, not an established defect · low to medium · correctness
+  (concurrency) / verification. Acceptance-relevant until the rerun named below is in.
+- **Evidence:** in `logs/b10-full-check.txt`,
+  `cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry`
+  passed in the database suite and failed in the stack-budget run, timing out in `ready()` (15 s
+  for a local-agent call outcome). Its two workers run `WorkflowWorker::run` with a 50 ms poll
+  and a page of two (`local_agent_e2e_tests.rs`, `Workers::start`), so the successor loop is on
+  its path, with a budget of two successors and 50 ms per page. The author reports it passing in
+  all four B8 suite runs (before the change), alone five of five and with its module three of
+  three (after). By reading, the reviewer finds no way for chaining to hold a worker longer than
+  the same steps held it when polled: a successor runs through the same `process_step`, the
+  budget is checked before each one, the other worker keeps polling, and a refused claim ends
+  the chain. That is an argument from reading, and one failure in two full runs after the change
+  against none in four before is not enough to call it unrelated.
+- **Required to close:** the rerun of both suite gates on the final tree
+  (`logs/b10-r3-suites.txt`, unfinished at review time) with this test passing in the
+  stack-budget run. If it fails there again, compare it at a 2 MiB stack under load with the
+  chain disabled (`ChainBudget::admits` forced false) before anything else.
+- **Resolution history:** 2026-11-30 open.
+
+  2026-11-30 round `UI-DEP-WS2-B10-R3` continued (digest `f98a3656…f788`, recomputed): **closed as not caused by B10, on the evidence available; the gates themselves remain not passed.** Basis: (1) the alternating A/B on the Doop agent module at a 2 MiB stack fails with chaining on (5, 5, 4 of 7) and off (5, 6, 7 of 7) under load 12–27; (2) the traced failing run shows the `edit` job *polled*, not chained, held 13.4 s and then dropped, which matches the supervision arithmetic the reviewer checked in `lease.rs` and `supervise.rs` (heartbeat = 30 s / 3 = 10 s, guard = 2 s + 0.5 s; a renewal that misses it stops the step with `Persistence`), code B10 does not touch; (3) the agent-history crash child calls `process` once and has no successor loop. Limits: the first A/B (on 4 and 5 failures, off 0 and 2) pointed the other way and is explained as noise, not refuted by a quiet run; one chaining-off run failed 7 of 7 with no interrupted-edit lines, so 'the same signature both ways' is slightly overstated; the cloudroom timeout that opened this finding was not itself diagnosed, it passed in the rerun; the stack-budget gate has one completed run with the worker change, which failed on that timeout with no stack overflow reported, and one rerun that was stopped. Owed before anyone says the suite is green: the database suite and `scripts/stack-budget.sh` on a quiet machine.

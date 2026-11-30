@@ -1,0 +1,7 @@
+on 1 exit 101 load 27.40 18.60 14.86 |  FAILED. 2 passed; 5 failed; 0 ignored; 0 measur | interrupted-edit: 4
+on 2 exit 101 load 21.80 19.52 15.67 |  FAILED. 2 passed; 5 failed; 0 ignored; 0 measur | interrupted-edit: 5
+off 1 exit 101 load 12.70 14.66 14.42 |  FAILED. 2 passed; 5 failed; 0 ignored; 0 measur | interrupted-edit: 4
+off 2 exit 101 load 24.09 17.45 15.50 |  FAILED. 1 passed; 6 failed; 0 ignored; 0 measur | interrupted-edit: 6
+off 3 exit 101 load 24.82 19.26 16.38 |  FAILED. 0 passed; 7 failed; 0 ignored; 0 measur | interrupted-edit: 0
+on 3 exit 101 load 13.69 14.09 14.85 |  FAILED. 3 passed; 4 failed; 0 ignored; 0 measur | interrupted-edit: 4
+done

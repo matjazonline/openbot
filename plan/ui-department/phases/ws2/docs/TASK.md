@@ -60,6 +60,8 @@ They predate Plans 04–07 on main; the re-baseline in HANDOFF.md is step 1.
 | B6 | Still-open items: escalation links for non-admin managers | — | accepted in phase (B6-R1 PASS, digest `82992b78…4d5c`); committed and pushed to main |
 | B7 | B1-F8 (b): goal filter in the run-list bind-order model (test only) | — | accepted in phase (B7-R1 PASS, digest `fd968c66…8c94`); committed and pushed to main |
 | B8 | Full suite (`scripts/check.sh`) and the issues it reported | R1 | accepted in phase; Doop items deferred to the next stage |
+| B9 | The Doop stage: the gate's deferred Doop items | — | in review (R1) |
+| B10 | Workflow workers chain a run's steps without waiting a poll | — | in review (R1) |
 
 Focused checks per batch are those listed in each document (revised by D1). Final gate:
 `scripts/check.sh` including the database-backed suite, `scripts/tests/departments-browser.sh`
@@ -1475,3 +1477,376 @@ another session in this worktree; the user asked for them to be committed with t
 - **Root's checks.** The recomputed digest matches; origin/main is still `d2152d1b`; no files
   other than this batch's and the three learnings the user asked to include.
 - **Next.** Commit and push to main, then the Doop stage.
+
+## B9 — the Doop stage (2026-11-30)
+
+B8 is committed and pushed (`6781cde2`). The user: "merge/push to main before starting doop issues",
+earlier "when others are resolved you continue with Doop". Items, from B8's deferral:
+
+### 1. Run-local certificates under Python 3.13 (fixed)
+
+- **Cause.** `scripts/doop-test/ingress.py` issued its CA and server certificate without key
+  identifiers. Python 3.13 verifies with `VERIFY_X509_STRICT`, so the client rejected them ("Missing
+  Authority Key Identifier"). That failed `test_tls_ingress_…` (the "Doop runner boundaries" gate) and
+  is why acceptance's HTTPS readiness probe never succeeded: the loop swallows `OSError` and reports
+  "image readiness exceeded 90 seconds" (B8 open item 4).
+- **Fix.** Subject key identifiers on both certificates, the authority key identifier on the leaf, and
+  `VERIFY_X509_STRICT` set on the client explicitly, as the attribution topology fixture already
+  does (learning 2026-11-16 "Include key identifiers in temporary TLS certificates"). CI runs
+  Python 3.12 on OpenSSL 3 (ubuntu-24.04), which does not set the flag by default; that is why CI
+  never saw this.
+- **Checks.** `scripts/tests/doop-test.py`: 46 passed on Python 3.13; the TLS tests pass on the
+  system Python 3.9 (LibreSSL). With the identifiers removed, `openssl verify -x509_strict` rejects
+  the pair ("Missing Authority Key Identifier", "Missing Subject Key Identifier") and plain verify
+  accepts it. The system 3.9 cannot show this: LibreSSL's strict mode has no such check.
+
+### 2. Chrome 158 alignment (backported)
+
+- **Cause.** Chrome 158 computes `flex-start`/`flex-end` as `flow-start`/`flow-end`, so the inspector
+  never showed "Align children bottom right" as pressed; ten `tests/elementPanelBrowser.test.ts`
+  cases timed out.
+- **Fix.** Upstream Doop's `3f1bd4e6` (2026-11-24), alignment hunks only: `flexAlignment()` maps the
+  values back where the frame runtime reads `justifyContent` and `alignItems`, and one test wait
+  accepts either name. The pinned revision keeps the runtime in `src/lib/frameRuntime.ts` (a template
+  string), so the hunk is ported by hand (`logs/b9-backport-chrome158.py`). The commit's other two
+  fixes (typed-value drafts, font post-back) target other flaky tests and are not taken.
+- **Package.** Regenerated with `doop-test.py package` from a fresh pinned setup: fingerprint
+  `351a2180…` → `c93447f6…ef3f`, patch `b50dcb46…` → `b677e149…ad60`. The patch delta is exactly the
+  two hunks.
+- **Checks.** In the setup's managed source with the gate's service environment:
+  `elementPanelBrowser.test.ts` 10 failed / 46 passed before, 56 passed after
+  (`logs/b9-doop-element-panel-before.txt`, `logs/b9-doop-element-panel-after.txt`).
+
+### Doop gate, attempt r1 (fingerprint `c93447f6…`)
+
+`logs/b9-doop-gate-r1.txt`, service test output `logs/b9-doop-gate-r1-service-test.txt`. Formatting,
+type checking, lint and doc-lint passed; the service suite ran **2710 passed, 1 failed, 17 skipped**
+(the 17 need the shared macOS clipboard, as before). The element panel tests and both private
+storage files passed inside the gate.
+
+- **The one failure, `tests/runnerQueue.test.ts` "works the oldest card first…".** Three cards queued
+  back to back can share a millisecond, and a tie goes to the newest scanned. Upstream fixed the test
+  in `c306a992` (2026-11-06, after the pinned revision): the first two cards are made 2 and 1 ms older.
+  Backported unchanged (`logs/b9-doop-upstream-c306a992.patch`); test-only.
+- **Checks.** `runnerQueue` and `elementPanelBrowser` together: 65 passed; `runnerQueue` alone 15 of
+  15. Repackaged: fingerprint `65d20501…17cc`, patch `586479ba…b21f`.
+
+### Doop gate, attempt r2 (fingerprint `65d20501…`): PASS
+
+`logs/b9-doop-gate.txt` (started `logs/b9-doop-gate-started.txt`), evidence in `logs/b9-doop-gate-r2/`
+(acceptance summary, the four run reports, image identity, runtime check, service test output).
+`scripts/check-doop.py` exited 0: setup; formatting, type checking, lint, doc-lint; **2711 service
+tests passed, 17 skipped** (shared macOS clipboard); build; the OpenBot helper; the image; and all
+four private acceptance runs (disk and bucket × `all` and `e2e`), 92 PASS lines, 0 FAIL. B8's open
+items 3 (Chrome 158) and 4 (acceptance readiness) are closed by items 1 and 2 above.
+
+- **Documentation.** `integrations/doop/README.md` gains "Changes since the retained image": the
+  identities and figures above it describe the retained image; the current package (`65d20501…`,
+  patch `586479ba…`) adds the 2026-11-11 test-fixture change and the two backports, passed the gate
+  with a freshly built local image, and needs a new retained image before deployment.
+  `docs/doop-operations.md` points there. `check-integration-docs.py` and
+  `integration-boundary.py` pass.
+
+### 3. Doop document agent tests at their ~60 s bounds (moved to B10)
+
+See B8's deferral and `logs/b8-r1-doop-document-timing.txt`. Within a run, nothing wakes the
+workflow workers when a step completes (`worker_wakeups` is notified only on admission), so each
+step waits for the next one-second poll; that is production behaviour.
+
+## B10 — workflow workers chain a run's steps without waiting a poll (2026-11-30)
+
+**User decision (2026-11-30).** Asked how the Doop document agent tests should stop failing their
+~60 s limits, the user chose "Wake worker on step done": when a step completes and the run's next
+step is ready, a worker takes it at once instead of at the next poll. Production behaviour changes
+(roughly a second saved per step); the tests' bounds stay as they are.
+
+### What the code does today
+
+- `WorkflowWorker::run` (`src/application/workflow/worker.rs:88`): poll one fair page, process its
+  candidates, then sleep until the next `PollPolicy` interval (1 s, `src/infra/workflow.rs:73`)
+  unless `wakeup` fires, with a 50 ms floor ("a storm cannot exceed one scan per 50ms").
+- `worker_wakeups` is notified only by message admission and the schedule materializer (a new run).
+- Fair polling (`src/adapters/persistence/workflow/fair_polling.rs:55`) keeps a per-worker,
+  per-company cursor with a *horizon*: jobs created after it stay invisible until the cursor wraps
+  ("Strict horizon excludes timestamp ties/new arrivals until the next epoch"). A successor job
+  created by a completion is therefore found on the **second** scan after it: one scan finishes the
+  pass (empty page, cursor wraps, horizon = now), the next sees the job. Measured: plain steps take
+  ~2 s (`logs/b8-r1-doop-document-timing.txt`).
+- `process_once` returns `WorkDisposition::Done` after every successful port call, including calls
+  that may change nothing (e.g. a wait that is not yet resumable). `Done` alone is not evidence that
+  rows left the claimable set.
+
+### Decision D1, revision 1 — changes required
+
+B's gate `UI-DEP-WS2-B10-D1` r1 (findings F1–F4 in `agent-review-findings.md`): two early rescans
+reach a successor only with one company at the end of its pass (F1); "Advanced" meant "something
+committed", not "a next step is ready", although the ports already name the successor (F2); simpler
+alternatives were not weighed, and the delay comes from the cursor horizon (F3); the planned tests
+would not show the change or its limits (F4). Revision 1 is withdrawn. Its full text: `logs/b10-d1-r1.md`; revision 2's: `logs/b10-d1-r2.md`
+(F7).
+
+### Decision D1, revision 3 (for the gate)
+
+Revision 2 drew F5 (continuation results and the per-page bound) and F6 (the pure-batch source
+not tied to a committed step); both are folded in below (points 2–4 and the tests).
+
+1. **Continue on the reported successor.** When processing a candidate commits a step and
+   persistence names the run's next activation, the same worker processes that activation at once
+   as `PollCandidate { scope: successor, work: PollWork::Job }`, through the unchanged `process()`
+   path (claims, fences, guards, leases). No rescan, no wakeup, no cursor change.
+2. **Where the successor comes from** (existing result types only):
+   - I/O step: `complete_io` → `Some(CommittedWorkflowStep { disposition: Committed, successor })`.
+     `Replayed`, `None` (refusal or settled failure) and every error: no continuation.
+   - Pure steps: `advance_pure` → `BatchResult.continuation` **only when `completed > 0`**, i.e. this
+     call committed at least one pure step (`Yielded`, or `Boundary` after progress). `Replay`
+     (`completed: 0`, successor of an already completed execution), `Boundary` with `completed: 0`
+     (the requested job itself), `Completed` (no next), `Failed` and `Deferred`: no continuation
+     (`src/adapters/persistence/workflow/batch.rs:259`, `:345`, `:420`).
+   - Waits: `resume_wait` → `Completed(step)` with `Committed` → `step.successor`; `Continued` (a
+     parked agent job reopened after its tool-call delivery settled; `reopen_job` sets that same job
+     pending, due now) → the same job's scope. Both call sites: the `PollWork::Wait` branch and the
+     park-then-resume branches of `PollWork::Job` (`wait.*`, `workflow.call`/`flow.repeat`,
+     `decision.human`).
+   - Everything else — `Pending`, `Expired`, `Failed`, `Refused`, `NextRound` (the child's first job
+     is not known here), run expiry, lease retirement, receipts, finalization, guard failures,
+     `Deferred`, `Unsupported` — no continuation; polling handles them as today.
+3. **A continuation's result only decides the chain.** The page reactions in `run` — `Deferred`
+   breaks out of the page, `Unsupported` with a sticky page withdraws `page.demand`, an error is
+   logged — apply to the **polled candidate's** result only, exactly as today. For a continuation,
+   anything other than `Done` with a further named successor ends the chain and nothing else: a
+   successor that is held by another worker, not due, or refused capacity (`claim_io` → `Deferred`)
+   just ends the chain and the page goes on; `Unsupported` never withdraws the polled candidate's
+   demand; an error is logged with the continuation's run and ends the chain.
+4. **Bounds, per page.** Continuations share one budget per polled page: at most `page_size` (16)
+   continuations and at most one poll interval of continuation time across the whole page, checked
+   before each continuation, plus shutdown. So a page holds a worker at most one poll interval
+   longer than today before it scans again; a long step (e.g. a model call) exhausts the time budget
+   and ends chaining for the rest of that page.
+5. **Unchanged.** Fair polling (cursor, horizon, company round-robin), the 50 ms floor, `PollPolicy`,
+   `worker_wakeups`, claims and fencing. The continuation decision is synchronous; the extra loop
+   sits in `run` around the existing `Box::pin(self.process(..))`, adding no async level.
+
+### Why this and not the alternatives (F3)
+
+- **Early rescans (r1).** Pays scans per committed step, depends on company count and cursor
+  position, and needs a "progress" notion wider than the successor (F1, F2).
+- **Notify `worker_wakeups` on completion.** Buys only the wrap scan; with the horizon the successor
+  is still seen a scan later, and every worker wakes.
+- **Re-query once after an empty wrap inside `discover`.** Would halve the delay for successors and
+  for new runs alike, but changes the fairness protocol for all work; not needed for "a run's next
+  step", and admissions are outside the user's request. Left as a separate idea.
+- **Sticky demand.** `workflow_dispatch_demand` is the I/O retry channel; reusing it for successors
+  would mix retries with progress.
+
+### Invariants and failure modes
+
+- Continuation needs a committed step **and** a named successor, i.e. rows left the claimable set and
+  new work exists (`src/application/AGENTS.md`). A failing handler, refusal or replay never
+  continues, so a poison candidate keeps today's pace.
+- A successor another worker already holds is refused by its claim, as when two workers poll the same
+  job today; the chain ends there.
+- Lease loss, shutdown and cancellation are handled inside `process()` exactly as for a polled
+  candidate; the chain checks shutdown before each continuation.
+
+### Verification plan (F4)
+
+- Application unit tests, scripted port, paused time:
+  - an I/O step whose completion names a successor → the successor is processed with no further
+    poll (count `poll_fair` calls); a pure batch continuation and a `Continued` wait likewise;
+  - `Replayed`, `None`, errors, `NextRound`, `Failed`, and pure `Replay` / `Boundary` with
+    `completed: 0`: no continuation;
+  - a continuation returning `Deferred` ends the chain but the rest of the page is still processed;
+    a continuation returning `Unsupported` does not withdraw the page's demand ticket;
+  - the per-page count (16) and time (one interval) budgets end chaining for the rest of the page;
+    shutdown mid-chain stops it;
+  - **poison batch**: a full page of failing handlers, two iterations without advancing time → no
+    continuation and no extra processing.
+- Database-backed, production workers: an I/O step followed by an I/O step, and an agent job
+  reopened by `Continued`, each finish with no poll interval between them; two worker groups on the
+  same run execute each step exactly once (handler call counts), and a second company's run still
+  progresses while the first chains.
+- The Doop document agent tests, bounds unchanged: before 48–70 s, after measured.
+- Focused suites: `application::workflow::worker` tests, `adapters::persistence::workflow` polling,
+  lease and completion tests, the Doop document tests, and the stack budget for the worker chain.
+
+### Process note
+
+B noted that this changes workflow workers for every plan while sitting in the ui-department phase.
+It stays here because the user chose it to resolve this phase's suite; the records name it as a
+workflow-engine change so later readers find it.
+
+### Gate result
+
+B passed `UI-DEP-WS2-B10-D1` **revision 3** (2026-11-30): F1–F6 resolved; F7 (low, records) fixed by
+keeping revisions 1 and 2 in `logs/b10-d1-r1.md` and `logs/b10-d1-r2.md`. Left for the batch review to
+establish in code: no committed completion names a successor with a future due time (or `Deferred`
+then ends the chain), a run whose deadline passes mid-chain, the Doop document timings before and
+after, and the stack budget with the new loop.
+
+### Implementation (r1)
+
+- `src/application/workflow/worker.rs`:
+  - `process` keeps its signature for its callers (about fifteen tests); it now maps the result of
+    a private `process_step`, which returns `Processed { disposition, successor }`.
+  - Successors come only from three synchronous helpers, one rule each from D1 r3:
+    `committed_successor` (`Committed` only), `batch_successor` (`completed > 0`) and
+    `wait_successor` (`Completed` → committed successor; `Continued` → the job itself; else none).
+    `process_once`'s three park-then-resume branches now share one `resume_wait` call.
+  - `run`: after the polled candidate's own reactions, a `while let` loop processes successors
+    through `process_step` (boxed, as the polled candidate is), gated by `ChainBudget` (per page:
+    `page_size` successors, one `interval` of their time). A successor's `Deferred`/`Unsupported`
+    ends the chain only; its error is logged as "Workflow successor failed".
+- Tests:
+  - unit (`worker.rs` `tests`): the three helpers' rules, including replay and boundary-at-zero, and
+    both budget limits;
+  - database (`src/adapters/persistence/workflow/chain_tests.rs`, mounted in `polling_tests.rs`;
+    workers poll every 10 s, so finishing within 5 s means chaining): three I/O steps in one pass;
+    a one-candidate page stops after one successor; two workers run each step exactly once; a step
+    that fails validation names no successor; a resumed wait continues on its pure successor.
+
+### Checks (B10 r1)
+
+All on a fresh migrated database `openbot_b10` on the session cluster (localhost:55432).
+
+- `cargo test --locked --offline --lib -- workflow::worker::tests polling_tests`: **36 passed**
+  (the 4 unit tests, the 5 chain tests and the existing polling tests). `logs/b10-r1-focused.txt`.
+- **The chain tests discriminate.** With `ChainBudget::admits` forced to `false` (restored in place
+  afterwards), 4 of the 5 chain tests fail; the failed-step test passes either way, as it asserts
+  that nothing continues. `logs/b10-r1-forced-no-chain.txt`. Rerun after restoring: 5 passed.
+- **Doop document tests at a 2 MiB stack** (`doop_setup_tests::document_tests`, 38 tests), three
+  runs: **37 passed, 1 ignored, each run**, 157 s per run (before the change: 264–281 s, failures
+  in two of three runs). `logs/b10-r1-doop-documents-{1,2,3}.txt`.
+- **The two tests that failed the stack budget, alone:** `observe_policy` 30.1 s (before 59.7 s),
+  `published_editor` 30.0 s (before 69.4 s), against unchanged ~56–60 s bounds.
+  `logs/b10-r1-doop-agent-alone.txt`. What remains is mostly decision and effect waits, which are
+  resumed from outside the run and still found by polling, as D1 intends.
+- `cargo fmt --all` applied; Clippy and the stack budget run with the final full `check.sh` (B8-F1).
+
+### B10 r1 review and corrections (for recheck `UI-DEP-WS2-B10-R2`)
+
+B passed B9-R1 (no findings) and required changes on B10-R1: `UI-DEP-WS2-B10-F1` (medium) — most of
+the accepted test plan was missing and not recorded as dropped; `UI-DEP-WS2-B10-F2` (optional) — no
+signal when a budget ends a chain, and an expected deadline expiry mid-chain logs at `warn`.
+
+- **F1, fixed.** `src/application/workflow/worker_chain_tests.rs` (mounted from `worker.rs`) runs
+  `WorkflowWorker::run` against a scripted port (pure batches, refused I/O claims, unknown kinds,
+  waits; every unscripted port method panics) under paused time. Eight tests:
+  - a successor returning `Deferred` ends its chain and the rest of the page still runs, in one poll;
+  - a successor returning `Unsupported` does not withdraw the page's demand ticket, while a polled
+    candidate's own `Unsupported` still does;
+  - **poison page**: a page of failing candidates, twice: each runs once per page, nothing chains,
+    and consecutive polls are a full interval apart;
+  - the time budget inside `run`: 400 ms successors with a 1 s interval stop after three;
+  - shutdown during a successor's step stops the chain;
+  - a second company's job in the same page runs after the first run's 16 successors, in one poll;
+  - a `Continued` wait runs the reopened job in the same poll;
+  - a pure `Replay` (completed 0, a named successor) and an error never continue.
+  The I/O-completion replay is covered by `committed_successor`'s unit test; the scripted port
+  refuses every I/O claim, so no handler or supervision runs there.
+  - Discrimination: with `ChainBudget::admits` forced to `true` (restored in place), the time-budget,
+    other-company and budget unit tests fail (`logs/b10-r2-forced-no-budget.txt`).
+- **F2, partly taken.** A `debug` line, "Workflow successor chain reached its page budget", now
+  marks each chain a budget ends: the tuning signal. A successor's error stays at `warn`, as a polled
+  candidate's does today: a run past its deadline is refused the same way on both paths, and that
+  path's logging is unchanged by this batch.
+- **Checks.** `cargo test --lib -- workflow::worker:: polling_tests` on `openbot_b10`: **44 passed**
+  (`logs/b10-r2-focused.txt`); fmt, Clippy (all targets) and `git diff --check` clean
+  (`logs/b10-r2-static.txt`). The linker warning "__eh_frame section too large" predates B10 (13
+  times in each B8 full run).
+
+### Final full gate (B8-F1) and what it found (2026-11-30)
+
+`scripts/check.sh` on digest `795716d2…b76c` (`logs/b10-full-check.txt`, started
+`logs/b10-full-check-started.txt`): **43 of 45 gates passed**, including the browser protocols (the
+knowledge test no longer hangs), every attribution gate, the lease budget and the managed Doop gate
+(791 s). The two suite gates each had one failure, a different test in each, and each test passed in
+the other suite run:
+
+- **Database suite: `provisioning_losing_an_address_race_is_a_conflict_refusal`** ("the actual
+  address INSERT must have competed after pre-check"). The test waited with
+  `wait_until_backends_are_blocked(pool, 1)`, which counts *every* lock-waiting backend in the shared
+  database, then counted its own `INSERT INTO addresses` waiters once. Under full-suite load another
+  test's lock wait can satisfy the first count before this INSERT blocks. The test does not use the
+  worker loop. **Fixed in the test:** it now waits (same 5 s bound) for its own INSERT, the exact
+  query its assertion counts; a regression in which the INSERT never competes still fails with the
+  same message. The helper itself (69 callers) is unchanged. `provisioning_dispatch_tests`: 5 of 5
+  runs, 29 passed each (`logs/b10-r3-provisioning-race.txt`).
+- **Stack budget: `cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry`**
+  timed out in `ready()` (15 s waiting for a local-agent call outcome). It does run
+  `WorkflowWorker::run`. It passed in all four B8 suite runs and in this run's database suite; alone
+  5 of 5 (22–24 s, `logs/b10-r2-cloudroom-e2e-alone.txt`); with its module and the provisioning module
+  in parallel, 3 of 3 (`logs/b10-r2-failing-modules.txt`). B8's first run already showed it past 60 s.
+  Chaining only takes a successor earlier than a poll would, by at most about one interval per page.
+  Treated as load-sensitive, not caused by B10, pending the rerun below.
+- **Rerun of both suite gates** on the final tree: `logs/b10-r3-suites.txt`.
+
+### Rerun result and stop (2026-11-30, user: "at safe checkpoint, write handoff and stop")
+
+`logs/b10-r3-suites.txt` (started 17:35:44Z, final tree incl. the provisioning test fix):
+- **Database suite: FAILED, 5251 passed, 7 failed, 3947 s** (B8's runs and today's first run took
+  about 2330 s). Machine was heavily loaded: load average 13–14 on 12 cores, another checkout
+  (`bizi44/accounting02`) compiling, colima `openbot-plan04` running. Failures:
+  - five `doop_setup_tests::document_tests::agent_tests::doop_agent_*` "document timed out" (the
+    tests B10 sped up; at B10 r1 they passed 3/3 at 2 MiB, ~157 s per module run, on a quiet machine);
+  - `gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch`
+    (`left: (0, 0, 0)`);
+  - `agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor`:
+    the child (`agent_history_process_driver.rs:117`, calls `WorkflowWorker::process` once) returned
+    without reaching its crash barrier. `process` now delegates to `process_step`; by reading it is
+    the former body, so a claim refused under load (`Deferred`) is the likely path, **not established**.
+  - `provisioning_losing_an_address_race…` and `cloudroom_e2e_cut_points…` **passed** in this run.
+- **Stack budget: stopped by the user's checkpoint request** after ~45 min; no result.
+
+**Status: B10 is NOT accepted and nothing is committed or pushed.** B's `UI-DEP-WS2-B10-F3`
+(verification gap) stays open and now covers these seven failures too. B9 is accepted in review
+(B9-R2 PASS) but is committed together with B10, so it is not pushed either.
+
+**Next action (to decide whether B10 causes these):** on a quiet machine (check `uptime` and other
+`cargo`/`rustc` processes first), with one cargo command at a time:
+1. Run the seven failing tests' modules with B10 as is, and again with `ChainBudget::admits` forced
+   to `false` (chaining off, restored after), several times each, at the default stack and at
+   `RUST_MIN_STACK=2097152`. Same failures with chaining off → load, not B10.
+2. If chaining-off is clean and chaining-on fails, treat it as a B10 defect: start from the
+   agent-history crash child (a single `process` call) and the Doop agent tests.
+3. Then rerun both suite gates (database suite and `scripts/stack-budget.sh`), get B's R3 closure of
+   F3, `trail check` (three known word-match false positives, see below), commit and push to main
+   (the user asked to push once everything is resolved).
+- `trail check` exits 1 on three word-match false positives: TASK.md:1486 and :1506 and
+  agent-review-notes.md:969 match learnings about the run board's card read and the browser's named
+  events; none touch those. Say so in the commit message.
+
+### F3 investigation: the failures are load, not chaining (2026-11-30, after "continue")
+
+- **First A/B** (`logs/b10-r3-ab.txt`, three failing modules, 2 MiB stack, load 12–27): chaining on
+  4 and 5 Doop agent failures, off 0 and 2. The agent-history crash child and the MCP deadline test
+  passed in all four runs. The agent-history child calls `process` once (no successor loop): its
+  3 s crash lease meets load; lease supervision is unchanged by B10.
+- **Diagnosis**, with a temporary dump of the run's attempts in the timeout panic and temporary
+  `WKTRACE` lines in `run` (both removed; the digest returned to `f98a3656…`). Every timed-out run
+  shows the same thing: the agent `edit` step's attempt 1 ends `workflow.interrupted` (released,
+  retry-safe, no stop reason) at **12.3–12.6 s**, and attempt 2 is still processing at the test's
+  timeout. 12.5 s = the first heartbeat (30 s lease / 3) + the renewal's supervision guard: the
+  first `renew_io` (job row lock, then the global capacity row, 2 s attempt bound) does not finish
+  in time, supervision stops with `Persistence`, and the step is retried too late for the test's
+  budget. In the traced run the `edit` job was polled, not chained.
+  (`logs/b10-r3-load/trace-run-0dd05da0.txt`.)
+- **Alternating A/B with that dump** (`logs/b10-r3-load/alternating-summary.txt`, same module, 2 MiB):
+  chaining **on** 5, 5, 4 of 7 failed; **off** 5, 6, 7 of 7 failed; same signature both ways. Load
+  was 12–27 on 12 cores, from other sessions (`bizi44/accounting02` cargo runs) and colima
+  `openbot-plan04`. The first A/B's 9-against-2 was noise.
+- **Disposition:** the seven failures of `logs/b10-r3-suites.txt` and the stack-budget failure of
+  `logs/b10-full-check.txt` are load-sensitive tests on an overloaded machine, not caused by B10.
+  The suite gates have **not** passed on the final tree; they need a run on a quiet machine.
+  Observed, out of scope: an agent step that outlives its first heartbeat on a slow database is
+  interrupted when the renewal misses its 2 s bound; worth its own look if production shows it.
+
+### Acceptance (2026-11-30)
+
+B closed `UI-DEP-WS2-B10-F3` as not caused by B10 and found B10 acceptable for commit (round
+`UI-DEP-WS2-B10-R3`, digest `f98a3656…`). **B9 and B10: accepted in phase.** Recorded gate status on
+the final tree: **database suite FAIL** (7 load-sensitive failures, `logs/b10-r3-suites.txt`),
+**stack budget not passed** (one run failed on the cloudroom timeout, `logs/b10-full-check.txt`; the
+rerun was stopped). Owed: both gates green on a quiet machine. B's limits: the first A/B leaned the
+other way (explained as noise, not refuted by a quiet run); the cloudroom timeout itself was not
+diagnosed. Follow-up outside this batch: an I/O step that outlives its first heartbeat is
+interrupted when one renewal misses its 2.5 s bound.

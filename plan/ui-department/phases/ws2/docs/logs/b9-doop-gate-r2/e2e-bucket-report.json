@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "suite": "e2e",
+  "requests": 48,
+  "privateRequests": 20,
+  "checks": [
+    {
+      "name": "production signup limit honored before the fourth disposable account",
+      "status": "PASS"
+    },
+    {
+      "name": "normal signup, separate human/bot accounts, workspaces and key minting",
+      "status": "PASS"
+    },
+    {
+      "name": "live two-company Openbot document workflows and current approvals",
+      "status": "PASS"
+    },
+    {
+      "name": "live worker restart reuses known creates and parks a lost receipt",
+      "status": "PASS"
+    },
+    {
+      "name": "live document edits persist and bot keys reopen and export",
+      "status": "PASS"
+    },
+    {
+      "name": "live ordinary humans reopen their generated private documents",
+      "status": "PASS"
+    },
+    {
+      "name": "live human PDF controls export generated private documents",
+      "status": "PASS"
+    },
+    {
+      "name": "live generated document IDs and private media deny foreign and signed-out access",
+      "status": "PASS"
+    },
+    {
+      "name": "actual private bucket origin rejects unsigned known files",
+      "status": "PASS"
+    },
+    {
+      "name": "private acceptance browser cleanup",
+      "status": "PASS"
+    }
+  ],
+  "openbot_helper_sha256": "3a3d227d3a1959f75fddbabae351823b89f59e568cfaea31f5aabf3555b81c1b",
+  "setup": {
+    "version": 1,
+    "revision": "01584b34f6cadcf21767127280cc6e320a6d748a",
+    "source": "https://github.com/kgoedecke/doop.git",
+    "bun": "1.3.10",
+    "lock_sha256": "9fc8b3c110b390a9c46975da45c3a297090096703f9d9721dcea19f84dad28e3",
+    "sdk": "1.30.0"
+  },
+  "source_identity": {
+    "revision": "01584b34f6cadcf21767127280cc6e320a6d748a",
+    "fingerprint": "65d2050142f1069c8cc792e383b2d3b87613fea10aa9b208a75562bf713517cc",
+    "kind": "packaged managed source"
+  },
+  "storage_mode": "bucket",
+  "restarts": 1,
+  "deployment": "disposable verified image/nativePostgreSQL/localTLS",
+  "image": {
+    "image_id": "sha256:dc92348261b82faa9e553e10f9c3f1e396b54d6378c68ece07336bed667722a6",
+    "manifest_digest": "sha256:dc92348261b82faa9e553e10f9c3f1e396b54d6378c68ece07336bed667722a6",
+    "archive_sha256": "e57d4a54ec0d45b22c540702fe80da2cef4678399c0cfc1a0bc36514762a162d",
+    "user": "node"
+  },
+  "tls": {
+    "native_client": "run-local CA/hostname verification",
+    "browser": "exact generated server SPKI",
+    "openbot_helper": "run-local CA through test-only EndpointPolicy root",
+    "public_certificate_or_production_origin": false
+  }
+}

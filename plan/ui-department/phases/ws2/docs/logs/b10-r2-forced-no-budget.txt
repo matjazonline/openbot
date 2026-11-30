@@ -1,0 +1,54 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 26s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 12 tests
+test application::workflow::worker::tests::worker_chain_a_pure_batch_continues_only_after_committing_a_step ... ok
+test application::workflow::worker::tests::worker_chain_only_a_committed_step_names_its_successor ... ok
+test application::workflow::worker::tests::worker_chain_waits_continue_on_a_committed_successor_or_a_reopened_job ... ok
+test application::workflow::worker::chain_tests::worker_chain_replays_and_errors_never_continue ... ok
+test application::workflow::worker::chain_tests::worker_chain_a_reopened_agent_job_runs_without_a_poll ... ok
+test application::workflow::worker::chain_tests::worker_chain_shutdown_stops_a_chain_mid_step ... ok
+test application::workflow::worker::chain_tests::worker_chain_deferred_successor_ends_its_chain_not_the_page ... ok
+test application::workflow::worker::chain_tests::worker_chain_poison_page_never_rescans_early ... ok
+test application::workflow::worker::chain_tests::worker_chain_unsupported_successor_keeps_the_page_demand ... ok
+test application::workflow::worker::chain_tests::worker_chain_time_budget_ends_chaining_for_the_page ... FAILED
+test application::workflow::worker::chain_tests::worker_chain_another_company_runs_in_the_same_page ... FAILED
+test application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval ... FAILED
+
+failures:
+
+---- application::workflow::worker::chain_tests::worker_chain_time_budget_ends_chaining_for_the_page stdout ----
+
+thread 'application::workflow::worker::chain_tests::worker_chain_time_budget_ends_chaining_for_the_page' (72581710) panicked at src/application/workflow/worker_chain_tests.rs:412:5:
+assertion `left == right` failed
+  left: [WorkflowJobId(b93eef0d-c72c-4e8c-baff-222df5da42e9), WorkflowJobId(9897e9b1-170c-4884-a422-54b67b6c90ea), WorkflowJobId(394922c3-7681-4b06-81aa-007b38abfa81), WorkflowJobId(1c020150-05c3-4dd9-b79b-e0394e3a1190), WorkflowJobId(8066ec10-3f00-4e8f-acf6-b85250fabd7e), WorkflowJobId(2ee5e3d9-48ab-487f-a05e-d268e6b6dac3)]
+ right: [WorkflowJobId(b93eef0d-c72c-4e8c-baff-222df5da42e9), WorkflowJobId(9897e9b1-170c-4884-a422-54b67b6c90ea), WorkflowJobId(394922c3-7681-4b06-81aa-007b38abfa81), WorkflowJobId(1c020150-05c3-4dd9-b79b-e0394e3a1190)]
+
+---- application::workflow::worker::chain_tests::worker_chain_another_company_runs_in_the_same_page stdout ----
+
+thread 'application::workflow::worker::chain_tests::worker_chain_another_company_runs_in_the_same_page' (72581705) panicked at src/application/workflow/worker_chain_tests.rs:465:5:
+assertion `left == right` failed
+  left: 41
+ right: 18
+
+---- application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval stdout ----
+
+thread 'application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval' (72581713) panicked at src/application/workflow/worker.rs:588:9:
+a page's worth of successors
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    application::workflow::worker::chain_tests::worker_chain_another_company_runs_in_the_same_page
+    application::workflow::worker::chain_tests::worker_chain_time_budget_ends_chaining_for_the_page
+    application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval
+
+test result: FAILED. 9 passed; 3 failed; 0 ignored; 0 measured; 5279 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `--lib`

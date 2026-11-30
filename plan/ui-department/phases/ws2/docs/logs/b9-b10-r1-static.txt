@@ -1,0 +1,11 @@
+== cargo fmt --all -- --check
+exit 0
+== cargo clippy --locked --offline --all-targets -- -D warnings
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 30s
+exit 0
+== git diff HEAD --check
+exit 0
+== PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/doop-test.py
+
+OK

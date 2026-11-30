@@ -16,24 +16,29 @@
 
 **B6 and B7 are accepted in phase and pushed to main (2026-11-29).** B6 (`82992b78…4d5c`) adds escalation links for non-admin managers. B7 (`fd968c66…8c94`) adds the goal filter to the run-list bind-order model.
 
-**B8 (full suite and its issues) is accepted in phase: round `UI-DEP-WS2-B8-R1`, B's PASS at digest
-`fd39f7c4…195f` on base `d2152d1b`** (main fast-forwarded on 2026-11-30 by a Fable/xhigh sub-agent). See TASK.md "B8".
-The non-Doop failures are fixed. The user said (2026-11-30): resolve the rest, commit and push to
-main (including the three untracked building-view learnings from another session in this
-worktree), **then** start the Doop items. Next: commit and push (done if `git log origin/main` shows the B8 commit); then the Doop stage, ending with one full `check.sh` run (B8-F1).
+**B9 and B10 are accepted in phase (2026-11-30) and committed locally on `ui-departments-2`; push
+to main awaits the user's decision because two suite gates are red on the final tree.**
 
-- **Doop stage, pending.** (1) `scripts/doop-test/ingress.py` certificates lack key identifiers,
-  which Python 3.13 rejects (also the acceptance readiness timeout); fix drafted in the scratchpad
-  as `doop-pending.patch`, together with a trial wait-counting bound for `Document::drive` that is
-  not adopted. (2) Chrome 158 alignment: backport upstream `3f1bd4e6`
-  (`flexAlignment`) into `src/lib/frameRuntime.ts` of the managed source via `doop-test.py package`;
-  scratch clone `doop-src` matches the pinned fingerprint `351a2180…` and is untouched. (3) Doop
-  document agent tests run 48–70 s against ~56–60 s bounds (stack-budget failure). A past learning
-  covers temporary-TLS key identifiers (`.trail/learnings/2026-11-16-include-key-identifiers-…`).
+- **B9 (Doop stage):** B9-R1/R2 PASS.
+- **B10 (worker chains a run's steps):** R2 PASS, R3 PASS; `UI-DEP-WS2-B10-F3` closed as not caused
+  by B10 (alternating A/B under load, `logs/b10-r3-load/`).
+- **Red gates, owed on a quiet machine:** database suite (7 load-sensitive failures,
+  `logs/b10-r3-suites.txt`) and stack budget (`logs/b10-full-check.txt` failed on a timeout; rerun
+  stopped). Check `uptime` and other cargo processes before rerunning.
+- **Digest** `f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788` (accepted artifact).
+- **Follow-up outside this batch:** an I/O step outliving its first heartbeat is interrupted when one
+  renewal misses its 2.5 s bound (TASK.md "F3 investigation").
+- **Do not apply** `$S/doop-pending.patch` (rejected trial).
+- **User instruction in force:** push to main when everything is resolved; merges of main go through
+  a Fable/xhigh sub-agent; commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **Reviewer B** is agent `a32196d23139f48ce` (Fable/medium); idle, no request pending.
 - **Local resources** (session scratchpad `env/`): Postgres 18 cluster on 55432 (`env/pg`), colima
   VM `ui-dep-ws2`, `TMPDIR=/Users/mac02/.cache/ws2-check`, `tmp/attribution-contract-env`,
   `services/attribution/browser/node_modules`. Leave `openbot-plan04` and
   `as-attribution-integration` colima profiles alone.
+  Still running at the stop: the cluster (databases `openbot_b10`, `openbot_b9_doop`,
+  `openbot_b8_profile`, and 13 `open_bots_own_*` left by the stopped suite) and colima `ui-dep-ws2`.
+  The env script `env/check-env.sh` is in the session scratchpad; a new session needs its own.
 
 - **Cleaned up on 2026-11-29.**
   - The superseded worktree `ui-departments` and its branch are deleted. The branch tip

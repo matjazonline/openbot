@@ -1,0 +1,119 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B9-R2",
+ "artifact": "795716d23e855f139c23d3efc5473b3b7d4baab1db890ebb4e5242008281b76c",
+ "checks": [
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/tests/doop-test.py (46 tests; ingress key identifiers + VERIFY_X509_STRICT), cargo fmt/clippy, git diff --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b9-b10-r1-static.txt",
+     "sha256": "e59f94e360a3c7676a2d8904bf8e95325f1c2451ba33d7c58f937e41a855ddf1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Doop tests/elementPanelBrowser.test.ts in the managed source, gate service environment, before and after the Chrome 158 backport",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned); colima ui-dep-ws2; Doop setup ~/.cache/ws2-check/doop-b9",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b9-doop-element-panel-before.txt",
+     "sha256": "377b773e6212cc36f0084c0ed9d228a1156159f8dc0ca09dd2a90824a7e2e733"
+    },
+    {
+     "path": "logs/b9-doop-element-panel-after.txt",
+     "sha256": "5d192c936c339a7bdf8fa987aaf7cabcf956fc6a1c379338d17072d3b659cfde"
+    },
+    {
+     "path": "logs/b9-backport-chrome158.py",
+     "sha256": "b92ecdd4b740068194d8bd3b15f3e86e5c534068de780bd97147916eb1ecd90f"
+    },
+    {
+     "path": "logs/b9-doop-upstream-c306a992.patch",
+     "sha256": "acda1ca815d2f582fbc70b89540f6246e5d98a7576435ebbc09f280b2dc1f34d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check-doop.py attempt r1 (fingerprint c93447f6): service suite 2710 passed, 1 failed (runnerQueue tie)",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned); colima ui-dep-ws2; Doop setup ~/.cache/ws2-check/doop-b9",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b9-doop-gate-r1-started.txt",
+     "sha256": "7332c065a7331cf39ee93260a6029ef5a39417808f552d6a436126139a9f71bf"
+    },
+    {
+     "path": "logs/b9-doop-gate-r1.txt",
+     "sha256": "32f3138458e5ea9a8fe291a07ec16f59c099a41e5373e978d3e41d9fdf82a205"
+    },
+    {
+     "path": "logs/b9-doop-gate-r1-service-test.txt",
+     "sha256": "3d245478906845f7df92588e1f10d7e2ce602781a238989d96b6920f5ad718c0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check-doop.py attempt r2 (fingerprint 65d20501): exit 0, 2711 service tests, four private acceptance runs PASS",
+   "fixture": "postgres 18 cluster localhost:55432 (session-owned); colima ui-dep-ws2; Doop setup ~/.cache/ws2-check/doop-b9; database openbot_b9_doop",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b9-doop-gate-started.txt",
+     "sha256": "09d821a1bcc5e03984e62e9131f244226c5e279cdbb4d5b6994363c2986e7f8e"
+    },
+    {
+     "path": "logs/b9-doop-gate.txt",
+     "sha256": "1763cd4ad7868ed13a260ac3730d905a9121a3d6a98d018215b34aff20fe0303"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/acceptance.json",
+     "sha256": "b195e4998038ff9cf7bb93c787e5e9c837dbc6f2642e127ece51c5c6dfb3445d"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/all-bucket-report.json",
+     "sha256": "8262826453dcc2446baec9fe3b38c0438c4031a3afc09a45d2f7072b1c409723"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/all-disk-report.json",
+     "sha256": "baa0ca3f91066ed63be4c913afed28264c8068709a747261517a55792a69e693"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/e2e-bucket-report.json",
+     "sha256": "dc986eabe832cd432cc68955ef3d5c1616c0c7cfecc243fc13d63e0f13d7fdcb"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/e2e-disk-report.json",
+     "sha256": "f9ceec3fe911ffc9c810fbb2bb42a2712fb1dd5475cca99e80123df9e5552313"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/image-runtime.json",
+     "sha256": "cd3cd728c839ee18eebf1b5d432072da1d2386f116c0e226a0870ad5c30997ca"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/image.json",
+     "sha256": "263e5d6f75059400d482dbdbb0f6626e6916d78b264ca15409944bb7f456c841"
+    },
+    {
+     "path": "logs/b9-doop-gate-r2/service-test.txt",
+     "sha256": "2f969e0df7f979d3088966f4d74004865a072275f503ea720898dc944f9e4077"
+    }
+   ]
+  }
+ ]
+}

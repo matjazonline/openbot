@@ -1,0 +1,289 @@
+Google Chrome 158.0.8127.37 
+Installing pinned Doop test dependencies; this first step needs network access.
+
+added 2 packages in 4s
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+841 packages installed [1.67s]
+Ready: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source
+bun install v1.3.10 (30e609e0)
+
++ @commitlint/cli@21.2.2
++ @commitlint/config-conventional@21.2.2
++ @storybook/addon-a11y@10.6.3
++ @storybook/addon-docs@10.6.3
++ @storybook/react-vite@10.6.3
++ @tailwindcss/vite@4.3.3
++ @types/css-tree@3.2.0
++ @types/express@4.17.25
++ @types/node@20.19.43
++ @types/nodemailer@8.0.1
++ @types/pg@8.23.1
++ @types/react@18.3.31
++ @types/react-dom@18.3.7
++ @types/ws@8.18.1
++ @typescript/native-preview@7.0.0-dev.20260707.2
++ @vitejs/plugin-react@6.1.2
++ concurrently@8.2.2
++ drizzle-kit@0.31.10
++ esbuild@0.28.2
++ eslint@10.9.1
++ happy-dom@20.14.5
++ husky@9.1.7
++ lint-staged@17.4.1
++ mcp-remote@0.15.1
++ oxlint@1.87.0
++ oxlint-tsgolint@7.0.2003
++ prettier@3.9.6
++ shadcn@4.19.0
++ storybook@10.6.3
++ tailwindcss@4.3.3
++ tw-animate-css@1.4.0
++ typescript@5.9.3
++ typescript-eslint@8.68.0
++ vite@8.3.4
++ vitest@5.0.3
++ @anthropic-ai/sdk@0.115.0
++ @aws-sdk/client-s3@3.1120.0
++ @electric-sql/pglite@0.5.8
++ @modelcontextprotocol/sdk@1.30.0
++ @radix-ui/react-alert-dialog@1.1.23
++ @radix-ui/react-collapsible@1.1.20
++ @radix-ui/react-context-menu@2.3.7
++ @radix-ui/react-dialog@1.1.23
++ @radix-ui/react-dropdown-menu@2.1.24
++ @radix-ui/react-popover@1.3.1
++ @radix-ui/react-progress@1.1.16
++ @radix-ui/react-select@2.3.7
++ @radix-ui/react-slot@1.3.3
++ @radix-ui/react-switch@1.3.7
++ @radix-ui/react-tabs@1.1.21
++ @radix-ui/react-toggle-group@1.1.19
++ @radix-ui/react-tooltip@1.2.16
++ better-auth@1.6.26
++ class-variance-authority@0.7.1
++ clsx@2.1.1
++ css-tree@3.1.0
++ drizzle-orm@0.45.2
++ envalid@8.2.0
++ express@4.22.2
++ jose@6.2.10
++ jszip@3.10.2
++ lucide-react@1.59.0
++ mupdf@1.28.1
++ nanoid@5.1.16
++ nodemailer@9.0.6
++ parse5@8.0.1
++ pdf-lib@1.17.1
++ pg@8.23.0
++ posthog-js@1.422.1
++ puppeteer-core@25.9.0
++ react@18.3.1
++ react-dom@18.3.1
++ sharp@0.34.3
++ srcset@5.0.2
++ stripe@21.0.1
++ tailwind-merge@3.6.0
++ tsx@4.23.12
++ undici@8.10.2
++ ws@8.21.3
++ zod@3.25.76
++ zustand@4.5.7
+
+845 packages installed [15.01s]
+Managed source ready: 65d2050142f1069c8cc792e383b2d3b87613fea10aa9b208a75562bf713517cc
+npm notice
+npm notice New major version of npm available! 11.19.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun install --frozen-lockfile --ignore-scripts
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run format:check
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run typecheck
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run lint
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run doc-lint
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run test -- --maxWorkers=2
+Doop gate: /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/tools/node_modules/.bin/bun run build
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 51s
+docker.io/library/postgres@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395: Pulling from library/postgres
+Digest: sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+Status: Image is up to date for postgres@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+docker.io/library/postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+docker.io/dxflrs/garage@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5: Pulling from dxflrs/garage
+Digest: sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+Status: Image is up to date for dxflrs/garage@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+docker.io/dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
+Image ready: sha256:dc92348261b82faa9e553e10f9c3f1e396b54d6378c68ece07336bed667722a6
+PASS live Openbot company connections and encrypted custody
+PASS live Doop bot-key rotation revokes both old keys
+PASS live frozen Openbot publications enforce current keys, disable and disconnect
+PASS Openbot disconnect retains remote company documents and private assets
+PASS same-schema owned database restore retains private assets and revoked keys
+PASS real Chromium screenshot returns an inline PNG image
+PASS real Chromium export returns an embedded PDF resource
+PASS private image byte and metadata isolation
+PASS alternate loopback backend cannot bypass private image authorization or warm caches
+PASS actual HTTPS held upload denies publication after its parent deletion completes
+PASS actual image materialization binds a draft to its current parent and preserves canonical source
+PASS actual image screenshot and multipage PDF contain private pixels and the real embedded font
+PASS actual MCP dense previews and full downloads retain private current-session authority
+PASS actual normal browser paints private image and font in an opaque editor frame
+PASS actual browser PDF export control downloads selected private pages with embedded fonts
+PASS actual foreign and signed-out human browsers cannot open the private canvas
+PASS an explicitly invited human opens and edits a private canvas in the normal browser
+PASS human membership removal clears the warm editor and denies browser revalidation
+PASS both bots can work in their own company and foreign humans and frames are denied
+PASS ordinary unmanaged design sync remains available after policy activation
+PASS applied company policy denies sync mint/list and retained keys without frame or edge effects
+PASS managed bot cannot claim a valid ownerless personal canvas; ordinary human can
+PASS managed bot cannot create another workspace or be promoted
+PASS private company canvas cannot enter Community or be deleted through workspace detachment
+PASS bot cannot create a canvas in a foreign workspace
+PASS managed bot cannot create an unrelated personal canvas
+PASS managed canvas owner cannot enable public link access
+PASS foreign company cannot invite the managed bot into its workspace
+PASS managed canvas cannot move into an unrelated personal space
+PASS foreign canvas owner cannot directly invite the managed bot
+PASS competing foreign invitations and personal creates cannot widen the bot audience
+PASS joined bot and human lose live delivery on removal while authorized peer receives each sentinel
+PASS revoked owner loses read/list/frame/duplicate access and workspace creation
+PASS restart preserves binding, revocation, claim denial and retained-key denial
+PASS revoked bot key denies the next MCP request
+PASS known private media and export URLs deny after membership and key revocation
+PASS owner deletion invalidates warm private bytes and the actual open editor
+PASS private acceptance browser cleanup
+PASS live Openbot company connections and encrypted custody
+PASS live Doop bot-key rotation revokes both old keys
+PASS live frozen Openbot publications enforce current keys, disable and disconnect
+PASS Openbot disconnect retains remote company documents and private assets
+PASS same-schema owned database restore retains private assets and revoked keys
+PASS real Chromium screenshot returns an inline PNG image
+PASS real Chromium export returns an embedded PDF resource
+PASS private image byte and metadata isolation
+PASS alternate loopback backend cannot bypass private image authorization or warm caches
+PASS actual HTTPS held upload denies publication after its parent deletion completes
+PASS actual image materialization binds a draft to its current parent and preserves canonical source
+PASS actual image screenshot and multipage PDF contain private pixels and the real embedded font
+PASS actual MCP dense previews and full downloads retain private current-session authority
+PASS actual normal browser paints private image and font in an opaque editor frame
+PASS actual browser PDF export control downloads selected private pages with embedded fonts
+PASS actual foreign and signed-out human browsers cannot open the private canvas
+PASS an explicitly invited human opens and edits a private canvas in the normal browser
+PASS human membership removal clears the warm editor and denies browser revalidation
+PASS actual private bucket origin rejects unsigned known files
+PASS both bots can work in their own company and foreign humans and frames are denied
+PASS ordinary unmanaged design sync remains available after policy activation
+PASS applied company policy denies sync mint/list and retained keys without frame or edge effects
+PASS managed bot cannot claim a valid ownerless personal canvas; ordinary human can
+PASS managed bot cannot create another workspace or be promoted
+PASS private company canvas cannot enter Community or be deleted through workspace detachment
+PASS bot cannot create a canvas in a foreign workspace
+PASS managed bot cannot create an unrelated personal canvas
+PASS managed canvas owner cannot enable public link access
+PASS foreign company cannot invite the managed bot into its workspace
+PASS managed canvas cannot move into an unrelated personal space
+PASS foreign canvas owner cannot directly invite the managed bot
+PASS competing foreign invitations and personal creates cannot widen the bot audience
+PASS joined bot and human lose live delivery on removal while authorized peer receives each sentinel
+PASS revoked owner loses read/list/frame/duplicate access and workspace creation
+PASS restart preserves binding, revocation, claim denial and retained-key denial
+PASS revoked bot key denies the next MCP request
+PASS known private media and export URLs deny after membership and key revocation
+PASS owner deletion invalidates warm private bytes and the actual open editor
+PASS private acceptance browser cleanup
+PASS live two-company Openbot document workflows and current approvals
+PASS live worker restart reuses known creates and parks a lost receipt
+PASS live document edits persist and bot keys reopen and export
+PASS live ordinary humans reopen their generated private documents
+PASS live human PDF controls export generated private documents
+PASS live generated document IDs and private media deny foreign and signed-out access
+PASS private acceptance browser cleanup
+PASS live two-company Openbot document workflows and current approvals
+PASS live worker restart reuses known creates and parks a lost receipt
+PASS live document edits persist and bot keys reopen and export
+PASS live ordinary humans reopen their generated private documents
+PASS live human PDF controls export generated private documents
+PASS live generated document IDs and private media deny foreign and signed-out access
+PASS actual private bucket origin rejects unsigned known files
+PASS private acceptance browser cleanup
+exit 0

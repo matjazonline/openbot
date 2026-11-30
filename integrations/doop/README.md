@@ -70,6 +70,26 @@ including retained keys after restart. Instance/database operators control this 
 retain trusted override authority; ordinary workspace members cannot override it. Intended humans
 have workspace edit rights. See materialized `docs/managed-company.md`.
 
+## Changes since the retained image
+
+The identities above, and the image, acceptance and service-test figures that follow them, describe
+the retained image. The current package in [source.json](source.json) (fingerprint
+`65d2050142f1069c8cc792e383b2d3b87613fea10aa9b208a75562bf713517cc`, patch SHA256
+`586479bacbcffaea0cc8fdcf0170260594dc8c22ad034434e015990dfea1b21f`) differs from it in:
+
+- a test-fixture-only change to `tests/fixtures/canvasClipboard.html` (2026-11-11);
+- two upstream Doop fixes made after the pinned base and backported (2026-11-30):
+  - Chrome 158 computes `flex-start`/`flex-end` as `flow-start`/`flow-end`; the frame runtime maps
+    them back where it reads `justifyContent` and `alignItems` (upstream `3f1bd4e6`, its alignment
+    hunks only). This changes production bytes.
+  - `tests/runnerQueue.test.ts` gives its queued cards distinct ages, so a millisecond tie cannot
+    pick the wrong oldest card (upstream `c306a992`, test-only).
+
+On 2026-11-30 the current package passed the managed Doop gate (`scripts/check-doop.py`): 2,711
+service tests passed with the same 17 clipboard skips, and all four private acceptance runs (disk and
+bucket storage, both probe families) passed against a freshly built local image. The retained
+archive does not contain these changes; build and retain a new image before deploying them.
+
 ## Current schema contract
 
 The provider publishes Draft2020-12 tool schemas using the pinned package's explicit Zod4
