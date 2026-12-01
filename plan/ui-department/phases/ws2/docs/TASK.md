@@ -1850,3 +1850,28 @@ rerun was stopped). Owed: both gates green on a quiet machine. B's limits: the f
 other way (explained as noise, not refuted by a quiet run); the cloudroom timeout itself was not
 diagnosed. Follow-up outside this batch: an I/O step that outlives its first heartbeat is
 interrupted when one renewal misses its 2.5 s bound.
+
+### Quiet-machine rerun (2026-11-30/12-01, user: "Rerun on quiet machine, then push")
+
+The waiter started the gates at 22:58Z after five minutes below load 6 (`5.19 6.11 8.76`); other
+sessions' `cargo test --test company_access` runs resumed during the run. Load was 11–15 after the
+database suite and 14.7–16.6 after the stack budget. Log: `logs/b10-quiet-gates.txt`.
+
+- **Database suite: FAIL**, 5249 passed, 9 failed (4194 s). Failures: four Doop agent "document
+  timed out" (stuck at `edit`) or `failed`; cloudroom e2e `Elapsed`; Google refresh `lease.claim
+  not applied: persistence bound elapsed`; `channel_call_response_steps_require_owner` and the
+  agent-history crash driver with "Workflow lease transaction timed out"; one channel-reply e2e
+  "engine never reached".
+- **Stack budget: FAIL**, 5251 passed, 7 failed (5129 s). Five Doop agent/recovery timeouts, the
+  agent-history crash driver, and `ui_run_counts::unchanged_pass_is_suppressed…` (1 vs 2).
+- **Doop document tests alone at 2 MiB, load 12–18** (`logs/b10-r4-doop-documents-under-load.txt`):
+  25 passed, 12 failed, 236 s. The same tests passed 37/37 three times during B10 r1 (157 s each).
+  Eleven failures are "document timed out"; the twelfth is `Internal("Invalid immutable run
+  provenance")`, which `run_dependencies` returns when its own 5 s read timeout elapses
+  (`run_provenance/mod.rs:150`, `.map_err(|_| invalid_provenance())`), so it is also a slow read.
+  Follow-up outside this batch: that mapping hides a timeout as corruption.
+
+Every failure is a timeout or a deadline-bound miss. None is an assertion on chaining behavior,
+and the failing set moves between runs. This matches the F3 A/B, where chaining off failed as often
+as chaining on. **Both gates are still red, so nothing is pushed.** A green run needs the machine
+to stay quiet for about 2.5 hours, which the other sessions' test runs have not allowed.

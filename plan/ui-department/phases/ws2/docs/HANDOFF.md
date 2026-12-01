@@ -25,6 +25,10 @@ to main awaits the user's decision because two suite gates are red on the final 
 - **Red gates, owed on a quiet machine:** database suite (7 load-sensitive failures,
   `logs/b10-r3-suites.txt`) and stack budget (`logs/b10-full-check.txt` failed on a timeout; rerun
   stopped). Check `uptime` and other cargo processes before rerunning.
+- **Quiet-machine rerun (2026-12-01): both gates red again** (suite 9, stack 7 failures, all
+  timeouts; load rose to 11–17 when other sessions' `company_access` tests resumed;
+  `logs/b10-quiet-gates.txt`). The Doop document tests alone under load 12–18 failed 12/38
+  (`logs/b10-r4-doop-documents-under-load.txt`). **Not pushed**; the user decides next.
 - **Digest** `f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788` (accepted artifact).
 - **Follow-up outside this batch:** an I/O step outliving its first heartbeat is interrupted when one
   renewal misses its 2.5 s bound (TASK.md "F3 investigation").
