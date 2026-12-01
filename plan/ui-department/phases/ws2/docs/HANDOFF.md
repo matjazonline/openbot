@@ -16,8 +16,9 @@
 
 **B6 and B7 are accepted in phase and pushed to main (2026-11-29).** B6 (`82992b78…4d5c`) adds escalation links for non-admin managers. B7 (`fd968c66…8c94`) adds the goal filter to the run-list bind-order model.
 
-**B9 and B10 are accepted in phase (2026-11-30) and committed locally on `ui-departments-2`; push
-to main awaits the user's decision because two suite gates are red on the final tree.**
+**B9 and B10 are accepted in phase (2026-11-30) and integrated: pushed to main as `ce466f17` on
+2026-12-01 at the user's instruction, with the database suite and stack budget still red from load
+timeouts (TASK.md "Idle-machine rerun").**
 
 - **B9 (Doop stage):** B9-R1/R2 PASS.
 - **B10 (worker chains a run's steps):** R2 PASS, R3 PASS; `UI-DEP-WS2-B10-F3` closed as not caused
@@ -28,7 +29,11 @@ to main awaits the user's decision because two suite gates are red on the final 
 - **Quiet-machine rerun (2026-12-01): both gates red again** (suite 9, stack 7 failures, all
   timeouts; load rose to 11–17 when other sessions' `company_access` tests resumed;
   `logs/b10-quiet-gates.txt`). The Doop document tests alone under load 12–18 failed 12/38
-  (`logs/b10-r4-doop-documents-under-load.txt`). **Not pushed**; the user decides next.
+  (`logs/b10-r4-doop-documents-under-load.txt`).
+- **Idle-machine rerun (2026-12-01): red again** (suite 7 failures in 3555 s, stack 7 in 3742 s;
+  `logs/b10-idle-gates.txt`). The full suite passed the Doop agent tests only at normal speed
+  (`b10-full-check`, 2327 s). Next: a gated batch making lease renewal tolerate one missed bound,
+  if the user wants these gates green on a shared machine.
 - **Digest** `f98a36563ca33dd1c1ccb3b92dd12922dd0c0749e39d1d6dcd89e960f88ff788` (accepted artifact).
 - **Follow-up outside this batch:** an I/O step outliving its first heartbeat is interrupted when one
   renewal misses its 2.5 s bound (TASK.md "F3 investigation").

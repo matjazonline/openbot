@@ -1875,3 +1875,26 @@ Every failure is a timeout or a deadline-bound miss. None is an assertion on cha
 and the failing set moves between runs. This matches the F3 A/B, where chaining off failed as often
 as chaining on. **Both gates are still red, so nothing is pushed.** A green run needs the machine
 to stay quiet for about 2.5 hours, which the other sessions' test runs have not allowed.
+
+### Idle-machine rerun (2026-12-01, user: "push to main now and wait other sessions")
+
+`ce466f17` was pushed to main first (fast-forward from `6781cde2`). The waiter then held the gates
+until 15 minutes without any cargo or rustc process and load below 6. It started at 09:56Z after
+waiting 50 minutes, at load `4.65 4.94 6.19`. Log `logs/b10-idle-gates.txt`; load every 5 minutes in
+`logs/b10-idle-gates-load.txt`: 6–19, falling to 6–8 only between 11:11Z and 11:21Z.
+
+- **Database suite: FAIL**, 5251 passed, 7 failed, 3555 s. Three Doop agent tests (`edit` ends
+  `workflow.interrupted`); two agent-history tests with `agent.unresolved`; one `lease.claim not
+  applied: persistence bound elapsed`; the agent-history crash driver.
+- **Stack budget: FAIL**, 5251 passed, 7 failed, 3742 s. Six Doop agent/recovery timeouts and one
+  policy test.
+
+**Suite duration shows the load.** The one full run at normal speed, `b10-full-check` (B10 code,
+2327 s), passed every Doop agent test. The B8 green rerun took 2512 s. Every run since then has taken
+3555–5129 s, and in each the same Doop agent tests stop at `edit`, the F3 mechanism: one renewal
+misses its 2.5 s guard and the step is interrupted. The "no other cargo" condition does not make the
+machine quiet: the other load is not all cargo, and the suite's own load on 12 cores is part of it.
+
+**Status: pushed with both gates red.** Making these gates green on a shared machine needs the
+follow-up outside B10: an I/O step whose lease renewal misses one bound is interrupted rather than
+tolerated. That change is a concurrency-protocol change and needs its own gated batch.
