@@ -116,6 +116,13 @@ impl WorkflowLeases for PostgresPersistence {
                         bound.roll_back(tx, window.map(Evidence::Applied)).await
                     }))
                     .await
+                    // Unresolved is no worse than not applied for a renewal: the server
+                    // expiry is at or after the confirmed window the caller keeps (B11-D1).
+                    .map_err(|_| {
+                        AppError::DatabaseTimeout(
+                            "Workflow lease.renew not confirmed: commit outcome unknown".into(),
+                        )
+                    })
             }
         }
     }

@@ -1,0 +1,61 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8m 23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 7 tests
+test adapters::http::pages::tests::delivery_pane_distinguishes_an_unconfirmed_outcome_from_a_dead_letter ... ok
+test application::workflow::supervise::tests::workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries ... FAILED
+test application::workflow::supervise::tests::workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_lease ... FAILED
+test adapters::http::routes::agent::api_tests::public_settings::direct_public_settings_unconfirmed_create_has_no_partial_agent_or_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_cancelled_run_loses_the_lease ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewals_stop_by_expiry_before_any_competitor_claims ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_landed_renewal_completes_one_attempt ... FAILED
+
+failures:
+
+---- application::workflow::supervise::tests::workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries stdout ----
+
+thread 'application::workflow::supervise::tests::workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries' (77425642) panicked at src/application/workflow/supervise_tests.rs:442:5:
+Stopped(Persistence)
+
+---- application::workflow::supervise::tests::workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_lease stdout ----
+
+thread 'application::workflow::supervise::tests::workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_lease' (77425641) panicked at src/application/workflow/supervise_tests.rs:511:5:
+Stopped(Persistence)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_cancelled_run_loses_the_lease stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_cancelled_run_loses_the_lease' (77425638) panicked at src/adapters/persistence/workflow/lease_unconfirmed_tests.rs:136:10:
+supervision is still running
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewals_stop_by_expiry_before_any_competitor_claims stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewals_stop_by_expiry_before_any_competitor_claims' (77425640) panicked at src/adapters/persistence/workflow/lease_unconfirmed_tests.rs:152:5:
+the first unconfirmed renewal keeps the step
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_landed_renewal_completes_one_attempt stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_landed_renewal_completes_one_attempt' (77425639) panicked at src/adapters/persistence/workflow/lease_unconfirmed_tests.rs:136:10:
+supervision is still running
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_cancelled_run_loses_the_lease
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_landed_renewal_completes_one_attempt
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewals_stop_by_expiry_before_any_competitor_claims
+    application::workflow::supervise::tests::workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_lease
+    application::workflow::supervise::tests::workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries
+
+test result: FAILED. 2 passed; 5 failed; 0 ignored; 0 measured; 5292 filtered out; finished in 11.00s
+
+error: test failed, to rerun pass `--lib`

@@ -23,9 +23,15 @@ enum Renewal {
     Refuse,
     Error,
     Hang,
+    /// Not confirmed in time: the confirmed window still holds (B11-D1).
+    Timeout,
+    /// An in-transaction refusal, which is not a timeout.
+    Conflict,
 }
 struct Port {
     renewal: Renewal,
+    /// Outcomes of the first renewals, in order, before `renewal` applies.
+    script: Mutex<std::collections::VecDeque<Renewal>>,
     /// How long a successful renewal takes, and the run deadline that caps its window.
     delay: Duration,
     run_deadline: Option<Instant>,
@@ -55,7 +61,8 @@ impl WorkflowLeases for Port {
         let started = Instant::now();
         self.renewals.lock().unwrap().push(started);
         self.calls.fetch_add(1, Ordering::SeqCst);
-        match self.renewal {
+        let renewal = self.script.lock().unwrap().pop_front();
+        match renewal.unwrap_or(self.renewal) {
             Renewal::Success => {
                 tokio::time::sleep(self.delay).await;
                 let run_deadline = self
@@ -69,6 +76,8 @@ impl WorkflowLeases for Port {
             Renewal::Refuse => Ok(None),
             Renewal::Error => Err(AppError::Database("injected".into())),
             Renewal::Hang => std::future::pending().await,
+            Renewal::Timeout => Err(AppError::DatabaseTimeout("injected".into())),
+            Renewal::Conflict => Err(AppError::Conflict("injected".into())),
         }
     }
     async fn validate_io(&self, _: WorkflowFence, _: LeasePolicy) -> AppResult<bool> {
@@ -145,6 +154,7 @@ fn fixture(renewal: Renewal, duration: u64) -> (Port, ClaimedWorkflow, Handler) 
     (
         Port {
             renewal,
+            script: Mutex::default(),
             delay: Duration::ZERO,
             run_deadline: None,
             renewals: Mutex::new(Vec::new()),
@@ -398,4 +408,110 @@ async fn workflow_message_wait_supervisor_confirms_suspension_and_never_releases
         let released = usize::from(expected.is_some());
         assert_eq!(port.released.load(Ordering::SeqCst), released);
     }
+}
+
+/// B11-D1: renew a 12 s claim (heartbeat 4 s, persistence deadline 3 s, guard 3.5 s) whose
+/// renewals follow `script`, then `last`. Returns the result and renewal offsets in ms.
+async fn unconfirmed(script: &[Renewal], last: Renewal) -> (SupervisedResult, Vec<u128>, usize) {
+    let (mut port, mut claim, handler) = fixture(last, 11);
+    port.script = Mutex::new(script.iter().copied().collect());
+    let entered = Instant::now();
+    claim.window.expires = entered + Duration::from_secs(12);
+    let result = supervise_io(
+        &port,
+        claim,
+        lease(12),
+        entered + Duration::from_secs(60),
+        handler,
+        std::future::pending(),
+    )
+    .await;
+    let renewals = port
+        .renewals
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|at| (*at - entered).as_millis())
+        .collect();
+    (result, renewals, port.released.load(Ordering::SeqCst))
+}
+
+#[tokio::test(start_paused = true)]
+async fn workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries() {
+    let (result, renewals, released) = unconfirmed(&[Renewal::Timeout], Renewal::Success).await;
+    assert!(matches!(result, SupervisedResult::Ready(_)), "{result:?}");
+    // The retry comes after `retry_delay`, not a whole heartbeat.
+    assert_eq!(renewals[..2], [4000, 6000]);
+    assert_eq!(released, 0);
+    // A 3 s lease caps the retry one persistence deadline before its expiry.
+    let (mut port, claim, handler) = fixture(Renewal::Success, 5);
+    port.script = Mutex::new([Renewal::Timeout].into());
+    let entered = Instant::now();
+    let result = supervise_io(
+        &port,
+        claim,
+        policy(),
+        entered + Duration::from_secs(20),
+        handler,
+        std::future::pending(),
+    )
+    .await;
+    assert!(matches!(result, SupervisedResult::Ready(_)), "{result:?}");
+    let renewals: Vec<_> = port
+        .renewals
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|at| (*at - entered).as_millis())
+        .collect();
+    assert_eq!(renewals[..2], [1000, 1500]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn workflow_io_supervision_stops_when_no_renewal_can_land_before_expiry() {
+    let (result, renewals, released) = unconfirmed(&[], Renewal::Timeout).await;
+    // Retries every 2 s, the last at expiry minus the deadline; then nothing can land.
+    assert!(
+        matches!(result, SupervisedResult::Stopped(StopReason::Persistence)),
+        "{result:?}"
+    );
+    assert_eq!(renewals, [4000, 6000, 8000, 9000]);
+    // `release_io` asserts the actual future was dropped first.
+    assert_eq!(released, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn workflow_io_supervision_hung_renewal_retries_then_loses_the_lease_at_expiry() {
+    let (result, renewals, released) = unconfirmed(&[], Renewal::Hang).await;
+    // The guard elapses at 7.5 s; the retry at 9 s still hangs when the window ends at 12 s.
+    assert!(
+        matches!(result, SupervisedResult::Stopped(StopReason::LeaseLost)),
+        "{result:?}"
+    );
+    assert_eq!(renewals, [4000, 9000]);
+    assert_eq!(released, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn workflow_io_supervision_other_renewal_errors_stop_at_once() {
+    for error in [Renewal::Error, Renewal::Conflict] {
+        let (result, renewals, released) = unconfirmed(&[], error).await;
+        assert!(
+            matches!(result, SupervisedResult::Stopped(StopReason::Persistence)),
+            "{result:?}"
+        );
+        assert_eq!(renewals, [4000]);
+        assert_eq!(released, 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_lease() {
+    let (result, renewals, released) = unconfirmed(&[Renewal::Timeout], Renewal::Refuse).await;
+    assert!(
+        matches!(result, SupervisedResult::Stopped(StopReason::LeaseLost)),
+        "{result:?}"
+    );
+    assert_eq!(renewals, [4000, 6000]);
+    assert_eq!(released, 1);
 }

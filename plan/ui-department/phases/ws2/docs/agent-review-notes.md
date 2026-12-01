@@ -1197,3 +1197,199 @@ workflow's rule for confirmed unrelated failures; it is not a green gate, and wh
 to main with the gate red is the user's decision ("push once everything is resolved"), not the
 reviewer's or the author's. Separately worth its own item, outside this batch: an I/O step that
 outlives its first heartbeat is interrupted when one renewal misses a 2.5 s bound.
+
+## UI-DEP-WS2-B11-G1-R1 — architecture gate, decision UI-DEP-WS2-B11-D1 revision 1 — 2026-12-01
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B11: a step survives a renewal
+  that fails while its lease still holds (2026-12-01)"; review [REVIEW.md](REVIEW.md); batch B11,
+  stage architecture gate `UI-DEP-WS2-B11-G1` (nothing implemented); phase `ws2`; worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2`, branch `ui-departments-2`. Reviewer
+  claude-fable-5-2, same context; effort requested medium, not observable.
+- HEAD `51b379f3` (= `origin/main`). No digest was assigned or computed: the review is of the
+  decision text against code at HEAD.
+- Gated decision `UI-DEP-WS2-B11-D1` revision 1. Requirement: the user's "yes" to "Fix it in the
+  worker so one late lease renewal doesn't end a running step…".
+- Coordination revision 3, no notices for ws2.
+
+### Coverage and evidence
+
+Read-only; nothing executed. Read: `src/application/workflow/supervise.rs` in full;
+`LeasePolicy` and `LeaseWindow` in `src/application/workflow/lease.rs`; `renew_io`, `renew_owned`
+and `live_window` in `src/adapters/persistence/workflow/lease.rs`; the attempt and resolve
+outcomes in `persistence_bound.rs`; which adapter files clear or set `lock_expires_at`; that no
+non-test code updates a run's deadline. `execute_io` was read at B10. Not read:
+`supervise_tests.rs`, `claim_io` and the capacity accounting beyond what the comments in
+`renew_io` say, `release_io` and how each release cause is charged, the `Gate` helpers, the
+evidence logs. Root `AGENTS.md`, `src/AGENTS.md`, `src/application/AGENTS.md` and
+`src/adapters/persistence/AGENTS.md` were read earlier in this phase and not reread.
+
+Holds: the local `expires` is a lower bound on the database expiry after any failed or unresolved
+renewal; retries keep heartbeat spacing, so at most two more renewals fit in a 30 s lease (10 s,
+about 20 s, 27 s for fast errors); the 3 s lease keeps its present behaviour (retry at 1.5 s,
+then stop); cancellation and the operation deadline stay first in both selects; the handler is
+not polled during a renewal, as today. Does not hold or is not stated: F1–F4.
+
+### Outcome
+
+Changes required. No pass for `UI-DEP-WS2-B11-D1` revision 1.
+Actionable: `UI-DEP-WS2-B11-F1` (medium), `-F2` (low to medium), `-F3` (low), `-F4` (low to
+medium). Details in [agent-review-findings.md](agent-review-findings.md). The direction — keep
+the confirmed window, stop when no renewal can land — is sound.
+
+### Process and instruction feedback
+
+The decision cites lines and bounds precisely, which made the arithmetic checkable. As with B10,
+this is a workflow-engine change recorded under the ui-department phase. No instruction change
+proposed.
+
+## UI-DEP-WS2-B11-G1-R2 — architecture gate recheck, decision UI-DEP-WS2-B11-D1 revision 2 — 2026-12-01
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "Decision UI-DEP-WS2-B11-D1
+  revision 2 (answers gate R1 findings F1–F4)" (revision 1 is kept above it); review
+  [REVIEW.md](REVIEW.md); batch B11, stage architecture gate recheck; phase `ws2`; same worktree.
+  Reviewer claude-fable-5-2, same context; effort requested medium, not observable.
+- HEAD `51b379f3`; no digest (decision text against code); nothing implemented. Coordination
+  revision 3, no notices for ws2.
+
+### Coverage and evidence
+
+Read-only; nothing executed. Verified against code: the `DatabaseTimeout` sources
+(`persistence_bound.rs:334-366`, `adapters/persistence/mod.rs:168-176`); the failure recording
+(`recovery.rs:204-222`, `:249`); the fence check in `workflow_tool_calls.rs:148-157`; the list of
+files that call `lease::lock_fence`; `MonitoringService` in `domain/monitoring.rs`. R1's reading
+of `supervise.rs`, `LeasePolicy` and `renew_io` is reused. Not read: the bodies of the other
+fenced preparation paths, message publishing, `claim_io` and capacity accounting,
+`release_io`, `supervise_tests.rs`, the gate helpers.
+
+Arithmetic for a 30 s lease with 2 s retries capped at 27 s: a renewal that takes its whole
+attempt bound gives retries at about 14, 18, 22 and 26 s and a stop at 28 s; timeouts that return
+sooner give a few more. Each attempt holds the capacity row for at most its 2 s bound.
+
+### Outcome
+
+**PASS** for decision `UI-DEP-WS2-B11-D1` revision 2. `UI-DEP-WS2-B11-F1`…`-F4` resolved in the
+decision text and plan; new optional `-F5`. The pass accepts the design and the verification
+plan; every test is NOT EXERCISED. For the batch review: that the adapter maps only the
+unresolved outcome to `DatabaseTimeout`; that the port doc states it; the bodies of tests (f) and
+(h); and whether message publishing is fenced as the decision says.
+
+### Process and instruction feedback
+
+Revision 1 was kept in place this time. Nothing new.
+
+## UI-DEP-WS2-B11-R1 — batch review, B11 lease supervision tolerates an unconfirmed renewal — 2026-12-01
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "Gate result and implementation
+  (B11)"; review [REVIEW.md](REVIEW.md); batch B11, stage batch review; phase `ws2`; worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2`. Reviewer claude-fable-5-2, same
+  context; effort requested medium, not observable.
+- Review base = HEAD = `51b379f3` (= `origin/main`); the batch is the working tree on top. Digest
+  `fb607353c32872ca04f6592977bf372d9317d3bd8ad4c4216285ac1643b59d72` (`LC_ALL=C`, GNU coreutils,
+  exclusions unchanged), confirmed at the start and after saving these records.
+- Gate `UI-DEP-WS2-B11-D1` revision 2. Requirement: the user's "yes" to fixing the worker so one
+  late lease renewal does not end a running step. Coordination revision 3, no notices.
+- No evidence manifest exists for this round (`UI-DEP-WS2-B11-F6`).
+
+### Coverage and evidence
+
+Nothing executed by the reviewer: the author's Doop document test run held cargo in this
+worktree during the review. Inspected: the summary lines of `logs/b11-focused.txt` (1115 passed,
+0 failed, 1 ignored) and `logs/b11-old-supervision-discrimination.txt` (5 failed, 2 passed with
+HEAD's `supervise.rs`).
+
+Read in full: the diffs of `supervise.rs`, both `lease.rs` files and `lease_tests.rs`; the new
+`lease_unconfirmed_tests.rs`; the added unit tests. Checked: `supervise_io` is the only
+production caller of `renew_io`; `message_publish.rs` carries the fence in its writes (grep of
+the fence uses, not a full read). Not read: `resolution_gate` helpers, `cancel_run_on`,
+`release_io`, the unchanged parts of `supervise_tests.rs`.
+
+Against decision revision 2:
+- Tolerated: `DatabaseTimeout` and a guard elapse; any other error stops at once with
+  `Persistence`; a refusal stops with `LeaseLost`; success `continue`s with the new window.
+- Retry at `min(now + retry_delay, expires − persistence_deadline)`; stop when `now` is not
+  before that latest instant or the subtraction underflows. The cancel, deadline and expiry arms
+  are unchanged and first.
+- The adapter maps only the error out of the ambiguous attempt's `resolve` to `DatabaseTimeout`;
+  that error is always the unresolved one or the already-timeout not-applied. `Attempt::Failed`
+  errors pass through unchanged. The port doc states the contract.
+- A warning per tolerated failure with company, run, job, the error and the time left.
+
+Tests against their claims:
+- Unit, paused time, 12 s lease: renewals at exactly 4 and 6 s then `Ready`; 4, 6, 8, 9 s then
+  `Persistence`; a hang gives 4 and 9 s then `LeaseLost` at expiry; other errors one renewal then
+  `Persistence`; a timeout then a refusal gives `LeaseLost` at 6 s; the 3 s lease retries at
+  1.5 s. The instants are asserted exactly, so a change of spacing or of the stop rule fails.
+- (f) real backends: the first renewal is unconfirmed and the handler still alive; a competitor's
+  claim during the window gets nothing; supervision stops and the handler's drop instant is at
+  or before the local expiry; after the stalled renewals abort, a claim succeeds only at or after
+  that expiry, as attempt 2; a completion under the old fence returns `Ok(None)`; two attempt
+  rows, one processing. This is the no-overlap property.
+- (g) unconfirmed, then a window, then `Ready` and one completed attempt.
+- (h) unconfirmed, cancel, then a refused renewal, `LeaseLost`, handler dropped before expiry,
+  nothing completed (wording note in `UI-DEP-WS2-B11-F7`).
+
+### Outcome
+
+**PASS** for the code at digest
+`fb607353c32872ca04f6592977bf372d9317d3bd8ad4c4216285ac1643b59d72`, by inspection and the
+author's retained runs; the reviewer ran nothing. Before acceptance: `UI-DEP-WS2-B11-F6` (the
+manifest), and the three checks the author lists as still to run — the Doop document tests, the
+full database suite and the stack budget — which are NOT EXERCISED. Optional
+`UI-DEP-WS2-B11-F7`. `UI-DEP-WS2-B11-F5` closed.
+
+### Process and instruction feedback
+
+Gate, two revisions, implementation and a discrimination run in one day; the gate's "for the
+batch review" list was answered point by point. The manifest was skipped for the first time in
+this phase. No instruction change proposed.
+
+Follow-up to `UI-DEP-WS2-B11-R1` (2026-12-01, same digest): in
+`logs/b11-old-supervision-discrimination.txt` the two passing tests are unrelated ones the name
+filter also matched (`delivery_pane_distinguishes_an_unconfirmed_outcome…`,
+`direct_public_settings_unconfirmed_create…`), not "the two unit tests that keep today's
+behaviour" as TASK.md says. The run shows unit tests (a) and (e) and database tests (f), (g), (h)
+failing against HEAD's `supervise.rs`; unit tests (b), (c) and (d) were not in that run, so their
+discrimination is by reading only ((b) and (c) assert renewal instants the old code cannot
+produce; (d) is today's behaviour). To be corrected with `UI-DEP-WS2-B11-F6`.
+
+## UI-DEP-WS2-B11-R2 — correction recheck, B11 — 2026-12-01
+
+### Identity
+
+- Workflow `implement-opus-reviewed-2_4`; task [TASK.md](TASK.md) "B11 acceptance criteria and
+  verification mapping (finding F6)"; review [REVIEW.md](REVIEW.md); batch B11, stage correction
+  recheck for `UI-DEP-WS2-B11-F6`, `-F7`; phase `ws2`; same worktree. Reviewer claude-fable-5-2,
+  same context; effort requested medium, not observable.
+- Review base = HEAD = `51b379f3`. Digest
+  `75b8468bd6cb30eb9743d618966f4cedf5e641de6e7771618af8efa1960f9946` (`LC_ALL=C`, GNU coreutils,
+  exclusions unchanged), confirmed at the start and after saving these records. Gate
+  `UI-DEP-WS2-B11-D1` revision 2. Coordination revision 3, no notices.
+- Manifest `logs/UI-DEP-WS2-B11-R2.evidence.json` validated against the digest (4 PASS, 1 NOT
+  EXERCISED).
+
+### Coverage and evidence
+
+Nothing executed by the reviewer. Checked: the code delta since `fb607353…` is test (h)'s doc
+comment (the other files' diff sizes are as at R1); the mapping table and the corrected
+discrimination account in TASK.md; the manifest entries; the summary of
+`logs/b11-db-unconfirmed.txt` (3 passed, 17 s). `logs/b11-static.txt` holds a cached Clippy rerun
+taken before the comment edit; fmt on the final tree was not re-established by a retained run
+after it, which for a doc comment the reviewer accepts.
+
+### Outcome
+
+**PASS** at digest `75b8468bd6cb30eb9743d618966f4cedf5e641de6e7771618af8efa1960f9946`.
+`UI-DEP-WS2-B11-F6` fixed, `-F7` closed; no open reviewer finding in B11. B11-AC6 — the Doop
+document tests alone, the full database suite and the stack budget — is NOT EXERCISED; those
+results are later evidence against this digest and are not covered by this pass. The reviewer
+ran no test in either B11 batch round.
+
+### Process and instruction feedback
+
+Nothing new.

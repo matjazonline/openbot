@@ -1,0 +1,81 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B11-R2",
+ "artifact": "75b8468bd6cb30eb9743d618966f4cedf5e641de6e7771618af8efa1960f9946",
+ "checks": [
+  {
+   "criteria": [
+    "B11-AC1",
+    "B11-AC2",
+    "B11-AC3",
+    "B11-AC4",
+    "B11-AC5"
+   ],
+   "command": "cargo test --lib -- application::workflow lease_tests control_tests jev_runtime_recovery agent_recovery agent_history_supervision (1115 passed, 0 failed, 1 ignored)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b11-focused.txt",
+     "sha256": "e424c6a321c47407810f62e6d0ad28a7811bc162ca9b1e5f35a3277fcc62b796"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B11-AC1",
+    "B11-AC2",
+    "B11-AC3"
+   ],
+   "command": "cargo test --lib lease_unconfirmed (DB tests f, g, h: 3 passed)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b11-db-unconfirmed.txt",
+     "sha256": "771686a4d6a32cc70a9e99acbecca3f8afc4aecac1012c15e492b22f88b523df"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B11-AC1",
+    "B11-AC2",
+    "B11-AC3"
+   ],
+   "command": "cargo test --lib unconfirmed with HEAD's supervise.rs restored (expected: units a, e and DB f, g, h fail)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b11-old-supervision-discrimination.txt",
+     "sha256": "ad52c8db23ccb8a53da3de5ba00bf8c5f0c8d2690c7e30e71cafa0fb80f8e38c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B11-AC5"
+   ],
+   "command": "cargo fmt --check, git diff --check, cargo clippy --offline --all-targets -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b11-static.txt",
+     "sha256": "72bf9af47008620103fd7841598ec0129abbffcff605a0822fec44335bc7ef2f"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B11-AC6"
+   ],
+   "command": "RUST_MIN_STACK=2097152 cargo test --lib doop_setup_tests::document_tests; full database suite; scripts/stack-budget.sh",
+   "fixture": "database openbot_b10 / fresh database",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "The Doop document run is in progress; the full suite and the stack budget run after acceptance of the code."
+  }
+ ]
+}

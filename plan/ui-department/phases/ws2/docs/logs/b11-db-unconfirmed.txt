@@ -1,0 +1,8 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+warning: `open_bots` (lib test) generated 1 warning
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_landed_renewal_completes_one_attempt ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewal_then_cancelled_run_loses_the_lease ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unconfirmed_tests::workflow_lease_unconfirmed_renewals_stop_by_expiry_before_any_competitor_claims ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5296 filtered out; finished in 17.00s
+
+[exited with code 0]

@@ -1898,3 +1898,240 @@ machine quiet: the other load is not all cargo, and the suite's own load on 12 c
 **Status: pushed with both gates red.** Making these gates green on a shared machine needs the
 follow-up outside B10: an I/O step whose lease renewal misses one bound is interrupted rather than
 tolerated. That change is a concurrency-protocol change and needs its own gated batch.
+
+## B11: a step survives a renewal that fails while its lease still holds (2026-12-01)
+
+User request (after the idle-machine rerun): "yes" to starting a gated batch so that one late lease
+renewal no longer ends a running step. Base: `51b379f3` (= origin/main). COORDINATION.md revision
+3, no notices for ws2. Root acts as A (Opus 5.5); reviewer B `a32196d23139f48ce` (Fable/medium).
+
+**Problem (evidence: F3 trace `logs/b10-r3-load/trace-run-0dd05da0.txt`; `logs/b10-idle-gates.txt`
+lines 5461, 10988).** `supervise_io` (`src/application/workflow/supervise.rs:47-66`) renews at the
+first heartbeat (production: 10 s into a 30 s lease). If that one renewal returns an error or misses
+its supervision guard (3.5 s), the step stops at once with `StopReason::Persistence`. That releases
+the attempt (`StorageFailure`) and records `workflow.interrupted`, even though the expiry the
+database last confirmed is still about 17 s away. Under load this cuts the Doop `edit` agent step at
+12.3–12.6 s, and the run cannot finish inside the test budget.
+
+### Decision UI-DEP-WS2-B11-D1 (for the architecture gate)
+
+1. **A failed renewal keeps the confirmed window.** On `Err` from `renew_io` or the guard timeout,
+   supervision keeps `expires` from the last confirmed window (the claim or the last successful
+   renewal). It schedules the next renewal with the unchanged `next_heartbeat(now, window,
+   policy)`: no later than one full persistence deadline before that expiry.
+2. **Stop when no renewal can land.** If after a failure `now >= expires − persistence_deadline`
+   (or the subtraction underflows), stop with `StopReason::Persistence` as today. The other stops
+   are unchanged and stay biased first: cancel, the operation/run deadline, `expires` →
+   `LeaseLost`. `Ok(None)` (refused) stays an immediate `LeaseLost`. The guard on suspension
+   confirmation and on `validate_io` is unchanged.
+3. **Each tolerated failure is logged** with `tracing::warn!` (company, run, job; the error or
+   "guard elapsed"; remaining window). Raising the tolerance must not hide a sick database
+   (AGENTS.md "A raised limit must leave something that fails"). The step still stops when the
+   window cannot be extended, and the unit tests pin that stop and its timing.
+
+**Invariants.**
+- Ownership is never assumed past an expiry the database confirmed. `renew_owned`
+  (`adapters/persistence/workflow/lease.rs:524-535`) only sets `lock_expires_at =
+  LEAST(now + duration, run.deadline)` on an unexpired fenced row. No production path changes a run
+  deadline (only tests do, verified by grep), so a renewal never shortens the window.
+- An unapplied or unresolved renewal leaves the database expiry at or after the local `expires`.
+  Windows are anchored before the request (`LeaseWindow` doc), so the local value stays a
+  conservative lower bound. Another claimant can take the job only after the database expiry, and
+  by then this worker has stopped with `LeaseLost` at the latest.
+- The completion transaction still rechecks the fence (`complete_io`), and `validate_io` still runs
+  before `Ready`. Correctness of the result does not depend on this change.
+- Lock holding: each retry is one bounded `renew_io` (attempt ≤ 2 s holding the job row and global
+  capacity row). Retries keep heartbeat spacing and at most two more fit in a 30 s lease
+  (≈ 23 s and 27 s), so a sick database sees no burst.
+
+**Failure modes.**
+- The database stays down: two or three failed renewals and warnings, then `Persistence` (released,
+  retry-safe) no later than the old expiry. Before this change it stopped at the first failure.
+- An ambiguous renewal that really applied: the database expiry is later than the local one, and
+  the worker stops at its local expiry. That is safe, and it is no worse than today.
+- Cancellation while renewals fail: the cancel arm is still first in both selects, so it is
+  unchanged.
+- The handler future is not polled while a renewal is in flight (existing behavior, unchanged).
+  Retries add at most one more such pause per heartbeat.
+
+**Affected contracts.** `supervise_io`, used only by `WorkflowWorker::execute_io`
+(`worker.rs:301`) and by tests. Database tests that assert stops (`jev_runtime_recovery_tests`
+LeaseLost, `control_tests`, `agent_recovery_tests`, `recovery_tests` HandlerFailed) do not depend
+on the first-failure stop. `supervise_tests::workflow_io_supervision_drops_actual_future_on_every_stop`
+keeps its `Error`/`Hang` → `Persistence` cases: with a 3 s lease the retry lands at
+`expires − 1.5 s`, and the second failure stops.
+
+**Verification plan.**
+- Unit tests (paused time, `supervise_tests.rs`):
+  - an error then success → the step continues to `Ready`, exactly two renewals, the second at the
+    rescheduled heartbeat;
+  - repeated errors → renewal instants match `next_heartbeat` against the unchanged window, the
+    stop is `Persistence` before `expires`, and release happens after the future is dropped;
+  - a hung renewal → the guard elapses, then a retry if one fits, else `Persistence`;
+  - refusal is still an immediate `LeaseLost` after one renewal.
+- Database test (competing claimant): stall one renewal past its guard with the existing `Gate`
+  (`lease_resolution_tests` helpers). The supervised step continues, a second worker's `claim_io`
+  gets `None` while the confirmed window holds, and the next renewal succeeds and the step
+  completes with one attempt row.
+- Then the Doop document tests alone at 2 MiB, and the full database suite and stack budget,
+  recording load and duration.
+
+### Decision UI-DEP-WS2-B11-D1 revision 2 (answers gate R1 findings F1–F4)
+
+Revision 1 above stays for the record. Revision 2 replaces its points 1–3 and its verification plan.
+
+1. **Only an unconfirmed renewal is tolerated (F2).** Supervision keeps the confirmed window in two
+   cases: `renew_io` returns `AppError::DatabaseTimeout(_)`, or the supervision guard elapses.
+   - `DatabaseTimeout` is the bound's "not applied" (`persistence_bound.rs:360-365`) and a server
+     lock or statement timeout (`adapters/persistence/mod.rs:171-177`).
+   - The adapter's `renew_io` now also reports an unresolved ambiguous renewal (today
+     `Conflict("Workflow lease.renew commit outcome unknown")`) as
+     `DatabaseTimeout("Workflow lease.renew not confirmed: …")`. For a renewal, "unknown" and "not
+     applied" mean the same thing: the database expiry is at or after the confirmed one. The
+     `WorkflowLeases::renew_io` doc states this contract. No test asserts the old error for
+     `lease.renew` (grep).
+   - Every other error stops at once with `Persistence`, as today. That includes `Database(_)`
+     (connection loss, decoding), `WorkflowGuard`, `Conflict` from an in-transaction refusal and
+     `Internal`.
+2. **Retry spacing (F1).** After a tolerated failure, the next renewal is at
+   `min(now + policy.retry_delay(), expires − persistence_deadline)`, where `retry_delay` is the
+   existing 2 s. It is not a full heartbeat, so once the database answers again, a revocation is
+   seen within about 2 s. A renewal takes the global capacity row only after acquiring a connection
+   and the job row, and each attempt is bounded by `attempt_bound` (2 s). So one worker holds that
+   row for at most half of the failing interval, and a 30 s lease fits at most about four retries.
+3. **Stop rule.** After a tolerated failure, if `now >= expires − persistence_deadline`, stop with
+   `Persistence`. Otherwise retry as in point 2. A retry started at the last moment may still be
+   in flight when `expires` fires; the stop is then `LeaseLost` (F3). Both are released as retryable
+   `workflow.interrupted` (`recovery.rs:208-220`). They differ only in the recorded
+   `stop_reason` (`lease_lost` vs none, `recovery.rs:249`), so either is acceptable, and the tests
+   pin which one occurs.
+4. **Each tolerated failure logs a warning** (company, run, job, error or guard elapse, time left
+   on the window). A metrics counter is not added: the repository has no metrics facility, and
+   adding one is outside this batch. The check that fails early in CI is the set of unit tests that
+   pin the stop and its timing (AGENTS.md "raised limit").
+
+**Revocation while renewals fail (F1).** A renewal is also how supervision learns of a revocation:
+`Ok(None)` when the run was cancelled or expired, or the job was retired, completed or reopened.
+With D1, a revoked step whose renewals keep failing runs on until the confirmed window ends:
+at most `lease − heartbeat` after the first failed renewal, about 20 s for 30 s and 40 s at the
+60 s maximum. Today a healthy database already learns of a revocation up to one heartbeat late
+(10 s / 20 s). Nothing the revoked handler does in that interval can take effect:
+- Every effect with external or durable consequence is prepared in a transaction that locks and
+  rechecks the live execution fence first. Examples: action dispatch and receipts
+  (`action_dispatch.rs`, `action_receipts.rs`), workflow tool calls (`workflow_tool_calls.rs:155`
+  `lease::lock_fence`), message intents and publishing, memory steps, and JEV runtime/assets.
+  A revoked fence refuses the write.
+- With the database unreachable, that preparation cannot commit at all.
+- The result itself is fenced twice, by `validate_io` before `Ready` and by `complete_io`.
+- What can continue is unfenced local work and a model provider stream, which cost tokens but have
+  no business effect, the same as during a heartbeat interval today.
+- A failed renewal followed by a refusal stops at the refusal with `LeaseLost`. A unit test pins
+  this.
+
+**Verification plan (revision 2; F4).**
+- Unit tests (paused time):
+  - (a) `DatabaseTimeout`, then success: `Ready`, renewals at 1 s and 1 s + `retry_delay` capped at
+    `expires − deadline` (3 s lease → 1.5 s). Also with a 12 s lease, where the cap is not reached.
+  - (b) `DatabaseTimeout` repeated: exact renewal instants, then `Persistence` before `expires`;
+    the future is dropped before release.
+  - (c) A hung renewal: the guard elapses, then a retry; the last-moment hang ends `LeaseLost`.
+  - (d) `Database(_)` and `Conflict` refusals: one renewal, then an immediate `Persistence`, as
+    today.
+  - (e) `DatabaseTimeout`, then `Ok(None)`: `LeaseLost` at the second renewal.
+  - The existing every-stop table keeps `Error` → `Persistence`; `Hang` stays `Persistence` for the
+    3 s lease (failure at 2.75 s ≥ 1.5 s).
+- Database tests with real competing backends (`lease_resolution_gate` helpers, 12 s lease:
+  heartbeat 4 s, deadline 3 s):
+  - (f) All renewals fail: every renewal `UPDATE` is stalled. Supervision stops no later than the
+    local expiry, and the handler is dropped before its release. A competitor's `claim_io` started
+    during the stall gets no claim before the database expiry, and once the stall is released with
+    the renewals aborted, it claims attempt 2. A completion under the old fence is then refused.
+  - (g) One renewal fails, then the next lands: the step completes with exactly one attempt row.
+  - (h) The run is cancelled (`cancel_run_on`) while a renewal is stalled. After the stall is
+    released with that renewal aborted, the next renewal returns `Ok(None)`, the handler is dropped
+    with `LeaseLost`, and nothing is completed.
+- Then the Doop document tests alone, the full database suite and the stack budget, recording load
+  and duration.
+
+### Gate result and implementation (B11)
+
+Gate `UI-DEP-WS2-B11-G1`: R1 required changes (F1–F4); **R2 PASS for D1 revision 2**. Optional
+F5: the repository does have `MonitoringService::increment_counter` (`src/domain/monitoring.rs:63`),
+so revision 2's "no metrics facility" was wrong. **Declined:** `supervise_io` does not receive the
+monitor, and passing it would add a parameter to every caller (one production caller and nine
+tests). The fail-early signal is the unit tests pinning the stop and its timing, plus the warning.
+
+Changes:
+- `src/application/workflow/supervise.rs`: implements D1 r2 points 1–4. The tolerated outcomes
+  are `DatabaseTimeout` and guard elapse; retries run at `min(now + retry_delay, expires −
+  persistence_deadline)`; a warning is logged for each tolerated failure.
+- `src/adapters/persistence/workflow/lease.rs` `renew_io`: an unresolved ambiguous renewal
+  returns `DatabaseTimeout("Workflow lease.renew not confirmed: commit outcome unknown")`. Every
+  error out of `resolve` here is `unresolved()` (`persistence_bound.rs:316-331`). Note for review:
+  elsewhere `DatabaseTimeout` means a definite not-applied (the `repoll` doc in `lease_tests.rs`).
+  For a renewal, the outcome is either a later expiry or no change; both leave the caller's
+  confirmed window valid, so re-asking is safe.
+- `src/application/workflow/lease.rs`: the `WorkflowLeases::renew_io` doc states the contract.
+- Tests:
+  - `supervise_tests.rs`: scripted renewal outcomes and `Timeout`/`Conflict` variants. Plan items
+    (a)–(e), as `workflow_io_supervision_unconfirmed_renewal_keeps_the_window_and_retries`,
+    `…_stops_when_no_renewal_can_land_before_expiry` (renewals at 4/6/8/9 s, then `Persistence`),
+    `…_hung_renewal_retries_then_loses_the_lease_at_expiry` (4/9 s, then `LeaseLost`),
+    `…_other_renewal_errors_stop_at_once` and
+    `…_refusal_after_an_unconfirmed_renewal_loses_the_lease`.
+  - New `lease_unconfirmed_tests.rs` (mounted in `lease_tests.rs`): (f), (g) and (h) against real
+    backends, with every renewal COMMIT stalled on the resolution gate.
+
+Checks: supervision unit tests, 12 passed (paused time). DB tests (f)(g)(h): 3 passed in 17 s at
+load about 10.
+
+### B11 acceptance criteria and verification mapping (finding F6)
+
+| Criterion | Decisive assertions | Evidence |
+| --- | --- | --- |
+| B11-AC1: an unconfirmed renewal while the confirmed window holds does not end the step | unit (a) `…unconfirmed_renewal_keeps_the_window_and_retries` (`Ready`; renewals at 4/6 s and 1/1.5 s); DB (g) `…then_landed_renewal_completes_one_attempt` (`Ready`, completion commits, one `completed` attempt row) | `b11-focused.txt`, `b11-db-unconfirmed.txt` |
+| B11-AC2: ownership never outlives the confirmed expiry; a competitor gets the job only afterwards | DB (f) `…renewals_stop_by_expiry_before_any_competitor_claims` (handler dropped at or before local expiry; competitor gets nothing during the window; claim of attempt 2 only at or after expiry; old-fence completion `Ok(None)`); unit (b) (4/6/8/9 s then `Persistence`), unit (c) (4/9 s then `LeaseLost`) | same |
+| B11-AC3: refusals and other errors stop as before | unit (d) `…other_renewal_errors_stop_at_once` (one renewal, then `Persistence`); unit (e) and DB (h) (an unconfirmed renewal, then a refusal or a cancelled run → `LeaseLost`, nothing completed) | same |
+| B11-AC4: tolerance leaves a signal that fails early | exact stop timings in units (b) and (c); a warning per tolerated failure (`supervise.rs`) | same |
+| B11-AC5: callers of `supervise_io` and the lease adapter are unaffected | focused run, 1115 passed, 0 failed | `b11-focused.txt` |
+| B11-AC6: the full gates (the Doop document tests alone, the database suite, the stack budget) | not yet run | — |
+
+The tests discriminate. With HEAD's `supervise.rs` restored temporarily, unit tests (a) and (e)
+and DB tests (f), (g) and (h) fail (`b11-old-supervision-discrimination.txt`). The two passing
+tests in that log are unrelated tests the name filter `unconfirmed` also matched (B's correction;
+my earlier note to B called them the unchanged-behaviour tests, which was wrong). Units (b), (c)
+and (d) were not in that run. (b) and (c) assert retries that the old code never makes, so they
+discriminate by construction; (d) pins behaviour that did not change.
+
+F7 (optional, applied): test (h)'s comment now says the run is cancelled after the unconfirmed
+renewal and before the retry. That is a comment-only change, so the digest moves from
+`fb607353…` to `75b8468b…`. F7's convention point (`DatabaseTimeout` for `lease.renew` covers
+"not confirmed") is accepted as stated in the port doc.
+
+### B11 review result and full gates
+
+`UI-DEP-WS2-B11-R1` PASS at `fb607353…` (F6 required, F7 optional); `UI-DEP-WS2-B11-R2` **PASS at
+`75b8468bd6cb30eb9743d618966f4cedf5e641de6e7771618af8efa1960f9946`**, with no open B11 findings.
+**B11 is accepted in phase for AC1–AC5; AC6 (full gates) is pending.**
+
+- **Doop document tests alone at 2 MiB** (`logs/b11-doop-documents.txt`): 37 passed, 1 ignored,
+  188 s, load 5.6–9.9. No renewal went unconfirmed in that run, so it shows no regression; it does
+  not exercise the new path.
+- **Full database suite and stack budget:** started after one quiet minute on a fresh database
+  `openbot_b11_gates` (`$S/b11-gates.sh`). Log `logs/b11-gates.txt`, load samples in
+  `logs/b11-gates-load.txt`.
+
+**Full gates with B11 (2026-12-01 18:03–19:48Z, `logs/b11-gates.txt`; load `logs/b11-gates-load.txt`):**
+the gates started at load 4.2 after 76 minutes of waiting, and other sessions then pushed load to
+10–51 (peak 51.2 at 18:43Z).
+- **Database suite: FAIL**, 5263 passed, 3 failed, 2724 s. All three are Doop agent tests,
+  "document timed out" (test budget `5 + 3 × steps` s) with the run still `running` at `edit`.
+- **Stack budget: FAIL**, 5258 passed, 8 failed, 3524 s. Seven Doop agent tests time out the same
+  way or wait on `reconciliation`/`effect`, and one agent-history crash driver.
+- **The B11 mechanism engaged and held.** 16 renewals went unconfirmed (all "lease.renew not
+  applied: persistence bound elapsed", 9.4–17.6 s of window left), and no step was interrupted. The
+  B10 idle rerun had 3 `workflow.interrupted` steps and 7 suite failures at lower load (6–19).
+  What remains is the tests' own wall-clock budgets on a machine at 2–4× its 12 cores.
+
+AC6 stays **red**. It is a load symptom, not a B11 defect: no failure has a lease interruption as
+its cause.

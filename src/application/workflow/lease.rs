@@ -131,6 +131,8 @@ pub trait WorkflowLeases: Send + Sync {
         worker: WorkflowWorkerId,
         policy: LeasePolicy,
     ) -> AppResult<Option<ClaimedWorkflow>>;
+    /// `Ok(None)`: the fence no longer holds. `Err(DatabaseTimeout)`: the renewal was not
+    /// confirmed in time, applied or not, so the last confirmed window still bounds ownership.
     async fn renew_io(
         &self,
         fence: WorkflowFence,

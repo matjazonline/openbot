@@ -30,6 +30,12 @@ timeouts (TASK.md "Idle-machine rerun").**
   timeouts; load rose to 11–17 when other sessions' `company_access` tests resumed;
   `logs/b10-quiet-gates.txt`). The Doop document tests alone under load 12–18 failed 12/38
   (`logs/b10-r4-doop-documents-under-load.txt`).
+- **B11 (2026-12-01, user "yes"): a step survives a renewal that is not confirmed while its
+  confirmed lease still holds.** Gate G1 PASS at D1 r2; review R2 PASS at digest `75b8468b…`;
+  accepted in phase for AC1–AC5, uncommitted on top of `51b379f3`. AC6 (full gates) ran red under
+  load 10–51 from other sessions: suite 3 and stack 8 failures, all test wall-clock budgets. No step
+  was interrupted, and 16 unconfirmed renewals were all tolerated (TASK.md "B11 review result and
+  full gates"). Committed locally; pushing awaits the user's decision.
 - **Idle-machine rerun (2026-12-01): red again** (suite 7 failures in 3555 s, stack 7 in 3742 s;
   `logs/b10-idle-gates.txt`). The full suite passed the Doop agent tests only at normal speed
   (`b10-full-check`, 2327 s). Next: a gated batch making lease renewal tolerate one missed bound,

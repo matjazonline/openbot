@@ -877,3 +877,143 @@ reviewer claude-fable-5-2, effort requested medium (not observable) · phase `ws
 - **Resolution history:** 2026-11-30 open.
 
   2026-11-30 round `UI-DEP-WS2-B10-R3` continued (digest `f98a3656…f788`, recomputed): **closed as not caused by B10, on the evidence available; the gates themselves remain not passed.** Basis: (1) the alternating A/B on the Doop agent module at a 2 MiB stack fails with chaining on (5, 5, 4 of 7) and off (5, 6, 7 of 7) under load 12–27; (2) the traced failing run shows the `edit` job *polled*, not chained, held 13.4 s and then dropped, which matches the supervision arithmetic the reviewer checked in `lease.rs` and `supervise.rs` (heartbeat = 30 s / 3 = 10 s, guard = 2 s + 0.5 s; a renewal that misses it stops the step with `Persistence`), code B10 does not touch; (3) the agent-history crash child calls `process` once and has no successor loop. Limits: the first A/B (on 4 and 5 failures, off 0 and 2) pointed the other way and is explained as noise, not refuted by a quiet run; one chaining-off run failed 7 of 7 with no interrupted-edit lines, so 'the same signature both ways' is slightly overstated; the cloudroom timeout that opened this finding was not itself diagnosed, it passed in the rerun; the stack-budget gate has one completed run with the worker change, which failed on that timeout with no stack overflow reported, and one rerun that was stopped. Owed before anyone says the suite is green: the database suite and `scripts/stack-budget.sh` on a quiet machine.
+---
+
+Common context for the `UI-DEP-WS2-B11-F*` entries: 2026-12-01 · workflow
+`implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("B11: a step survives a renewal that fails
+while its lease still holds") · review [REVIEW.md](REVIEW.md) · batch B11 · stage architecture gate
+`UI-DEP-WS2-B11-G1` · round note `UI-DEP-WS2-B11-G1-R1` in
+[agent-review-notes.md](agent-review-notes.md) · reviewer claude-fable-5-2, effort requested medium
+(not observable) · phase `ws2` · worktree `/Users/mac02/orca/workspaces/openbot/ui-departments-2` ·
+HEAD `51b379f3` · decision `UI-DEP-WS2-B11-D1` revision 1 (nothing implemented). All originate in
+the gated decision.
+
+## UI-DEP-WS2-B11-F1 — The invariants cover expiry only; a renewal is also how a worker learns its job was taken away
+
+- **Classification:** actionable defect · medium · architecture (concurrency).
+- **Evidence:** the decision's invariant is "ownership is never assumed past an expiry the
+  database confirmed", and that part holds: `live_window` anchors `expires` at the instant before
+  the request, `renew_owned` only moves `lock_expires_at` forward to
+  `LEAST(now + duration, run.deadline)`, so after an `Err`, a guard timeout or an unresolved
+  ambiguous renewal the database expiry is at or after the local one, and other claimants judge
+  both expiry and capacity by the database value. But expiry is not the only way a lease ends.
+  `renew_io` returns `Ok(None)` when `lock_fence` fails or `live_window` finds the run no longer
+  live (`native_mcp_run_live`) or the fenced row gone — that is, when the run was cancelled or
+  expired, or the job was retired, completed or reopened by another path (leases are cleared in
+  `maintenance.rs`, `recovery.rs`, `completion_job.rs`, `decision_approvals.rs` and others). The
+  only cancel signal `supervise_io` has besides that is process shutdown. Today an unconfirmable
+  renewal stops the handler at once; under D1 a handler whose run was cancelled keeps running,
+  with the database unreachable, for up to the rest of the window (about 17 s of a 30 s lease, up
+  to about 40 s at the 60 s maximum) before it stops. The decision's failure modes do not mention
+  this case, nor say why it is acceptable (effects are marker-first and fenced, the completion
+  rechecks the fence) or what its bound is.
+- **Required:** state the case, its bound and the argument that nothing a revoked handler does in
+  that interval can take effect; add a unit test for a failure followed by a refusal (`Err`, then
+  `Ok(None)` → `LeaseLost` at the retry) and say whether the retry after a failure should come
+  sooner than a full heartbeat for this reason.
+- **Resolution history:** 2026-12-01 open.
+  2026-12-01 recheck `UI-DEP-WS2-B11-G1-R2` (decision revision 2): **resolved in the decision text**. The revocation case is stated with its bound (`lease − heartbeat`) and the argument; the reviewer confirmed that effect preparation takes `lease::lock_fence` in `action_dispatch.rs`, `action_receipts.rs`, `workflow_tool_calls.rs:155`, `memory_steps.rs`, `jev_runtime.rs`, `jev_assets.rs`, `jev_authorization.rs`, `channel_call_target.rs`, `budget.rs` and `history_reader.rs` (call sites listed, bodies not read; message publishing not checked). The retry now comes after `retry_delay` (2 s), so a revocation is seen about 2 s after the database answers. Unit test (e) and database test (h) are planned.
+
+## UI-DEP-WS2-B11-F2 — Every error is tolerated alike
+
+- **Classification:** actionable defect · low to medium · architecture.
+- **Evidence:** item 1 tolerates any `Err` from `renew_io`. The adapter distinguishes them:
+  `Attempt::Failed` carries a database timeout (settled as not applied) or any other error
+  (settled as refused), and an unresolved ambiguous attempt is a third case
+  (`persistence_bound.rs`). A timeout or an unresolved outcome is the transient case the user
+  asked about. A deterministic error — a guard violation, a constraint, a decoding failure — will
+  fail the same way at each retry, so the step runs on for the rest of its window and is then
+  released as a storage failure, with two more attempts on the global capacity row. The decision
+  does not say whether that is intended.
+- **Required:** either tolerate only the transient outcomes and stop at once on the rest, as
+  today, or state why all errors are treated alike; a unit test for whichever rule is chosen.
+- **Resolution history:** 2026-12-01 open.
+  2026-12-01 recheck `UI-DEP-WS2-B11-G1-R2` (decision revision 2): **resolved**. Only `DatabaseTimeout` and a guard elapse are tolerated. Verified: `not_applied` is `DatabaseTimeout` (`persistence_bound.rs:361`), a server lock or statement timeout maps to it (`adapters/persistence/mod.rs:171-175`), and an unresolved attempt is today `Conflict("… commit outcome unknown")`, which the adapter's `renew_io` will report as `DatabaseTimeout`. `renew_io` does not use `lapsed`, so a broken fence still returns `Ok(None)`.
+
+## UI-DEP-WS2-B11-F3 — The last retry can end as `LeaseLost`, not `Persistence`
+
+- **Classification:** actionable defect · low · correctness of the stated outcome.
+- **Evidence:** for a 30 s lease the bounds are attempt 2 s, resolution 1 s, persistence deadline
+  3 s, guard 3.5 s (`lease.rs`), so the latest renewal starts at 27 s. If that one hangs, its
+  guard would elapse at 30.5 s, after `sleep_until(expires)`, which is earlier in the biased
+  select: the stop is `LeaseLost` at 30 s with the renewal still in flight, not `Persistence`
+  "no later than the old expiry". The two reasons release with different causes
+  (`LeaseLost` against `StorageFailure`); whether they are charged differently was not read. The
+  planned test "a hung renewal → … else `Persistence`" would pin the wrong reason for this case.
+- **Required:** state which reason ends each sequence (fast errors; a hang at the last slot) and
+  that the difference in release cause is intended or immaterial; pin both in the unit tests.
+- **Resolution history:** 2026-12-01 open.
+  2026-12-01 recheck `UI-DEP-WS2-B11-G1-R2` (decision revision 2): **resolved**. Verified in `recovery.rs`: both causes record retryable `workflow.interrupted` (`:220`) and differ in `stop_reason` only (`:249`). The tests pin which occurs.
+
+## UI-DEP-WS2-B11-F4 — The database test does not exercise the property the change puts at risk
+
+- **Classification:** actionable defect · low to medium · verification.
+- **Evidence:** the planned competing-claimant test stalls one renewal, shows a second worker's
+  `claim_io` returning `None` while the window holds, then lets the next renewal succeed. A claim
+  on an unexpired processing job is refused before and after this change, so that assertion does
+  not distinguish them. What D1 changes is how long a worker keeps running without confirmation.
+  The decisive cases are: (1) renewals keep failing, the worker stops by its local expiry, and
+  only then does a competitor's claim succeed — the first handler has been dropped before the
+  second starts, and a late completion under the old fence is refused; (2) the run is cancelled
+  while renewals fail (F1). Root `AGENTS.md` asks that a raised limit leave something that fails
+  when it is approached: the warning line is not that; the unit test pinning the stop is, and a
+  counter of tolerated failures would let it be watched in production.
+- **Required:** add case 1 (and 2 once F1 is decided) to the plan; keep the stall-then-success
+  case as the liveness half; say what, beyond a log line, fails or is measured when renewals
+  start failing.
+- **Resolution history:** 2026-12-01 open.
+  2026-12-01 recheck `UI-DEP-WS2-B11-G1-R2` (decision revision 2): **resolved in the plan**: (f) renewals failing to the local stop with a competitor claiming only after the database expiry and the old fence's completion refused; (g) fail then land; (h) cancel during a stall. The claim that there is no metrics facility is wrong: see `UI-DEP-WS2-B11-F5`.
+
+## UI-DEP-WS2-B11-F5 — Optional: the repository does have a metrics facility
+
+- **Context:** 2026-12-01 · round `UI-DEP-WS2-B11-G1-R2` · decision `UI-DEP-WS2-B11-D1` revision 2 ·
+  otherwise as the B11 entries.
+- **Classification:** optional suggestion · low · architecture / records.
+- **Evidence:** revision 2, point 4: "A metrics counter is not added: the repository has no
+  metrics facility". `MonitoringService::increment_counter` exists
+  (`src/domain/monitoring.rs:63`), and `WorkflowWorker` already holds `monitoring` and counts
+  `workflow_guard_violations_total` in `fail_on_guard` (`worker.rs`). `supervise_io` does not
+  receive it today. The repository rule ("say what now fails early, and keep that in CI") is met
+  by the unit tests that pin the stop, so the counter is not required for the pass.
+- **Suggested:** correct the sentence, and either count tolerated renewals through the worker's
+  existing `monitoring` (for example by returning the count from `supervise_io`) or say the
+  counter is declined to keep the change small.
+- **Resolution history:** 2026-12-01 open (optional).
+
+  2026-12-01 round `UI-DEP-WS2-B11-R1`: the sentence is corrected in TASK.md; the counter is declined with a reason (it would add a parameter to `supervise_io` and its ten callers). Accepted; closed.
+## UI-DEP-WS2-B11-F6 — The batch review has no evidence manifest
+
+- **Context:** 2026-12-01 · workflow `implement-opus-reviewed-2_4` · task [TASK.md](TASK.md) ("Gate
+  result and implementation (B11)") · review [REVIEW.md](REVIEW.md) · batch B11 · stage batch
+  review · round note `UI-DEP-WS2-B11-R1` in [agent-review-notes.md](agent-review-notes.md) ·
+  reviewer claude-fable-5-2, effort requested medium (not observable) · phase `ws2` · worktree
+  `/Users/mac02/orca/workspaces/openbot/ui-departments-2` · HEAD `51b379f3` · digest
+  `fb607353c32872ca04f6592977bf372d9317d3bd8ad4c4216285ac1643b59d72` · gate `UI-DEP-WS2-B11-D1`
+  revision 2.
+- **Classification:** actionable defect · low · verification records. Not a defect of the code.
+- **Evidence:** no `logs/UI-DEP-WS2-B11-R1.evidence.json` exists; the verification-contract
+  reference asks for a manifest for each implementation review and for acceptance, and every
+  earlier batch round of this phase had one. Retained are `b11-focused.txt` (1115 passed, 1
+  ignored) and `b11-old-supervision-discrimination.txt` (5 failed, 2 passed); the unit-test run
+  (12 passed), the database-test run (3 passed), fmt and Clippy have no retained output that the
+  reviewer found, beyond their inclusion in the focused run. TASK.md has no acceptance mapping
+  table for B11.
+- **Required before acceptance:** a manifest for this digest listing the focused run, the
+  discrimination run, the static checks, and the Doop document tests, database suite and stack
+  budget as NOT EXERCISED until they have run; record files only, so the digest does not change.
+- **Resolution history:** 2026-12-01 open.
+  2026-12-01 recheck `UI-DEP-WS2-B11-R2` (digest `75b8468b…9946`): **fixed**. TASK.md has the B11-AC1…AC6 mapping and the corrected account of the old-code run; `logs/UI-DEP-WS2-B11-R2.evidence.json` validates against the digest (4 PASS, 1 NOT EXERCISED: AC6).
+
+## UI-DEP-WS2-B11-F7 — Optional: two wordings
+
+- **Context:** as `UI-DEP-WS2-B11-F6`.
+- **Classification:** optional suggestion · low.
+- **Evidence:** (a) test (h)'s doc comment says the run is cancelled "while a renewal is
+  stalled"; the test cancels after the stalled renewal was released and aborted, before the
+  retry. The property proved is the intended one (an unconfirmed renewal, then a revocation,
+  seen at the retry). (b) `AppError::DatabaseTimeout` now has two meanings by operation: a
+  definite not-applied everywhere else, "not confirmed, applied or not" for `lease.renew`. The
+  port doc says so and `supervise_io` is the only production caller, so nothing misreads it
+  today; a later caller that repeats a write on `DatabaseTimeout` would need to know.
+- **Resolution history:** 2026-12-01 open (optional).
+  2026-12-01 recheck `UI-DEP-WS2-B11-R2` (digest `75b8468b…9946`): (a) applied, a comment-only change; (b) accepted as stated in the port doc. Closed.

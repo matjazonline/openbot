@@ -1,5 +1,6 @@
 //! Own the actual future, including while persistence is slow or unavailable.
 use super::lease::*;
+use crate::app_error::AppError;
 use std::future::Future;
 use tokio::time::{Instant, sleep_until, timeout};
 
@@ -56,12 +57,29 @@ where
                     _ = sleep_until(expires) => break SupervisedResult::Stopped(StopReason::LeaseLost),
                     result = timeout(policy.supervision_guard(),port.renew_io(fence,policy)) => result,
                 };
-                match renewed {
+                let unconfirmed = match renewed {
                     Ok(Ok(Some(window))) => {
                         expires = window.expires;
                         heartbeat = next_heartbeat(Instant::now(), window, policy);
+                        continue;
                     }
                     Ok(Ok(None)) => break SupervisedResult::Stopped(StopReason::LeaseLost),
+                    Ok(Err(AppError::DatabaseTimeout(error))) => error,
+                    Err(_) => "supervision guard elapsed".to_owned(),
+                    Ok(Err(_)) => break SupervisedResult::Stopped(StopReason::Persistence),
+                };
+                // A renewal only extends the window, so the confirmed one still holds; retry
+                // while one can still land before it ends (B11-D1).
+                let now = Instant::now();
+                tracing::warn!(company_id = %fence.scope.company.as_uuid(),
+                    run_id = %fence.scope.run.as_uuid(), job_id = %fence.scope.job.0,
+                    error = %unconfirmed,
+                    remaining_ms = expires.saturating_duration_since(now).as_millis() as u64,
+                    "Workflow lease renewal unconfirmed; the confirmed window still holds");
+                match expires.checked_sub(policy.persistence_deadline()) {
+                    Some(latest) if now < latest => {
+                        heartbeat = Some((now + policy.retry_delay()).min(latest));
+                    }
                     _ => break SupervisedResult::Stopped(StopReason::Persistence),
                 }
             }
