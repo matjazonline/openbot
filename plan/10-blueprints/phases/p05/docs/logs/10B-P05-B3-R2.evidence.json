@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "round": "10B-P05-B3-R2",
+  "artifact": "3234c6079575229b5e4967a092777bb1a60ded2f375ce9348cb0e095ebfd3986",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran at times (load recorded in logs)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B3-R2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no findings in changed files (10 unrelated, unchanged from HEAD)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran at times (load recorded in logs)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B3-R2-clippy.txt",
+          "sha256": "9b02de41e23ebd4d14c1a7b7920f5b7b62010568bd1b2824cced56a92eb7d395"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "focused affected suites after F1/F2/S1: review, page, gate, bound, library copy, approval, composer, Builder"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ provisioning_runtime_tests pages::workflow_decision agent_workflow builtin_agent_library action_approval_review reviewer_principal attention_decision channel_call_views follow_reviewer library_builder_copy",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran at times (load recorded in logs)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B3-R2-focused.txt",
+          "sha256": "8a16c410586313579667a3fe1f523a5230dac52408e684a62e2798472d0519a5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget at stock 2 MiB: review, tool and library-copy tests"
+      ],
+      "command": "PATH=1.95.0 bash scripts/stack-budget.sh --offline -- blueprint_review_ blueprint_tool_ library_builder_copy",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran at times (load recorded in logs)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B3-R2-stack-budget.txt",
+          "sha256": "ee52763d5a8d95759a5beccacaeb350d08dd66cffbc8de2893d03022d39e6919"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "serial hold gate (unchanged code since R1)"
+      ],
+      "command": "bash scripts/blueprint-hold-budget.sh --offline",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran at times (load recorded in logs)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B3-serial-gate.txt",
+          "sha256": "3688beb3750f5db5ccf7906e39fbab394326ae44b1a19cb4dd53fe8c99839e85"
+        }
+      ]
+    }
+  ]
+}

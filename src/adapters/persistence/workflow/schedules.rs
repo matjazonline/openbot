@@ -353,6 +353,129 @@ fn first_run(write: &ScheduleWrite) -> Option<DateTime<Utc>> {
     }
 }
 
+/// Create a schedule under the company lock the caller holds (plan 10 p04 D1.4): the channel's
+/// authority, an active desk (`unit.archived`), not a room, then the binding's compatibility, in
+/// that order. The product's create and a blueprint apply both write through it.
+pub(in crate::adapters::persistence) async fn create_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    channel_id: Uuid,
+    write: &ScheduleWrite,
+) -> AppResult<ChannelSchedule> {
+    authorize_channel(tx, company, actor, channel_id).await?;
+    require_active_desk_on(tx, company, channel_id).await?;
+    refuse_room_on(tx, company, channel_id).await?;
+    let binding_channel = check_binding(tx, company, write.binding_id, channel_id).await?;
+    sqlx::query_as::<_, ScheduleRow>(&format!(
+        "INSERT INTO channel_schedules (id, company_id, channel_id, binding_id, name, \
+           schedule_type, interval_seconds, timezone, enabled, next_run_at, binding_channel_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING {COLUMNS}"
+    ))
+    .bind(Uuid::new_v4())
+    .bind(company.as_uuid())
+    .bind(channel_id)
+    .bind(write.binding_id)
+    .bind(&write.name)
+    .bind(write.schedule_type.as_str())
+    .bind(write.interval_seconds)
+    .bind(write.timezone.name())
+    .bind(write.enabled)
+    .bind(first_run(write))
+    .bind(binding_channel)
+    .fetch_one(&mut **tx)
+    .await?
+    .schedule()
+}
+
+/// Edit schedule `id` within its channel under the caller's company lock: its authority, the
+/// channel unchanged, an active desk, the binding's compatibility. `enabled` is
+/// [`set_enabled_on`]'s alone.
+pub(in crate::adapters::persistence) async fn update_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    id: Uuid,
+    channel_id: Uuid,
+    write: &ScheduleWrite,
+) -> AppResult<ChannelSchedule> {
+    let existing = managed(tx, company, actor, id).await?;
+    if existing.channel_id != channel_id {
+        return Err(AppError::BadRequest(
+            "A schedule cannot change its channel".into(),
+        ));
+    }
+    require_active_desk_on(tx, company, channel_id).await?;
+    let binding_channel = check_binding(tx, company, write.binding_id, channel_id).await?;
+    // Only a changed cadence re-anchors the next run, and `enabled` belongs to
+    // `set_enabled` alone, so renaming a paused schedule cannot resume it.
+    let next_run_at = if cadence_changed(&existing, write) {
+        first_run(write)
+    } else {
+        existing.next_run_at
+    };
+    sqlx::query_as::<_, ScheduleRow>(&format!(
+        "UPDATE channel_schedules SET binding_id = $3, name = $4, schedule_type = $5, \
+           interval_seconds = $6, timezone = $7, next_run_at = $8, binding_channel_id = $9, \
+           updated_at = CURRENT_TIMESTAMP \
+         WHERE company_id = $1 AND id = $2 RETURNING {COLUMNS}"
+    ))
+    .bind(company.as_uuid())
+    .bind(id)
+    .bind(write.binding_id)
+    .bind(&write.name)
+    .bind(write.schedule_type.as_str())
+    .bind(write.interval_seconds)
+    .bind(write.timezone.name())
+    .bind(next_run_at)
+    .bind(binding_channel)
+    .fetch_one(&mut **tx)
+    .await?
+    .schedule()
+}
+
+/// Pause or resume schedule `id` under the caller's company lock. Disabling stops work and stays
+/// allowed on an archived unit; enabling configures it.
+pub(in crate::adapters::persistence) async fn set_enabled_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    id: Uuid,
+    enabled: bool,
+) -> AppResult<()> {
+    let schedule = managed(tx, company, actor, id).await?;
+    if enabled {
+        require_active_desk_on(tx, company, schedule.channel_id).await?;
+    }
+    sqlx::query(
+        "UPDATE channel_schedules SET enabled = $3, updated_at = CURRENT_TIMESTAMP \
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(id)
+    .bind(enabled)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Schedule `id` as the caller's transaction sees it.
+pub(in crate::adapters::persistence) async fn schedule_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    id: Uuid,
+) -> AppResult<Option<ChannelSchedule>> {
+    sqlx::query_as::<_, ScheduleRow>(&format!(
+        "SELECT {COLUMNS} FROM channel_schedules WHERE company_id = $1 AND id = $2"
+    ))
+    .bind(company.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(ScheduleRow::schedule)
+    .transpose()
+}
+
 #[async_trait]
 impl SchedulePersistence for PostgresPersistence {
     async fn create(
@@ -363,29 +486,7 @@ impl SchedulePersistence for PostgresPersistence {
         write: ScheduleWrite,
     ) -> AppResult<ChannelSchedule> {
         let mut tx = super::management::begin(self, company, actor).await?;
-        authorize_channel(&mut tx, company, actor, channel_id).await?;
-        require_active_desk_on(&mut tx, company, channel_id).await?;
-        refuse_room_on(&mut tx, company, channel_id).await?;
-        let binding_channel = check_binding(&mut tx, company, write.binding_id, channel_id).await?;
-        let schedule = sqlx::query_as::<_, ScheduleRow>(&format!(
-            "INSERT INTO channel_schedules (id, company_id, channel_id, binding_id, name, \
-               schedule_type, interval_seconds, timezone, enabled, next_run_at, binding_channel_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING {COLUMNS}"
-        ))
-        .bind(Uuid::new_v4())
-        .bind(company.as_uuid())
-        .bind(channel_id)
-        .bind(write.binding_id)
-        .bind(&write.name)
-        .bind(write.schedule_type.as_str())
-        .bind(write.interval_seconds)
-        .bind(write.timezone.name())
-        .bind(write.enabled)
-        .bind(first_run(&write))
-        .bind(binding_channel)
-        .fetch_one(&mut *tx)
-        .await?
-        .schedule()?;
+        let schedule = create_on(&mut tx, company, actor, channel_id, &write).await?;
         tx.commit().await?;
         Ok(schedule)
     }
@@ -399,39 +500,7 @@ impl SchedulePersistence for PostgresPersistence {
         write: ScheduleWrite,
     ) -> AppResult<ChannelSchedule> {
         let mut tx = super::management::begin(self, company, actor).await?;
-        let existing = managed(&mut tx, company, actor, id).await?;
-        if existing.channel_id != channel_id {
-            return Err(AppError::BadRequest(
-                "A schedule cannot change its channel".into(),
-            ));
-        }
-        require_active_desk_on(&mut tx, company, channel_id).await?;
-        let binding_channel = check_binding(&mut tx, company, write.binding_id, channel_id).await?;
-        // Only a changed cadence re-anchors the next run, and `enabled` belongs to
-        // `set_enabled` alone, so renaming a paused schedule cannot resume it.
-        let next_run_at = if cadence_changed(&existing, &write) {
-            first_run(&write)
-        } else {
-            existing.next_run_at
-        };
-        let schedule = sqlx::query_as::<_, ScheduleRow>(&format!(
-            "UPDATE channel_schedules SET binding_id = $3, name = $4, schedule_type = $5, \
-               interval_seconds = $6, timezone = $7, next_run_at = $8, binding_channel_id = $9, \
-               updated_at = CURRENT_TIMESTAMP \
-             WHERE company_id = $1 AND id = $2 RETURNING {COLUMNS}"
-        ))
-        .bind(company.as_uuid())
-        .bind(id)
-        .bind(write.binding_id)
-        .bind(&write.name)
-        .bind(write.schedule_type.as_str())
-        .bind(write.interval_seconds)
-        .bind(write.timezone.name())
-        .bind(next_run_at)
-        .bind(binding_channel)
-        .fetch_one(&mut *tx)
-        .await?
-        .schedule()?;
+        let schedule = update_on(&mut tx, company, actor, id, channel_id, &write).await?;
         tx.commit().await?;
         Ok(schedule)
     }
@@ -456,20 +525,7 @@ impl SchedulePersistence for PostgresPersistence {
         enabled: bool,
     ) -> AppResult<()> {
         let mut tx = super::management::begin(self, company, actor).await?;
-        let schedule = managed(&mut tx, company, actor, id).await?;
-        // Disabling stops work and stays allowed on an archived unit; enabling configures it.
-        if enabled {
-            require_active_desk_on(&mut tx, company, schedule.channel_id).await?;
-        }
-        sqlx::query(
-            "UPDATE channel_schedules SET enabled = $3, updated_at = CURRENT_TIMESTAMP \
-             WHERE company_id = $1 AND id = $2",
-        )
-        .bind(company.as_uuid())
-        .bind(id)
-        .bind(enabled)
-        .execute(&mut *tx)
-        .await?;
+        set_enabled_on(&mut tx, company, actor, id, enabled).await?;
         tx.commit().await?;
         Ok(())
     }

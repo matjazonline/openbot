@@ -25,6 +25,8 @@ pub const NEXT_STEP: &str = "$next";
 const END_STEP: &str = "$end";
 /// The three base steps, the review gate and these fit the base's `max_steps` of 10.
 pub const MAX_CUSTOM_STEPS: usize = 6;
+/// The binding parameter naming who approves an approving agent's protected calls.
+pub const APPROVERS: &str = "approvers";
 
 /// Where a custom step runs. A step before the draft also hands its output to the agent, as
 /// `untrusted_<id>`.
@@ -51,6 +53,7 @@ pub struct CustomStep {
 #[derive(Debug, Clone, Default)]
 pub struct AgentWorkflow {
     reviewed: bool,
+    approving: bool,
     steps: Vec<CustomStep>,
 }
 
@@ -63,6 +66,14 @@ impl AgentWorkflow {
     /// draft, and the reply sends what they approved.
     pub fn reviewed(mut self) -> Self {
         self.reviewed = true;
+        self
+    }
+
+    /// The draft's protected tool calls park for the people in the binding's `approvers`
+    /// parameter, by the run's deadline (plan 10 p05 D1.7 r9). Principals only: a role from a
+    /// parameter would never be captured at admission.
+    pub fn approving(mut self) -> Self {
+        self.approving = true;
         self
     }
 
@@ -93,6 +104,9 @@ impl AgentWorkflow {
             hand_to_agent(&mut draft, &step.id)?;
             chain.push(Link::custom(step));
         }
+        if self.approving {
+            approve_calls(&mut draft)?;
+        }
         let mut answer = format!("/steps/{REPLY_AGENT_STEP}/output");
         let gate = self
             .reviewed
@@ -118,8 +132,15 @@ impl AgentWorkflow {
                     "entry" => SourceNode::Value(Value::String(entry.clone())),
                     "steps" => SourceNode::Mapping(steps.clone()),
                     "output_schema" => SourceNode::Value(schema.clone()),
-                    "parameter_schema" if self.reviewed => {
-                        SourceNode::Value(with_reviewer(json_value(node, "/parameter_schema")?)?)
+                    "parameter_schema" if self.reviewed || self.approving => {
+                        let mut schema = json_value(node, "/parameter_schema")?;
+                        if self.reviewed {
+                            schema = with_reviewer(schema)?;
+                        }
+                        if self.approving {
+                            schema = with_approvers(schema)?;
+                        }
+                        SourceNode::Value(schema)
                     }
                     _ => SourceNode::Value(json_value(node, &format!("/{key}"))?),
                 };
@@ -468,8 +489,61 @@ fn response_map(answer: &str, schema: &Value) -> Map<String, Value> {
         .expect("object")
 }
 
+/// The draft's approval: its protected calls park for the binding's approvers.
+fn approve_calls(draft: &mut Map<String, Value>) -> Result<(), Diagnostic> {
+    let inputs = draft
+        .get_mut("with")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            invalid(
+                &format!("/steps/{REPLY_AGENT_STEP}/with"),
+                "The base draft has no inputs",
+            )
+        })?;
+    inputs.insert(
+        "approval".into(),
+        json!({"object": {
+            "reviewers": {"ref": "/params/approvers"},
+            "deadline": {"ref": "/run/deadline"}
+        }}),
+    );
+    Ok(())
+}
+
+/// The base's parameters plus the approving people: person principals only.
+fn with_approvers(schema: Value) -> Result<Value, Diagnostic> {
+    with_parameter(
+        schema,
+        APPROVERS,
+        json!({
+            "type": "array",
+            "minItems": 1,
+            "maxItems": crate::application::workflow::reviewers::MAX_REVIEWER_SELECTORS,
+            "uniqueItems": true,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "id"],
+                "properties": {
+                    "kind": {"const": "principal"},
+                    "id": {"type": "string", "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                }
+            }
+        }),
+    )
+}
+
 /// The base's parameters plus the reviewer the review gate names.
-fn with_reviewer(mut schema: Value) -> Result<Value, Diagnostic> {
+fn with_reviewer(schema: Value) -> Result<Value, Diagnostic> {
+    with_parameter(
+        schema,
+        "reviewer",
+        json!({"type": "string", "maxLength": 128}),
+    )
+}
+
+/// `schema` with one more required parameter.
+fn with_parameter(mut schema: Value, name: &str, parameter: Value) -> Result<Value, Diagnostic> {
     let missing = || {
         invalid(
             "/parameter_schema",
@@ -482,17 +556,14 @@ fn with_reviewer(mut schema: Value) -> Result<Value, Diagnostic> {
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or_else(missing)?
-        .insert(
-            "reviewer".into(),
-            json!({"type": "string", "maxLength": 128}),
-        );
+        .insert(name.into(), parameter);
     let required = object
         .entry("required")
         .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(missing)?;
-    if !required.iter().any(|name| name == "reviewer") {
-        required.push(json!("reviewer"));
+    if !required.iter().any(|required| required == name) {
+        required.push(json!(name));
     }
     Ok(schema)
 }

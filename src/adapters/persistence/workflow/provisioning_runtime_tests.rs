@@ -12,6 +12,9 @@ mod requester_locks;
 #[path = "delegated_builder_runtime_tests.rs"]
 mod delegated_builder;
 
+#[path = "blueprint_journey_tests.rs"]
+mod blueprint_journey;
+
 #[path = "channel_reply_native_runtime_tests.rs"]
 mod channel_reply_native_runtime_tests;
 
@@ -970,4 +973,216 @@ async fn department_context_reaches_the_lead_on_its_department_desk() {
     assert!(member.starts_with("Answer briefly."), "{member}");
     assert!(!member.contains("Department:"), "{member}");
     assert_eq!(d.llm.finish().await.unwrap(), 2);
+}
+
+/// p05 D1.7 r9 (T12): the Agent Builder copied from the library by a person gets its own
+/// workflow with `approvers = [that person]`; a message to its direct address runs it, its
+/// `apply_blueprint` parks for that person, and once they approve it applies as them.
+#[tokio::test]
+async fn library_builder_copy_parks_its_apply_for_the_copier_and_applies_as_them() {
+    use crate::application::blueprint::{BlueprintUseCases, Encoding};
+    use crate::application::use_cases::builtin_agent_library::{
+        BuiltinAgentLibraryPersistence, agent_builder_definition,
+    };
+    use crate::application::workflow::decisions::{
+        DecisionCommandKey, DecisionId, SubmitDecision, WorkflowDecisions,
+    };
+    use crate::application::workflow::templates::APPROVERS;
+    let d = Deployment::new(vec![]).await;
+    let p = d.p();
+    let company = d.fixture.target.company;
+    BuiltinAgentLibraryPersistence::ensure_library_agent(p, agent_builder_definition())
+        .await
+        .unwrap();
+    let library: Uuid = sqlx::query_scalar(
+        "SELECT id FROM agents WHERE company_id IS NULL AND slug = 'agent-builder'",
+    )
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let (admin, email) = person(&d, "admin").await;
+    let (root, slug): (Uuid, String) =
+        sqlx::query_as("SELECT id, slug::text FROM departments WHERE company_id=$1 AND is_root")
+            .bind(company.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    let copier = WorkflowActor::authenticated(admin).unwrap();
+    let mut copied = agent_builder_definition().write;
+    copied.tool_bindings = None;
+    copied.provider = Some(SCRIPTED_PROVIDER.into());
+    copied.model = Some(SCRIPTED_MODEL.into());
+    let agent = Box::pin(
+        crate::adapters::persistence::test_support::company_agents(p).copy_from_library(
+            copier,
+            company,
+            library,
+            copied,
+            // Placed in the root, which becomes its runs' own unit.
+            Some(crate::application::use_cases::agent::AgentPlacement {
+                department: crate::entities::department::DepartmentId::new(root),
+                role: None,
+            }),
+        ),
+    )
+    .await
+    .unwrap()
+    .agent;
+    let admin_principal = d.fixture.principal(admin).await;
+    let (binding, params, agent_principal): (Uuid, Value, Uuid) = sqlx::query_as(
+        "SELECT binding.id, revision.params, principal.id FROM workflow_bindings AS binding \
+         JOIN principals AS principal ON principal.company_id = binding.company_id \
+           AND principal.id = binding.principal_id \
+         JOIN workflow_binding_revisions AS revision ON revision.company_id = binding.company_id \
+           AND revision.binding_id = binding.id \
+         WHERE principal.agent_id = $1 ORDER BY revision.revision DESC LIMIT 1",
+    )
+    .bind(agent.id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        params[APPROVERS],
+        json!([{"kind": "principal", "id": admin_principal}]),
+        "the copier approves the copy's applies"
+    );
+
+    let proposed = json!({"format_version": 1,
+        "unit": {"slug": slug, "charter": "Proposed by the Builder."}});
+    let templates = crate::adapters::persistence::test_support::provisioning_templates();
+    let digest = BlueprintUseCases::new(
+        Arc::new(p.clone()),
+        Arc::new(p.clone()),
+        Arc::new(
+            crate::adapters::persistence::blueprint_apply::PostgresBlueprintApply::new(
+                p.clone(),
+                templates.clone(),
+            ),
+        ),
+        crate::application::use_cases::agent::SpamScanning::Available,
+        templates.blueprint(),
+    )
+    .preview(
+        admin,
+        company.as_uuid(),
+        crate::entities::department::DepartmentId::new(root),
+        &serde_json::to_vec(&proposed).unwrap(),
+        Encoding::Json,
+    )
+    .await
+    .unwrap()
+    .plan_digest
+    .unwrap();
+    let mut llm = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": slug})),
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": slug, "document": proposed, "plan_digest": digest}),
+        ),
+        LlmTurn::text(r#"{"body": "Applied."}"#),
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": slug, "plan_digest": digest, "document": {"format_version": 1,
+                "unit": {"slug": slug, "charter": "Proposed by mail."}}}),
+        ),
+        LlmTurn::text(r#"{"body": "Not allowed."}"#),
+    ])
+    .await;
+    register_scripted_agent_base_url(agent.id, &llm.base_url);
+    write(
+        &d,
+        &email,
+        "agent-builder",
+        "Set the company charter.",
+        IngressOrigin::TrustedApplication,
+    )
+    .await;
+    let waiting = format!(
+        "SELECT count(*) FROM workflow_runs WHERE company_id = $1 \
+         AND binding_id = '{binding}' AND waiting_reason = 'decision'"
+    );
+    d.run_until("the apply waits for the copier", async || {
+        d.count(&waiting).await == 1
+    })
+    .await;
+    let charter = "SELECT count(*) FROM departments WHERE company_id = $1 AND is_root \
+                   AND charter = 'Proposed by the Builder.'";
+    assert_eq!(d.count(charter).await, 0, "nothing applies before approval");
+    let (decision, reviewers): (Uuid, Vec<Uuid>) = sqlx::query_as(
+        "SELECT decision.id, ARRAY(SELECT reviewer.principal_id FROM workflow_decision_reviewers \
+           AS reviewer WHERE reviewer.company_id = decision.company_id \
+           AND reviewer.decision_id = decision.id) \
+         FROM workflow_decisions AS decision JOIN workflow_runs AS run \
+           ON run.company_id = decision.company_id AND run.id = decision.run_id \
+         WHERE run.binding_id = $1",
+    )
+    .bind(binding)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(reviewers, [admin_principal], "parked for the copier alone");
+    let view = p
+        .read_decision(company, copier, DecisionId(decision))
+        .await
+        .unwrap();
+    p.submit_decision(SubmitDecision {
+        company,
+        actor: copier,
+        decision: view.decision,
+        command_key: DecisionCommandKey::parse("approve-library-copy").unwrap(),
+        expected_revision: view.revision,
+        expected_artifact: view.artifact_digest,
+        choice: "approve".into(),
+        feedback: String::new(),
+        data: json!({}),
+    })
+    .await
+    .unwrap();
+    d.run_until("the approved apply replied", async || {
+        replied(&d, binding).await == 1
+    })
+    .await;
+    assert_eq!(d.count(charter).await, 1, "applied once approved");
+    let (actor, proposer, origin): (Uuid, Uuid, String) = sqlx::query_as(
+        "SELECT actor_principal_id, proposer_principal_id, origin \
+         FROM blueprint_applications WHERE company_id = $1",
+    )
+    .bind(company.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (actor, proposer, origin.as_str()),
+        (admin_principal, agent_principal, "agent"),
+        "applied as the copier, proposed by the copy"
+    );
+
+    // The same person by email is a message-origin root with no application author: the apply
+    // is refused as forbidden before anyone is asked (r9 R8-F2 stand-in).
+    write(
+        &d,
+        &email,
+        "agent-builder",
+        "Change the charter again.",
+        IngressOrigin::ExternalTransport,
+    )
+    .await;
+    d.run_until("the emailed run replied", async || {
+        replied(&d, binding).await == 2
+    })
+    .await;
+    let answer = llm.observed().last().unwrap()["messages"].to_string();
+    assert!(answer.contains(PROVISIONING_FORBIDDEN), "{answer}");
+    assert_eq!(
+        d.count(&format!(
+            "SELECT count(*) FROM workflow_decisions AS decision JOIN workflow_runs AS run \
+             ON run.company_id = decision.company_id AND run.id = decision.run_id \
+             WHERE run.company_id = $1 AND run.binding_id = '{binding}'"
+        ))
+        .await,
+        1,
+        "the emailed apply asks no one"
+    );
+    assert_eq!(d.count(charter).await, 1, "and changes nothing");
+    assert_eq!(llm.finish().await.unwrap(), 5);
 }

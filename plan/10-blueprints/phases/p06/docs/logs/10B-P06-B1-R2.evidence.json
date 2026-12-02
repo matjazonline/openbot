@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "round": "10B-P06-B1-R2",
+  "artifact": "9554a83e5b063e5a202eb1ea9d86d71fda41f1b9063dacf467d1c85aa5de5d5c",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-R2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "generated CSS is current (F3)"
+      ],
+      "command": "node_modules/.bin/tailwindcss -i assets/app.css.in -o <scratch> --minify && cmp <scratch> assets/app.css",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-R2-css.txt",
+          "sha256": "933dbcd2ac7ec3ea8a95cb9786ba6f11e97fb899bfbe2a730da9f6343892a47e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no findings in changed files (10 unrelated, unchanged)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-R2-clippy.txt",
+          "sha256": "0f142d9c0cf64fc5230f0fe61876bf9d82728f1b51d0e24c5c0961a7352170ec"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F2 check-before-read, F4 guard recursion, foreign-unit routes, stale/replay notices",
+        "06A/06B page and route tests",
+        "preview/plan routes, plan tool, decision review"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint pages::workflow_decision department_ui_ ui_department no_page_reaches_for_a_class",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-R2-focused.txt",
+          "sha256": "953355597d5f98a3e012151c704ad8d62644d5ca780244e046eac88c239e0bfd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser checks of the department page"
+      ],
+      "command": "none",
+      "reason": "no department-page browser script exists in scripts/tests (p06 decision 4)",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "NOT EXERCISED",
+      "files": []
+    }
+  ]
+}

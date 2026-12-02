@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "round": "10B-P02-B1-R1",
+  "artifact": "6d337a91b6710e1a53821edd237751a65c3377de5a4c489fcc1f45ab5b8f354a",
+  "checks": [
+    {
+      "criteria": [
+        "focused family discovered (59: 27 p01 + 28 plan + 3 database + 1 route)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ --list",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-blueprint-list.txt",
+          "sha256": "18147b11538b222f75ac5bc63e486e9e2ee0e9a8abb4efab1d46e0f017397058"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02A-02D focused checks: blueprint_plan_, _digest_, _roundtrip_, _references_, _authorization_; p01 export family unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-blueprint-tests.txt",
+          "sha256": "23df77deff1a5925670a503663a2e292d40571506e7e74f8c2f163a1d7642aad"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget 2048 KiB for the blueprint_ family; STACK_BUDGET_KIB unchanged"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-stack-budget.txt",
+          "sha256": "d24373d223fc2021f7eac860c27ae4d2169e5aa67d437504a70baa38f6b39251"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --check",
+      "fixture": "working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no warning in changed files (10 baseline warnings in untouched files)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-clippy.txt",
+          "sha256": "a2d45047a90dbc6e35a6253750d85dcbf65490d0aac5521bf883b276930d9721"
+        }
+      ]
+    }
+  ]
+}

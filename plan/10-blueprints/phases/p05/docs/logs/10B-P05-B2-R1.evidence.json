@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "round": "10B-P05-B2-R1",
+  "artifact": "d77d3c2a4209b0e5c6863e03d8fcdaa9752f6dedde8ab4beda19bd3830515bac",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no findings in changed files (10 unrelated, unchanged from HEAD)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests --message-format=short",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-clippy.txt",
+          "sha256": "8226138c73b51af018e0a73f9d1bebd39a49a7110273c69f1d0baa455fa33841"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "focused affected suites, parallel: 1333 passed, 20 failed (all classified in TASK Checks (B2))"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- provisioning action_dispatch action_approval decision exactness agent_ blueprint",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-focused.txt",
+          "sha256": "0232a7540965a4a9fa3bf0ab915d77c03df67b180e5976242d2c6cdbaf102daf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "the 20 failures plus every B2 test (blueprint_tool_, blueprint_approval_, audit-kind) at 2 threads: all B2 tests pass; 6 failures remain"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- --test-threads=2 <20 failed names> blueprint_tool_ blueprint_approval_ workflow_action_approval_audit_kind",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-rerun-2threads.txt",
+          "sha256": "f8c9357888056e2775fd2678d84e93acc2129d9aad18433a9d1e9e80a8b6bfe7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "serial rerun: provisioning dispatch (2) and doop human-edit pass; two doop tests time out under load"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- --test-threads=1 <5 names>",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-rerun-serial.txt",
+          "sha256": "4a5dea8e5e0735bb998c3f6483b9e55accf04fc39a5d69c956a1ab2e9243cbf9"
+        },
+        {
+          "path": "logs/10B-P05-B2-doop-serial-2.txt",
+          "sha256": "686bc9bd5dc261db5cd8f75db1e7cfb94a52160d176fe27292b91c24be28358a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "diagnostic: both doop tests pass with their wall-clock bounds scaled x4 (temporary edit, reverted)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- --test-threads=1 doop_agent_observe_policy_keeps doop_agent_published_editor_approvals",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-doop-diagnostic-scaled-bounds.txt",
+          "sha256": "32db67e2ab79188fafa01626bb6dcf1314195216510d1437623a25ec46903e44"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unscaled at lower load: observe passes; published-editor fails only at the 60 s scripted-model lifetime after its functional assertions"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- --test-threads=1 doop_agent_observe_policy_keeps doop_agent_published_editor_approvals",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-doop-low-load.txt",
+          "sha256": "7da92e1bc7433fa0da93ef664a2b0525638bdd2ec0a4929558b41c696c6cefe2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget at stock 2 MiB for every B2 test and the action-approval tests"
+      ],
+      "command": "PATH=1.95.0 bash scripts/stack-budget.sh --offline -- blueprint_tool_ blueprint_approval_ workflow_action_approval_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test, fresh after the B2 migration edit); toolchain 1.95.0; debug target scratchpad/target-b3; another session's suite ran throughout (load 10-20)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B2-stack-budget.txt",
+          "sha256": "b2cf289959b923da97bf4e4f65355d3140dd6f7e72a0ee99355ed3c14289fd89"
+        }
+      ]
+    }
+  ]
+}

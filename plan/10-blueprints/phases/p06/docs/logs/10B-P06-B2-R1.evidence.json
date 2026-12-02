@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "round": "10B-P06-B2-R1",
+  "artifact": "6edc11b477ef5d89634eba142c8d30edf82664f5923b1d24240089023463c2d4",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint (10 unrelated)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-clippy.txt",
+          "sha256": "24a7964e78340e7da41981267d379505ab138751e1029f9cfb6cada4060da9f9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "generated CSS is current"
+      ],
+      "command": "tailwindcss rebuild and cmp",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-css.txt",
+          "sha256": "0a24166cb4f2afac6745c1258e3163e6b3b531a66d5b61c9e2ab23543e3f5d84"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "06C.2 field reference both ways",
+        "samples, page, routes, class guard unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_docs_fields_ blueprint_samples_ blueprint_page_ blueprint_ui_ no_page_reaches_for_a_class",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-focused.txt",
+          "sha256": "680b7eac656680405b268b88cbcadb756adabdc816b50405c3089d276b3504a4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "the field test fails each way (mutation)"
+      ],
+      "command": "doc mutated twice (room.colour added, desk.third_parties removed), test run, doc restored",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-mutation.txt",
+          "sha256": "b83b111f2f72634ba2763eaa5f9fc6a4fd2b1f7ff23503570bb6a822cfa77cde"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "integration docs check"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-integration-docs.txt",
+          "sha256": "e23e99e8615fe75e983f4a82e8006a4cf14784da95f574fb3116086fd33cf728"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "link and anchor check of new and changed docs"
+      ],
+      "command": "python3 logs/10B-P06-B2-linkcheck.py docs/blueprints.md docs/departments.md docs/agent-authoring.md docs/agent-builder-context.md docs/deploy.md",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-links.txt",
+          "sha256": "793fe74fefb2d5e687dc50d411fabadcb84422e4aa699ed08f56d1f124ae51bd"
+        },
+        {
+          "path": "logs/10B-P06-B2-linkcheck.py",
+          "sha256": "b9c6fcb33078f2effb5be777901ad1983f4326746ee5edf229448a579f9eb546"
+        }
+      ]
+    }
+  ]
+}

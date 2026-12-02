@@ -150,6 +150,10 @@ impl WriteBound {
     pub(super) fn deadline(&self) -> Instant {
         self.deadline
     }
+    /// When the attempt ends: everything inside it, its commit included, finishes before.
+    pub(super) fn attempt_until(&self) -> Instant {
+        self.attempt_until
+    }
     fn resolving(&self) -> bool {
         self.phase.load(Ordering::SeqCst) == COMMITTING
     }

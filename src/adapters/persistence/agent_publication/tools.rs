@@ -164,7 +164,11 @@ pub(in crate::adapters::persistence) async fn direct_registration_with_locks_on(
     match source {
         AgentBindingSource::Builtin { tool } => Ok(RegisteredTool {
             tool: builtin(company, *tool)?,
-            approval_required: false,
+            // Only `apply_blueprint` requires approval, from the trusted side (p05 D1.1).
+            approval_required: crate::application::workflow::provisioning::ProvisioningKind::parse(
+                tool.name(),
+            )
+            .is_some_and(|kind| kind.requires_approval()),
             unit_id: None,
         }),
         AgentBindingSource::Http {
@@ -231,6 +235,18 @@ fn builtin(company: CompanyId, tool: AgentBuiltinTool) -> AppResult<ToolSnapshot
         AgentBuiltinTool::CreateDeskForAgent => provisioning::builtin_provisioning_snapshot(
             company,
             provisioning::ProvisioningKind::CreateDeskForAgent,
+        ),
+        AgentBuiltinTool::ReadUnitBlueprint => provisioning::builtin_provisioning_snapshot(
+            company,
+            provisioning::ProvisioningKind::ReadUnitBlueprint,
+        ),
+        AgentBuiltinTool::PlanBlueprint => provisioning::builtin_provisioning_snapshot(
+            company,
+            provisioning::ProvisioningKind::PlanBlueprint,
+        ),
+        AgentBuiltinTool::ApplyBlueprint => provisioning::builtin_provisioning_snapshot(
+            company,
+            provisioning::ProvisioningKind::ApplyBlueprint,
         ),
         AgentBuiltinTool::SearchKnowledge => knowledge::builtin_knowledge_snapshot(company),
         AgentBuiltinTool::ReadEscalation => {

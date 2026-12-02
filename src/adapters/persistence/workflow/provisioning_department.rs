@@ -373,45 +373,14 @@ async fn repoint_on(
     )
     .await?;
     let previous = current.draft;
-    let draft = CompanyWorkflowDraft::saved(
-        company,
-        workflow,
-        previous
-            .revision()
-            .get()
-            .checked_add(1)
-            .and_then(DraftRevision::new)
-            .ok_or_else(missing)?,
-        DraftContent {
-            title: previous.title().into(),
-            description: previous.description().into(),
-            source,
-        },
-        previous.origin().cloned(),
-    );
+    let draft = previous.revised(source).ok_or_else(missing)?;
     super::definitions::save_draft_on(tx, &draft, actor, Some(previous.revision()), false, None)
         .await?;
     let version = VersionId::new(Uuid::new_v4());
-    let bundle = match compiled(tx, templates, &decoder, &draft, version).await? {
-        Ok(bundle) => Arc::new(bundle),
-        Err(refusal) => return Err(refusal_error(refusal)),
-    };
-    let publication = provisioned_publication(
-        PublishDraft {
-            target: DefinitionTarget {
-                company,
-                actor,
-                workflow,
-            },
-            expected: draft.revision(),
-            version,
-            key: IdempotencyKey::parse(format!("department-lead:{}", version.as_uuid()))?,
-        },
-        draft,
-        bundle,
-    )
-    .map_err(lifecycle_error)?;
-    let published = super::definitions::publish_on(tx, &publication).await?;
+    let key = IdempotencyKey::parse(format!("department-lead:{}", version.as_uuid()))?;
+    let published = super::blueprint::publish_draft_on(tx, templates, &draft, actor, version, key)
+        .await?
+        .map_err(refusal_error)?;
     let change = provisioned_reconfiguration(actor, state, published).map_err(lifecycle_error)?;
     super::bindings::save_binding_on(tx, &change).await?;
     Ok(change.state().clone())

@@ -409,7 +409,7 @@ sponsor; add more sponsors on the goal's Sponsors card. The JSON create takes th
 
 The recommended shape is one standing department for the people and agents who plan goals, with
 one goal under it per goal. The sample
-`src/application/workflow/fixtures/goal-plan-approve-dispatch.yaml` is a starting point for a
+`src/application/workflow/templates/goal-plan-approve-dispatch.yaml` is a starting point for a
 goal's desk:
 - the lead plans;
 - the deciding sponsor approves with `decision.human`;
@@ -485,7 +485,9 @@ the departments working on the goal and their spend; it carries no run content.
 
 Archive a department that should stop working for now but whose history, knowledge and spend you
 want to keep: a team on pause, a project that ended, a unit being merged into another. Delete it
-when nothing it holds is worth keeping. Archiving is undone by a restore; deleting is not.
+when nothing it holds is worth keeping. Archiving is undone by a restore; deleting is not. To keep
+its setup for recreating it elsewhere, export its [blueprint](#blueprint) first; an export is the
+setup, not a backup of its conversations, memory or knowledge.
 
 Archiving a department archives every department below it in one step. Departments below that
 were archived earlier keep their own date. The root cannot be archived. The parent's manager
@@ -535,7 +537,19 @@ with runs or threads recorded for it as a goal is never deleted, even after it s
 archive it instead. The refusal
 says it still owns desks, or names the skills and connections it still owns; one for knowledge
 documents says only that the department is still referenced. Its members and role rows go with it; its memory namespace
-is retired through the durable lifecycle worker.
+is retired through the durable lifecycle worker. A [blueprint](#blueprint) exported first keeps its
+setup, not its history.
+
+## Blueprint
+
+A department's managers see a **Blueprint** card on its page: **Export** shows the department's
+setup as one YAML document (with what it leaves out), **Import** previews a pasted or uploaded
+document, or a shipped sample, against the department and applies it, and **History** lists the
+last ten documents applied to it. A plain member sees no card. An export is the setup, not a backup:
+conversations, memory and knowledge documents are not in it. Applying a document from someone else
+gives its agents the prompts and tool grants written in it, so read the preview first. The format,
+preview, apply, samples and the Agent Builder's blueprint tools are described in
+[blueprints](blueprints.md).
 
 ## JSON API
 
@@ -554,6 +568,7 @@ for someone outside the company.
 | `POST /departments/{department_id}/restore` | Restores that department alone; its parent must be active. |
 | `PUT` / `DELETE /departments/{department_id}/members/{principal_id}` | Adds or removes a member. |
 | `GET /departments/{department_id}/rollup` | A goal's status (see "Goals"), for those who may see it; a department that is not a goal, or one the caller may not see, is `404` "Goal not found". |
+| `GET /departments/{department_id}/blueprint`, `POST …/blueprint/plan`, `POST …/blueprint/apply` | Export, preview and apply a [blueprint](blueprints.md#json-api), for the department's managers. |
 | `PUT` / `DELETE /departments/{department_id}/roles/{role}/{principal_id}` | Assigns or clears a role. PUT requires JSON `{ "decider": false }` (`true` selects a sponsor decider); DELETE accepts `?successor={principal_id}` for sponsor handover. Reads include `decider` for every role holder. |
 
 Refusals: `409 Conflict` with `code` `unit.archived` for a write to an archived department, and

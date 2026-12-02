@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "round": "10B-P03-B1-R1",
+  "artifact": "feb08398d60e7c2fd4dfa3b943cb6e6a5cb3dc3c29921f4d59a4becc35bba46f",
+  "checks": [
+    {
+      "criteria": [
+        "focused family discovered (78: 63 from p01/p02, 14 apply, 1 apply route)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ --list",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-blueprint-list.txt",
+          "sha256": "5055dabfdde996b7ab84a006984bc6921057e9fae8a8f28352f22ff05c1489e6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03A-03E apply, idempotency, staleness, authorization, competing writers, record immutability, round trip, timing; p01/p02 families"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-blueprint-tests.txt",
+          "sha256": "0505250da94d511214387ffdf793c7aa9a8ef2f1c7ef350b3f1726e8944f519f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "extracted owners' families unchanged (1408 passed, 10 ignored)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- department room channel skill agent_authoring agent_publication company_agent provisioning unit_budget",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-owner-tests.txt",
+          "sha256": "dd63afd1ca2245e2d9e6717f7e75beda9b212fed37f0001ee60a7c0728ef7aa4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget 2048 KiB for the blueprint_ family; STACK_BUDGET_KIB unchanged"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-stack-budget.txt",
+          "sha256": "476e2aaeb08d6ae43491cb567fe4b0c3587edb4aef8fdf47943bd0bea740a99c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack frames of apply_step (84 KiB) and apply_on (22 KiB)"
+      ],
+      "command": "bash scripts/stack-frames.sh <lib test binary> 8",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-stack-frames.txt",
+          "sha256": "a8781e81b831599f7846b6fade9eab17d10bb7b84772d984da8ec02ddd066a59"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no warning in changed files (10 baseline warnings in untouched files)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test, recreated for the schema edit), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-clippy.txt",
+          "sha256": "3385ae41b15a3146358d0c1f9dfd804c525c3e8413e0f430ea9fbde1cf4d8d78"
+        }
+      ]
+    }
+  ]
+}

@@ -195,7 +195,7 @@ async fn workflow_reviewer_principal_insert_derives_label_and_decision_ui_escape
     let view = f.park().await;
     assert_eq!(view.reviewer_labels[0].principal, f.principals[0]);
     assert_eq!(view.reviewer_labels[0].label, hostile);
-    let html = crate::adapters::http::pages::workflow_decision_section(&view, None, None);
+    let html = crate::adapters::http::pages::workflow_decision_section(&view, None, None, None);
     assert!(html.contains("Person &lt;/p&gt;&lt;img") && !html.contains("<img src=x"));
     let owner = f.admission.binding.target.actor.user_id();
     let owner_principal = f.admission.binding.fixture.principal(owner).await;

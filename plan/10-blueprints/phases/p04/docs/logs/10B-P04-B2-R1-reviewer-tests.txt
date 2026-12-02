@@ -1,0 +1,14 @@
+test application::blueprint::document_tests::blueprint_schedule_parse_refuses_the_use_cases_shapes_duplicates_and_the_bound ... ok
+test application::blueprint::plan::tests::blueprint_procedure_permitted_follows_the_definitions_management_set ... ok
+test application::blueprint::document_tests::blueprint_procedure_parse_refuses_duplicate_ids_empty_titles_and_oversized_sources ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_roles_a_template_needing_an_unheld_role_is_refused_at_plan ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_an_invalid_source_refuses_the_whole_apply_and_leaves_no_draft ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_schedule_an_archived_units_desk_is_refused_with_unit_archived ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_outside_draft_archived_and_agent_origin_are_refused ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_schedule_create_change_and_pause_and_none_is_deleted ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_a_carried_source_publishes_what_the_editor_publishes ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_competing_a_product_publication_and_an_apply_never_half_write ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_roundtrip_an_export_applied_in_a_second_company_exports_the_same ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_roundtrip_bindings_schedules_and_a_carried_procedure_export_the_same ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::role_runtime_tests::blueprint::blueprint_binding_roles_a_role_template_on_a_new_units_desk_runs_its_lead_at_admission ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 5519 filtered out; finished in 7.98s

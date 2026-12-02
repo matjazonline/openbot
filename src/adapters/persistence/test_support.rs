@@ -827,6 +827,7 @@ pub fn provisioning_templates() -> super::workflow::provisioning::ProvisioningDe
         &[],
         "agents.test",
     )
+    .with_suite_hold()
 }
 
 /// Company-agent creation over `persistence` with [`provisioning_templates`] (01DEP-P03-D2).

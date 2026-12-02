@@ -92,6 +92,12 @@ pub enum AgentBuiltinTool {
     ChannelCall,
     /// Read the status of the goal the run serves (Plan08 03D.4).
     GoalStatus,
+    /// A unit's blueprint and what a document under it may reference (plan 10 05A).
+    ReadUnitBlueprint,
+    /// Plan a blueprint document with an agent's origin (plan 10 05A).
+    PlanBlueprint,
+    /// Apply a planned blueprint; always approved by a person first (plan 10 05B).
+    ApplyBlueprint,
 }
 impl AgentBuiltinTool {
     pub const fn name(self) -> &'static str {
@@ -110,6 +116,9 @@ impl AgentBuiltinTool {
             Self::RespondToEscalation => "respond_to_escalation",
             Self::ChannelCall => "channel.call",
             Self::GoalStatus => "goal.status",
+            Self::ReadUnitBlueprint => "read_unit_blueprint",
+            Self::PlanBlueprint => "plan_blueprint",
+            Self::ApplyBlueprint => "apply_blueprint",
         }
     }
     pub fn parse(name: &str) -> Option<Self> {
@@ -128,13 +137,21 @@ impl AgentBuiltinTool {
             "respond_to_escalation" => Some(Self::RespondToEscalation),
             "channel.call" => Some(Self::ChannelCall),
             "goal.status" => Some(Self::GoalStatus),
+            "read_unit_blueprint" => Some(Self::ReadUnitBlueprint),
+            "plan_blueprint" => Some(Self::PlanBlueprint),
+            "apply_blueprint" => Some(Self::ApplyBlueprint),
             _ => None,
         }
     }
     pub const fn is_provisioning(self) -> bool {
         matches!(
             self,
-            Self::ListCompanyAgents | Self::CreateAgent | Self::CreateDeskForAgent
+            Self::ListCompanyAgents
+                | Self::CreateAgent
+                | Self::CreateDeskForAgent
+                | Self::ReadUnitBlueprint
+                | Self::PlanBlueprint
+                | Self::ApplyBlueprint
         )
     }
     pub const fn is_memory(self) -> bool {

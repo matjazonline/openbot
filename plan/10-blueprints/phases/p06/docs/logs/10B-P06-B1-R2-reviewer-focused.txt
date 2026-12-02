@@ -1,0 +1,96 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.25s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 86 tests
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_export_names_omissions ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_lists_refusals_and_offers_no_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_history_shows_person_and_agent_origins ... ok
+test adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_stale_or_unavailable_disables_approve ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_stale_apply_rerenders_with_what_changed ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_renders_operations_marks_and_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_hostile_document_text_is_escaped ... ok
+test adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_form_preserves_stale_input_tools_and_expected_revision ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_skill_order_survives_classic_metadata_save_and_stale_rejection ... ok
+test adapters::persistence::company_invite::tests::security_email_identity_concurrent_address_change_defeats_stale_invite_acceptance ... ok
+test adapters::persistence::credential_rotation::tests::http_tests::workflow_http_rotation_stale_ciphertext_cannot_overwrite_normal_writer ... ok
+test adapters::persistence::credential_rotation::tests::stale_rotation_ciphertext_cannot_clobber_a_normal_write ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_apply_authorization_route_applies_answers_stale_and_hides_the_unit ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_foreign_unit_under_the_owners_path_is_not_found ... ok
+test adapters::persistence::agent_publication::tests::races::autonomous_agent_publication_draft_edit_first_refuses_stale_expected_state ... ok
+test adapters::persistence::address_tests::direct::ingress::direct_thread_stale_slug_rolls_back_every_ingress_row ... ok
+test adapters::http::routes::ui_vault::tests::vault_management_owner_crud_stale_revision_foreign_ids_and_no_readback ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_card_and_panels_answer_managers_only ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_preview_apply_stale_and_history ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_product_edit_between_plan_and_apply_is_stale_unless_untouched ... ok
+test adapters::persistence::department::tests::blueprint_samples::blueprint_samples_plan_without_refusal_apply_and_export_as_written ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::a_template_copy_is_keyed_and_a_stale_catalogue_revision_is_refused ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::channel_response_tests::channel_reply_authoring_select_clear_stale_form_and_escaped_rejection ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::configure_saves_at_the_revision_seen_and_a_stale_one_keeps_the_choices ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::editor_tests::archiving_refuses_a_stale_revision_then_locks_the_draft ... ok
+test adapters::persistence::delivery::tests::a_stale_execution_cannot_write_over_the_one_that_replaced_it ... ok
+test adapters::persistence::inbound_event::tests::every_transition_rejects_a_stale_execution_fence ... ok
+test adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_crud_preserves_owner_stale_versions_and_redaction ... ok
+test adapters::persistence::integrations::tests::rotation_tests::vault_rotation_real_managed_cache_write_defeats_waiting_stale_cas ... ok
+test adapters::persistence::integrations::tests::rotation_tests::vault_rotation_real_owner_replacement_defeats_waiting_stale_cas ... ok
+test adapters::persistence::knowledge::tests::races::knowledge_upload_waiting_stale_delete_cannot_remove_a_competing_replacement ... ok
+test adapters::persistence::knowledge::tests::scopes::knowledge_scope_move_all_layers_keeps_ids_chunks_and_refuses_stale_or_colliding_targets ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::http_tests::native_mcp_http_authenticates_before_body_and_refuses_foreign_or_stale_connections ... ok
+test adapters::persistence::notification::tests::lease_tests::notification_failure_two_expired_attempts_exhaust_without_stale_backoff_writes ... ok
+test adapters::persistence::notification::tests::lease_tests::notification_stale_release_expired_execution_preserves_reaper_ownership ... ok
+test adapters::persistence::notification::tests::notification_stale_below_the_limit_returns_to_pending_with_backoff ... ok
+test adapters::persistence::notification::tests::notification_stale_last_attempt_is_dead_lettered ... ok
+test adapters::persistence::notification::tests::notification_stale_poison_batch_is_not_reclaimed_by_the_next_iteration ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_invalid_stale_unlisted_and_comment_replay ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::remaining_tests::history_tests::terminal_revision_tests::workflow_action_reconciliation_revision_failed_receipt_applied_replay_and_stale_refusal ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::remaining_tests::history_tests::terminal_revision_tests::workflow_action_reconciliation_revision_failed_unconsumed_final_replay_and_stale_refusal ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::remaining_tests::history_tests::terminal_revision_tests::workflow_action_reconciliation_revision_succeeded_applied_replay_and_stale_refusal ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::workflow_action_dispatch_stale_fences_scopes_protection_and_errors ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::capacity_tests::fairness_tests::acceptance_tests::workflow_fairness_cleanup_skips_explicitly_locked_stale_parents ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::capacity_tests::fairness_tests::workflow_fairness_abandoned_offer_and_stale_withdrawal_are_bounded ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::completion_tests::race_tests::workflow_completion_reclaim_competes_without_stale_progression ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::transition_tests::workflow_lease_renew_update_itself_refuses_each_stale_fence_component ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::workflow_control_revision_covers_claim_and_stale_caller_cannot_cancel ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_stale_fences_write_nothing ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_receipt_tests::workflow_action_receipt_late_cancel_and_stale_truth_without_advancement ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::wait_tests::guard_tests::workflow_wait_event_stale_event_matches_only_its_correlation ... ok
+test adapters::persistence::workflow::tests::admission_tests::workflow_admit_sql_stale_selection_conflicts_and_saved_replay_survives_removal ... ok
+test adapters::persistence::workflow::tests::binding_tests::delegated::delegated_admin_binding_activity_hides_current_and_stale_revisions_from_other_units ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_plan_gone_stale_after_approval_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_stale_proposal_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::history_identity::agent_history_identity_competing_fenced_resolvers_converge_and_stale_fence_refuses ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::memory_integration_a_replacement_claim_fences_the_stale_saver_and_replays_one_intent ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::ownership::knowledge_search_real_replacement_claim_replays_original_and_fences_stale_competitor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::completion_tests::race_tests::workflow_completion_cancel_competes_without_stale_progression has been running for over 60 seconds
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::lifecycle::vault_google_e2e_stale_key_rotation_cas_cannot_overwrite_native_google_refresh ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::defaults::workflow_escalation_default_sql_admission_guard_rejects_stale_defaults_and_binding_override ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::defaults::workflow_escalation_default_sql_empty_guard_rejects_stale_defaults_and_binding_override has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::defaults::workflow_escalation_default_sql_run_guard_rejects_stale_defaults_and_binding_override has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::defaults::workflow_escalation_default_sql_empty_guard_rejects_stale_defaults_and_binding_override ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::defaults::workflow_escalation_default_sql_run_guard_rejects_stale_defaults_and_binding_override ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::management::google_refresh_worker_connection_crash_releases_locks_and_cannot_apply_a_stale_error ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::reconnect::google_connection_lifecycle_reconnect_ignores_routine_cache_revision_but_stales_old_grants ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::completion_tests::race_tests::workflow_completion_cancel_competes_without_stale_progression ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::reconnect::google_connection_lifecycle_stale_invalid_grant_after_crash_cannot_invalidate_new_consent ... ok
+test adapters::persistence::workflow::tests::jev_runtime_tests::jev_runtime_competing_claimants_admissions_and_stale_settlement ... ok
+test adapters::resend_api::signature::tests::a_stale_or_future_timestamp_is_refused_before_the_hmac ... ok
+test adapters::sendgrid::signature::tests::stale_future_missing_and_malformed_signatures_are_refused ... ok
+test adapters::smtp::server::tests::stale_dkim_and_submitted_auth_headers_do_not_authorize_smtp_mail ... ok
+test application::integrations::tests::authority_tests::vault_authority_stale_status_binding_namespace_and_versions_deny ... ok
+test application::use_cases::user::tests::security_email_identity_stale_profile_read_preserves_concurrent_confirmation ... ok
+test application::workflow::templates::tests::workflow_templates_stale_missing_colliding_and_revoked_copies_do_not_overwrite ... ok
+test application::workflow::tests::snapshot_cases::admission_schema_validation_and_stale_selection_fail_without_writes ... ok
+test adapters::persistence::workflow::tests::jev_tests::jev_binding_foreign_selection_model_allowance_and_stale_revision ... ok
+test adapters::persistence::workflow::tests::jev_tests::jev_binding_publication_requires_company_model_and_stale_fence_refused ... ok
+test adapters::persistence::workflow::tests::mcp_tests::recovery_tests::workflow_mcp_stale_worker_during_eager_open_retries_then_calls_once ... ok
+test adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_stale_catalog_uses_the_original_live_host_authority ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::views::authority::agent_history_views_payload_expiry_after_fetch_releases_only_expired_metadata_without_stale_payload ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::channel_reply_binding_rejects_foreign_inactive_thread_and_stale_selection ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::channel_reply_binding_roundtrip_update_clear_and_stale_revision ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::history_hints::completion_hints::fresh_hints::workflow_reviewer_follow_stale_final_io_result_ignores_unused_retired_final_reviewers ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::message_intent_competing_claimants_admit_one_run_and_fence_the_stale_worker ... ok
+test adapters::persistence::workflow::tests::message_tests::reconcile_tests::workflow_message_reconcile_stale_snapshot_is_refused_without_a_grant ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::views::continuations::channel_reply_views_expired_child_review_advances_parent_without_stale_wait_label ... ok
+
+test result: ok. 86 passed; 0 failed; 0 ignored; 0 measured; 5507 filtered out; finished in 140.61s
+

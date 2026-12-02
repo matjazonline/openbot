@@ -98,7 +98,11 @@ pub fn router() -> Router<AppState> {
             "/ui/companies/{company_id}/departments/{department_id}/escalation",
             post(set_escalation),
         )
+        .merge(blueprint::router())
 }
+
+#[path = "ui_department_blueprint.rs"]
+mod blueprint;
 
 /// What the tab's right-hand column shows.
 pub(super) enum DepartmentSelection {
@@ -278,6 +282,7 @@ struct Workspace {
     department_use_cases: Arc<DepartmentUseCases>,
     knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     config: Arc<AppConfig>,
+    blueprints: Arc<crate::application::blueprint::BlueprintUseCases>,
     user_id: Uuid,
 }
 
@@ -294,6 +299,7 @@ impl FromRequestParts<AppState> for Workspace {
             department_use_cases: state.department_use_cases.clone(),
             knowledge: state.knowledge.clone(),
             config: state.config.clone(),
+            blueprints: state.blueprint_use_cases.clone(),
             user_id: user.id,
         })
     }

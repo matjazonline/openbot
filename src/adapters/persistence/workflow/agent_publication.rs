@@ -7,7 +7,7 @@ use crate::application::workflow::publication::{
 };
 use crate::application::workflow::templates::CompanyWorkflowDraft;
 use crate::entities::agent_capability::AgentId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct AgentPublicationDirectory<D> {
     pub persistence: PostgresPersistence,
@@ -28,7 +28,14 @@ impl<D: PublicationDirectory> PublicationDirectory for AgentPublicationDirectory
         let mut tx = management::begin(&self.persistence, draft.company(), actor).await?;
         management::authorize_publication_on(&mut tx, draft.company(), actor, draft.workflow())
             .await?;
-        capture_agents_on(&mut tx, draft.company(), &selection, &mut captured).await?;
+        capture_agents_on(
+            &mut tx,
+            draft.company(),
+            &selection,
+            &BTreeSet::new(),
+            &mut captured,
+        )
+        .await?;
         tx.commit().await?;
         Ok(captured)
     }
@@ -45,28 +52,46 @@ pub(super) fn agent_selection(draft: &CompanyWorkflowDraft) -> AppResult<Option<
     Ok((!references.is_empty()).then_some(AgentSelection { references }))
 }
 
+impl AgentSelection {
+    /// The agents the source names.
+    pub(super) fn keys(&self) -> impl Iterator<Item = &AgentKey> {
+        self.references.keys()
+    }
+}
+
+/// The identity a preview captures for an agent it assumes: preflight refuses a nil one, and
+/// no publication stores it.
+const ASSUMED_AGENT: Uuid = Uuid::from_u128(u128::MAX);
+
 pub(super) async fn capture_agents_on(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &mut sqlx::PgConnection,
     company: CompanyId,
     selection: &AgentSelection,
+    assumed: &BTreeSet<AgentKey>,
     captured: &mut PublicationDependencies,
 ) -> AppResult<()> {
     for (key, uses) in &selection.references {
-        let id: Uuid = sqlx::query_scalar(
-            "SELECT agent.id FROM agents AS agent WHERE agent.company_id=$1 AND agent.slug=$2 \
-             AND EXISTS(SELECT 1 FROM agent_revisions AS revision \
-                        WHERE revision.company_id=agent.company_id AND revision.agent_id=agent.id)",
+        let found: Option<(Uuid, bool)> = sqlx::query_as(
+            "SELECT agent.id, EXISTS(SELECT 1 FROM agent_revisions AS revision \
+                        WHERE revision.company_id=agent.company_id AND revision.agent_id=agent.id) \
+             FROM agents AS agent WHERE agent.company_id=$1 AND agent.slug=$2",
         )
         .bind(company.as_uuid())
         .bind(key.as_str())
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(|| {
-            AppError::BadRequest(format!(
-                "Agent {} must be published in this company before a workflow can reference it",
-                key.as_str()
-            ))
-        })?;
+        .fetch_optional(&mut *db)
+        .await?;
+        // A blueprint preview assumes an agent its document creates (plan 10 p04 B2-F2); apply
+        // creates and publishes it before it compiles.
+        let id = match found {
+            Some((id, true)) => id,
+            None if assumed.contains(key) => ASSUMED_AGENT,
+            _ => {
+                return Err(AppError::BadRequest(format!(
+                    "Agent {} must be published in this company before a workflow can reference it",
+                    key.as_str()
+                )));
+            }
+        };
         captured.snapshots.agents.push(AgentReference {
             company_id: company,
             agent_id: AgentId::new(id),

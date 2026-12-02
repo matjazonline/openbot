@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.36s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 2 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5593 filtered out; finished in 0.01s
+

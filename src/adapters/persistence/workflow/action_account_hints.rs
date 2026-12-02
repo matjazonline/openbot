@@ -140,7 +140,7 @@ impl Source {
         matches!(
             self,
             Self::Dispatch {
-                approval: ActionApprovalAccounts::Recorded,
+                approval: ActionApprovalAccounts::Recorded(_),
                 ..
             } | Self::Message {
                 recipients: MessageSource::RecordedMessage,
@@ -325,7 +325,7 @@ async fn source_on(
         )),
         Purpose::Dispatch { request, notices } => {
             let approval = super::super::approval_accounts::action_on(db, request, notices).await?;
-            let escalation = if matches!(approval, ActionApprovalAccounts::Recorded) {
+            let escalation = if matches!(approval, ActionApprovalAccounts::Recorded(_)) {
                 None
             } else {
                 super::super::escalation_tools::target_hint_on(db, request).await?
@@ -345,7 +345,7 @@ async fn source_on(
         } => {
             let recipients = message_source_on(db, request, plan).await?;
             let approval = match recipients {
-                MessageSource::RecordedMessage => ActionApprovalAccounts::Recorded,
+                MessageSource::RecordedMessage => ActionApprovalAccounts::Recorded(None),
                 _ => super::super::approval_accounts::action_on(db, request, notices).await?,
             };
             Ok(Source::Message {

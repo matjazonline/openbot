@@ -1,0 +1,21 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 11s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 13 tests
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_export_names_omissions ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_lists_refusals_and_offers_no_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_history_shows_person_and_agent_origins ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_stale_apply_rerenders_with_what_changed ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_renders_operations_marks_and_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_hostile_document_text_is_escaped ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed ... ok
+test adapters::persistence::department::tests::blueprint_samples::blueprint_samples_plan_without_refusal_apply_and_export_as_written ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_foreign_unit_under_the_owners_path_is_not_found ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_preview_apply_stale_and_history ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_card_and_panels_answer_managers_only ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 5582 filtered out; finished in 3.95s
+

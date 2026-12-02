@@ -1,0 +1,31 @@
+11:24  up 17 days, 18:11, 6 users, load averages: 18.48 12.88 7.63
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.44s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 11.042451875s, 28.756385ms per unit, 11.04245184s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 1.123123458s, 23.398405ms per unit, 8.98498752s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 612.71775ms, 10.211962ms per unit, 3.921393408s at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 1.364263166s, 15.863525ms per unit, 6.0915936s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 414.068667ms, 10.351716ms per unit, 3.975058944s at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 893.791416ms, 10.392923ms per unit, 3.990882432s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 666.19175ms, 8.327396ms per unit, 3.197720064s at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 15 in 289.849875ms, 19.323325ms per unit, 7.4201568s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 15 in 518.590584ms, 34.572705ms per unit, 13.27591872s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 15 in 563.626375ms, 37.575091ms per unit, 14.428834944s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 249.853708ms, 20.821142ms per unit, 7.995318528s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 163.946667ms, 13.662222ms per unit, 5.246293248s at the 384 budget
+
+thread 'adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget' (71611159) panicked at src/adapters/persistence/blueprint_hold_tests.rs:271:5:
+over budget: ["Removals: 28.756385ms per unit", "Units: 23.398405ms per unit", "OwnDesks: 10.211962ms per unit", "Archive: 34.572705ms per unit", "Archive: 37.575091ms per unit", "Restore: 20.821142ms per unit"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5545 filtered out; finished in 68.08s
+
+error: test failed, to rerun pass `--lib`

@@ -50,6 +50,7 @@ impl SqlLocalAction for Effect {
         tx: &mut Transaction<'_, Postgres>,
         action: &FrozenAction,
         _: &ApprovalSubject,
+        _: EffectWindow,
     ) -> AppResult<Value> {
         sqlx::query("INSERT INTO fixture_action_effects VALUES ($1)")
             .bind(action.scope().execution.as_uuid())
@@ -458,7 +459,7 @@ async fn workflow_action_dispatch_sql_commit_expiry_and_append_only_facts() {
         .await
         .unwrap();
     let output = Effect(0)
-        .apply(&mut tx, &action, &request.subject)
+        .apply(&mut tx, &action, &request.subject, EffectWindow::now())
         .await
         .unwrap();
     sqlx::query("INSERT INTO workflow_action_receipts (company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,effect_kind,result) VALUES ($1,$2,$3,$4,$5,$6,'local',$7)")

@@ -3,9 +3,8 @@
 //! with a team channel bound to a reply-mode workflow.
 //!
 //! A call is a marker-first local action (§04.10): the effect, its marker and its receipt commit
-//! in one transaction, and a refusal commits a typed-error receipt with no effect. There is no
-//! built-in approval (P08-Q5); a deployment that wants one puts a `decision.human` step in its
-//! workflow.
+//! in one transaction, and a refusal commits a typed-error receipt with no effect. Only
+//! `apply_blueprint` requires approval (plan 10 p05 D1.1); the others never park.
 use crate::app_error::{AppError, AppResult};
 use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
 use crate::application::workflow::actions::*;
@@ -25,6 +24,11 @@ use serde_json::{Value, json};
 pub const LIST_COMPANY_AGENTS: &str = "list_company_agents";
 pub const CREATE_AGENT: &str = "create_agent";
 pub const CREATE_DESK_FOR_AGENT: &str = "create_desk_for_agent";
+#[path = "provisioning_blueprint.rs"]
+pub mod blueprint;
+#[path = "provisioning_blueprint_review.rs"]
+pub mod blueprint_review;
+pub use blueprint::{APPLY_BLUEPRINT, PLAN_BLUEPRINT, READ_UNIT_BLUEPRINT};
 /// The `ActionTarget::Local` resource kind of a provisioning call; its resource is the company.
 pub const PROVISIONING: &str = "provisioning";
 
@@ -68,6 +72,9 @@ pub enum ProvisioningKind {
     ListAgents,
     CreateAgent,
     CreateDeskForAgent,
+    ReadUnitBlueprint,
+    PlanBlueprint,
+    ApplyBlueprint,
 }
 impl ProvisioningKind {
     pub fn parse(name: &str) -> Option<Self> {
@@ -75,6 +82,9 @@ impl ProvisioningKind {
             LIST_COMPANY_AGENTS => Some(Self::ListAgents),
             CREATE_AGENT => Some(Self::CreateAgent),
             CREATE_DESK_FOR_AGENT => Some(Self::CreateDeskForAgent),
+            READ_UNIT_BLUEPRINT => Some(Self::ReadUnitBlueprint),
+            PLAN_BLUEPRINT => Some(Self::PlanBlueprint),
+            APPLY_BLUEPRINT => Some(Self::ApplyBlueprint),
             _ => None,
         }
     }
@@ -83,13 +93,30 @@ impl ProvisioningKind {
             Self::ListAgents => LIST_COMPANY_AGENTS,
             Self::CreateAgent => CREATE_AGENT,
             Self::CreateDeskForAgent => CREATE_DESK_FOR_AGENT,
+            Self::ReadUnitBlueprint => READ_UNIT_BLUEPRINT,
+            Self::PlanBlueprint => PLAN_BLUEPRINT,
+            Self::ApplyBlueprint => APPLY_BLUEPRINT,
         }
     }
     const fn effect(self) -> ActionEffect {
         match self {
-            Self::ListAgents => ActionEffect::Read,
-            Self::CreateAgent | Self::CreateDeskForAgent => ActionEffect::Write,
+            Self::ListAgents | Self::ReadUnitBlueprint | Self::PlanBlueprint => ActionEffect::Read,
+            Self::CreateAgent | Self::CreateDeskForAgent | Self::ApplyBlueprint => {
+                ActionEffect::Write
+            }
         }
+    }
+    /// Whether a person must approve every call (D1.1): the trusted side says so, at
+    /// registration and in the current authority, so no stored binding can lower it.
+    pub const fn requires_approval(self) -> bool {
+        matches!(self, Self::ApplyBlueprint)
+    }
+    /// The three blueprint tools, which answer on a unit at or below the run's (D1.2).
+    pub const fn is_blueprint(self) -> bool {
+        matches!(
+            self,
+            Self::ReadUnitBlueprint | Self::PlanBlueprint | Self::ApplyBlueprint
+        )
     }
 }
 
@@ -117,9 +144,10 @@ pub fn is_reserved_tool_name(name: &str) -> bool {
 mod schemas;
 pub use schemas::provisioning_tool_schemas;
 
-/// The trusted built-in snapshot for one provisioning kind: fixed schemas, no connection slot,
-/// reconcile recovery and never an approval. Publication and dispatch verify snapshots against
-/// this, never against a registration.
+/// The trusted built-in snapshot for one provisioning kind: fixed schemas, no connection slot and
+/// reconcile recovery. Whether it requires approval is the kind's (`requires_approval`), which
+/// registration and the current authority apply. Publication and dispatch verify snapshots
+/// against this, never against a registration.
 pub fn builtin_provisioning_snapshot(
     company: CompanyId,
     kind: ProvisioningKind,
@@ -324,13 +352,21 @@ pub struct ProvisioningActions<P, D> {
     persistence: P,
     dispatch: ActionService<D>,
     lease: LeasePolicy,
+    /// The check before an `apply_blueprint` proposal may ask a person (D1.8).
+    proposals: std::sync::Arc<dyn blueprint::BlueprintProposals>,
 }
 impl<P, D> ProvisioningActions<P, D> {
-    pub fn new(persistence: P, dispatch: D, lease: LeasePolicy) -> Self {
+    pub fn new(
+        persistence: P,
+        dispatch: D,
+        lease: LeasePolicy,
+        proposals: std::sync::Arc<dyn blueprint::BlueprintProposals>,
+    ) -> Self {
         Self {
             persistence,
             dispatch: ActionService::new(dispatch),
             lease,
+            proposals,
         }
     }
 }
@@ -365,8 +401,16 @@ impl<P: ProvisioningPreparation + ActionIntents + Clone, D: ActionDispatch>
             )
             .await?;
         let intent = ActionService::new(self.persistence.clone())
-            .prepare_tool(request, call.call)
+            .prepare_tool(request.clone(), call.call)
             .await?;
+        if call.kind.requires_approval()
+            && let Some(refused) = self
+                .proposals
+                .check_proposal(&request, &intent.approval_subject())
+                .await?
+        {
+            return Ok(AgentToolObservation::Completed(refused));
+        }
         let dispatched = self
             .dispatch
             .dispatch_local(&ActionDispatchRequest {
@@ -380,9 +424,12 @@ impl<P: ProvisioningPreparation + ActionIntents + Clone, D: ActionDispatch>
                 Ok(AgentToolObservation::Completed(receipt.result))
             }
             LocalDispatchResult::ApprovalParked(wait) => Ok(AgentToolObservation::Parked(wait)),
-            // A built-in never requires approval; a protected policy here is a defect.
+            // Nothing parked and nothing was written (D1.8 r2 F6).
+            LocalDispatchResult::ApprovalRequired if call.kind.requires_approval() => Ok(
+                AgentToolObservation::Completed(blueprint::approval_unavailable()),
+            ),
             LocalDispatchResult::ApprovalRequired => Err(AppError::Internal(
-                "Built-in provisioning never requires approval".into(),
+                "Only apply_blueprint requires approval".into(),
             )),
             // A local marker commits with its receipt, so this cannot follow a provisioning call.
             LocalDispatchResult::PossibleDispatchExists => Ok(AgentToolObservation::Uncertain),

@@ -1,0 +1,40 @@
+test application::blueprint::plan::tests::blueprint_plan_refuses_more_operations_than_the_plan_bound ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_a_desk_room_or_agent_at_a_units_own_desk_address ... ok
+test application::blueprint::plan::tests::blueprint_plan_places_the_root_at_the_target_a_child_or_a_new_child ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_outside_target_moves_and_kind_conflicts ... ok
+test application::blueprint::plan::tests::blueprint_plan_root_restrictions ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_two_tools_whose_defaulted_aliases_meet ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_of_a_goal_with_a_decider_and_informed_sponsors_is_empty ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_refusal_fails_the_occurrence_and_names_it_on_the_schedule ... ok
+test application::blueprint::plan::tests::blueprint_plan_three_hundred_live_members_against_a_stated_list_remove_every_one ... ok
+test application::integrations::tests::authority_tests::vault_authority_deterministic_and_scheduled_steps_require_explicit_grant ... ok
+test application::use_cases::schedule::tests::validate_write_checks_bad_inputs ... ok
+test application::workflow::triggers::tests::schedule_trigger_input_renders_utc_seconds ... ok
+test domain::entities::schedule::tests::cadence_labels_are_human_readable ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_of_an_export_is_empty_at_the_unit_and_at_its_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_sponsor_sets_the_owner_cannot_reach ... ok
+test application::blueprint::plan::tests::blueprint_plan_restores_parents_first_and_refuses_a_child_under_an_archived_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_updates_stated_fields_only_and_an_equal_document_is_empty ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_run_now_replays_its_command_key ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_slot_is_admitted_once_under_competing_materializers ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_terminal_failures_and_lost_claims_are_observable ... ok
+test adapters::persistence::workflow::tests::schedule_tests::unit_budget_refusal_of_a_scheduled_run_settles_its_occurrence ... ok
+test adapters::persistence::workflow::tests::schedule_tests::unit_resource_selection_refusal_of_a_scheduled_run_settles_its_occurrence ... ok
+test adapters::persistence::workflow::tests::schedule_tests::unit_resource_selection_refusal_settles_a_schedule_occurrence ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_scheduled_check ... ok
+
+failures:
+
+---- application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path stdout ----
+
+thread 'application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path' (69333465) panicked at src/application/blueprint/document_tests.rs:131:18:
+expected a bad request, got Ok(Blueprint { format_version: FormatVersion, unit: UnitSpec { slug: DepartmentSlug("team"), name: None, description: None, kind: None, target_date: None, charter: None, archived: None, escalation: None, budgets: None, roles: None, members: None, skills: [], agents: [], desk: None, desks: [], rooms: [], procedures: [], units: [] }, omitted: [] })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path
+
+test result: FAILED. 163 passed; 1 failed; 0 ignored; 0 measured; 5357 filtered out; finished in 46.56s
+
+error: test failed, to rerun pass `--lib`

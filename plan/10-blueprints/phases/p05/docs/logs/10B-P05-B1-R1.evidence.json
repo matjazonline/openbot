@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "round": "10B-P05-B1-R1",
+  "artifact": "84a231d6affdbc05e90c4fb432b3989daf00fd0d63f7c56d3bd43855874eec33",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B1-R1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no findings in changed files (10 unrelated, unchanged from HEAD)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests --message-format=short",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B1-R1-clippy.txt",
+          "sha256": "2ca7dadbcf257a35ceeb89660548b613f822c3f0fc9f4157cc1da300b08385ac"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "all blueprint tests together, parallel (gate r4 R3-F2)",
+        "D1.3 agent rules",
+        "D1.6 agent origin",
+        "D1.9 budget and archive cost",
+        "deadline before a step"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B1-blueprint-parallel.txt",
+          "sha256": "32010407fce97449085b261163cb2a2a85dc0cd708fb2ebb08344e18dd0b1ae7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget at stock 2 MiB"
+      ],
+      "command": "PATH=1.95.0 bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B1-stack-budget.txt",
+          "sha256": "84eb5feebd4142b7b9ad39d8f5e44467b1ecec37df2cc83fbc4e7a4f93840e16"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.4a hold (a), (b), (b2) at production limits",
+        "D1.9 per-kind debug cost gate",
+        "R5-F2 renewal margin (debug)"
+      ],
+      "command": "bash scripts/blueprint-hold-budget.sh --offline",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P05-B1-hold-budget-debug.txt",
+          "sha256": "445b78ee845af965e64c58fb5211b19f3f67e056958b105d7ed08ff398e7814f"
+        },
+        {
+          "path": "logs/10B-P05-B1-hold-budget-debug-2.txt",
+          "sha256": "9bae490a77321cdc09dbd3f40f526f3cabdd25407a384431525b511731616dd4"
+        }
+      ]
+    }
+  ]
+}

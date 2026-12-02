@@ -1,0 +1,16 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 30s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-rb/debug/deps/open_bots-23406b1407e5207a)
+
+running 7 tests
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_accept_an_unchanged_restatement ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_granting_a_provisioning_tool ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_change_to_the_runs_own_agents ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_target_outside_the_run_unit ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_leading_a_new_unit_or_archiving_the_runs_unit ... ok
+test adapters::persistence::blueprint_apply::hold::tests::blueprint_apply_hold_a_late_cancel_spares_the_next_transaction ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_opening_a_unit_to_outsiders ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5542 filtered out; finished in 0.80s
+
+exit 0

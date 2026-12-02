@@ -1,0 +1,107 @@
+//! Skill steps through the skill owner, and the row locks the apply takes on named skills.
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{Bound, Context, unbound};
+use crate::app_error::AppResult;
+use crate::application::blueprint::operation::{Change, NewSkill, SkillChanges};
+use crate::application::workflow::WorkflowActor;
+use crate::domain::workflow::CompanyId;
+use crate::entities::creation::CreationProvenance;
+use crate::entities::value_objects::SkillSlug;
+use crate::use_cases::skill::SkillWrite;
+
+pub(super) async fn create(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    bound: &mut Bound,
+    skill: &NewSkill,
+) -> AppResult<()> {
+    let unit = bound.unit(&skill.unit)?;
+    let created = crate::adapters::persistence::skill::create_company_skill_on(
+        tx,
+        context.actor(),
+        context.company(),
+        unit,
+        &new_write(skill, context.actor()),
+    )
+    .await?;
+    bound.skills.insert(skill.slug.to_string(), created.id);
+    Ok(())
+}
+
+/// The live skill with its changed fields, as the whole write the owner replaces it with.
+pub(super) async fn update(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    skill: Uuid,
+    changes: &SkillChanges,
+) -> AppResult<()> {
+    let live = context
+        .inputs
+        .skills
+        .iter()
+        .find(|candidate| candidate.id == skill)
+        .ok_or_else(unbound)?;
+    let record = &live.record;
+    let pick = |change: &Option<Change<String>>, current: &String| {
+        change
+            .as_ref()
+            .map_or_else(|| current.clone(), |change| change.to.clone())
+    };
+    let write = SkillWrite {
+        slug: record.slug.to_string(),
+        name: pick(&changes.name, &record.name),
+        description: pick(&changes.description, &record.description),
+        instructions: pick(&changes.instructions, &record.instructions),
+        files: None,
+        required_tools: changes
+            .required_tools
+            .as_ref()
+            .map(|change| change.to.clone()),
+        created_by: None,
+    };
+    crate::adapters::persistence::skill::update_company_skill_on(
+        tx,
+        context.actor(),
+        context.company(),
+        record.unit,
+        skill,
+        &write,
+    )
+    .await?;
+    Ok(())
+}
+
+fn new_write(skill: &NewSkill, actor: WorkflowActor) -> SkillWrite {
+    SkillWrite {
+        slug: skill.slug.to_string(),
+        name: skill.name.clone(),
+        description: skill.description.clone(),
+        instructions: skill.instructions.clone(),
+        files: None,
+        required_tools: Some(skill.required_tools.clone()),
+        created_by: Some(CreationProvenance::user(actor.user_id())),
+    }
+}
+
+/// Hold the document's named skills before the read (gate D1.3 step 4).
+pub(super) async fn lock_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    slugs: &[SkillSlug],
+) -> AppResult<()> {
+    if slugs.is_empty() {
+        return Ok(());
+    }
+    let slugs: Vec<String> = slugs.iter().map(ToString::to_string).collect();
+    sqlx::query(
+        "SELECT id FROM skills WHERE company_id = $1 AND slug::text = ANY($2) ORDER BY id \
+         FOR UPDATE",
+    )
+    .bind(company.as_uuid())
+    .bind(&slugs)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

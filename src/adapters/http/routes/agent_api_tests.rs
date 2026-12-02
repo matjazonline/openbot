@@ -266,9 +266,37 @@ async fn library_builder_copy_keeps_its_grants_on_an_explicit_model() {
         .fetch_one(f.persistence.pool())
         .await
         .unwrap();
+    // The Builder's six grants, the blueprint tools included (p05 D1.7 r9).
     assert_eq!(
         grants,
-        [LIST_COMPANY_AGENTS, CREATE_AGENT, CREATE_DESK_FOR_AGENT]
+        [
+            LIST_COMPANY_AGENTS,
+            CREATE_AGENT,
+            CREATE_DESK_FOR_AGENT,
+            crate::application::workflow::provisioning::READ_UNIT_BLUEPRINT,
+            crate::application::workflow::provisioning::PLAN_BLUEPRINT,
+            crate::application::workflow::provisioning::APPLY_BLUEPRINT,
+        ]
+    );
+    // Holding `apply_blueprint`, the copy's own workflow parks its applies for the copier.
+    let (approvers, copier): (serde_json::Value, Uuid) = sqlx::query_as(
+        "SELECT revision.params -> 'approvers', person.id FROM workflow_bindings AS binding \
+         JOIN principals AS agent ON agent.company_id = binding.company_id \
+           AND agent.id = binding.principal_id \
+         JOIN workflow_binding_revisions AS revision ON revision.company_id = binding.company_id \
+           AND revision.binding_id = binding.id \
+         JOIN principals AS person ON person.company_id = binding.company_id \
+           AND person.user_id = $2 AND person.kind = 'person' \
+         WHERE agent.agent_id = $1",
+    )
+    .bind(copied.agent.id)
+    .bind(f.user)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        approvers,
+        serde_json::json!([{"kind": "principal", "id": copier.to_string()}])
     );
 
     let templates = ProvisioningDeployment::new(

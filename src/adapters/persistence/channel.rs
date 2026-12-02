@@ -91,7 +91,7 @@ impl TryFrom<ChannelDb> for Channel {
     }
 }
 
-const CHANNEL_SELECT: &str = r#"
+pub(super) const CHANNEL_SELECT: &str = r#"
     SELECT channel.id, channel.company_id, channel.name, channel.description,
            (SELECT address.slug::text FROM addresses AS address
             WHERE address.company_id = channel.company_id AND address.channel_id = channel.id
@@ -335,6 +335,32 @@ pub(crate) async fn insert_channel_row_on(
     Ok(participants)
 }
 
+/// Create a desk on a caller's transaction with its addresses, email binding and allowlist, for
+/// an actor who manages its unit (the root when it has none). The product's create and a
+/// blueprint apply (plan 10 03C.5) call this; the caller holds the account and company prefix.
+pub(crate) async fn create_channel_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: crate::application::workflow::WorkflowActor,
+    company_id: Uuid,
+    id: Uuid,
+    write: &ChannelWrite,
+) -> AppResult<()> {
+    use crate::application::ports::administration::ManagementTarget;
+    super::workflow::management::authorize_target_on(
+        tx,
+        crate::domain::workflow::CompanyId::new(company_id),
+        actor,
+        write
+            .department_id
+            .map_or(ManagementTarget::Root, ManagementTarget::Unit),
+    )
+    .await?;
+    let participants = insert_channel_row_on(tx, company_id, id, write).await?;
+    insert_desk_addresses(tx, company_id, id, &write.slug, &write.alias_slugs).await?;
+    write_channel_email_binding(tx, company_id, id, write).await?;
+    insert_email_allowlist_grants(tx, company_id, id, participants).await
+}
+
 #[async_trait]
 impl ChannelPersistence for PostgresPersistence {
     async fn create(
@@ -350,24 +376,7 @@ impl ChannelPersistence for PostgresPersistence {
             actor,
         )
         .await?;
-        use crate::application::ports::administration::ManagementTarget;
-        super::workflow::management::authorize_target_on(
-            &mut tx,
-            crate::domain::workflow::CompanyId::new(company_id),
-            actor,
-            write
-                .department_id
-                .map_or(ManagementTarget::Root, ManagementTarget::Unit),
-        )
-        .await?;
-        let participants = insert_channel_row_on(&mut tx, company_id, uuid, &write).await?;
-
-        insert_desk_addresses(&mut tx, company_id, uuid, &write.slug, &write.alias_slugs).await?;
-
-        write_channel_email_binding(&mut tx, company_id, uuid, &write).await?;
-
-        insert_email_allowlist_grants(&mut tx, company_id, uuid, participants).await?;
-
+        create_channel_on(&mut tx, actor, company_id, uuid, &write).await?;
         tx.commit().await.map_err(AppError::from)?;
         load_channel(self, uuid)
             .await?

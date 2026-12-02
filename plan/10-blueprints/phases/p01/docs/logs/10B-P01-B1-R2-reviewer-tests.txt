@@ -1,0 +1,35 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 27 tests
+test application::blueprint::document_tests::blueprint_document_classifies_every_write_field ... ok
+test application::blueprint::document_tests::blueprint_document_digest_of_a_fixed_document_is_pinned ... ok
+test application::blueprint::document_tests::blueprint_document_grants_state_one_kind_and_reserved_aliases_stay_built_in ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_bad_shapes_with_the_path ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_duplicates_and_shared_addresses ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_tree_parses_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_admitted_unit_tree_reaches_the_depth_rule_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_states_clearing_with_values ... ok
+test application::blueprint::document_tests::blueprint_document_trims_text_as_the_write_normalizers_do ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_explicit_null_including_yaml_empty_and_tilde ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path ... ok
+test application::blueprint::export_tests::blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_refuses_aliases_anchors_tags_and_streams ... ok
+test application::blueprint::export_tests::blueprint_export_of_a_root_states_no_members ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_and_json_parse_to_equal_values_and_one_digest ... ok
+test application::blueprint::export_tests::blueprint_export_writes_each_stated_field_and_places_agents_once ... ok
+test application::blueprint::document_tests::blueprint_document_enforces_each_count_and_text_bound ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_nesting_before_the_typed_parse ... ok
+test application::blueprint::export_tests::blueprint_export_is_deterministic_and_reimports_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_digest_is_stable_under_order_and_changes_with_any_stated_value ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_raw_and_canonical_bytes ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_yaml_over_the_bound_while_its_json_fits ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 5426 filtered out; finished in 1.33s
+
+exit=0

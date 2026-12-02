@@ -32,6 +32,7 @@ impl crate::adapters::persistence::workflow::action_dispatch::SqlLocalAction for
         _: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         _: &FrozenAction,
         _: &crate::application::workflow::actions::ApprovalSubject,
+        _: crate::adapters::persistence::workflow::action_dispatch::EffectWindow,
     ) -> AppResult<Value> {
         Err(failed())
     }

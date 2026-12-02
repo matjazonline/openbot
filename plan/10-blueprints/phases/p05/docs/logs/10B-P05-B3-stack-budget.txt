@@ -1,0 +1,83 @@
+ 9:58  up 18 days, 16:46, 6 users, load averages: 11.58 16.27 13.52
+running the test suite with a 2048 KiB thread stack
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 74 tests
+test adapters::http::routes::agent::api_tests::library_builder_copy_keeps_its_grants_on_an_explicit_model ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_settlements_one_wins ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_a_worker_lost_before_commit_leaves_one_application ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_the_same_call_under_a_new_call_id_reuses_one_receipt ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_parks_then_applies_as_the_approver ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_review_names_the_agents_an_archive_affects ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_locks_a_member_approver_before_the_company ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_plan_gone_stale_after_approval_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_stale_proposal_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_review_plans_the_proposal_for_its_viewer ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_agent_origin_rules_refuse_public_access_and_provisioning_grants ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_the_approvers_role_removed_while_the_apply_waits ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_rejection_returns_the_reviewers_feedback ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_that_only_waited_answers_busy_and_keeps_its_approval ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_with_an_approver_gone_from_the_company_is_unavailable ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_read_and_plan_answer_within_the_run_unit ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_refuses_outside_the_run_unit_and_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_a_lowered_binding_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_scope_a_child_run_reaches_down_not_up_or_across ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_no_effect_without_an_approving_row ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::account_order_tests::workflow_action_approval_park_first_serializes_retirement_and_cancels_the_retired_notice ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::account_order_tests::workflow_action_approval_recorded_approval_does_not_require_a_retired_reviewer_account ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::account_order_tests::workflow_action_approval_retirement_first_refuses_without_partial_park_or_deadlock ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::account_order_tests::workflow_action_approval_sixteen_reviewer_accounts_precede_company_ownership ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_continuation_counter_and_history_cannot_be_forged ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_failure_retry_after_continuation_uses_failure_allowance ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_later_submission_competes_with_cancellation ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_multiple_effects_resume_without_failure_debit_or_old_approval_reuse ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_old_comment_cannot_attach_to_later_wait ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_continuation_ceiling_refuses_without_resetting_failures ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::review_tests::workflow_action_approval_audit_kind_binding_preserves_ordinary_uniqueness ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::review_tests::workflow_action_approval_identical_operation_new_call_id_reuses_one_receipt ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::review_tests::workflow_action_approval_operator_retry_preserves_nonzero_continuation_witness ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::review_tests::workflow_action_approval_replay_preserves_result_after_later_successor ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_later_expiry_and_rejection_preserve_first_decision ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_deferred_identity_rejects_mismatches_and_orphans_at_commit ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_digest_cannot_authorize_changed_arguments ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_digest_fk_rejects_each_mismatch ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_orphan_wait_and_foreign_audit_are_rejected ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_invalid_choice_data_and_digest_leave_open ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_unprovable_notice_key_fails_without_park ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_competing_reviewers_settle_once ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::review_tests::workflow_action_approval_same_arguments_different_target_or_operation_need_new_approval ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_expiry_fails_without_dispatch ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_last_failure_attempt_can_park_and_resume ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_park_with_sixteen_approvers_commits_within_bound ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_reject_registered_operation_has_http_failure ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_reopen_without_submission_is_rejected ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_admin_demotion_refuses_park_and_submission ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_submit_competes_with_expiry ... ok
+test adapters::persistence::workflow::tests::mcp_tests::approval_tests::workflow_action_approval_mcp_never_opens_before_approval_then_calls_once ... ok
+test adapters::persistence::workflow::tests::mcp_tests::approval_tests::workflow_action_approval_not_applied_proof_never_grants_second_entry ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::workflow_action_approval_dispatch_claims_next_attempt_and_dispatches_once ... ok
+test adapters::persistence::workflow::tests::message_tests::approval_tests::workflow_action_approval_message_then_effect_wait_preserves_both_histories ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::resolution_tests::workflow_action_approval_race_lost_commit_ack_resolves_exact_park has been running for over 60 seconds
+test adapters::persistence::workflow::tests::http_tests::approval_tests::resolution_tests::workflow_action_approval_race_lost_commit_ack_resolves_exact_park ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_stops_a_listing_loop_once_its_result_repeats ... ok
+test adapters::persistence::workflow::tests::http_tests::approval_tests::sql_tests::workflow_action_approval_reopen_checks_transaction_choice_and_accounting ... ok
+test adapters::persistence::workflow::tests::message_tests::approval_tests::workflow_action_approval_race_message_lost_ack_resolves_park ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_gives_long_texts_as_byte_counts ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_stays_within_the_listing_bound ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_read_result_names_child_units_when_too_large ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_refusals_keep_their_code_and_other_errors_propagate ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_results_match_their_output_schemas ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_sees_the_conversation_so_far ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_provisions_an_assistant_for_a_signed_in_admin ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_refuses_members_and_emailed_requests ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_adds_custom_steps_to_the_new_agents_workflow ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::department_context_reaches_the_lead_on_its_department_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::requester_locks::delegated_provisioning_locks_requester_before_company ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::delegated_builder::delegated_admin_builder_uses_actual_lead_requester_for_creation_listing_and_root_desk_refusal ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::department_lead_desk_answers_through_its_current_lead ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::library_builder_copy_parks_its_apply_for_the_copier_and_applies_as_them ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::reviewed_assistants_park_their_answer_until_the_run_deadline ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::channel_reply_native_runtime_tests::channel_reply_authoring_native_real_review_closes_reject_and_publishes_only_edited_approval ... ok
+
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 5506 filtered out; finished in 124.32s

@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "round": "10B-P04-B2-R2",
+  "artifact": "71a53c941d923cea63aed660b9e42ac8d5a7fdca47c4a4937cbbb5bdc2decaf2",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-R2-fmt.txt",
+          "sha256": "28d3b9e880a77975493dc7e359144c0295a4f694cfe0af4f928c22307bc5c320"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no new findings"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-R2-clippy.txt",
+          "sha256": "621f4ad93e491261a8f0f290a6b2eb7452e68fb68aa1a77976a52d216eff28a9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "B2-F2 capture_agents_on callers (editor, provisioning)",
+        "B2-F3 schedule bound",
+        "B2 behaviour unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint schedule publication provisioning",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-R2-tests.txt",
+          "sha256": "744292423f081816e473390d3de0bd5bae5c5a586c0c3867b8e021b9f8a8a202"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "B2-F1",
+        "B2-F2",
+        "B2-F3",
+        "B2-F4",
+        "B2-F5 moved tests"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint validate_write",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-R2-blueprint.txt",
+          "sha256": "1f41f9586345e41c7b64bac2d7a800fde09163e1d717ed147c0cfbc9c443bfeb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget 2 MiB for blueprint_"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-R2-stack-budget.txt",
+          "sha256": "00dfd37bbf848142f9b8cff262a1cf0c96ca0cf6b8e5838cd62a5233f5da3476"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "carried sources with HTTP/MCP selections, memory steps, or cross-company child pins"
+      ],
+      "command": "none",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "NOT EXERCISED",
+      "reason": "refused by design (README decision 8 p04 note, notice 10B-C005 r1)",
+      "files": []
+    },
+    {
+      "criteria": [
+        "p03 plan/apply timing test"
+      ],
+      "command": "none",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0",
+      "status": "NOT EXERCISED",
+      "reason": "owed to p07",
+      "files": []
+    }
+  ]
+}

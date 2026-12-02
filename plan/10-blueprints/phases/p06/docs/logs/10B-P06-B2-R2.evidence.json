@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "round": "10B-P06-B2-R2",
+  "artifact": "67fbae0be7cb3ec1f52adf1725154db8e83aff21b7290a05149f4859969ff469",
+  "checks": [
+    {
+      "criteria": [
+        "field names both ways"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_docs_fields_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-R2-focused.txt",
+          "sha256": "95a941007ba4a531511919d6e49a906c58aabaa888ff31f131020bb8a5613113"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F1: Required marks equal the parser's fields without default"
+      ],
+      "command": "source scan of document structs vs **Required.** marks (script inline in TASK record)",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-R2-required.txt",
+          "sha256": "0599aefe544a44622397887f67227cbefb8ad9bd2c3b0c0f196755cd0ad7e624"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "links and anchors"
+      ],
+      "command": "python3 logs/10B-P06-B2-linkcheck.py <5 docs>",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-R2-links.txt",
+          "sha256": "793fe74fefb2d5e687dc50d411fabadcb84422e4aa699ed08f56d1f124ae51bd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "integration docs"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B2-R2-integration-docs.txt",
+          "sha256": "e23e99e8615fe75e983f4a82e8006a4cf14784da95f574fb3116086fd33cf728"
+        }
+      ]
+    }
+  ]
+}

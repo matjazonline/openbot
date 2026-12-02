@@ -1,0 +1,29 @@
+start: 13:08  up 17 days, 19:55, 6 users, load averages: 5.73 7.79 8.19
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 26s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 4 tests
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... blueprint_apply hold: the blocked step gave up at 1.506041417s, the row was free at 1.506476667s, of a 1.5s end
+ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... blueprint_apply hold: stopped at 312.578916ms, the row was free at 312.946541ms, of a 300ms end
+ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 1.730918959s, 4.507601ms per unit, 1.730918784s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 238.607208ms, 4.970983ms per unit, 1.908857472s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 200.566166ms, 3.342769ms per unit, 1.283623296s at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 973.044583ms, 11.314471ms per unit, 4.344756864s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 192.525417ms, 4.813135ms per unit, 1.84824384s at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 428.588292ms, 4.983584ms per unit, 1.913696256s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 397.349708ms, 4.966871ms per unit, 1.907278464s at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 174.460916ms, 8.307662ms per unit, 3.190142208s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 232.149833ms, 5.952559ms per unit, 2.285782656s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 304.298458ms, 4.830134ms per unit, 1.854771456s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 145.603125ms, 12.133593ms per unit, 4.659299712s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 170.266333ms, 14.188861ms per unit, 5.448522624s at the 384 budget
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... blueprint_apply_hold renewal: row released at 1.503642s, renewal done in 1.509643125s, 490.356875ms left of its 2s bound
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5543 filtered out; finished in 31.34s
+
+end: 13:10  up 17 days, 19:57, 6 users, load averages: 7.02 7.73 8.11

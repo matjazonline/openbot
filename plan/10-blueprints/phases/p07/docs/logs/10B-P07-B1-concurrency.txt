@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.34s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 16 tests
+test adapters::persistence::blueprint_apply::hold::tests::blueprint_apply_hold_a_late_cancel_spares_the_next_transaction ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_role_removed_while_waiting_refuses_the_apply_whole ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_an_archive_racing_the_apply_refuses_the_apply ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_holder_past_the_lock_bound_answers_busy_then_the_retry_applies ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_one_key_twice_makes_one_application_both_callers_see ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_past_the_deadline_refuses_before_the_next_step ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_two_creates_of_one_slug_commit_once ... ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_competing_a_product_publication_and_an_apply_never_half_write ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_a_worker_lost_before_commit_leaves_one_application ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_settlements_one_wins ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_the_approvers_role_removed_while_the_apply_waits ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_the_same_call_under_a_new_call_id_reuses_one_receipt ... ok
+
+test result: ok. 12 passed; 0 failed; 4 ignored; 0 measured; 5584 filtered out; finished in 20.85s
+

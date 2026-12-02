@@ -80,19 +80,21 @@ nonzero test counts and recording commands and results before the final gate.
 
 | Evidence | Status |
 | --- | --- |
-| Proposals 1–5 of the README: confirmed, changed or declined | Pending |
-| 01 document type, bounds, digest, export and its authorization | Pending |
-| 02 plan matrix, digest, references and preview authorization | Pending |
-| 03 apply, owners, application record, idempotency and competing writers | Pending |
-| 04 bindings, schedules, carried procedures and extended round trip | Pending |
-| 05 read tools, protected apply, approver authority, lock order and competing approvals | Pending |
-| 06 department page, samples, documentation and field consistency | Pending |
-| Complete journeys and product regressions | Pending |
-| Formatting, offline compilation, clippy and reachability | Pending |
-| Fresh migrations and SQLx metadata | Pending |
-| Full database-backed suite and network isolation | Pending |
-| Stack and lease budgets, bound tests and remaining required CI gates | Pending |
-| Startup plan paths, links and graph refresh | Pending |
+| Proposals 1–5 of the README: confirmed, changed or declined | Done: 1, 2, 4 and 5 confirmed, 3 declined (README decisions 5–6, user 2026-11-28); decision 10 (reduced sample, user 2026-12-01) and the follow-ups after this plan recorded in the README |
+| 01 document type, bounds, digest, export and its authorization | Accepted in p01; rerun in the final suite |
+| 02 plan matrix, digest, references and preview authorization | Accepted in p02; rerun in the final suite |
+| 03 apply, owners, application record, idempotency and competing writers | Accepted in p03; competing cases rerun with two workers in p07 B1 |
+| 04 bindings, schedules, carried procedures and extended round trip | Accepted in p04; C005 rerun in the final suite and journey 3 |
+| 05 read tools, protected apply, approver authority, lock order and competing approvals | Accepted in p05; C007 item 15 decided in p07 (a person's plan refuses a provisioning grant, compared by alias and tool) |
+| 06 department page, samples, documentation and field consistency | Accepted in p06; the p07 final gate found hostile test inputs that tripped the inline-script guard, fixed in p07 B2. The department page's browser check is not exercised (no browser script covers it) |
+| Complete journeys and product regressions | Done (p07 B1, `blueprint_journey_`, five tests). Journey 1 binds the goal template on the goal's second desk, so "the binding on its own desk" is not exercised by a journey (a unit created with a lead already answers on its own desk) |
+| Formatting, offline compilation, clippy and reachability | Formatting, patch whitespace, offline all-target compilation, source reachability: pass. Clippy `-D warnings` fails on lints in files this plan does not change (9 `redundant_field_names` with stable 1.99.1, as CI runs; plus one boolean lint under 1.95.0), pre-existing and reported |
+| Fresh migrations and SQLx metadata | Pass on the gate's fresh owned database; SQLx metadata matches the migrated schema (no SQL change needed a prepare) |
+| Full database-backed suite and network isolation | Under network isolation, 5563 of 5564 pass after the p07 fix; the one failure is pre-existing (`doop_agent_current_preparation_reaches_ready_before_model_io` expects prepared version 7, the constant is 9 since `358e662a`), reported. Also pre-existing, as plan 09 recorded: the attribution browser test `attribution_sso_browser_real_openbot_password_and_existing_session` fails at "independent secure cookies" |
+| Stack and lease budgets, bound tests and remaining required CI gates | Lease budget pass. Stack budget: the whole suite at 2048 KiB with no overflow (the depth-8 document test passes); the script exits red on the pre-existing failure above. Blueprint hold budget: failed once inside the full gate under load (Removals 8.40 ms against 8 ms per unit), passes alone (5.68 ms). Release figures re-measured alone: every kind under the 1.25 s last-step deadline (Removals 0.94–1.00 s at the full budget, about 2.5 ms a unit against p05's 2.0). The `blueprint.hold_cancel_unavailable` warning is not countable in tests (no tracing subscriber); the production-limit hold tests show each cancel was sent. No threshold raised. Transport boundary passes with ripgrep on `PATH`; the memory extracted suite and standalone journey pass with Python 3.13. Unavailable here, never passed: Docker images, the attribution extracted service (Python modules), the pinned Node package, `pg_stat_statements` preload and Doop's sandboxed Chrome |
+| Startup plan paths, links and graph refresh | Done: the eight plan paths occur once each in `NO_BACKWARD_COMPATIBILITY_NOTES`; integration docs and links pass; `trail build` run. `trail check` runs before the commit |
+
+Evidence: `phases/p07/docs/TASK.md` ("B2 progress (07B)") and `phases/p07/docs/logs/`.
 
 Plan-writing checks validate these documents and their startup inventory only. They do not change
 the pending implementation evidence above.

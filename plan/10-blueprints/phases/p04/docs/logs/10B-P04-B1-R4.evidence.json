@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "round": "10B-P04-B1-R4",
+  "artifact": "14d7f041ed79ed457fdf53b5e1e1d2fc97acbd5903e4357fda644ef57199319d",
+  "checks": [
+    {
+      "criteria": [
+        "R3-F1 record measured as rendered and refused over 4096",
+        "binding families"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_binding blueprint_export_bindings blueprint_plan_binding",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; shared Postgres also serving another project's tests (load avg ~11-14)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R4-binding-tests.txt",
+          "sha256": "c5840e5affdf39a1c3ddd54a3386c34b2ad98170f077fb855e287d949ce42062"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "blueprint_ and templates families (p03 timing test load-sensitive; deferred to p07)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ templates::",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; shared Postgres also serving another project's tests (load avg ~11-14)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R4-tests.txt",
+          "sha256": "8f055caa0c5b0486a0cb0eacf3369200bb3c793ffa0a37ddff6364ad63733e74"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: stack budget"
+      ],
+      "command": "scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; shared Postgres also serving another project's tests (load avg ~11-14)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R4-stack.txt",
+          "sha256": "f3e59c599325ba48a2e7d8d022a636eb5f9ec7a9a3598c67c6c6fb2c7a736d00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: clippy (10 pre-existing findings in unchanged files)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests -- -D warnings",
+      "fixture": "DATABASE_URL as above",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R4-clippy.txt",
+          "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.8 B1 blueprint_binding_roles_ at admission from a blueprint-made binding"
+      ],
+      "command": "not run",
+      "fixture": "scripted-model Deployment harness",
+      "status": "NOT EXERCISED",
+      "reason": "Scheduled for p04 B2 before p04 acceptance; role resolution covered by role_snapshot_tests.",
+      "files": []
+    }
+  ]
+}

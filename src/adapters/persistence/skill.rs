@@ -536,3 +536,54 @@ where
 #[cfg(test)]
 #[path = "skill_tests.rs"]
 mod tests;
+
+/// A company skill write on a caller's transaction (plan 10 03C.5): the persistence recheck that
+/// the actor manages the owning unit — the rule the use case applies through `manages_unit` —
+/// then the insert the product's create runs. The caller holds the company write lock.
+pub(crate) async fn create_company_skill_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: crate::application::workflow::WorkflowActor,
+    company: crate::domain::workflow::CompanyId,
+    unit: crate::entities::department::DepartmentId,
+    write: &SkillWrite,
+) -> AppResult<Skill> {
+    require_unit_management_on(tx, actor, company, unit).await?;
+    insert_skill(&mut **tx, Some((company.as_uuid(), unit.as_uuid())), write).await
+}
+
+/// [`create_company_skill_on`]'s update: the skill stays with `unit`, which the actor manages.
+pub(crate) async fn update_company_skill_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: crate::application::workflow::WorkflowActor,
+    company: crate::domain::workflow::CompanyId,
+    unit: crate::entities::department::DepartmentId,
+    skill: Uuid,
+    write: &SkillWrite,
+) -> AppResult<Skill> {
+    require_unit_management_on(tx, actor, company, unit).await?;
+    update_skill(
+        &mut **tx,
+        Some((company.as_uuid(), unit.as_uuid())),
+        skill,
+        write,
+    )
+    .await
+}
+
+async fn require_unit_management_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: crate::application::workflow::WorkflowActor,
+    company: crate::domain::workflow::CompanyId,
+    unit: crate::entities::department::DepartmentId,
+) -> AppResult<()> {
+    use crate::application::ports::administration::ManagementTarget;
+    super::administration::management_role_on(
+        tx,
+        actor.user_id(),
+        company,
+        ManagementTarget::Unit(unit),
+    )
+    .await?
+    .map(|_| ())
+    .ok_or_else(|| AppError::NotFound("Skill not found".into()))
+}

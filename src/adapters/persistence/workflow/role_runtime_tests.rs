@@ -17,6 +17,9 @@ mod refusals;
 #[path = "role_runtime_race_support.rs"]
 mod races;
 
+#[path = "role_blueprint_runtime_tests.rs"]
+mod blueprint;
+
 struct RoleAgent {
     id: Uuid,
     principal: PrincipalId,

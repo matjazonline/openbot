@@ -140,6 +140,7 @@ impl SqlLocalAction for NoLocal {
         _: &mut Transaction<'_, Postgres>,
         _: &FrozenAction,
         _: &ApprovalSubject,
+        _: super::action_dispatch::EffectWindow,
     ) -> AppResult<Value> {
         Err(missing())
     }

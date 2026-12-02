@@ -1,0 +1,16 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 9 tests
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_accept_an_unchanged_restatement ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_a_held_provisioning_tool_keeps_its_alias ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_granting_a_provisioning_tool ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_target_outside_the_run_unit ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_change_to_the_runs_own_agents ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_leading_a_new_unit_or_archiving_the_runs_unit ... ok
+test application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_opening_a_unit_to_outsiders ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_by_a_person_cannot_grant_apply_blueprint ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 5592 filtered out; finished in 18.59s
+

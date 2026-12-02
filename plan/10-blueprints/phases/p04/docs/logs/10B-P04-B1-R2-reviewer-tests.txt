@@ -1,0 +1,13 @@
+test application::blueprint::document_tests::blueprint_binding_parse_enforces_one_form_builder_steps_the_cap_and_one_key ... ok
+test application::blueprint::export_tests::blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_state ... ok
+test application::blueprint::plan::tests::blueprint_plan_binding_refuses_an_edited_responder_an_ambiguous_key_and_a_held_run_as ... ok
+test application::blueprint::plan::tests::blueprint_plan_binding_a_reply_change_names_no_person_and_its_digest_no_viewer ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_template_copy_at_another_revision_is_a_conflict ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_roles_a_template_needing_an_unheld_role_is_refused_at_plan ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_template_copy_is_the_desk_units_to_make ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_the_own_desk_is_configured_in_place_and_its_lead_binding_untouched ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_responder_with_steps_reads_back_and_an_edited_one_is_not_recomposed ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_timing_a_three_hundred_member_replacement_stays_inside_the_deadline ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_each_form_applies_updates_and_replans_to_nothing ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_authorization_permitted_matches_apply ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 5508 filtered out; finished in 8.01s

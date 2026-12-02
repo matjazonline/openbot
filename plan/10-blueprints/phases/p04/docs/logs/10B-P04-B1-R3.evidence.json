@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "round": "10B-P04-B1-R3",
+  "artifact": "632fda4885c1e8eac49ebc94a3681785b4ccfc65c5ca2a23f4dcb5dfa5315234",
+  "checks": [
+    {
+      "criteria": [
+        "R2-F1 steps bound fits the record",
+        "B1 families"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ templates::",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; shared Postgres server also running another project's tests (load avg ~14)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R3-tests.txt",
+          "sha256": "6802cab6bd6d347e8ce43e9cd61f31a404c78801fed8fbdf0a446789df7b3c40"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p03 timing test alone (load-sensitive; deferred to p07 per R2-S1)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_apply_timing --nocapture",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; shared Postgres server also running another project's tests (load avg ~14)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R3-timing-alone.txt",
+          "sha256": "746fbd5ab51b95f023448b8995a977c5c1f0888af8bc0bef575bf4351c96f2bc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: clippy (10 pre-existing findings in unchanged files)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests -- -D warnings",
+      "fixture": "DATABASE_URL as above",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R3-clippy.txt",
+          "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.8 B1 blueprint_binding_roles_ at admission from a blueprint-made binding"
+      ],
+      "command": "not run",
+      "fixture": "scripted-model Deployment harness",
+      "status": "NOT EXERCISED",
+      "reason": "Scheduled for p04 B2 before p04 acceptance; role resolution covered by role_snapshot_tests.",
+      "files": []
+    }
+  ]
+}

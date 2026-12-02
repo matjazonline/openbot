@@ -194,6 +194,11 @@ string_newtype!(DepartmentSlug);
 // A company MCP catalog identifier, distinct from a mail channel address.
 string_newtype!(McpConnectionSlug);
 
+// A person's or an agent's address in the company namespace (plan 10 blueprints): what a document
+// names a member, a role holder or a room's roster entry by. Distinct from the desk and unit slugs
+// it sits beside in one document, so a swapped reference does not compile.
+string_newtype!(PrincipalSlug);
+
 // An email address as seen on the wire (not necessarily normalized/lowercased
 // by construction — callers that need a normalized form should still trim /
 // lowercase explicitly, this type only prevents mixing addresses up with

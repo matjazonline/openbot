@@ -1,0 +1,15 @@
+test application::blueprint::plan::tests::blueprint_plan_three_hundred_live_members_against_a_stated_list_remove_every_one ... ok
+test application::blueprint::plan::tests::blueprint_procedure_permitted_follows_the_definitions_management_set ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_of_an_export_is_empty_at_the_unit_and_at_its_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_sponsor_sets_the_owner_cannot_reach ... ok
+test application::blueprint::plan::tests::blueprint_plan_restores_parents_first_and_refuses_a_child_under_an_archived_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_updates_stated_fields_only_and_an_equal_document_is_empty ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_procedure_competing_a_product_publication_and_an_apply_never_half_write ... ok
+test adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_an_export_plans_back_to_nothing_through_the_database ... ok
+test adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_refuses_an_archived_target_and_reads_only_stated_lists ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_authorization_permitted_matches_apply ... ok
+test adapters::persistence::department::tests::blueprint_carried::blueprint_roundtrip_bindings_schedules_and_a_carried_procedure_export_the_same ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::role_runtime_tests::blueprint::blueprint_binding_roles_a_role_template_on_a_new_units_desk_runs_its_lead_at_admission ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+
+test result: ok. 105 passed; 0 failed; 0 ignored; 0 measured; 5427 filtered out; finished in 23.14s

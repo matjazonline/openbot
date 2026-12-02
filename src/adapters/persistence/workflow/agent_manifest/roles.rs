@@ -1,6 +1,6 @@
 use super::*;
 use crate::application::agent::{RolePrincipalSelection, RoleResolution};
-use crate::application::workflow::publication::{RoleReference, RoleUseMode};
+use crate::application::workflow::publication::RoleReference;
 use crate::application::workflow::reviewers::{
     ReviewerSelector, approval_reviewers, literal_reviewers, parse_reviewers,
 };
@@ -171,11 +171,7 @@ impl Closure {
         let mut edges = Vec::with_capacity(references.len());
         let mut reviewers = BTreeMap::<StepId, std::collections::BTreeSet<PrincipalId>>::new();
         for reference in references {
-            let need = if reference.mode == RoleUseMode::People {
-                RoleNeed::People
-            } else {
-                RoleNeed::Agent
-            };
+            let need = crate::application::workflow::roles::need_of(reference);
             let resolved = resolve_role(&facts.chain, reference.role, need)
                 .map_err(|kind| role_error(reference, kind))?;
             let agent = if let Some(mode) = reference.mode.agent_mode() {

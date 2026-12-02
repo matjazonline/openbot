@@ -1,0 +1,66 @@
+run 1:  1:59  up 19 days,  8:46, 6 users, load averages: 5.90 17.25 12.83
+    Finished `release` profile [optimized] target(s) in 0.26s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/release/deps/open_bots-5fe757895eef76e3)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 976.536666ms, 2.543064ms per unit, 976.536576ms at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 83.687458ms, 1.743488ms per unit, 669.499392ms at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 70.512042ms, 1.1752ms per unit, 451.2768ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 198.107083ms, 2.30357ms per unit, 884.57088ms at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 38.567709ms, 964.192µs per unit, 370.249728ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 80.655042ms, 937.849µs per unit, 360.134016ms at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 59.874041ms, 748.425µs per unit, 287.3952ms at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 32.461125ms, 1.545767ms per unit, 593.574528ms at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 39.951042ms, 1.024385ms per unit, 393.36384ms at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 49.43525ms, 784.686µs per unit, 301.319424ms at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 24.202333ms, 2.016861ms per unit, 774.474624ms at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 25.571416ms, 2.130951ms per unit, 818.285184ms at the 384 budget
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5600 filtered out; finished in 6.68s
+
+exit=0
+run 2:  1:59  up 19 days,  8:47, 6 users, load averages: 5.67 17.01 12.77
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/release/deps/open_bots-5fe757895eef76e3)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 1.0006795s, 2.605936ms per unit, 1.000679424s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 80.60725ms, 1.679317ms per unit, 644.857728ms at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 66.908542ms, 1.115142ms per unit, 428.214528ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 196.464625ms, 2.284472ms per unit, 877.237248ms at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 39.018125ms, 975.453µs per unit, 374.573952ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 80.383917ms, 934.696µs per unit, 358.923264ms at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 60.553917ms, 756.923µs per unit, 290.658432ms at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 31.770125ms, 1.512863ms per unit, 580.939392ms at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 38.832667ms, 995.709µs per unit, 382.352256ms at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 48.803625ms, 774.66µs per unit, 297.46944ms at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 24.174583ms, 2.014548ms per unit, 773.586432ms at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 25.172958ms, 2.097746ms per unit, 805.534464ms at the 384 budget
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5600 filtered out; finished in 6.65s
+
+exit=0
+run 3:  1:59  up 19 days,  8:47, 6 users, load averages: 5.26 16.55 12.66
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/release/deps/open_bots-5fe757895eef76e3)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 943.182208ms, 2.456203ms per unit, 943.181952ms at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 82.739458ms, 1.723738ms per unit, 661.915392ms at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 69.385458ms, 1.156424ms per unit, 444.066816ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 197.46625ms, 2.296119ms per unit, 881.709696ms at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 38.194083ms, 954.852µs per unit, 366.663168ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 79.244666ms, 921.449µs per unit, 353.836416ms at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 61.333959ms, 766.674µs per unit, 294.402816ms at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 30.970667ms, 1.474793ms per unit, 566.320512ms at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 41.000708ms, 1.0513ms per unit, 403.6992ms at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 52.733625ms, 837.041µs per unit, 321.423744ms at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 26.186375ms, 2.182197ms per unit, 837.963648ms at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 32.854875ms, 2.737906ms per unit, 1.051355904s at the 384 budget
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5600 filtered out; finished in 6.68s
+
+exit=0

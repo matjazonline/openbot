@@ -305,7 +305,14 @@ BEGIN
                     AND execution.completed_at IS NULL AND execution.committed_route IS NULL
                     AND run.state='running' AND run.deadline>clock_timestamp()
                     AND attempt.status='completed' AND attempt.stop_reason='approval_parked'
-                    AND decision.subject_kind IN ('action_approval','token_allowance') AND decision.choice='approve'
+                    AND decision.subject_kind IN ('action_approval','token_allowance')
+                    -- A rejected `apply_blueprint` reopens too: its result is the reviewer's
+                    -- feedback (plan 10 p05 D1.5).
+                    AND (decision.choice='approve' OR (decision.subject_kind='action_approval'
+                        AND decision.choice='reject' AND EXISTS(SELECT 1 FROM workflow_action_intents AS intent
+                            WHERE intent.company_id=decision.company_id AND intent.id=decision.action_invocation_id
+                                AND intent.operation_key='apply_blueprint'
+                                AND intent.operation->'target'->>'resource_kind'='provisioning')))
                     AND (decision.subject_kind<>'token_allowance' OR NOT EXISTS(SELECT 1 FROM workflow_run_budgets AS link JOIN workflow_root_budget_usage AS usage USING(company_id,root_run_id) WHERE link.company_id=decision.company_id AND link.run_id=decision.run_id AND usage.token_refusal IS NOT NULL))
                     AND decision.job_id=OLD.id AND decision.parked_attempt_number=OLD.attempt_ordinal
                     AND decision.submitted_xact=pg_current_xact_id()
@@ -5879,7 +5886,7 @@ CREATE TABLE public.workflow_provisioning_commands (
 -- Name: TABLE workflow_provisioning_commands; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.workflow_provisioning_commands IS 'One assistant-desk command per key (p08 D2.4): the request digest decides replay or conflict, and the stored result is what a replay returns. Keys: a client key for "Create additional desk"; department:{department_id} for a department''s desk, recording the desk and the binding the department owns (result.binding_id), which a lead change re-points, pauses or provisions and then records -- so this row is updated, not only replayed. The tool path needs none; its action receipt is the record.';
+COMMENT ON TABLE public.workflow_provisioning_commands IS 'One assistant-desk command per key (p08 D2.4): the request digest decides replay or conflict, and the stored result is what a replay returns. Keys: a client key for "Create additional desk"; department:{department_id} for a department''s desk, recording the desk and the binding the department owns (result.binding_id), which a lead change re-points, pauses or provisions and then records -- so this row is updated, not only replayed; blueprint:{application_id}:{desk_id}:{agent_principal_id} for a responder a blueprint apply binds (plan 10 p04), whose reply_mode follows a recomposition. The tool path needs none; its action receipt is the record.';
 
 
 --
@@ -11578,10 +11585,13 @@ ALTER TABLE public.workflow_run_events
         REFERENCES public.workflow_decisions(company_id,run_id,execution_id,id) DEFERRABLE INITIALLY DEFERRED,
     ADD CHECK (decision_id IS NULL OR execution_id IS NOT NULL),
     ADD CONSTRAINT workflow_approval_event_kind CHECK ((decision_id IS NOT NULL) =
-        (event_kind IN ('action_approval_opened','action_approved','token_allowance_opened','token_allowance_approved','token_allowance_rejected','token_allowance_expired',
+        (event_kind IN ('action_approval_opened','action_approved','action_rejected','token_allowance_opened','token_allowance_approved','token_allowance_rejected','token_allowance_expired',
             'http.approval_rejected','http.approval_expired',
             'mcp.approval_rejected','mcp.approval_expired',
-            'message.approval_rejected','message.approval_expired')));
+            'message.approval_rejected','message.approval_expired',
+            -- An `apply_blueprint` rejection reopens the step (`action_rejected`); its expiry
+            -- fails it (plan 10 p05 D1.5).
+            'provisioning.approval_rejected','provisioning.approval_expired')));
 CREATE UNIQUE INDEX workflow_approval_event_identity ON public.workflow_run_events(company_id,run_id,decision_id,event_kind) WHERE decision_id IS NOT NULL;
 
 CREATE FUNCTION public.workflow_continuation_counter_guard() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -12535,7 +12545,8 @@ CREATE TABLE public.agent_capability_bindings (
     FOREIGN KEY(company_id,workflow_id,version_id) REFERENCES public.workflow_versions(company_id,workflow_id,id) DEFERRABLE INITIALLY DEFERRED,
     CHECK(company_id IS NOT NULL OR kind='builtin'),
     CONSTRAINT agent_binding_target_shape CHECK (
-        (kind='builtin' AND builtin IS NOT NULL AND builtin IN ('message_send','message_reply','list_company_agents','create_agent','create_desk_for_agent','search_knowledge',
+        (kind='builtin' AND builtin IS NOT NULL AND builtin IN ('message_send','message_reply','list_company_agents','create_agent','create_desk_for_agent',
+            'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel_call',
             'goal_status')
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=1)
@@ -12546,7 +12557,8 @@ CREATE TABLE public.agent_capability_bindings (
         OR (kind='workflow' AND workflow_registration IS NOT NULL AND workflow_id IS NOT NULL AND version_id IS NOT NULL AND params IS NOT NULL
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=4)),
     CONSTRAINT agent_binding_reserved_alias CHECK (
-        NOT (alias LIKE 'message.%' OR alias IN ('list_company_agents','create_agent','create_desk_for_agent','search_knowledge',
+        NOT (alias LIKE 'message.%' OR alias IN ('list_company_agents','create_agent','create_desk_for_agent',
+            'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel.call',
             'goal.status'))
         OR (kind='builtin' AND alias=CASE builtin WHEN 'message_send' THEN 'message.send' WHEN 'message_reply' THEN 'message.reply'
@@ -18230,6 +18242,45 @@ END $$;
 CREATE TRIGGER department_principal_deleted_audit BEFORE DELETE ON public.principals
     FOR EACH ROW EXECUTE FUNCTION public.department_principal_deleted_audit();
 
+-- Plan 10 p03: one row per applied blueprint document. Ids with labels captured at write time and
+-- no reference that blocks deleting a unit, like the administration history; its events carry
+-- this row's id as their operation_id.
+CREATE TABLE public.blueprint_applications (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    id uuid NOT NULL,
+    target_unit_id uuid NOT NULL,
+    target_label jsonb NOT NULL CHECK (octet_length(target_label::text)<=1024),
+    origin text NOT NULL CHECK (origin IN ('person','agent')),
+    actor_principal_id uuid NOT NULL,
+    actor_label text NOT NULL CHECK (octet_length(actor_label)<=255),
+    acting_role text NOT NULL CHECK (public.valid_acting_role(acting_role)),
+    command_key text NOT NULL CHECK (octet_length(command_key) BETWEEN 1 AND 128),
+    command_fingerprint text NOT NULL CHECK (command_fingerprint ~ '^[0-9a-f]{64}$'),
+    document_digest text NOT NULL CHECK (document_digest ~ '^[0-9a-f]{64}$'),
+    plan_digest text NOT NULL CHECK (plan_digest ~ '^[0-9a-f]{64}$'),
+    summary jsonb NOT NULL CHECK (jsonb_typeof(summary)='object' AND summary->>'version'='1'
+        AND octet_length(summary::text)<=1048576),
+    -- An agent's proposal (plan 10 p05): the run, the action invocation and the proposing agent.
+    run_id uuid,
+    invocation_id uuid,
+    proposer_principal_id uuid,
+    proposer_label text CHECK (octet_length(proposer_label)<=255),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id, id),
+    UNIQUE (company_id, command_key),
+    CHECK (CASE origin
+        WHEN 'agent' THEN num_nonnulls(run_id,invocation_id,proposer_principal_id,proposer_label)=4
+        ELSE num_nonnulls(run_id,invocation_id,proposer_principal_id,proposer_label)=0 END)
+);
+CREATE FUNCTION public.blueprint_application_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id) THEN RETURN OLD; END IF;
+    RAISE EXCEPTION 'a blueprint application is immutable'
+        USING ERRCODE='23514',CONSTRAINT='blueprint_application_immutable';
+END $$;
+CREATE TRIGGER blueprint_application_immutable BEFORE UPDATE OR DELETE ON public.blueprint_applications
+    FOR EACH ROW EXECUTE FUNCTION public.blueprint_application_immutable();
+
 -- Workflow roles p04: a definite refusal is a canonical outcome, never a synthetic run.
 CREATE TABLE public.workflow_admission_refusals (
     company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
@@ -18382,7 +18433,8 @@ CREATE FUNCTION public.workflow_escalation_run_source_valid(
                         'workflow.child_failed','workflow.child_cancelled','message.final_response_refused',
                         'local_agent.refused','http.approval_expired','http.approval_rejected',
                         'mcp.approval_expired','mcp.approval_rejected','message.approval_expired',
-                        'message.approval_rejected')
+                        'message.approval_rejected','provisioning.approval_expired',
+                        'provisioning.approval_rejected')
                 END
             END
     );

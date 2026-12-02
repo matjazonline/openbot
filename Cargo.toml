@@ -41,6 +41,9 @@ subtle = "2"
 hmac = "0.12"
 jsonschema = { version = "=0.33.0", default-features = false }
 serde_yaml = "0.9"
+# The blueprint YAML pre-scan reads libyaml events directly (plan 10, gate 10B-P01-D1); the same
+# version serde_yaml is built on.
+unsafe-libyaml = "=0.2.11"
 regex = "1"
 reqwest = { version = "=0.13.4", default-features = false, features = ["json", "stream", "rustls", "form", "query", "http2", "charset", "system-proxy"] }
 futures = "0.3"

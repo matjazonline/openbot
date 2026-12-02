@@ -41,6 +41,8 @@ Continues in [07](07-integration-and-final-verification.md).
    of 08: a standing
    unit holding the Builder and a planning agent, with one example goal unit under it whose own
    desk binds `goal-plan-approve-dispatch`.
+   (User decision 2026-12-01, [README](README.md) decision 10: the sample ships without the
+   Builder and without the binding, and the page lists the seats and steps that complete it.)
 2. A sample names no person. Its `lead` and `sponsors` seats are unstated, and the page tells the
    importer which seats to fill, because a builder's approver and a goal's decider must be people
    (05, batch 05C item 2; 08 proposal 1).

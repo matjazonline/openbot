@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 #[path = "ui_department_knowledge_tests.rs"]
 mod knowledge;
 
-fn workspace(f: &Fixture, user: &crate::entities::user::User) -> Workspace {
+pub(super) fn workspace(f: &Fixture, user: &crate::entities::user::User) -> Workspace {
     Workspace {
         company_use_cases: f.companies.clone(),
         department_use_cases: f.departments(),
@@ -19,11 +19,27 @@ fn workspace(f: &Fixture, user: &crate::entities::user::User) -> Workspace {
             ),
         )),
         config: f.config.clone(),
+        blueprints: blueprints(f),
         user_id: user.id,
     }
 }
 
-async fn body(response: Response) -> (StatusCode, Option<String>, String) {
+pub(super) fn blueprints(f: &Fixture) -> Arc<crate::application::blueprint::BlueprintUseCases> {
+    Arc::new(crate::application::blueprint::BlueprintUseCases::new(
+        f.persistence.clone(),
+        f.persistence.clone(),
+        Arc::new(
+            crate::adapters::persistence::blueprint_apply::PostgresBlueprintApply::new(
+                (*f.persistence).clone(),
+                crate::adapters::persistence::test_support::provisioning_templates(),
+            ),
+        ),
+        crate::use_cases::agent::SpamScanning::Available,
+        crate::adapters::persistence::test_support::provisioning_templates().blueprint(),
+    ))
+}
+
+pub(super) async fn body(response: Response) -> (StatusCode, Option<String>, String) {
     let status = response.status();
     let pushed = response
         .headers()
@@ -35,7 +51,7 @@ async fn body(response: Response) -> (StatusCode, Option<String>, String) {
     (status, pushed, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
-async fn person(f: &Fixture, user: &crate::entities::user::User) -> Uuid {
+pub(super) async fn person(f: &Fixture, user: &crate::entities::user::User) -> Uuid {
     sqlx::query_scalar(
         "SELECT id FROM principals WHERE company_id = $1 AND user_id = $2 AND kind = 'person'",
     )
@@ -54,7 +70,7 @@ fn form(name: &str, slug: &str) -> DepartmentFormData {
     }
 }
 
-async fn create(f: &Fixture, name: &str, slug: &str) -> DepartmentId {
+pub(super) async fn create(f: &Fixture, name: &str, slug: &str) -> DepartmentId {
     f.departments()
         .create_department(
             f.owner.id,

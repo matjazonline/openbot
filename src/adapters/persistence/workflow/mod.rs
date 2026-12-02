@@ -70,6 +70,7 @@ mod completion;
 mod completion_job;
 mod decisions;
 mod definitions;
+pub(in crate::adapters::persistence) use definitions::selectable_version_on;
 mod escalation_handling;
 pub(crate) mod escalation_tools;
 pub(crate) mod escalations;
@@ -118,7 +119,7 @@ mod run_view_calls;
 mod run_views;
 #[cfg(test)]
 pub(crate) mod schedule_test_support;
-mod schedules;
+pub(in crate::adapters::persistence) mod schedules;
 pub mod step_builtins;
 #[cfg(test)]
 mod tests;

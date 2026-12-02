@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "round": "10B-P07-B2-R1",
+  "artifact": "6db7345990e3235f30d5306af80adb963488c47ad09deb753a9eecfea075b3e4",
+  "checks": [
+    {
+      "criteria": [
+        "07B full gate (see TASK triage)"
+      ],
+      "command": "DATABASE_URL=postgres://mac02@localhost:5432/postgres RUSTUP_TOOLCHAIN=1.95.0 scripts/check.sh",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; fresh owned database created and dropped by check.sh; load 6-29",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-check.txt",
+          "sha256": "9cf3c970778f4e8ff2db2b061fcf880a18051031a04d469cc43d717b9bc08c2c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "inline-script guard fixed; blueprint page and routes unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- rendered_markup_carries_no_inline_javascript blueprint_page_ blueprint_ui_ doop_agent_current_preparation_reaches_ready_before_model_io",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; the one failure is the pre-existing Doop test",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-fix-focused.txt",
+          "sha256": "9c075b5f94df4ecc0da347a0a18ecdc2b50f9e763871517f88686ce09d1bcdc7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "full suite at the stock stack after the fix; no overflow"
+      ],
+      "command": "scripts/test-network-isolation.sh scripts/stack-budget.sh --offline",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; 5563 passed, 1 pre-existing failure, 0 overflows",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-stack-budget.txt",
+          "sha256": "4743d2e3fddcc7f2dda93e9b6db88c3129531d3e8b37065d61604942d0078fd0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "blueprint hold budget alone"
+      ],
+      "command": "scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; load ~3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-hold-budget-rerun.txt",
+          "sha256": "2d78f58f73b16821b8644a4f205ec8d2ab9c5288b3a846e1a857404a4e29e424"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "C006 release figures alone"
+      ],
+      "command": "cargo +1.95.0 test --release --locked --offline --lib -- blueprint_apply_timing_each_kind_stays_under_its_cost_budget --ignored --test-threads=1 --nocapture (x3)",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; release; load 5.3-5.9",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-cost-release.txt",
+          "sha256": "c51374e3863656e9ac9375822a9a5259152a3178b1f9862956c14070b7a06d7a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "clippy as CI runs it (pre-existing lints only)"
+      ],
+      "command": "RUSTUP_TOOLCHAIN=stable cargo clippy --locked --all-targets -- -D warnings",
+      "fixture": "stable 1.99.1",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-clippy-stable.txt",
+          "sha256": "5b67173a6cb7eb0e2ffaf19e1eb05d16e16bd6ac05fe3616476d9f7ccb7f69a4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "links"
+      ],
+      "command": "10B-P06-B2-linkcheck.py over changed docs, plan 10 files and p07 records",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-links.txt",
+          "sha256": "a49cea943fae4af3a4fda634f9af25dec916e20ae23e1ff55348ee95566fb0ef"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "graph refresh"
+      ],
+      "command": "trail build",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-trail-build.txt",
+          "sha256": "1e9e25089643b4f84793d0cac619fcdf72277c771c63ac0bf89a5cb8da364ef2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "department page in a browser"
+      ],
+      "command": "none",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "no browser script covers the blueprint card (carried from p06)"
+    }
+  ]
+}

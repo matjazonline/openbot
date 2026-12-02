@@ -69,7 +69,10 @@ pub fn agent_action_target(
                 | crate::entities::agent_capability::AgentBuiltinTool::MessageReply => "messaging",
                 crate::entities::agent_capability::AgentBuiltinTool::ListCompanyAgents
                 | crate::entities::agent_capability::AgentBuiltinTool::CreateAgent
-                | crate::entities::agent_capability::AgentBuiltinTool::CreateDeskForAgent => {
+                | crate::entities::agent_capability::AgentBuiltinTool::CreateDeskForAgent
+                | crate::entities::agent_capability::AgentBuiltinTool::ReadUnitBlueprint
+                | crate::entities::agent_capability::AgentBuiltinTool::PlanBlueprint
+                | crate::entities::agent_capability::AgentBuiltinTool::ApplyBlueprint => {
                     "provisioning"
                 }
                 crate::entities::agent_capability::AgentBuiltinTool::SearchKnowledge => "knowledge",

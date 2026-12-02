@@ -196,8 +196,10 @@ pub(super) async fn check_source_with_locks_on(
         locks,
     )
     .await?;
+    // A built-in's approval is the trusted registration's (only `apply_blueprint` requires one,
+    // p05 D1.1): a frozen binding that differs from it is not this built-in.
     if matches!(frozen.binding.source, AgentBindingSource::Builtin { .. })
-        && frozen.approval_required
+        && frozen.approval_required != current.approval_required
     {
         return Err(revoked());
     }

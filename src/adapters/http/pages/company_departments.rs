@@ -5,6 +5,7 @@
 //! department request re-renders whole, so a write's refusal comes back on the form that made it
 //! and the tree always shows what was just saved.
 
+mod blueprint;
 mod roles;
 use super::*;
 use crate::entities::company_member::CompanyMembership;
@@ -13,6 +14,10 @@ use crate::entities::department::{
 };
 use crate::entities::participant::PrincipalKind;
 use crate::use_cases::department::DepartmentView;
+pub use blueprint::{
+    BLUEPRINT_PANEL, PreviewContext, StalePreview, blueprint_export_panel, blueprint_history_panel,
+    blueprint_import_panel, blueprint_preview_panel, omission_words,
+};
 
 /// What a department form was last submitted with, so a refused submit comes back filled in.
 #[derive(Debug, Clone, Default)]
@@ -632,6 +637,7 @@ fn department_detail(
             {models}
             {budgets}
             {history}
+            {blueprint}
             {edit}
             {lifecycle}
         </div>"##,
@@ -639,6 +645,12 @@ fn department_detail(
         lifecycle = lifecycle_card(section, department),
         history = if section.manages(department.id) {
             history_card(section)
+        } else {
+            String::new()
+        },
+        // 06A.1: the unit's managers only, as with its forms.
+        blueprint = if section.manages(department.id) {
+            blueprint::blueprint_card(section.company.id, department.id)
         } else {
             String::new()
         },

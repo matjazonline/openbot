@@ -1,0 +1,42 @@
+run 1:  9:23  up 17 days, 16:10, 6 users, load averages: 17.50 19.60 18.17
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 1.34778025s, 3.509844ms per unit, 1.347780096s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 187.208792ms, 3.900183ms per unit, 1.497670272s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 92 in 103.162542ms, 1.121331ms per unit, 430.591104ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 413.629292ms, 4.809642ms per unit, 1.846902528s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 45.328458ms, 1.133211ms per unit, 435.153024ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 121.796875ms, 1.416242ms per unit, 543.836928ms at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 93.897834ms, 1.173722ms per unit, 450.709248ms at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 3 in 45.673875ms, 15.224625ms per unit, 5.846256s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 3 in 54.183833ms, 18.061277ms per unit, 6.935530368s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 3 in 166.120125ms, 55.373375ms per unit, 21.263376s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 3 in 32.015709ms, 10.671903ms per unit, 4.098010752s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 3 in 38.196583ms, 12.732194ms per unit, 4.889162496s at the 384 budget
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5543 filtered out; finished in 14.18s
+run 2:  9:23  up 17 days, 16:10, 6 users, load averages: 16.40 19.21 18.06
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 2.801811708s, 7.296384ms per unit, 2.801811456s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 134.5865ms, 2.803885ms per unit, 1.07669184s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 92 in 72.534791ms, 788.421µs per unit, 302.753664ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 236.163416ms, 2.746086ms per unit, 1.054497024s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 45.915417ms, 1.147885ms per unit, 440.78784ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 90.985917ms, 1.057975ms per unit, 406.2624ms at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 70.157792ms, 876.972µs per unit, 336.757248ms at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 3 in 35.989291ms, 11.99643ms per unit, 4.60662912s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 3 in 48.664083ms, 16.221361ms per unit, 6.229002624s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 3 in 106.028667ms, 35.342889ms per unit, 13.571669376s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 3 in 37.982291ms, 12.660763ms per unit, 4.861732992s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 3 in 114.111458ms, 38.037152ms per unit, 14.606266368s at the 384 budget
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5543 filtered out; finished in 10.81s
+run 3:  9:23  up 17 days, 16:10, 6 users, load averages: 15.28 18.87 17.96
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 11.148599708s, 29.032811ms per unit, 11.148599424s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 219.8145ms, 4.579468ms per unit, 1.758515712s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 92 in 167.537125ms, 1.821055ms per unit, 699.28512ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 1.169390834s, 13.597567ms per unit, 5.221465728s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 498.538625ms, 12.463465ms per unit, 4.78597056s at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 737.796583ms, 8.57903ms per unit, 3.29434752s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 377.47725ms, 4.718465ms per unit, 1.81189056s at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 3 in 392.370625ms, 130.790208ms per unit, 50.223439872s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 3 in 229.281792ms, 76.427264ms per unit, 29.348069376s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 3 in 318.021584ms, 106.007194ms per unit, 40.706762496s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 3 in 157.905708ms, 52.635236ms per unit, 20.211930624s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 3 in 148.622292ms, 49.540764ms per unit, 19.023653376s at the 384 budget
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5543 filtered out; finished in 52.65s

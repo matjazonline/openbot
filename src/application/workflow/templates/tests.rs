@@ -234,6 +234,27 @@ fn the_shipped_catalogue_holds_the_reply_mode_templates() {
             "{retargeted}"
         );
     }
-    assert_eq!(catalogue.entries().len(), 2);
+    // The reply modes and the two role-based procedures (plan 10, README decision 8).
+    assert_eq!(catalogue.entries().len(), 4);
     assert!(catalogue.template("triage-routing").is_none());
+}
+
+/// The role samples ship as they were reviewed as fixtures: the same source, at revision 1, and
+/// `department-lead`, which names an agent by slug rather than a role, is not offered.
+#[test]
+fn the_shipped_catalogue_offers_the_role_procedures_unchanged() {
+    use crate::application::workflow::fixtures::Fixture;
+    let catalogue =
+        TemplateCatalogue::shipped(&crate::adapters::workflow_source::WorkflowSourceDecoder)
+            .unwrap();
+    for (id, fixture) in [
+        (ROLE_LEAD_RESPONSE, Fixture::RoleLeadResponse),
+        (GOAL_PLAN_APPROVE_DISPATCH, Fixture::GoalPlanApproveDispatch),
+    ] {
+        let template = catalogue.template(id).unwrap();
+        assert_eq!(template.source(), fixture.source(), "{id}");
+        assert_eq!(template.revision().get(), 1, "{id}");
+        assert!(template.source().contains("role: {literal: lead}"), "{id}");
+    }
+    assert!(catalogue.template("department-lead").is_none());
 }

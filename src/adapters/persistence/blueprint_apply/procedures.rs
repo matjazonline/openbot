@@ -1,0 +1,85 @@
+//! Carried procedure steps (plan 10 p04 B2, gate `10B-P04-D1` D1.4): a draft saved, compiled and
+//! published through the definition owners the editor uses; the version is what a `procedure`
+//! binding of the same document binds.
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{Bound, Context};
+use crate::adapters::persistence::workflow::provisioning::{
+    CarriedWrite, ProcedureWrite, publish_procedure_on,
+};
+use crate::app_error::{AppError, AppResult};
+use crate::application::blueprint::operation::{ProcedureChanges, ProcedureContent, UnitRef};
+
+pub(super) async fn create(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    bound: &mut Bound,
+    unit: &UnitRef,
+    id: Uuid,
+    content: &ProcedureContent,
+) -> AppResult<()> {
+    let managing = bound.unit(unit)?;
+    let version = publish_procedure_on(
+        tx,
+        CarriedWrite {
+            company: context.company(),
+            actor: context.actor(),
+            id,
+            content,
+            write: ProcedureWrite::Create { managing },
+            refused_kinds: context.templates.refused_kinds(),
+            created: &bound.agents,
+        },
+    )
+    .await?;
+    bound.procedures.insert(id, version);
+    Ok(())
+}
+
+/// The next revision of `id`, from the revision the plan read, with the stated content.
+pub(super) async fn update(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    bound: &mut Bound,
+    id: Uuid,
+    revision: u64,
+    changes: &ProcedureChanges,
+) -> AppResult<()> {
+    let live = context
+        .inputs
+        .procedures
+        .iter()
+        .find(|procedure| procedure.id == id)
+        .and_then(|procedure| procedure.published.as_ref())
+        .ok_or_else(|| AppError::Internal("an updated procedure was not read".into()))?;
+    let content = ProcedureContent {
+        title: changes
+            .title
+            .as_ref()
+            .map_or_else(|| live.title.clone(), |change| change.to.clone()),
+        description: changes
+            .description
+            .as_ref()
+            .map_or_else(|| live.description.clone(), |change| change.to.clone()),
+        source: changes
+            .source
+            .as_ref()
+            .map_or_else(|| live.source.clone(), |change| change.to.clone()),
+    };
+    let version = publish_procedure_on(
+        tx,
+        CarriedWrite {
+            company: context.company(),
+            actor: context.actor(),
+            id,
+            content: &content,
+            write: ProcedureWrite::Update { revision },
+            refused_kinds: context.templates.refused_kinds(),
+            created: &bound.agents,
+        },
+    )
+    .await?;
+    bound.procedures.insert(id, version);
+    Ok(())
+}

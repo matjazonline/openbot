@@ -283,3 +283,64 @@ fn channel_call_authoring_template_accepts_response_ends() {
         assert!(error.message.contains(label), "{}", error.message);
     }
 }
+
+/// p05 D1.7 r9: an approving workflow's draft parks its protected calls for the binding's
+/// `approvers`, by the run's deadline, and the parameter takes person principals only. It
+/// compiles alone and with the reviewed gate.
+#[test]
+fn an_approving_workflow_parks_the_drafts_protected_calls_for_its_approvers() {
+    let source = plain(&composed(&AgentWorkflow::base().approving()));
+    assert_eq!(
+        source["steps"][REPLY_AGENT_STEP]["with"]["approval"],
+        json!({"object": {"reviewers": {"ref": "/params/approvers"},
+            "deadline": {"ref": "/run/deadline"}}})
+    );
+    let parameters = &source["parameter_schema"];
+    assert!(
+        parameters["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(APPROVERS))
+    );
+    let approvers = &parameters["properties"][APPROVERS];
+    assert_eq!(approvers["minItems"], json!(1));
+    assert_eq!(
+        approvers["items"]["properties"]["kind"],
+        json!({"const": "principal"})
+    );
+    // Everything else is the base's.
+    let mut rest = source.clone();
+    rest["steps"][REPLY_AGENT_STEP]["with"]
+        .as_object_mut()
+        .unwrap()
+        .remove("approval");
+    rest["parameter_schema"]["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove(APPROVERS);
+    let mut base = plain(AGENT_BASE_SOURCE);
+    let required = rest["parameter_schema"]["required"].as_array_mut().unwrap();
+    required.retain(|name| name != APPROVERS);
+    if required.is_empty() && base["parameter_schema"].get("required").is_none() {
+        rest["parameter_schema"]
+            .as_object_mut()
+            .unwrap()
+            .remove("required");
+    }
+    if base["parameter_schema"].get("properties").is_none()
+        && rest["parameter_schema"]["properties"]
+            .as_object()
+            .is_some_and(serde_json::Map::is_empty)
+    {
+        rest["parameter_schema"]
+            .as_object_mut()
+            .unwrap()
+            .remove("properties");
+    }
+    base["steps"][REPLY_AGENT_STEP]["with"]
+        .as_object_mut()
+        .unwrap()
+        .remove("approval");
+    assert_eq!(rest, base);
+    composed(&AgentWorkflow::base().reviewed().approving());
+}

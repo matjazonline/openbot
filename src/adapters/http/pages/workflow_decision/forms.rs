@@ -3,7 +3,13 @@ use crate::application::workflow::authoring::{
     ParameterField, ParameterInput, field_value, fields_for, parameter_fields,
 };
 
-pub(super) fn submission(view: &DecisionView, inputs: Option<&DecisionInputs>) -> String {
+/// `approvable` is false when Approve must be disabled: a blueprint plan that is stale or that
+/// the reviewer could not perform (05C.3). Reject stays available.
+pub(super) fn submission(
+    view: &DecisionView,
+    inputs: Option<&DecisionInputs>,
+    approvable: bool,
+) -> String {
     let fresh_key = Uuid::new_v4().to_string();
     let revision = view.revision.to_string();
     let value = |name: &str, default: &str| {
@@ -13,8 +19,9 @@ pub(super) fn submission(view: &DecisionView, inputs: Option<&DecisionInputs>) -
                 .unwrap_or(default),
         )
     };
-    let buttons:String=view.choices.iter().map(|choice|format!(r#"<button type="submit" name="choice" value="{value}" class="btn btn-outline">Submit decision: {choice}{required}</button>"#,
-        value=escape_html_attr(choice),choice=escape_html_text(choice),required=if view.feedback_required.contains(choice){" (feedback required)"}else{""})).collect();
+    let buttons:String=view.choices.iter().map(|choice|format!(r#"<button type="submit" name="choice" value="{value}" class="btn btn-outline"{disabled}>Submit decision: {choice}{required}</button>"#,
+        value=escape_html_attr(choice),choice=escape_html_text(choice),required=if view.feedback_required.contains(choice){" (feedback required)"}else{""},
+        disabled=if !approvable && choice=="approve" {" disabled"} else {""})).collect();
     format!(
         r##"<form id="decision-inputs-{decision}-{revision}" hx-preserve="true"
         hx-post="/ui/workflow-decisions/{decision}/submit" hx-target="#workflow-decision" hx-swap="outerHTML"

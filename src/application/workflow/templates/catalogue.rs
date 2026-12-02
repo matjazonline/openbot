@@ -10,6 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The shipped reply-mode templates (p08 D2.5); each has one `agent.run` step, `draft`.
 pub const AUTONOMOUS_RESPONSE: &str = "autonomous-response";
 pub const REVIEWED_SUPPORT: &str = "reviewed-support";
+/// The unit lead's response (plan 10, README decision 8): the nearest lead agent answers.
+pub const ROLE_LEAD_RESPONSE: &str = "role-lead-response";
+/// A goal's procedure: the lead plans, the deciding sponsor approves, the lead dispatches.
+pub const GOAL_PLAN_APPROVE_DISPATCH: &str = "goal-plan-approve-dispatch";
+const ROLE_LEAD_RESPONSE_SOURCE: &str = include_str!("role-lead-response.yaml");
+const GOAL_PLAN_APPROVE_DISPATCH_SOURCE: &str = include_str!("goal-plan-approve-dispatch.yaml");
 /// The `agent.run` step of every shipped reply-mode template.
 pub const REPLY_AGENT_STEP: &str = "draft";
 /// The agent base every agent channel's workflow is composed from: the autonomous template.
@@ -42,6 +48,10 @@ pub struct WorkflowTemplate {
     source: String,
     source_identity: SourceIdentity,
     validation_identity: TemplateValidationIdentity,
+    /// The roles its steps need filled from the desk's unit chain (plan 10 p04, gate r2.4).
+    requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
+    /// Whether it declares resources a binding must supply.
+    resources: bool,
 }
 /// Compiler-produced identity of the offered source plus its illustrative facts.
 /// This is never the compiled identity of a rebased company draft.
@@ -66,6 +76,12 @@ impl WorkflowTemplate {
     }
     pub fn source(&self) -> &str {
         &self.source
+    }
+    pub fn requirements(&self) -> &[crate::application::workflow::roles::RoleRequirement] {
+        &self.requirements
+    }
+    pub fn declares_resources(&self) -> bool {
+        self.resources
     }
     pub fn source_identity(&self) -> &SourceIdentity {
         &self.source_identity
@@ -112,13 +128,17 @@ impl TemplateCatalogue {
                 source: offer.source.into(),
                 source_identity: SourceIdentity::of(offer.source),
                 validation_identity: TemplateValidationIdentity(compiled.content_hash().into()),
+                requirements: crate::application::workflow::roles::role_requirements(&compiled)
+                    .collect(),
+                resources: !compiled.graph().definition().resources.is_empty(),
             });
         }
         Ok(Self { entries })
     }
     /// The templates this deployment ships (p08 D-5, D2.5): the two reply modes an assistant
-    /// channel is provisioned on, both composed from the agent base. Validated once at
-    /// composition; a template that does not compile stops startup.
+    /// channel is provisioned on, both composed from the agent base, and the two role-based
+    /// procedures (plan 10, README decision 8). Validated once at composition; a template that
+    /// does not compile stops startup.
     pub fn shipped(decoder: &(impl SourceDecoder + SourceEncoder)) -> Result<Self, TemplateError> {
         let reviewed = ReplyMode::Reviewed
             .agent_workflow()
@@ -127,7 +147,12 @@ impl TemplateCatalogue {
             .and_then(|source| {
                 rebase_workflow_id(decoder, &source, WorkflowId::new(REVIEWED_SUPPORT_WORKFLOW))
             })?;
-        let sources: [&str; 2] = [AGENT_BASE_SOURCE, &reviewed];
+        let sources: [&str; 4] = [
+            AGENT_BASE_SOURCE,
+            &reviewed,
+            ROLE_LEAD_RESPONSE_SOURCE,
+            GOAL_PLAN_APPROVE_DISPATCH_SOURCE,
+        ];
         let facts = CatalogueFacts::default();
         // Each is a root with no children or workflow tools.
         let mut dependencies = BTreeMap::new();
@@ -140,10 +165,10 @@ impl TemplateCatalogue {
             .workflow_id;
             dependencies.insert(workflow, BTreeSet::new());
         }
-        let offer = |id: &str, title: &'static str, description: &'static str, source| {
+        let offer = |id: &str, revision, title: &'static str, description: &'static str, source| {
             Ok::<_, TemplateError>(TemplateOffer {
                 id: TemplateId::parse(id).map_err(|_| TemplateError::Limit("template id"))?,
-                revision: TemplateRevision::new(2).expect("current template revision"),
+                revision: TemplateRevision::new(revision).expect("current template revision"),
                 title,
                 description,
                 source,
@@ -155,15 +180,31 @@ impl TemplateCatalogue {
             &[
                 offer(
                     AUTONOMOUS_RESPONSE,
+                    2,
                     "Autonomous response",
                     "The agent returns a typed answer; the channel's designated responder publishes the automatic final reply.",
                     sources[0],
                 )?,
                 offer(
                     REVIEWED_SUPPORT,
+                    2,
                     "Reviewed response",
                     "A reviewer approves or edits the agent's answer before automatic publication; rejection completes without a reply.",
                     sources[1],
+                )?,
+                offer(
+                    ROLE_LEAD_RESPONSE,
+                    1,
+                    "Lead response",
+                    "The desk's unit lead answers: the nearest lead agent up the unit chain drafts the reply from the message and its history.",
+                    sources[2],
+                )?,
+                offer(
+                    GOAL_PLAN_APPROVE_DISPATCH,
+                    1,
+                    "Goal plan, approve, dispatch",
+                    "For a goal's desk: the lead plans, the deciding sponsor approves, and the lead dispatches the work to department desks (its agent needs the desk-call tool).",
+                    sources[3],
                 )?,
             ],
             decoder,

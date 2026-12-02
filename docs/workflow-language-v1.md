@@ -491,7 +491,7 @@ deadline and, on a binding with `escalation`, escalates (see
 follow their role; parking another is refused with `workflow.pending_follow_limit` and the job
 retries later.
 
-See `src/application/workflow/fixtures/role-lead-response.yaml` for the reusable
+See `src/application/workflow/templates/role-lead-response.yaml` for the reusable
 `context.history` → role-based `agent.run` → reply example.
 
 

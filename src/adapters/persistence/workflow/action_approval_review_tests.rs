@@ -59,6 +59,9 @@ async fn workflow_action_approval_audit_kind_binding_preserves_ordinary_uniquene
         ("mcp.approval_expired", None),
         ("message.approval_rejected", None),
         ("message.approval_expired", None),
+        ("action_rejected", None),
+        ("provisioning.approval_rejected", None),
+        ("provisioning.approval_expired", None),
     ] {
         let error = sqlx::query(query)
             .bind(first.decision.0)

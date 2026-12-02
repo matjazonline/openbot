@@ -1,4 +1,5 @@
 //! Protected-action subjects use the decision ledger, but never complete a business step.
+use super::super::approval_accounts::PrincipalAccount;
 use super::*;
 use crate::application::workflow::actions::{
     ActionDispatchRequest, ActionRequest, ActionTarget, ApprovalSubject, FrozenAction,
@@ -83,7 +84,12 @@ pub(in crate::adapters::persistence::workflow) async fn park(
         Err(AppError::BadRequest(_) | AppError::WorkflowRole(_)) => return Ok(None),
         Err(error) => return Err(error),
     };
-    let Some(reviewers) = approvers(tx, scope, &principals).await? else {
+    let rule = if approves_as_actor(action) {
+        ApproverRule::Member
+    } else {
+        ApproverRule::Privileged
+    };
+    let Some(reviewers) = approvers_by(tx, scope, &principals, rule).await? else {
         return Ok(None);
     };
     let context: NoticeContext = sqlx::query_as("SELECT run.company_id,version.title,company.name AS company_label,run.correlation_id FROM workflow_runs AS run JOIN workflow_versions AS version ON version.company_id=run.company_id AND version.workflow_id=run.workflow_id AND version.id=run.version_id JOIN companies AS company ON company.id=run.company_id WHERE run.company_id=$1 AND run.id=$2")
@@ -111,19 +117,70 @@ pub(in crate::adapters::persistence::workflow) async fn approvers(
     scope: ActivationRequest,
     principals: &[Uuid],
 ) -> AppResult<Option<Vec<Reviewer>>> {
+    approvers_by(db, scope, principals, ApproverRule::Privileged).await
+}
+
+/// Who may approve a protected action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApproverRule {
+    /// A company owner or admin: every protected action but `apply_blueprint`.
+    Privileged,
+    /// Any current member person: `apply_blueprint`, whose operations each recheck the
+    /// approver's own authority, so no approver can do more than in the product (p05 D1.4).
+    Member,
+}
+
+async fn approvers_by(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    principals: &[Uuid],
+    rule: ApproverRule,
+) -> AppResult<Option<Vec<Reviewer>>> {
     let mut reviewers = Vec::with_capacity(principals.len());
     for principal in principals {
         let Some(reviewer) = eligible_reviewer(db, scope, *principal).await? else {
             return Ok(None);
         };
-        let privileged: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true JOIN companies AS company ON company.id=member.company_id WHERE member.company_id=$1 AND principal.id=$2 AND principal.kind='person' AND (member.role IN ('admin','owner') OR company.user_id=member.user_id))")
-            .bind(scope.company.as_uuid()).bind(principal).fetch_one(&mut *db).await?;
-        if !privileged {
+        let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true JOIN companies AS company ON company.id=member.company_id WHERE member.company_id=$1 AND principal.id=$2 AND principal.kind='person' AND ($3 OR member.role IN ('admin','owner') OR company.user_id=member.user_id))")
+            .bind(scope.company.as_uuid()).bind(principal).bind(rule == ApproverRule::Member).fetch_one(&mut *db).await?;
+        if !eligible {
             return Ok(None);
         }
         reviewers.push(reviewer);
     }
     Ok(Some(reviewers))
+}
+
+/// The protected contract whose approver is the actor and whose rejection returns to the model
+/// (plan 10 p05 D1.4–D1.5, keyed on the contract by F4): the trusted `apply_blueprint`.
+pub(in crate::adapters::persistence::workflow) fn approves_as_actor(action: &FrozenAction) -> bool {
+    use crate::application::workflow::provisioning::{APPLY_BLUEPRINT, PROVISIONING};
+    matches!(&action.request().target,
+        ActionTarget::Local { resource_kind, .. } if resource_kind.as_str() == PROVISIONING)
+        && action.request().contract.contract.name.as_str() == APPLY_BLUEPRINT
+}
+
+/// The account of the person whose approval of this exact invocation settled, when they are
+/// still a current member person (p05 D1.4); `None` otherwise.
+pub(in crate::adapters::persistence::workflow) async fn approver_on(
+    db: &mut PgConnection,
+    scope: crate::application::workflow::actions::ActionScope,
+    subject: &ApprovalSubject,
+    operation_digest: &str,
+) -> AppResult<Option<PrincipalAccount>> {
+    Ok(sqlx::query_as("SELECT principal.id AS principal_id,principal.user_id FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id JOIN principals AS principal ON principal.company_id=decision.company_id AND principal.id=decision.submitted_by AND principal.kind='person' JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$4 AND decision.argument_digest=$5 AND decision.operation_digest=$6 AND decision.choice='approve' AND wait.state='completed'")
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
+}
+
+/// The reviewer's feedback when this exact invocation's approval settled as a rejection.
+pub(in crate::adapters::persistence::workflow) async fn rejected_on(
+    db: &mut PgConnection,
+    scope: crate::application::workflow::actions::ActionScope,
+    subject: &ApprovalSubject,
+    operation_digest: &str,
+) -> AppResult<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT decision.feedback FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$4 AND decision.argument_digest=$5 AND decision.operation_digest=$6 AND decision.choice='reject' AND wait.state='completed'")
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
 }
 
 pub(in crate::adapters::persistence::workflow) fn proposal(
@@ -213,6 +270,11 @@ pub(super) async fn submit(
         reopen_job(db, scope).await?;
         audit(db, scope, command.decision, "action_approved").await?;
         None
+    } else if approves_as_actor(&action_of(db, scope, command.decision).await?) {
+        // The model receives the rejection and its feedback as the call's result (D1.5).
+        reopen_job(db, scope).await?;
+        audit(db, scope, command.decision, "action_rejected").await?;
+        None
     } else {
         fail(db, scope, command.decision, "approval_rejected").await?;
         successor_of(db, scope).await?
@@ -230,15 +292,14 @@ pub(in crate::adapters::persistence::workflow) async fn fail(
     decision: DecisionId,
     reason: &str,
 ) -> AppResult<()> {
-    let operation: Value = sqlx::query_scalar("SELECT intent.operation FROM workflow_decisions AS decision JOIN workflow_action_intents AS intent ON intent.company_id=decision.company_id AND intent.id=decision.action_invocation_id WHERE decision.company_id=$1 AND decision.id=$2 AND decision.subject_kind='action_approval'")
-        .bind(scope.company.as_uuid()).bind(decision.0).fetch_one(&mut *db).await?;
-    let action = FrozenAction::restore(operation)?;
+    let action = action_of(db, scope, decision).await?;
     let (ActionTarget::Connection { resource_kind, .. }
     | ActionTarget::Local { resource_kind, .. }) = &action.request().target;
     let family = match resource_kind.as_str() {
         "http" => "http",
         "mcp" => "mcp",
         "messaging" => "message",
+        crate::application::workflow::provisioning::PROVISIONING => "provisioning",
         _ => return Err(invalid()),
     };
     let code = format!("{family}.{reason}");
@@ -255,6 +316,16 @@ pub(in crate::adapters::persistence::workflow) async fn fail(
         Box::pin(super::escalations::run_failed_on(db, scope, failure.code())).await?;
     }
     Ok(())
+}
+
+pub(in crate::adapters::persistence::workflow) async fn action_of(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    decision: DecisionId,
+) -> AppResult<FrozenAction> {
+    let operation: Value = sqlx::query_scalar("SELECT intent.operation FROM workflow_decisions AS decision JOIN workflow_action_intents AS intent ON intent.company_id=decision.company_id AND intent.id=decision.action_invocation_id WHERE decision.company_id=$1 AND decision.id=$2 AND decision.subject_kind='action_approval'")
+        .bind(scope.company.as_uuid()).bind(decision.0).fetch_one(&mut *db).await?;
+    FrozenAction::restore(operation)
 }
 
 /// Confirms a suspension the handler reported: an action approval or a token-allowance pause

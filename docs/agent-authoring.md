@@ -28,6 +28,11 @@ publication updates the active agent revision independently of workflow versions
 admissions select it; queued/running runs, retries and children retain their captured manifest.
 Editing shared skill text or an agent draft does not replace those frozen definitions.
 
+A [blueprint](blueprints.md) applies agent changes the same way: each created or changed agent is
+saved and published as a new revision, under the applying person's authority, so the panel shows
+it as the active revision afterwards and runs already admitted keep theirs. Like the agent save, a
+blueprint keeps or removes a provisioning built-in but never adds one.
+
 An explicit revoke affects the exact binding or skill-assignment identity. Publication that removes
 an assignment retires its live grant too. Restoring a connection or registration does not revive
 a revoked incarnation. To restore an agent tool, remove it from the draft, select it again, save

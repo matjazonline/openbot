@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "round": "10B-P06-PH-R1",
+  "artifact": "67fbae0be7cb3ec1f52adf1725154db8e83aff21b7290a05149f4859969ff469",
+  "checks": [
+    {
+      "criteria": [
+        "p06 combined: page, routes, samples, docs field test, decision review, Builder runtime and library"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint pages::workflow_decision department_ui_ ui_department no_page_reaches_for_a_class provisioning_runtime_tests builtin_agent_library",
+      "fixture": "tests DB openbot_p10p05b2c_mac02_test; toolchain 1.95.0; target scratchpad/target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-phase-combined.txt",
+          "sha256": "e392277763e965332c6b982dc3d7c7dbdad7d794a52d3c0a86b0b060609dcd04"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser checks of the department page"
+      ],
+      "command": "none",
+      "reason": "no department-page browser script exists in scripts/tests (decision 4)",
+      "fixture": "tests DB openbot_p10p05b2c_mac02_test; toolchain 1.95.0; target scratchpad/target-b3",
+      "status": "NOT EXERCISED",
+      "files": []
+    }
+  ]
+}

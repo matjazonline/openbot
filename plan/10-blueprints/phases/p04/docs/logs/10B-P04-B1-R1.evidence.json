@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "round": "10B-P04-B1-R1",
+  "artifact": "9d43762fb8dd6b2cb3778a2f600a5f670e3bfa2c28c5ed0a0a880f9d7029fd10",
+  "checks": [
+    {
+      "criteria": [
+        "D1.8 B1 blueprint_binding_",
+        "D1.8 B1 blueprint_binding_roles_",
+        "D1.8 planner D1.2/D1.3",
+        "D1.8 digest and permitted",
+        "D1.6 export omissions",
+        "catalogue"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ templates::",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test, recreated after the init-schema comment edit); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-tests.txt",
+          "sha256": "d39eb7df18ac4fe9002bd378b09fc3c0a81f15906614e209805f3c928b8fe489"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: owner families touched (lead re-point, template copy, provisioning, department)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ department lead templates:: copy provision",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test, recreated after the init-schema comment edit); toolchain 1.95.0",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-focused.txt",
+          "sha256": "9abb65b8398175ec72fecaa90c4d797520d2112a9be70e346fb38bc769ed0527"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: stack budget"
+      ],
+      "command": "scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test, recreated after the init-schema comment edit); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-stack.txt",
+          "sha256": "acddf3088f2cb9b35cfdb218d44650f33a1a9aac8ac8e3fb9777b9d43708dd4d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: clippy"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests -- -D warnings",
+      "fixture": "no database",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-clippy.txt",
+          "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+        }
+      ]
+    }
+  ]
+}

@@ -31,7 +31,7 @@ impl<D: PublicationDirectory> PublicationDirectory for ChildPublicationDirectory
 }
 
 pub(super) async fn capture_on(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &mut sqlx::PgConnection,
     draft: &CompanyWorkflowDraft,
     mut captured: PublicationDependencies,
 ) -> AppResult<PublicationDependencies> {
@@ -85,7 +85,7 @@ pub(super) async fn capture_on(
     .bind(draft.company().as_uuid())
     .bind(&workflows)
     .bind(&versions)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *db)
     .await?;
     within_bundle_bound(selectable.iter().map(|(_, bytes)| *bytes))?;
     let ids: Vec<Uuid> = selectable.into_iter().map(|(id, _)| id).collect();
@@ -94,7 +94,7 @@ pub(super) async fn capture_on(
     )
     .bind(draft.company().as_uuid())
     .bind(&ids)
-    .fetch_all(&mut **tx)
+    .fetch_all(&mut *db)
     .await?;
     for bytes in bundles {
         captured.children.push(restore_bundle(

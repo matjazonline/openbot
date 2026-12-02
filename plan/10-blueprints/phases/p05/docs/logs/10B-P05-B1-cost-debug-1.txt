@@ -1,0 +1,27 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 30s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 2.018276959s, 5.255929ms per unit, 2.018276736s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 285.809084ms, 5.954355ms per unit, 2.28647232s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 92 in 252.804792ms, 2.747878ms per unit, 1.055185152s at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 1.289205083s, 14.990756ms per unit, 5.756450304s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 241.958334ms, 6.048958ms per unit, 2.322799872s at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 529.580625ms, 6.157914ms per unit, 2.364638976s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 473.784667ms, 5.922308ms per unit, 2.274166272s at the 384 budget
+blueprint_apply timing: Archive x2: 1 operations costing 3 in 226.085875ms, 75.361958ms per unit, 28.938991872s at the 384 budget
+
+thread 'adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget' (71200832) panicked at src/adapters/persistence/blueprint_hold_tests.rs:264:5:
+over budget: ["Archive: 75.361958ms per unit"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5536 filtered out; finished in 16.34s
+
+error: test failed, to rerun pass `--lib`

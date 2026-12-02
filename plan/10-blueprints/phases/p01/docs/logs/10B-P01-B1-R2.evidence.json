@@ -1,0 +1,146 @@
+{
+ "version": 1,
+ "round": "10B-P01-B1-R2",
+ "artifact": "398eb855dde32effe9086c15ccb2eda97c33b880cb407748971b8bc2cb9e5a82",
+ "checks": [
+  {
+   "criteria": [
+    "focused family count after corrections (27)"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ --list",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-blueprint-list.txt",
+     "sha256": "9332b38e80918f8ae8abe836c3c2e295be69da3a8b28bc277a3223635ab4967c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "01A-01D focused checks incl. F1 deepest admitted tree and F2 stored credentials"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-blueprint-tests.txt",
+     "sha256": "02a891aefd624b8de48bde867a62735cd3df88342e0f0cfbf4853f1211c6fdf1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "01B.5 / F1 stack budget 2048 KiB; STACK_BUDGET_KIB and MAX_DOCUMENT_NESTING unchanged"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-stack-budget.txt",
+     "sha256": "e37caae02294d5c9c28b60ded9b5009861e390336b0db127bd3170ca14738d0b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-fmt.txt",
+     "sha256": "7d9194200c54db10dacab9d259736590ea30262337b114a8a5e612bf5625c977"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: none in B1 files"
+   ],
+   "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-clippy.txt",
+     "sha256": "76532821689b679a19b517ebd31a3a1471675efca13ff3c3af84d04665ecd6c1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "binary compiles"
+   ],
+   "command": "cargo +1.95.0 check --locked --offline --bins",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-R2-check-bins.txt",
+     "sha256": "78dc522d94608e97d95b0c0ea32c5716d801ed63bd3e414d87202044c17e8072"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "neighbor department routes (unchanged since R1; route module untouched by corrections)"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- adapters::http::routes::department::tests",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-department-routes.txt",
+     "sha256": "18d3c9384649994c72dca70c38a8401ab19ff2f1fe52fb27e6d3e030b53d4521"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh plan/10-blueprints/phases/p01/docs",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/10B-P01-B1-R2-snapshot.txt",
+     "sha256": "27c4de3228548186d6c1c9d176695e988d440dc3551ac453a0769f94d569be11"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "workflow-kind binding read from the database"
+   ],
+   "command": "n/a",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "fixture needs a published workflow tool registration; mapping covered by the pure export test"
+  },
+  {
+   "criteria": [
+    "agent-actor export request"
+   ],
+   "command": "n/a",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "route authenticates a person; owner p05"
+  },
+  {
+   "criteria": [
+    "full repository suite and CI gate"
+   ],
+   "command": "p07 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate at p07"
+  }
+ ]
+}

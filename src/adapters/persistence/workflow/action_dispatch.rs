@@ -41,7 +41,30 @@ pub trait SqlLocalAction: Send + Sync {
         tx: &mut Transaction<'_, Postgres>,
         action: &FrozenAction,
         subject: &ApprovalSubject,
+        window: EffectWindow,
     ) -> AppResult<Value>;
+}
+
+/// The action transaction's window: when it started, when it held its account prefix (the
+/// company row among it), and when its attempt ends. An effect that holds the company row
+/// counts its hold from `locked` and ends it inside `until` (plan 10 p05 D1.4a, B2-R1-F2).
+#[derive(Debug, Clone, Copy)]
+pub struct EffectWindow {
+    pub started: std::time::Instant,
+    pub locked: std::time::Instant,
+    pub until: std::time::Instant,
+}
+impl EffectWindow {
+    /// A window starting now with the stock 2 s attempt, for effects a test calls directly.
+    #[cfg(test)]
+    pub fn now() -> Self {
+        let started = std::time::Instant::now();
+        Self {
+            started,
+            locked: started,
+            until: started + std::time::Duration::from_secs(2),
+        }
+    }
 }
 
 /// Production resource/policy owners are supplied by04.9/10. There is no fallback grant.
@@ -222,8 +245,16 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> ActionDispatch for PostgresAction
             let mut tx = bound.begin(&mut conn).await?;
             let dispatched: AppResult<End<_>> = async {
                 let AuthorizedAction { action, current_policy: policy, approval_required: protected } = self.authorize_on(&mut tx, request, bound.server_timeout()).await?;
+                // The account prefix, the company row among it, is held from here.
+                let locked = std::time::Instant::now();
                 token_budget::require_progression(&mut tx, request.fence.scope).await?;
-                if protected {
+                // A settled rejection of an `apply_blueprint` is its committed result (p05 D1.5).
+                let rejection = if protected && decisions::approvals::approves_as_actor(&action) {
+                    decisions::approvals::rejected_on(&mut tx, request.scope(), &request.subject, action.operation_digest().as_str()).await?
+                } else {
+                    None
+                };
+                if protected && rejection.is_none() {
                     return Ok(match decisions::approvals::park(&mut tx, request, &action, self.decision_notices.as_ref()).await? {
                         Some(wait) => End::Commit(LocalDispatchResult::ApprovalParked(wait)),
                         None => End::Rollback(LocalDispatchResult::ApprovalRequired),
@@ -237,11 +268,24 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> ActionDispatch for PostgresAction
                         None => LocalDispatchResult::PossibleDispatchExists,
                     }));
                 }
-                super::knowledge_release::evaluate_on(&mut tx, &action, super::knowledge_release::MessageRecipients::Current).await?;
-                let marker = Uuid::new_v4();
-                Self::insert(&mut tx, request, marker, "local", policy).await?;
-                // Box the local adapter seam to keep debug/test stacks bounded.
-                let result = validate_action_result(&action, Box::pin(self.local.apply(&mut tx, &action, &request.subject)).await?)?;
+                let result = match rejection {
+                    Some(feedback) => {
+                        let marker = Uuid::new_v4();
+                        Self::insert(&mut tx, request, marker, "local", policy).await?;
+                        let result = validate_action_result(&action, crate::application::workflow::provisioning::blueprint::approval_rejected(&feedback))?;
+                        (marker, result)
+                    }
+                    None => {
+                        super::knowledge_release::evaluate_on(&mut tx, &action, super::knowledge_release::MessageRecipients::Current).await?;
+                        let marker = Uuid::new_v4();
+                        Self::insert(&mut tx, request, marker, "local", policy).await?;
+                        let window = EffectWindow { started: started.into_std(), locked, until: bound.attempt_until().into_std() };
+                        // Box the local adapter seam to keep debug/test stacks bounded.
+                        let result = validate_action_result(&action, Box::pin(self.local.apply(&mut tx, &action, &request.subject, window)).await?)?;
+                        (marker, result)
+                    }
+                };
+                let (marker, result) = result;
                 sqlx::query("INSERT INTO workflow_action_receipts (company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,effect_kind,result) VALUES ($1,$2,$3,$4,$5,$6,'local',$7)")
                     .bind(request.scope().company.as_uuid()).bind(request.scope().run.as_uuid())
                     .bind(request.scope().execution.as_uuid()).bind(request.subject.invocation.as_uuid())

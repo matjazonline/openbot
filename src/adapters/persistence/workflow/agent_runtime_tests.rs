@@ -55,6 +55,28 @@ struct AgentSetup {
     claim: ClaimedWorkflow,
     /// A configured memory composition for `agent_runtime` (phase 05); none by default.
     recall: Option<Arc<crate::application::workflow::memory_recall::MemoryRecall>>,
+    /// The member person the step names as its reviewer, as (account, principal), when the
+    /// setup asked for one.
+    member: Option<(Uuid, Uuid)>,
+}
+
+/// What the run is associated with: the company (no unit of its own), or the agent's own
+/// principal, whose placement gives the run its unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunAssociation {
+    Company,
+    Agent,
+    /// The agent placed in a new child unit of the root with this slug, the run's own unit.
+    AgentIn(&'static str),
+}
+
+/// Who reviews the step's protected calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Approval {
+    None,
+    Owner,
+    /// A verified member person with no admin role, created for the setup.
+    Member,
 }
 
 fn http_directory(
@@ -92,6 +114,32 @@ async fn agent_setup_source(
     protected: bool,
     customize: impl FnOnce(&mut Value, crate::domain::entities::transport::PrincipalId),
 ) -> AgentSetup {
+    let approval = if protected {
+        Approval::Owner
+    } else {
+        Approval::None
+    };
+    agent_setup_tools(
+        origin,
+        skill,
+        approval,
+        RunAssociation::Company,
+        &["registered.request"],
+        customize,
+    )
+    .await
+}
+
+/// `agent_setup_source` with the agent granted `tools` (registered operations or built-ins).
+async fn agent_setup_tools(
+    origin: &str,
+    skill: Option<&str>,
+    approval: Approval,
+    association: RunAssociation,
+    tools: &[&str],
+    customize: impl FnOnce(&mut Value, crate::domain::entities::transport::PrincipalId),
+) -> AgentSetup {
+    let protected = approval != Approval::None;
     let mut fixture = Fixture::new().await;
     fixture.persistence = PostgresPersistence::with_credential_cipher(
         fixture.persistence.pool().clone(),
@@ -118,7 +166,10 @@ async fn agent_setup_source(
                     &mut p.pool().acquire().await.unwrap(),
                     company.as_uuid(),
                     None,
-                    &[TypeName::parse("registered.request").unwrap()],
+                    &tools
+                        .iter()
+                        .map(|tool| TypeName::parse(*tool).unwrap())
+                        .collect::<Vec<_>>(),
                 )
                 .await
                 .unwrap(),
@@ -166,9 +217,17 @@ async fn agent_setup_source(
     let mut draft = fixture.save(None);
     let mut source: Value =
         serde_json::from_str(&registry::example("agent.run").unwrap().source).unwrap();
+    let member = match approval {
+        Approval::Member => Some(member_person(&fixture).await),
+        _ => None,
+    };
     if protected {
+        let reviewer = match member {
+            Some((_, principal)) => principal,
+            None => fixture.principal(fixture.target.actor.user_id()).await,
+        };
         source["steps"]["start"]["with"]["approval"] = json!({"literal":{
-            "reviewers":[{"kind":"principal","id":fixture.principal(fixture.target.actor.user_id()).await}],
+            "reviewers":[{"kind":"principal","id":reviewer}],
             "deadline":(chrono::Utc::now()+chrono::Duration::minutes(20)).to_rfc3339()}});
     }
     customize(
@@ -181,22 +240,101 @@ async fn agent_setup_source(
     definitions.save(draft).await.unwrap();
     let publication = fixture.publish();
     definitions.publish(publication.clone()).await.unwrap();
+    let run_association = match association {
+        RunAssociation::Company => RelatedAssociation::Company,
+        RunAssociation::Agent | RunAssociation::AgentIn(_) => {
+            let principal: Uuid = sqlx::query_scalar("SELECT id FROM principals WHERE agent_id=$1")
+                .bind(agent.id)
+                .fetch_one(fixture.persistence.pool())
+                .await
+                .unwrap();
+            if let RunAssociation::AgentIn(slug) = association {
+                // Placed in a child unit of the root, which becomes the run's own unit.
+                sqlx::query(
+                    "WITH unit AS (INSERT INTO departments (id, company_id, parent_id, slug, name, created_by) \
+                       SELECT gen_random_uuid(), company_id, id, $3, $3, $4 FROM departments \
+                       WHERE company_id=$1 AND is_root RETURNING company_id, id) \
+                     INSERT INTO department_members (company_id, department_id, principal_id) \
+                     SELECT company_id, id, $2 FROM unit",
+                )
+                .bind(fixture.target.company.as_uuid())
+                .bind(principal)
+                .bind(slug)
+                .bind(json!({"actor_type": "system", "actor_id": null, "actor_name": "Fixture"}))
+                .execute(fixture.persistence.pool())
+                .await
+                .unwrap();
+            } else {
+                // Placed in the root, which becomes the run's own unit.
+                sqlx::query(
+                    "INSERT INTO department_members (company_id, department_id, principal_id, access_level) \
+                     SELECT company_id, id, $2, 0 FROM departments WHERE company_id=$1 AND is_root \
+                     ON CONFLICT DO NOTHING",
+                )
+                .bind(fixture.target.company.as_uuid())
+                .bind(principal)
+                .execute(fixture.persistence.pool())
+                .await
+                .unwrap();
+            }
+            RelatedAssociation::Principal(crate::domain::entities::transport::PrincipalId::new(
+                principal,
+            ))
+        }
+    };
     let target = Box::pin(bound(
         &fixture,
         &connection,
         publication.version,
         Entrance::Tool,
-        RelatedAssociation::Company,
+        run_association,
     ))
     .await;
-    let claim = Box::pin(claimed(&fixture, target, RelatedAssociation::Company)).await;
+    let claim = Box::pin(claimed(&fixture, target, run_association)).await;
     AgentSetup {
         fixture,
         connection,
         agent: agent.id,
         claim,
         recall: None,
+        member,
     }
+}
+
+/// A verified company member person with no admin role: (account, principal).
+async fn member_person(fixture: &Fixture) -> (Uuid, Uuid) {
+    let pool = fixture.persistence.pool();
+    let company = fixture.target.company;
+    let user = Uuid::new_v4();
+    let email = format!("{}@example.test", user.simple());
+    sqlx::query(
+        "INSERT INTO users (id, username, email, password_hash) VALUES ($1, $2, $3, 'test')",
+    )
+    .bind(user)
+    .bind(user.simple().to_string())
+    .bind(&email)
+    .execute(pool)
+    .await
+    .unwrap();
+    crate::adapters::persistence::test_support::insert_root_member(
+        pool,
+        company,
+        user,
+        crate::entities::company_member::CompanyAccessRole::Member,
+        crate::entities::access_level::AccessLevel::PUBLIC,
+    )
+    .await;
+    let mut connection = pool.acquire().await.unwrap();
+    let principal = crate::adapters::persistence::participant::create_person_principal_on(
+        &mut connection,
+        company.as_uuid(),
+        user,
+        "Member",
+        &email,
+    )
+    .await
+    .unwrap();
+    (user, principal.as_uuid())
 }
 
 fn agent_runtime(
@@ -841,6 +979,9 @@ async fn servers(count: usize) -> (String, tokio::task::JoinHandle<Vec<String>>)
 
 #[path = "agent_driver_tests.rs"]
 mod driver;
+
+#[path = "blueprint_tool_runtime_tests.rs"]
+mod blueprint_tools;
 
 #[path = "agent_recovery_tests.rs"]
 mod recovery;

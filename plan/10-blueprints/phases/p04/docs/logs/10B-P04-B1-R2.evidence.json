@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "round": "10B-P04-B1-R2",
+  "artifact": "57b6dd5ff2339c714a3a3c9c958574ef1dc6c8df4ba201492e4bbf222865b77d",
+  "checks": [
+    {
+      "criteria": [
+        "R1-F1",
+        "R1-F2",
+        "R1-F3",
+        "R1-F5 asserts",
+        "D1.8 B1 blueprint_binding_",
+        "D1.8 planner",
+        "D1.6 export"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ templates:: --nocapture (rerun)",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; CARGO_TARGET_DIR scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R2-tests-rerun.txt",
+          "sha256": "8cace14a8d53278bc89b266e42a9405a7a3d635af2bd94ac4861c434e25e1c6c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "first run of the same family: load-sensitive p03 timing test over deadline"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ templates::",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; CARGO_TARGET_DIR scratchpad target-b3",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R2-tests.txt",
+          "sha256": "a13c73d3957ecc8b8b91142a1419faad244ebbc0ba0b2afb9ec9490a63cd77bb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: owner families (department, lead, copy, provision, reviewed)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- department lead copy provision reviewed",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; CARGO_TARGET_DIR scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R2-focused.txt",
+          "sha256": "c301685eed2ef9997d546528e1916ca024cd00998686f418d840dba1d68a2032"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: stack budget"
+      ],
+      "command": "scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test); toolchain 1.95.0; CARGO_TARGET_DIR scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R2-stack.txt",
+          "sha256": "1de8a5f6167d117f08e66cc858e01cebefb3d7a34dafb3560d74750419d5e7ee"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Each batch: clippy (10 pre-existing findings in files unchanged since HEAD)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests -- -D warnings",
+      "fixture": "DATABASE_URL as above (sqlx macros)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B1-R2-clippy.txt",
+          "sha256": "fb23184509fc4de62ef2bf271a975e7940b2a9eaefb78f246593401048025cb0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.8 B1 blueprint_binding_roles_: role-lead-response resolves the unit's lead at admission from a blueprint-made binding (scripted-model harness) \u2014 runs in p04 B2"
+      ],
+      "command": "not run",
+      "fixture": "scripted-model Deployment harness",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "Needs the scripted-model admission harness with a blueprint-made binding; scheduled for p04 B2 before p04 acceptance. Role resolution itself is covered by role_snapshot_tests (shared resolve_role, same template source)."
+    }
+  ]
+}

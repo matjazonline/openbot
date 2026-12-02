@@ -1,6 +1,7 @@
 //! Exact human decision identities, artifacts and discussion over the production commands.
 use super::*;
 use crate::application::workflow::decisions::{DecisionSubject, DecisionView};
+use crate::application::workflow::provisioning::blueprint_review::BlueprintReview;
 use std::collections::BTreeMap;
 
 mod forms;
@@ -25,18 +26,28 @@ impl DecisionInputs {
     }
 }
 
-pub fn workflow_decision_page(view: &DecisionView) -> String {
+pub fn workflow_decision_page(view: &DecisionView, review: Option<&BlueprintReview>) -> String {
     base_layout(
         view.subject.label(),
         &format!(
             r#"<main id="decision-shell" class="mx-auto w-full max-w-3xl px-4 py-6">{}</main>"#,
-            workflow_decision_section(view, None, None)
+            workflow_decision_section(view, review, None, None)
         ),
     )
 }
 
+/// Whether the page computes a blueprint review for `view` (05C.3): only an open protected
+/// action whose payload the viewer may read. This is the privacy boundary the adapter trusts.
+pub fn shows_blueprint_review(view: &DecisionView) -> bool {
+    !view.payload_restricted
+        && view.subject == DecisionSubject::ProtectedAction
+        && view.state == "waiting"
+}
+
+/// `review` is the plan of an `apply_blueprint` proposal computed for this viewer (05C.3).
 pub fn workflow_decision_section(
     view: &DecisionView,
+    review: Option<&BlueprintReview>,
     outcome: Option<DecisionOutcome<'_>>,
     inputs: Option<&DecisionFormInputs>,
 ) -> String {
@@ -76,7 +87,7 @@ pub fn workflow_decision_section(
         <section class="space-y-2"><h2 class="font-semibold">Reviewed artifact</h2>
             <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
             <pre class="overflow-x-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-sm">{proposal}</pre></section>
-        {form}{history}{discussion}
+        {plan}{form}{history}{discussion}
         </section>"##,
         subject = view.subject.label(),
         title = escape_html_text(&view.context.workflow_title),
@@ -91,13 +102,113 @@ pub fn workflow_decision_section(
             .join(", "),
         digest = escape_html_text(&view.artifact_digest),
         proposal = pretty(&view.proposal),
+        plan = review
+            .filter(|_| open && shows_blueprint_review(view))
+            .map(blueprint_plan)
+            .unwrap_or_default(),
         form = if view.can_submit && open {
-            forms::submission(view, submission)
+            forms::submission(
+                view,
+                submission,
+                review.is_none_or(BlueprintReview::approvable),
+            )
         } else {
             settled(view, submission, open)
         },
         history = history(view),
         discussion = discussion(view, open, comment),
+    )
+}
+
+/// The proposal's plan as this reviewer would apply it: operations grouped by unit with their
+/// call-outs, what the reviewer could not perform, and staleness (05C.3).
+fn blueprint_plan(review: &BlueprintReview) -> String {
+    let plan = match review {
+        BlueprintReview::Unavailable { code, message } => {
+            return format!(
+                r#"<section id="blueprint-plan" class="space-y-2"><h2 class="font-semibold">Proposed changes</h2>
+                <div role="alert" class="alert alert-warning text-sm">The plan cannot be computed for you ({code}): {message}. Approve is unavailable.</div></section>"#,
+                code = escape_html_text(code),
+                message = escape_html_text(message),
+            );
+        }
+        BlueprintReview::Plan(plan) => plan,
+    };
+    let mut notices = String::new();
+    if review.stale() {
+        notices.push_str(&format!(
+            r#"<div role="alert" class="alert alert-warning text-sm">This plan is stale: the units changed since the agent proposed it (proposed {proposed}, now {current}). Approve is unavailable; reject it so the agent plans again.</div>"#,
+            proposed = escape_html_text(&plan.proposed_digest),
+            current = escape_html_text(plan.current_digest.as_deref().unwrap_or("refused")),
+        ));
+    }
+    if plan.not_permitted > 0 {
+        notices.push_str(&format!(
+            r#"<div role="alert" class="alert alert-warning text-sm">You could not perform {count} of these operations yourself, so you cannot approve them.</div>"#,
+            count = plan.not_permitted,
+        ));
+    }
+    if plan.omitted > 0 {
+        notices.push_str(&format!(
+            r#"<p class="text-sm">{count} more operations are not shown; a plan this large cannot be approved here.</p>"#,
+            count = plan.omitted,
+        ));
+    }
+    let refusals: String = plan
+        .refusals
+        .iter()
+        .map(|refusal| format!(r#"<li class="font-mono text-xs">{}</li>"#, pretty(refusal)))
+        .collect();
+    let refusals = if refusals.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<h3 class="font-semibold text-sm">Refusals</h3><ul class="space-y-1">{refusals}</ul>"#
+        )
+    };
+    let units: String = plan
+        .units
+        .iter()
+        .map(|unit| {
+            let operations: String = unit
+                .operations
+                .iter()
+                .map(|operation| {
+                    let notes: String = operation
+                        .notes
+                        .iter()
+                        .map(|note| {
+                            format!(
+                                r#"<li class="badge badge-outline h-auto whitespace-normal">{}</li>"#,
+                                escape_html_text(note)
+                            )
+                        })
+                        .collect();
+                    format!(
+                        r#"<li class="space-y-1 rounded-box border border-base-300 p-2" data-op="{op}" data-permitted="{permitted}">
+                        <p class="text-sm font-medium">{op}{refused}</p><ul class="flex flex-wrap gap-1 text-xs">{notes}</ul>
+                        <pre class="overflow-x-auto whitespace-pre-wrap text-xs">{detail}</pre></li>"#,
+                        op = escape_html_text(&operation.op),
+                        permitted = operation.permitted,
+                        refused = if operation.permitted {
+                            ""
+                        } else {
+                            r#" <span class="badge badge-warning">Not permitted for you</span>"#
+                        },
+                        detail = pretty(&operation.detail),
+                    )
+                })
+                .collect();
+            format!(
+                r#"<section class="space-y-1"><h3 class="font-semibold text-sm">Unit {unit}</h3><ul class="space-y-1">{operations}</ul></section>"#,
+                unit = escape_html_text(&unit.unit),
+            )
+        })
+        .collect();
+    format!(
+        r#"<section id="blueprint-plan" class="space-y-2"><h2 class="font-semibold">Proposed changes</h2>
+        <p class="text-xs opacity-70">Planned for you now, as approving would apply it. Applying checks every operation again.</p>
+        {notices}{refusals}{units}</section>"#
     )
 }
 

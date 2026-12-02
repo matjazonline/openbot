@@ -44,6 +44,15 @@ impl EditBudget {
         lock_timeout: Duration::from_secs(2),
         deadline: Duration::from_secs(30),
     };
+
+    /// This budget, ending within `remaining` (a blueprint apply's hold).
+    pub(crate) fn within(self, remaining: Duration) -> Self {
+        let remaining = remaining.max(Duration::from_millis(1));
+        Self {
+            lock_timeout: self.lock_timeout.min(remaining),
+            deadline: self.deadline.min(remaining),
+        }
+    }
 }
 
 /// Save the edit, inside `budget`.

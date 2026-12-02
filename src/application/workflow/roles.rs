@@ -53,6 +53,56 @@ pub(crate) fn refuse_unresolved_sample_role(
     Ok(())
 }
 
+/// What a role reference asks of the unit chain: the agent to run, or the people to ask.
+/// Admission and the blueprint plan's role check (plan 10 p04, gate r2.4) share this one rule.
+pub fn need_of(reference: &super::publication::RoleReference) -> RoleNeed {
+    if reference.mode == super::publication::RoleUseMode::People {
+        RoleNeed::People
+    } else {
+        RoleNeed::Agent
+    }
+}
+
+/// One role a bound workflow needs filled from the desk's unit chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleRequirement {
+    pub step: crate::domain::workflow::StepId,
+    pub role: DepartmentRole,
+    pub need: RoleNeed,
+}
+
+/// The role requirements of a compiled workflow's own steps.
+pub fn role_requirements(
+    compiled: &super::compiler::CompiledWorkflow,
+) -> impl Iterator<Item = RoleRequirement> + '_ {
+    compiled
+        .role_references()
+        .iter()
+        .map(|reference| RoleRequirement {
+            step: reference.step.clone(),
+            role: reference.role,
+            need: need_of(reference),
+        })
+}
+
+/// The role requirements of a published bundle and of every frozen child it reaches, each
+/// version once: what admission resolves before a run of it starts.
+pub fn bundle_role_requirements(
+    bundle: &super::publication::PublishedBundle,
+) -> Vec<RoleRequirement> {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![bundle];
+    let mut requirements = Vec::new();
+    while let Some(bundle) = pending.pop() {
+        if !seen.insert(bundle.compiled().graph().definition().version_id) {
+            continue;
+        }
+        requirements.extend(role_requirements(bundle.compiled()));
+        pending.extend(bundle.children().values().map(AsRef::as_ref));
+    }
+    requirements
+}
+
 pub fn resolve_role(
     chain: &[RoleDepartment],
     role: DepartmentRole,

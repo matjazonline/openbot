@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "round": "10B-P07-B1-R1",
+  "artifact": "4d9712fc0cd1d0e7904c2c6463de29b19f4f2b140bbdab325170f56411022753",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint (10 unrelated, as p06)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-clippy.txt",
+          "sha256": "6eb6ac98ea6a4fdbcb7f4a6b5832d03d16750e7ba40fb09f983ac3041132e8f5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "07A.1 build for a goal",
+        "07A.2 change",
+        "07A.3 recreate",
+        "07A.4 share",
+        "07A.5 agent-held reviewer role"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_journey_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-journeys.txt",
+          "sha256": "82d8d7aefebccff0fa0d086ca09d78ae72072a830370bf94519abf2cec25edae"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "07A.6 competing cases with two workers"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_apply_competing_ blueprint_approval_competing_ blueprint_procedure_competing_ blueprint_apply_hold_ --test-threads=2",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; load ~26",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-concurrency.txt",
+          "sha256": "ca2e59ae3569a16ffea517ee27219e45b5e816d345d95c9a41526e45bf6ee945"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "07A.6 timing hold tests (ignored in the parallel suite)"
+      ],
+      "command": "scripts/blueprint-hold-budget.sh",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "NOT EXERCISED",
+      "reason": "serial gate runs once in B2 (07B) on the final artifact, uncontended",
+      "files": []
+    },
+    {
+      "criteria": [
+        "07A.7 regressions (1 load failure of blueprint_journey_build_for_a_goal, passes alone)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ department_ agent_default_desk agent_direct_address agent_address_create company_agent channel_create assistant_channel workflow_action_approval_ http_tool workflow_decision_ manages_unit_ delegated_admin_ administration_audit_ unit_archive_ goal_unit_ room_authorization_ room_scopes_ room_ui_ room_membership_competing_ provisioning_directory catalog_tests",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; load ~29",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-regressions.txt",
+          "sha256": "c14bbc91799d6d62ae2815c32ade44759ad4d0e44143e1e746b4f03359c9045b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "07A.7 regressions rerun (load failure not reproduced)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ department_ workflow_action_approval_ workflow_decision_ unit_archive_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; load ~11-17",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-regressions-rerun.txt",
+          "sha256": "940fc1410ffe051adba015f8f3dc35b07335e2763a40e4eae093c08631d488d3"
+        }
+      ]
+    }
+  ]
+}

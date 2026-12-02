@@ -1,0 +1,522 @@
+//! Units: where the document's root goes (02A.2), identity and moves (02A.3–5), fields, budgets,
+//! archive and restore (r2.4), and membership (02B.2, 02B.5, r3.1).
+use std::collections::HashSet;
+
+use super::{AgentJob, Phase, Planner, text};
+use crate::application::blueprint::document::{BudgetPeriod, EscalationSpec, TargetDate, UnitSpec};
+use crate::application::blueprint::operation::{
+    Authority, Change, NewUnit, Operation, PrincipalRef, RefusalCode, Skipped, UnitChanges, UnitRef,
+};
+use crate::application::ports::blueprint::{AddressTarget, BudgetRecord, PlanUnit};
+use crate::entities::department::Department;
+
+/// The unit a document unit sits under, as the plan leaves it.
+#[derive(Debug, Clone)]
+pub(super) struct Parent {
+    pub unit: UnitRef,
+    /// Archived live and not restored by this document.
+    pub archived: bool,
+}
+
+impl<'a> Planner<'a> {
+    /// 02A.2: the document's root is the target, a direct child of it, or a new child of it.
+    pub(super) fn root(&mut self, spec: &'a UnitSpec) {
+        let target = self.index.target;
+        let path = "unit";
+        // r2.4: an archived target is refused unless the document's root restores it.
+        if target.is_archived() && !(spec.slug == target.slug && spec.archived == Some(false)) {
+            self.refuse(
+                RefusalCode::UnitArchived,
+                path,
+                "the target unit is archived: restore it first",
+            );
+            return;
+        }
+        let under_target = Parent {
+            unit: UnitRef::Existing(target.id.as_uuid()),
+            archived: target.is_archived(),
+        };
+        if spec.slug == target.slug {
+            let parent = self.index.target_parent.map(|parent| Parent {
+                unit: UnitRef::Existing(parent.id.as_uuid()),
+                archived: parent.is_archived(),
+            });
+            match self.index.units.get(spec.slug.as_str()) {
+                Some(live) => self.existing_unit(spec, live, parent, path),
+                None => self.refuse(
+                    RefusalCode::Invalid,
+                    path,
+                    "the target unit was not read; plan again",
+                ),
+            }
+            return;
+        }
+        match self.index.units.get(spec.slug.as_str()) {
+            Some(live) if live.department.parent_id == Some(target.id) => {
+                self.existing_unit(spec, live, Some(under_target), path);
+            }
+            Some(_) => self.refuse(
+                RefusalCode::Conflict,
+                format!("{path}.slug"),
+                format!(
+                    "the unit `{}` exists elsewhere; the document's root must be the target, a \
+                     direct child of it, or a slug no address uses",
+                    spec.slug
+                ),
+            ),
+            None if self.index.addresses.contains_key(spec.slug.as_str()) => self.refuse(
+                RefusalCode::Conflict,
+                format!("{path}.slug"),
+                format!(
+                    "`{}` is already the address of a person, agent, desk or room",
+                    spec.slug
+                ),
+            ),
+            None => self.new_unit(spec, under_target, path),
+        }
+    }
+
+    fn existing_unit(
+        &mut self,
+        spec: &'a UnitSpec,
+        live: &'a PlanUnit,
+        parent: Option<Parent>,
+        path: &str,
+    ) {
+        let department = &live.department;
+        let unit = UnitRef::Existing(department.id.as_uuid());
+        let structural = parent.as_ref().map_or(Authority::Root, |parent| {
+            Authority::Unit(parent.unit.clone())
+        });
+        if department.is_archived() {
+            if spec.archived != Some(false) {
+                self.skipped.push(Skipped {
+                    path: path.to_owned(),
+                    reason: "unit.archived",
+                });
+                return;
+            }
+            if parent.as_ref().is_some_and(|parent| parent.archived) {
+                self.refuse(
+                    RefusalCode::UnitArchived,
+                    format!("{path}.archived"),
+                    "the parent unit is archived: restore it first",
+                );
+                return;
+            }
+            self.push(
+                Phase::Restore,
+                Operation::RestoreUnit {
+                    unit: department.id.as_uuid(),
+                },
+                structural.clone(),
+            );
+        }
+        let archive = spec.archived == Some(true) && !department.is_archived();
+        if archive && department.is_root {
+            self.refuse(
+                RefusalCode::Invalid,
+                format!("{path}.archived"),
+                "the company root cannot be archived",
+            );
+        }
+        let changes = unit_changes(spec, department);
+        if !changes.is_empty() {
+            self.push(
+                Phase::UnitSettings,
+                Operation::UpdateUnit {
+                    unit: department.id.as_uuid(),
+                    changes,
+                },
+                // The owner checks the parent's manager, the root's for the root (gate r2.1).
+                structural.clone(),
+            );
+        }
+        self.budgets(spec, &unit, &live.budgets);
+        let roles = if department.is_root {
+            Authority::Owner
+        } else {
+            structural.clone()
+        };
+        self.contents(spec, &unit, Some(live), roles, path);
+        if archive && !department.is_root {
+            self.push(
+                Phase::Archive,
+                Operation::ArchiveUnit {
+                    unit: department.id.as_uuid(),
+                },
+                structural,
+            );
+        }
+    }
+
+    fn new_unit(&mut self, spec: &'a UnitSpec, parent: Parent, path: &str) {
+        if parent.archived {
+            self.refuse(
+                RefusalCode::UnitArchived,
+                path,
+                "the parent unit is archived: restore it first",
+            );
+            return;
+        }
+        if spec.archived == Some(true) {
+            self.refuse(
+                RefusalCode::Invalid,
+                format!("{path}.archived"),
+                "a unit the document creates cannot be archived",
+            );
+        }
+        let Some(name) = spec.name.clone().filter(|name| !name.is_empty()) else {
+            self.refuse(
+                RefusalCode::Invalid,
+                format!("{path}.name"),
+                "a new unit states its name",
+            );
+            return;
+        };
+        // Its own desk takes the unit's slug unless `desk` states one (which parse has claimed).
+        if spec.desk.is_none() && self.index.claimed.contains(spec.slug.as_str()) {
+            self.refuse(
+                RefusalCode::Conflict,
+                format!("{path}.slug"),
+                format!(
+                    "the new unit's own desk takes the address `{}`; state that desk under `desk`",
+                    spec.slug
+                ),
+            );
+        }
+        let unit = UnitRef::New(spec.slug.clone());
+        let mut chain = vec![unit.clone()];
+        chain.extend(self.chain_of(&parent.unit));
+        self.new_chains.insert(spec.slug.clone(), chain);
+        // The product's create-with-lead takes a lead that exists before the plan; one the plan
+        // creates is a later `AssignRole` (D1.6).
+        let lead = spec
+            .roles
+            .as_ref()
+            .and_then(|roles| roles.lead.as_ref())
+            .and_then(|holder| holder.0.as_ref())
+            .and_then(|slug| match self.index.addresses.get(slug.as_str()) {
+                Some(AddressTarget::Person(principal) | AddressTarget::Agent(principal)) => {
+                    Some(*principal)
+                }
+                _ => None,
+            });
+        if let Some(lead) = lead {
+            self.place(
+                &PrincipalRef::Existing(lead),
+                &unit,
+                Some(crate::entities::department::DepartmentRole::Lead),
+            );
+        }
+        self.push(
+            Phase::CreateUnit,
+            Operation::CreateUnit(NewUnit {
+                slug: spec.slug.clone(),
+                parent: parent.unit.clone(),
+                name,
+                description: spec.description.as_deref().and_then(text),
+                charter: spec.charter.as_deref().and_then(text),
+                escalation: match spec.escalation {
+                    Some(EscalationSpec::Policy(policy)) => Some(policy),
+                    Some(EscalationSpec::Inherit) | None => None,
+                },
+                kind: spec.kind.unwrap_or_default(),
+                target_date: match spec.target_date {
+                    Some(TargetDate::Date(date)) => Some(date),
+                    Some(TargetDate::None) | None => None,
+                },
+                lead,
+            }),
+            Authority::Unit(parent.unit.clone()),
+        );
+        self.budgets(spec, &unit, &[]);
+        self.contents(spec, &unit, None, Authority::Unit(parent.unit), path);
+    }
+
+    /// Everything a unit holds, in the order the walk records it; the phases order the plan.
+    fn contents(
+        &mut self,
+        spec: &'a UnitSpec,
+        unit: &UnitRef,
+        live: Option<&'a PlanUnit>,
+        role_authority: Authority,
+        path: &str,
+    ) {
+        let written: Vec<PrincipalRef> = spec
+            .agents
+            .iter()
+            .filter_map(|agent| {
+                self.written_agent(agent, unit, &format!("{path}.agents[{}]", agent.slug))
+            })
+            .collect();
+        self.members(spec, unit, live, &written, path);
+        self.roles(spec, unit, live, role_authority, path);
+        for skill in &spec.skills {
+            self.skill(skill, unit, &format!("{path}.skills[{}]", skill.slug));
+        }
+        for procedure in &spec.procedures {
+            self.procedure(
+                procedure,
+                unit,
+                &format!("{path}.procedures[{}]", procedure.id),
+            );
+        }
+        self.own_desk(spec, unit, live, path);
+        for (index, desk) in spec.desks.iter().enumerate() {
+            let key = desk
+                .slug
+                .as_ref()
+                .map_or_else(|| index.to_string(), ToString::to_string);
+            let own = live.and_then(|live| live.own_desk);
+            self.desk(desk, unit, own, &format!("{path}.desks[{key}]"));
+        }
+        for room in &spec.rooms {
+            self.room(room, unit, &format!("{path}.rooms[{}]", room.slug));
+        }
+        for child in &spec.units {
+            let at = format!("{path}.units[{}]", child.slug);
+            let parent = Parent {
+                unit: unit.clone(),
+                archived: false,
+            };
+            match (self.index.units.get(child.slug.as_str()), unit) {
+                (Some(existing), UnitRef::Existing(id))
+                    if existing.department.parent_id.map(|parent| parent.as_uuid())
+                        == Some(*id) =>
+                {
+                    self.existing_unit(child, existing, Some(parent), &at);
+                }
+                // D1.3: inside the target or not, a unit under another parent would be a move.
+                (Some(_), _) => {
+                    self.refuse(
+                        RefusalCode::MoveUnsupported,
+                        format!("{at}.slug"),
+                        format!(
+                            "the unit `{}` exists under another parent; moves stay in the product",
+                            child.slug
+                        ),
+                    );
+                }
+                (None, _) if self.index.addresses.contains_key(child.slug.as_str()) => self.refuse(
+                    RefusalCode::Conflict,
+                    format!("{at}.slug"),
+                    format!(
+                        "`{}` is already the address of a person, agent, desk or room",
+                        child.slug
+                    ),
+                ),
+                (None, _) => self.new_unit(child, parent, &at),
+            }
+        }
+    }
+
+    /// An agent written under `unit`: queued for resolution; its principal for membership.
+    fn written_agent(
+        &mut self,
+        spec: &'a crate::application::blueprint::document::AgentSpec,
+        unit: &UnitRef,
+        path: &str,
+    ) -> Option<PrincipalRef> {
+        let existing = match self.index.addresses.get(spec.slug.as_str()) {
+            None => None,
+            Some(AddressTarget::Agent(principal)) => {
+                let Some(agent) = self.index.agents.get(principal).copied() else {
+                    self.refuse(
+                        RefusalCode::Invalid,
+                        path,
+                        "the agent was not read; plan again",
+                    );
+                    return None;
+                };
+                let inside = agent
+                    .placements
+                    .iter()
+                    .any(|placement| self.index.inside_target(placement.unit));
+                if !inside {
+                    self.refuse(
+                        RefusalCode::OutsideTarget,
+                        format!("{path}.slug"),
+                        format!("the agent `{}` belongs to no unit of the target", spec.slug),
+                    );
+                    return None;
+                }
+                Some(agent)
+            }
+            Some(_) => {
+                self.refuse(
+                    RefusalCode::Conflict,
+                    format!("{path}.slug"),
+                    format!("`{}` is the address of a person, desk or room", spec.slug),
+                );
+                return None;
+            }
+        };
+        let principal = existing.map_or_else(
+            || PrincipalRef::NewAgent(spec.slug.clone()),
+            |agent| PrincipalRef::Existing(agent.record.principal),
+        );
+        self.jobs.push(AgentJob {
+            spec,
+            unit: unit.clone(),
+            path: path.to_owned(),
+            existing,
+        });
+        Some(principal)
+    }
+
+    /// 02B.2/02B.5: a stated list replaces the live one, with the agents written here added to
+    /// it; unstated, the written agents still become members.
+    fn members(
+        &mut self,
+        spec: &UnitSpec,
+        unit: &UnitRef,
+        live: Option<&PlanUnit>,
+        written: &[PrincipalRef],
+        path: &str,
+    ) {
+        let at = format!("{path}.members");
+        let is_root = live.is_some_and(|live| live.department.is_root);
+        let stated = match &spec.members {
+            Some(_) if is_root => {
+                self.refuse(
+                    RefusalCode::RootMembership,
+                    at,
+                    "the root's members are the company's people; state agents under it instead",
+                );
+                None
+            }
+            Some(members) => Some(self.principals(members, &at)),
+            None => None,
+        };
+        let live_members: HashSet<_> = live
+            .and_then(|live| live.members.as_ref())
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut desired: Vec<PrincipalRef> = stated.clone().unwrap_or_default();
+        for principal in written {
+            if !desired.contains(principal) {
+                desired.push(principal.clone());
+            }
+        }
+        let read = stated.is_some().then_some(&live_members);
+        for principal in &desired {
+            if !self.already_member(principal, unit, written, read) {
+                self.push(
+                    Phase::Place,
+                    Operation::AddMember {
+                        unit: unit.clone(),
+                        principal: principal.clone(),
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+                self.place(principal, unit, None);
+            }
+        }
+        if stated.is_some() {
+            let mut removed: Vec<_> = live_members
+                .into_iter()
+                .filter(|member| {
+                    self.removable(*member) && !desired.contains(&PrincipalRef::Existing(*member))
+                })
+                .collect();
+            removed.sort();
+            for principal in removed {
+                self.push(
+                    Phase::Unplace,
+                    Operation::RemoveMember {
+                        unit: unit.clone(),
+                        principal,
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+                self.unplace(principal, unit, None);
+            }
+        }
+    }
+
+    /// Whether `principal` is a member of `unit` before this plan adds it: from the members read
+    /// when the list is stated, else from the agent's placements (r3.1); an agent created here is
+    /// placed by its create.
+    fn already_member(
+        &self,
+        principal: &PrincipalRef,
+        unit: &UnitRef,
+        written: &[PrincipalRef],
+        read: Option<&HashSet<crate::entities::transport::PrincipalId>>,
+    ) -> bool {
+        match (principal, read) {
+            (PrincipalRef::NewAgent(_), _) => written.contains(principal),
+            (PrincipalRef::Existing(id), Some(members)) => members.contains(id),
+            (PrincipalRef::Existing(id), None) => self.index.agents.get(id).is_some_and(|agent| {
+                agent.placements.iter().any(|placement| {
+                    placement.role.is_none() && UnitRef::Existing(placement.unit.as_uuid()) == *unit
+                })
+            }),
+        }
+    }
+
+    /// A stated budget list replaces the live one, period by period.
+    fn budgets(&mut self, spec: &UnitSpec, unit: &UnitRef, live: &[BudgetRecord]) {
+        let Some(stated) = &spec.budgets else {
+            return;
+        };
+        for period in [BudgetPeriod::Day, BudgetPeriod::Month, BudgetPeriod::Total] {
+            let from = live
+                .iter()
+                .find(|budget| budget.period == period)
+                .map(|budget| budget.cap_micros);
+            let to = stated
+                .iter()
+                .find(|budget| budget.period == period)
+                .map(|budget| budget.cap_micros);
+            if from != to {
+                self.push(
+                    Phase::UnitSettings,
+                    Operation::SetBudget {
+                        unit: unit.clone(),
+                        period,
+                        from,
+                        to,
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+            }
+        }
+    }
+}
+
+/// The stated unit fields that differ from the live ones.
+fn unit_changes(spec: &UnitSpec, department: &Department) -> UnitChanges {
+    UnitChanges {
+        name: spec
+            .name
+            .as_ref()
+            .and_then(|name| Change::of(department.name.clone(), name.clone())),
+        description: spec
+            .description
+            .as_deref()
+            .and_then(|value| Change::of(department.description.clone(), text(value))),
+        charter: spec
+            .charter
+            .as_deref()
+            .and_then(|value| Change::of(department.charter.clone(), text(value))),
+        escalation: spec.escalation.as_ref().and_then(|escalation| {
+            let to = match escalation {
+                EscalationSpec::Inherit => None,
+                EscalationSpec::Policy(policy) => Some(*policy),
+            };
+            Change::of(department.escalation, to)
+        }),
+        kind: spec.kind.and_then(|kind| Change::of(department.kind, kind)),
+        target_date: spec.target_date.and_then(|date| {
+            let to = match date {
+                TargetDate::None => None,
+                TargetDate::Date(date) => Some(date),
+            };
+            Change::of(department.target_date, to)
+        }),
+    }
+}

@@ -130,7 +130,7 @@ fn check_room_settings(write: &ChannelWrite, owner: Option<DepartmentId>) -> App
 /// A channel open to `@public` must not be saved while the server has no spam scanning at all,
 /// unless the caller explicitly says it knows. Create and update share this one copy, so the two
 /// cannot come to refuse it in different words.
-fn check_spam_interlock(
+pub(crate) fn check_spam_interlock(
     write: &ChannelWrite,
     spam_scanning: SpamScanning,
     confirmed: bool,

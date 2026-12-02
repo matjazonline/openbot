@@ -25,7 +25,7 @@ pub struct DraftContent {
     pub source: String,
 }
 impl DraftContent {
-    pub(super) fn check(&self) -> AppResult<()> {
+    pub(crate) fn check(&self) -> AppResult<()> {
         if self.title.trim().is_empty()
             || self.title.len() > MAX_TITLE_BYTES
             || self.description.len() > MAX_DESCRIPTION_BYTES

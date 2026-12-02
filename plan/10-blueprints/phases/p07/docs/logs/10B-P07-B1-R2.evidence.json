@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "round": "10B-P07-B1-R2",
+  "artifact": "fed9f58528bea091f1906c88e50cb314f0c52d2c82a1963c9ed65da07126b44a",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-R2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F1: list_company_agents callers and the provisioning/Builder suite, logged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- delegated_admin_agent_managed_lists_and_any_placement_share_the_same_predicate provisioning_in_a_child_run_acts_for_the_roots_requester autonomous_agent_authoring_catalog_builtin_choices_do_not_offer_builder_or_slots company_owner_agent_crud_flow_works members_read_agents_and_admins_manage_them provisioning_runtime_tests builtin_agent_library agent_builder",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test; load ~17",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-R2-list-agents-and-provisioning.txt",
+          "sha256": "6d60ba7ae0a44b18921e229d7d757d53041adff5748e6307ecd77fcd37fc60b4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "S1: alias-aware provisioning grant",
+        "S1: one application row",
+        "journeys unchanged otherwise"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_plan_agent_rules_ blueprint_journey_ blueprint_apply_by_a_person blueprint_tool_agent_origin_rules",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p10p05b2c_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B1-R2-focused.txt",
+          "sha256": "f3069d4be2bc4f0d0034929583b0832b56cb844a90a8903d93a3654556126000"
+        }
+      ]
+    }
+  ]
+}

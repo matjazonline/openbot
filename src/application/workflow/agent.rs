@@ -102,9 +102,10 @@ impl AgentToolTarget {
             }
             AgentBuiltinTool::ListCompanyAgents
             | AgentBuiltinTool::CreateAgent
-            | crate::entities::agent_capability::AgentBuiltinTool::CreateDeskForAgent => {
-                Self::Provisioning { name: name()? }
-            }
+            | AgentBuiltinTool::CreateDeskForAgent
+            | AgentBuiltinTool::ReadUnitBlueprint
+            | AgentBuiltinTool::PlanBlueprint
+            | AgentBuiltinTool::ApplyBlueprint => Self::Provisioning { name: name()? },
             AgentBuiltinTool::SearchKnowledge => Self::Knowledge,
             AgentBuiltinTool::ReadEscalation => Self::Escalation {
                 tool: super::escalation::tools::EscalationTool::Read,

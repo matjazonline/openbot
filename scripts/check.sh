@@ -198,6 +198,7 @@ gate "Browser protocols using native markup" node --test \
   scripts/tests/workflow-run-calls.mjs scripts/tests/room-composer-browser.mjs
 gate "Stack budget" scripts/test-network-isolation.sh scripts/stack-budget.sh --offline
 gate "Lease budget" scripts/test-network-isolation.sh scripts/lease-budget.sh --offline
+gate "Blueprint hold budget" scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline
 gate "Knowledge production image" check_knowledge_image
 gate "Memory model preparation" python3 -I services/memory/scripts/prepare-model.py --download
 gate "Memory extracted service suite" services/memory/scripts/extracted-build.sh

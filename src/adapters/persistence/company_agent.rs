@@ -97,6 +97,7 @@ pub(crate) async fn create_company_agent_on(
             agent: id,
             principal,
             slug: &write.slug,
+            approving: holds_an_approved_builtin(&write),
         },
     ))
     .await?
@@ -116,6 +117,19 @@ pub(crate) async fn create_company_agent_on(
     Ok(CreatedCompanyAgent {
         principal,
         workflow,
+    })
+}
+
+/// Whether `write` grants a built-in whose registration requires approval (`apply_blueprint`):
+/// such an agent's own workflow parks those calls for its binding's approvers (p05 D1.7 r9).
+/// Only a creation can carry one: a later draft save may keep or remove a provisioning built-in
+/// but never add it, so a blueprint never creates an approving agent (B3-R2-F1).
+fn holds_an_approved_builtin(write: &AgentWrite) -> bool {
+    write.tool_bindings.iter().flatten().any(|binding| {
+        matches!(&binding.source,
+            crate::entities::agent_capability::AgentBindingSource::Builtin { tool }
+                if crate::application::workflow::provisioning::ProvisioningKind::parse(tool.name())
+                    .is_some_and(|kind| kind.requires_approval()))
     })
 }
 

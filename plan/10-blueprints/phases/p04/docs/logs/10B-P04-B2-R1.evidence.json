@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "round": "10B-P04-B2-R1",
+  "artifact": "8dbbaf898afecddfb14f052f06b79bb3a1959f1f87933d9fd7af90784d9774d9",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-fmt.txt",
+          "sha256": "28d3b9e880a77975493dc7e359144c0295a4f694cfe0af4f928c22307bc5c320"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no new findings in B2 files"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-clippy.txt",
+          "sha256": "40b93bc031f4b67e244dcc1fcf8a49b0773a8fc6077b80b73bb51081f6d1a52c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.8 B2 pre-change baseline (one obsolete p01 assertion that unit.procedures is unknown; assertion moved to unit.workflows)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-baseline.txt",
+          "sha256": "37ba472bb8060a0d7a7b1bb6941b107d4191b9c5a36d49e35f10147ead8e932c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04B schedules",
+        "04C carried procedures",
+        "D1.1",
+        "D1.3",
+        "D1.4",
+        "D1.6",
+        "r2.5",
+        "r2.6",
+        "r2.8",
+        "R1-F5 role templates at admission",
+        "round trip"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint schedule",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-blueprint-schedule.txt",
+          "sha256": "cae6579ae84938955e66be7d9d9ca0d5234efc64ecae6a23fc5a28298c7fcb90"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "extracted schedule/publication/child owners keep behaviour"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- publication provisioning sample schedule child",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-owners.txt",
+          "sha256": "ffc1f173b9536433a3b70276c7c34b7ed5763e5994ae506b2c9944596752762a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget 2 MiB for blueprint_"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P04-B2-stack-budget.txt",
+          "sha256": "0c66416e60b1e80cb2dd519f5b71fd56edae1330dcbc2116a16d8a9d19c94c00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "carried sources selecting HTTP/MCP operations, new agents, or memory steps"
+      ],
+      "command": "none",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "NOT EXERCISED",
+      "reason": "refused by design in B2 (recorded limitation in TASK B2 refinements); no positive path exists to exercise",
+      "files": []
+    },
+    {
+      "criteria": [
+        "p03 plan/apply timing test"
+      ],
+      "command": "none",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p09p01_mac02_test; round trip on own_database); toolchain 1.95.0",
+      "status": "NOT EXERCISED",
+      "reason": "owed to p07 per TASK; not part of B2",
+      "files": []
+    }
+  ]
+}

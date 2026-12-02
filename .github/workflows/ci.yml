@@ -296,6 +296,11 @@ jobs:
       # commit and unknown outcomes are reported, not gated (contention and host IO).
       - name: Lease budget
         run: scripts/test-network-isolation.sh scripts/lease-budget.sh --offline
+      # Test builds hold the company row for up to 30 s (HoldLimits::SUITE) so blueprint applies
+      # are not flaky under suite load. Re-run the hold tests at production limits and each
+      # costly kind's apply time per budget unit, uncontended, so a slower apply is a red build.
+      - name: Blueprint hold budget
+        run: scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline
 
   doop-integration:
     runs-on: ubuntu-24.04

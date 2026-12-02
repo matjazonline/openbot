@@ -1,0 +1,4 @@
+runtime boundary gate regression tests passed
+selftest exit 0
+transport boundary check passed
+check exit 0

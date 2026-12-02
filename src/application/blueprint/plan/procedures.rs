@@ -1,0 +1,233 @@
+//! Procedures carried in the document (plan 10 p04, 04C; gate `10B-P04-D1` D1.3, D1.4, r2.6): a
+//! stated source the company does not have is created under the stating unit; one that differs
+//! from its publication is its next revision; one equal to it is no operation. The read compiled
+//! each source, so a diagnostic refuses the plan and nothing is published from it.
+//!
+//! What a binding of a carried procedure binds is settled before the walk, because a desk the
+//! walk visits first may bind a procedure a unit further down carries.
+use uuid::Uuid;
+
+use super::{Phase, Planner};
+use crate::application::blueprint::document::{ProcedureSpec, UnitSpec};
+use crate::application::blueprint::operation::{
+    Authority, Change, Operation, Origin, ProcedureChanges, ProcedureContent, ProcedureVersion,
+    RefusalCode, UnitRef,
+};
+use crate::application::ports::blueprint::{
+    CarriedBundle, CarriedDiagnostic, CarriedProcedure, PlanProcedure, PublishedProcedure,
+};
+use crate::application::workflow::roles::RoleRequirement;
+
+/// What a binding of a carried procedure binds, and what that version needs of the desk's unit.
+pub(super) struct Carried {
+    pub(super) version: ProcedureVersion,
+    pub(super) requirements: Vec<RoleRequirement>,
+    pub(super) resources: bool,
+}
+
+/// How a carried procedure meets the company.
+enum Disposition<'i> {
+    Create(&'i CarriedBundle, ProcedureContent),
+    Update {
+        bundle: &'i CarriedBundle,
+        live: &'i PlanProcedure,
+        published: &'i PublishedProcedure,
+        changes: ProcedureChanges,
+    },
+    Unchanged(&'i PublishedProcedure),
+    Refused {
+        code: RefusalCode,
+        /// Below the entry's path.
+        field: &'static str,
+        message: String,
+    },
+}
+
+/// A source the read's compile refused, with the compiler's diagnostic.
+fn invalid_source<'i>(diagnostic: &CarriedDiagnostic) -> Disposition<'i> {
+    let place = diagnostic
+        .path
+        .as_deref()
+        .map_or_else(String::new, |path| format!(" (at {path})"));
+    Disposition::Refused {
+        code: RefusalCode::Invalid,
+        field: ".source",
+        message: format!("{}: {}{place}", diagnostic.code, diagnostic.message),
+    }
+}
+
+fn refused<'i>(code: RefusalCode, field: &'static str, message: &str) -> Disposition<'i> {
+    Disposition::Refused {
+        code,
+        field,
+        message: message.to_owned(),
+    }
+}
+
+impl<'a> Planner<'a> {
+    /// Settle what each carried procedure's bindings bind, for every unit the walk will plan: an
+    /// archived unit the document leaves archived plans nothing (r2.4), and neither do its units.
+    pub(super) fn carry_procedures(&mut self, spec: &UnitSpec, origin: &Origin) {
+        self.agent_origin = matches!(origin, Origin::Agent { .. });
+        let skipped = self
+            .index
+            .units
+            .get(spec.slug.as_str())
+            .is_some_and(|live| live.department.is_archived() && spec.archived != Some(false));
+        if skipped {
+            return;
+        }
+        for procedure in &spec.procedures {
+            let carried = match self.disposition(procedure) {
+                Disposition::Create(bundle, _) | Disposition::Update { bundle, .. } => Carried {
+                    version: ProcedureVersion::Carried,
+                    requirements: bundle.requirements.clone(),
+                    resources: bundle.resources,
+                },
+                Disposition::Unchanged(published) => Carried {
+                    version: ProcedureVersion::Published(published.version),
+                    requirements: published.requirements.clone(),
+                    resources: published.resources,
+                },
+                Disposition::Refused { .. } => continue,
+            };
+            self.carried.insert(procedure.id, carried);
+        }
+        for child in &spec.units {
+            self.carry_procedures(child, origin);
+        }
+    }
+
+    /// One carried procedure of `unit`, at `path`.
+    pub(super) fn procedure(&mut self, spec: &ProcedureSpec, unit: &UnitRef, path: &str) {
+        match self.disposition(spec) {
+            Disposition::Refused {
+                code,
+                field,
+                message,
+            } => self.refuse(code, format!("{path}{field}"), message),
+            Disposition::Unchanged(_) => {}
+            Disposition::Create(_, content) => self.push(
+                Phase::Procedure,
+                Operation::CreateProcedure {
+                    unit: unit.clone(),
+                    id: spec.id,
+                    content,
+                },
+                Authority::Unit(unit.clone()),
+            ),
+            Disposition::Update {
+                live,
+                published,
+                changes,
+                ..
+            } => self.push(
+                Phase::Procedure,
+                Operation::UpdateProcedure {
+                    procedure: spec.id,
+                    revision: live.revision,
+                    version: published.version,
+                    content_hash: published.content_hash.clone(),
+                    changes,
+                },
+                // An existing definition's authority follows its live management set (r2.3).
+                Authority::Definition(spec.id),
+            ),
+        }
+    }
+
+    /// An entry equal to its live publication is unchanged before its compile is consulted
+    /// (B2-F1): what the company already runs needs no compile the plan read cannot make.
+    fn disposition(&self, spec: &ProcedureSpec) -> Disposition<'a> {
+        // Proposal 2: an agent's document binds procedures and never carries one.
+        if self.agent_origin {
+            return refused(
+                RefusalCode::ProcedureSource,
+                "",
+                "an agent's document binds existing procedures and does not carry one",
+            );
+        }
+        let inputs = self.inputs;
+        let Some(carried) = inputs.carried.iter().find(|carried| carried.id == spec.id) else {
+            return refused(
+                RefusalCode::Invalid,
+                "",
+                "the procedure was not read; plan again",
+            );
+        };
+        let content = ProcedureContent {
+            title: spec.title.clone(),
+            description: spec.description.clone(),
+            source: carried.source.clone(),
+        };
+        match inputs
+            .procedures
+            .iter()
+            .find(|procedure| procedure.id == spec.id)
+        {
+            Some(live) => self.live_disposition(live, carried, content),
+            None => match &carried.compiled {
+                Ok(bundle) => Disposition::Create(bundle, content),
+                Err(diagnostic) => invalid_source(diagnostic),
+            },
+        }
+    }
+
+    /// A carried procedure the company has: refused, unchanged, or its next revision.
+    fn live_disposition(
+        &self,
+        live: &'a PlanProcedure,
+        carried: &'a CarriedProcedure,
+        content: ProcedureContent,
+    ) -> Disposition<'a> {
+        if live.archived {
+            return refused(
+                RefusalCode::Conflict,
+                ".id",
+                "this procedure is archived; restore it in the editor",
+            );
+        }
+        let outside = live.agent_owned
+            || !live
+                .managing_units
+                .iter()
+                .all(|unit| self.index.inside_target(*unit));
+        if outside {
+            return refused(
+                RefusalCode::OutsideTarget,
+                ".id",
+                "this procedure is managed outside the target unit",
+            );
+        }
+        let Some(published) = live.published.as_ref().filter(|_| !live.unpublished_draft) else {
+            return refused(
+                RefusalCode::ProcedureDraft,
+                ".id",
+                "this procedure has a draft that is not published; publish or discard it in the \
+                 editor first",
+            );
+        };
+        let changes = ProcedureChanges {
+            title: Change::of(published.title.clone(), content.title),
+            description: Change::of(published.description.clone(), content.description),
+            source: Change::of(published.source.clone(), content.source),
+        };
+        if changes.is_empty() {
+            return Disposition::Unchanged(published);
+        }
+        match &carried.compiled {
+            Ok(bundle) => Disposition::Update {
+                bundle,
+                live,
+                published,
+                changes,
+            },
+            Err(diagnostic) => invalid_source(diagnostic),
+        }
+    }
+
+    /// What a `procedure` binding of `id` binds when the document carries it.
+    pub(super) fn carried_procedure(&self, id: Uuid) -> Option<&Carried> {
+        self.carried.get(&id)
+    }
+}

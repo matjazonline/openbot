@@ -523,6 +523,17 @@ two in step. Because that also raises the ceiling at which CI would notice the c
 longer fits — that is the regression alarm, and CI runs it. `scripts/stack-frames.sh` then reports
 which frames grew (arm64/macOS only).
 
+### Blueprint applies
+
+A [blueprint](blueprints.md) apply holds the company row for well under two seconds. At its own
+deadline it stops, and cancels a statement it left running with `pg_cancel_backend`, sent over a
+second connection from the same pool. That needs `DATABASE_URL` to reach Postgres directly or
+through a session-mode pooler (a transaction-mode pooler does not keep the backend the cancel
+names), and a database role allowed to signal its own backends, which the application's own role
+is by default. Where the cancel cannot be sent the server logs `blueprint.hold_cancel_unavailable`;
+the apply still rolls back, but the row stays held until the statement ends. CI's "Blueprint hold
+budget" step (`scripts/blueprint-hold-budget.sh`) runs the hold tests at production limits.
+
 ### Query-statistics investigations
 
 The operator-only System dashboard is the routine monitoring surface. For the detailed current

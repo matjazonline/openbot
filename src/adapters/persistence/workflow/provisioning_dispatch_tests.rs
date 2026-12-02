@@ -30,7 +30,7 @@ fn dispatch(f: &AdmissionFixture) -> ActionService<Dispatch> {
     ActionService::new(PostgresActionDispatch::new(
         f.persistence().clone(),
         ProvisioningActionAuthority,
-        ProvisioningEffects::new(templates()),
+        ProvisioningEffects::new(templates(), f.persistence().pool().clone()),
     ))
 }
 
@@ -891,7 +891,14 @@ async fn provisioning_agent_reference_keeps_its_own_published_binding() {
             children: vec![],
         };
         let mut tx = f.persistence().pool().begin().await.unwrap();
-        let result = capture_agents_on(&mut tx, company(&f), &selection, &mut captured).await;
+        let result = capture_agents_on(
+            &mut tx,
+            company(&f),
+            &selection,
+            &std::collections::BTreeSet::new(),
+            &mut captured,
+        )
+        .await;
         tx.rollback().await.unwrap();
         result.map(|()| captured.snapshots)
     };

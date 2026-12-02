@@ -6,7 +6,10 @@ use crate::{
         PostgresPersistence,
         workflow::{
             action_dispatch::PostgresActionDispatch,
-            provisioning::{ProvisioningActionAuthority, ProvisioningEffects},
+            provisioning::{
+                PostgresBlueprintProposals, ProvisioningActionAuthority, ProvisioningDeployment,
+                ProvisioningEffects,
+            },
         },
     },
     app_error::AppResult,
@@ -24,15 +27,26 @@ pub struct ProvisioningRuntime {
     >,
 }
 impl ProvisioningRuntime {
+    /// `notices` lets `apply_blueprint` park for its reviewers (p05 D1.1); without them it
+    /// ends as `provisioning.approval_unavailable`.
     pub fn new(
         persistence: PostgresPersistence,
-        effects: ProvisioningEffects,
+        deployment: ProvisioningDeployment,
         lease: LeasePolicy,
+        notices: Option<crate::application::workflow::decisions::DecisionNotices>,
     ) -> Self {
-        let dispatch =
+        let effects = ProvisioningEffects::new(deployment.clone(), persistence.pool().clone());
+        let mut dispatch =
             PostgresActionDispatch::new(persistence.clone(), ProvisioningActionAuthority, effects);
+        if let Some(notices) = notices {
+            dispatch = dispatch.with_decision_notices(notices);
+        }
+        let proposals = std::sync::Arc::new(PostgresBlueprintProposals::new(
+            persistence.clone(),
+            deployment,
+        ));
         Self {
-            inner: ProvisioningActions::new(persistence, dispatch, lease),
+            inner: ProvisioningActions::new(persistence, dispatch, lease, proposals),
         }
     }
     /// Direct tool entry: a committed receipt (the result or a typed refusal) or an error that

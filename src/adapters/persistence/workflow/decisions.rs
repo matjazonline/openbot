@@ -664,10 +664,16 @@ async fn submit_on(
     let wait = decision_wait(tx, scope, command.decision).await?;
     let row: DecisionRow = sqlx::query_as("SELECT reply_proposal_id,subject_kind,choice,revision,proposal_digest,submitted_by,command_key,command_fingerprint FROM workflow_decisions WHERE company_id=$1 AND id=$2 FOR UPDATE")
         .bind(scope.company.as_uuid()).bind(command.decision.0).fetch_one(&mut **tx).await?;
+    // Any listed member person may settle an `apply_blueprint`: each of its operations rechecks
+    // the approver's own authority (plan 10 p05 D1.4). Other approvals need an owner or admin.
     if matches!(
         row.subject_kind.as_str(),
         "action_approval" | "token_allowance"
     ) && !reviewer.privileged
+        && !(row.subject_kind == "action_approval"
+            && approvals::approves_as_actor(
+                &approvals::action_of(tx, scope, command.decision).await?,
+            ))
     {
         return Err(missing());
     }

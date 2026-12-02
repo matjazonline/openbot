@@ -111,9 +111,62 @@ implemented; this plan approves none of their open proposals.
    when approved.
 3. **The same representation keeps, shares and recreates a setup.**
 
+## Decisions (user, 2026-11-28)
+
+4. **Design choices 1–10 below are adopted as written.**
+5. **Proposals 1, 2, 4 and 5 below are confirmed.**
+6. **Proposal 3 is declined.** Agent Builder keeps its `create_agent` and `create_desk_for_agent`
+   tools alongside the blueprint tools; [05](05-builder-agent-and-approval.md) adds the blueprint
+   tools and removes neither.
+
+## Decisions (user, 2026-11-29, during p04)
+
+7. **A binding whose procedure needs a role the desk's unit chain cannot fill is refused at plan.**
+   Plan reads the procedure's role requirements and checks the chain's holders as the document
+   leaves them. The admission check (`workflow.role_no_holder`) stays for later changes.
+8. **The role samples ship as templates, and carried procedures stay.** `role-lead-response`,
+   `department-lead` and `goal-plan-approve-dispatch` join the shipped catalogue, so a document,
+   an agent's included, can name them as `template:`. People may still carry procedure source
+   (04C); agents may not (proposal 2).
+   (p04 note, COORDINATION 10B-C005: a carried source may run an agent the same document creates;
+   a new or changed one cannot select HTTP or MCP operations, use memory steps, or pin child
+   procedures from another company, and is refused with the compiler's diagnostic. One equal to
+   its publication plans nothing, so an export always re-plans to nothing where it was made.)
+
+## Decisions (user, 2026-11-29, during p05)
+
+9. **A blueprint is applied in parts when it is large (user, 2026-11-29 and 2026-11-30, during
+   p05).** One apply holds the company lock that running steps renew through, so it ends by
+   1.5 s and stays within a measured cost budget (about 8 new agents with desk and responder, or
+   about 384 member changes, per apply); a larger setup is applied unit by unit (COORDINATION
+   10B-C006).
+
+## Decisions (user, 2026-12-01, during p06)
+
+10. **The goals-office sample ships reduced.** It holds the goals office, its planning agent and an
+    example goal unit with an unbound desk; it carries neither the Builder nor the
+    `goal-plan-approve-dispatch` binding. A blueprint cannot grant the Builder's provisioning tools
+    (only a library copy approves, COORDINATION 10B-C007 item 11), and a sample names no person, so
+    the binding's roles are unfilled and plan refuses it (decision 7). The import panel lists the
+    seats to fill and the steps after applying; a person may also type their own addresses and the
+    binding into the sample before previewing. Plan's role rule is unchanged. Supersedes 06B.1's
+    "holding the Builder" and "whose own desk binds".
+
+## Follow-ups after this plan
+
+- **Map a document's unknown addresses on import** (user, 2026-12-01): when a preview refuses
+  people or agents the company does not have (`blueprint.unknown_reference`), offer a picker per
+  address, rewrite the document and preview again.
+- **List the seats an import leaves empty** (user, 2026-12-01): after a clean preview, the new
+  units without a lead, goals without a deciding sponsor, and bindings whose workflows need them,
+  each with a picker written into the document before apply. It would replace a sample's fixed
+  seats list.
+- **Compile before taking the company lock** (user, 2026-11-30; COORDINATION 10B-C006 item 9), so
+  one apply can hold more agents.
+
 ## Design
 
-These are planning choices made on 2026-11-20. They are not yet confirmed user decisions.
+These are planning choices made on 2026-11-20, adopted by the user on 2026-11-28.
 
 1. **One format, recursive on units.** A document describes one unit and its descendants. Applied
    at the root it describes the company; applied under a goals office it describes one goal.
@@ -128,6 +181,9 @@ These are planning choices made on 2026-11-20. They are not yet confirmed user d
    not name is not changed. A field it does not state is not changed. A list it states replaces
    the live list. Nothing is removed because it is absent; the only removal is `archived: true`
    on a unit, which is 08's archive.
+   (p04, gate 10B-P04-D1 r2.7: a stated `bindings` or `schedules` list configures the entries it
+   names and leaves the others as they are, since no operation deletes or pauses an unnamed
+   binding or schedule.)
 5. **Apply composes the writes that already exist.** Each operation calls the persistence function
    that owns that write today, with the acting person, inside one transaction. Those functions
    already recheck authority under the company lock (06, batch 01A item 4), so a blueprint cannot

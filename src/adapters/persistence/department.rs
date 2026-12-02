@@ -125,14 +125,14 @@ fn principal_choices(
         .collect()
 }
 
-const DEPARTMENT_COLUMNS: &str = "department.id, department.company_id, department.name, \
+pub(super) const DEPARTMENT_COLUMNS: &str = "department.id, department.company_id, department.name, \
      department.slug::text AS slug, department.description, department.charter, \
      department.parent_id, department.is_root, department.created_by, department.created_at, \
      department.escalation, department.archived_at, department.archived_by, department.kind, \
      department.target_date";
 
 #[derive(sqlx::FromRow)]
-struct DepartmentDb {
+pub(super) struct DepartmentDb {
     id: Uuid,
     company_id: Uuid,
     name: String,
@@ -226,7 +226,7 @@ fn slug_conflict(error: sqlx::Error, slug: &str) -> AppError {
 
 /// Begin a department write: bounded statements, then the company write lock and the actor's
 /// authority under it. Someone who may not manage the company sees it as missing.
-async fn begin_department_write(
+pub(crate) async fn begin_department_write(
     persistence: &PostgresPersistence,
     scope: DepartmentScope,
 ) -> AppResult<Transaction<'_, Postgres>> {
@@ -598,6 +598,119 @@ impl PostgresDepartments {
     }
 }
 
+// The product's department writes on a caller's transaction, each with its own authority check
+// and history row: the use case's methods below and a blueprint apply (plan 10 03C.5) call these.
+// The caller holds the `begin_department_write` prefix.
+
+/// Create a department under `write.parent_id`, which the actor manages.
+pub(crate) async fn create_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    templates: &ProvisioningDeployment,
+    scope: DepartmentScope,
+    write: &DepartmentWrite,
+    lead: Option<PrincipalId>,
+) -> AppResult<Department> {
+    let acting = require_department_management_on(tx, scope, write.parent_id).await?;
+    create_department_on(
+        tx,
+        templates,
+        scope.company,
+        scope.actor,
+        acting,
+        write,
+        lead,
+    )
+    .await
+}
+
+/// Edit (or move) a department its parent's manager admits.
+pub(crate) async fn update_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    department: DepartmentId,
+    edit: &DepartmentEdit,
+) -> AppResult<Department> {
+    let (mut acting, current) = require_parent_management_on(tx, scope, department).await?;
+    let destination = match edit.parent_id {
+        Some(parent) => Some(require_department_management_on(tx, scope, parent).await?),
+        None => None,
+    };
+    let department = update_department_on(tx, scope.company, department, edit).await?;
+    // A move is admitted by its destination's manager, so it records that role.
+    let event = match destination {
+        Some(role) if department.parent_id != current.parent_id => {
+            acting = role;
+            AdministrationEvent::Moved
+        }
+        _ => AdministrationEvent::Updated,
+    };
+    audit::record_on(tx, scope.company, scope.actor, acting, department.id, event).await?;
+    Ok(department)
+}
+
+pub(crate) async fn archive_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    department: DepartmentId,
+    open: crate::application::ports::department::OpenWork,
+) -> AppResult<Department> {
+    let (acting, _) = require_parent_management_on(tx, scope, department).await?;
+    archive::archive_department_on(tx, scope, acting, department, open).await
+}
+
+pub(crate) async fn restore_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    department: DepartmentId,
+) -> AppResult<Department> {
+    let (acting, _) = require_parent_management_on(tx, scope, department).await?;
+    archive::restore_department_on(tx, scope, acting, department).await
+}
+
+/// Add a member to a department the actor manages; adding one again records nothing.
+pub(crate) async fn add_member_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    department: DepartmentId,
+    principal: PrincipalId,
+) -> AppResult<()> {
+    let acting = require_department_management_on(tx, scope, Some(department)).await?;
+    let placed = add_department_member_on(tx, scope.company, department, principal).await?;
+    if placed.member_added {
+        audit::record_on(
+            tx,
+            scope.company,
+            scope.actor,
+            acting,
+            department,
+            AdministrationEvent::MemberAdded(principal),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Remove a member of a department below the root the actor manages (the root's own removal is
+/// `root::remove_root_member`).
+pub(crate) async fn remove_member_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    department: DepartmentId,
+    principal: PrincipalId,
+) -> AppResult<()> {
+    let acting = require_department_management_on(tx, scope, Some(department)).await?;
+    remove_department_member_on(tx, scope.company, department, principal).await?;
+    audit::record_on(
+        tx,
+        scope.company,
+        scope.actor,
+        acting,
+        department,
+        AdministrationEvent::MemberRemoved(principal),
+    )
+    .await
+}
+
 #[async_trait]
 impl DepartmentPersistence for PostgresDepartments {
     async fn create(
@@ -607,17 +720,7 @@ impl DepartmentPersistence for PostgresDepartments {
         lead: Option<PrincipalId>,
     ) -> AppResult<Department> {
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let acting = require_department_management_on(&mut tx, scope, write.parent_id).await?;
-        let department = create_department_on(
-            &mut tx,
-            &self.templates,
-            scope.company,
-            scope.actor,
-            acting,
-            &write,
-            lead,
-        )
-        .await?;
+        let department = create_unit_on(&mut tx, &self.templates, scope, &write, lead).await?;
         tx.commit().await?;
         Ok(department)
     }
@@ -629,30 +732,7 @@ impl DepartmentPersistence for PostgresDepartments {
         edit: DepartmentEdit,
     ) -> AppResult<Department> {
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let (mut acting, current) =
-            require_parent_management_on(&mut tx, scope, department).await?;
-        let destination = match edit.parent_id {
-            Some(parent) => Some(require_department_management_on(&mut tx, scope, parent).await?),
-            None => None,
-        };
-        let department = update_department_on(&mut tx, scope.company, department, &edit).await?;
-        // A move is admitted by its destination's manager, so it records that role.
-        let event = match destination {
-            Some(role) if department.parent_id != current.parent_id => {
-                acting = role;
-                AdministrationEvent::Moved
-            }
-            _ => AdministrationEvent::Updated,
-        };
-        audit::record_on(
-            &mut tx,
-            scope.company,
-            scope.actor,
-            acting,
-            department.id,
-            event,
-        )
-        .await?;
+        let department = update_unit_on(&mut tx, scope, department, &edit).await?;
         tx.commit().await?;
         Ok(department)
     }
@@ -664,9 +744,7 @@ impl DepartmentPersistence for PostgresDepartments {
         open: crate::application::ports::department::OpenWork,
     ) -> AppResult<Department> {
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let (acting, _) = require_parent_management_on(&mut tx, scope, department).await?;
-        let archived =
-            archive::archive_department_on(&mut tx, scope, acting, department, open).await?;
+        let archived = archive_unit_on(&mut tx, scope, department, open).await?;
         tx.commit().await?;
         Ok(archived)
     }
@@ -677,8 +755,7 @@ impl DepartmentPersistence for PostgresDepartments {
         department: DepartmentId,
     ) -> AppResult<Department> {
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let (acting, _) = require_parent_management_on(&mut tx, scope, department).await?;
-        let restored = archive::restore_department_on(&mut tx, scope, acting, department).await?;
+        let restored = restore_unit_on(&mut tx, scope, department).await?;
         tx.commit().await?;
         Ok(restored)
     }
@@ -748,20 +825,7 @@ impl DepartmentPersistence for PostgresDepartments {
         principal: PrincipalId,
     ) -> AppResult<()> {
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let acting = require_department_management_on(&mut tx, scope, Some(department)).await?;
-        let placed =
-            add_department_member_on(&mut tx, scope.company, department, principal).await?;
-        if placed.member_added {
-            audit::record_on(
-                &mut tx,
-                scope.company,
-                scope.actor,
-                acting,
-                department,
-                AdministrationEvent::MemberAdded(principal),
-            )
-            .await?;
-        }
+        add_member_on(&mut tx, scope, department, principal).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -782,17 +846,7 @@ impl DepartmentPersistence for PostgresDepartments {
             return root::remove_root_member(&self.persistence, scope, department, principal).await;
         }
         let mut tx = begin_department_write(&self.persistence, scope).await?;
-        let acting = require_department_management_on(&mut tx, scope, Some(department)).await?;
-        remove_department_member_on(&mut tx, scope.company, department, principal).await?;
-        audit::record_on(
-            &mut tx,
-            scope.company,
-            scope.actor,
-            acting,
-            department,
-            AdministrationEvent::MemberRemoved(principal),
-        )
-        .await?;
+        remove_member_on(&mut tx, scope, department, principal).await?;
         tx.commit().await?;
         Ok(())
     }

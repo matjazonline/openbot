@@ -305,14 +305,25 @@ fn no_page_reaches_for_a_class_daisyui_5_removed() {
     let pages = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/http/pages");
     let mut checked = 0;
 
-    for entry in std::fs::read_dir(&pages).expect("the pages directory") {
-        let path = entry.expect("a directory entry").path();
-        if path.extension().is_none_or(|ext| ext != "rs") {
-            continue;
+    // Subdirectories too: a page split into a module directory is still a page (10B-P06-B1-R1-F4).
+    let own = pages.join("tests.rs");
+    let mut sources = Vec::new();
+    let mut directories = vec![pages];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).expect("a pages directory") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                sources.push(path);
+            }
         }
+    }
+
+    for path in sources {
         let source = std::fs::read_to_string(&path).expect("a page source");
         // This file names them all, and is the one place that is allowed to.
-        if path.file_name().is_some_and(|name| name == "tests.rs") {
+        if path == own {
             continue;
         }
         for dead in REMOVED_IN_V5 {

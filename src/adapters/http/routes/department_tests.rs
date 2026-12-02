@@ -31,6 +31,8 @@ fn create_payload(name: &str) -> DepartmentCreatePayload {
     }
 }
 
+#[path = "blueprint_route_tests.rs"]
+mod blueprint_routes;
 #[path = "root_department_route_tests.rs"]
 mod root;
 

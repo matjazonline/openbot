@@ -52,9 +52,11 @@ impl Fixture {
             Self::McpLookup => include_str!("mcp-lookup.yaml"),
             Self::ReviewFeedbackSuccessor => include_str!("review-feedback-successor.yaml"),
             Self::DepartmentLead => include_str!("department-lead.yaml"),
-            Self::RoleLeadResponse => include_str!("role-lead-response.yaml"),
+            Self::RoleLeadResponse => include_str!("../templates/role-lead-response.yaml"),
             Self::RoleSponsorApproval => include_str!("role-sponsor-approval.yaml"),
-            Self::GoalPlanApproveDispatch => include_str!("goal-plan-approve-dispatch.yaml"),
+            Self::GoalPlanApproveDispatch => {
+                include_str!("../templates/goal-plan-approve-dispatch.yaml")
+            }
         }
     }
 

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "round": "10B-P07-B2-R2",
+  "artifact": "3a2f2ada0b0f2301c410ecf7e9894fa6f11f6222186e7b4372f40f8975fe45d0",
+  "checks": [
+    {
+      "criteria": [
+        "transport abstraction boundary (F1)"
+      ],
+      "command": "PATH=<ripgrep 14.1.1 wrapper>:$PATH scripts/tests/transport-boundary.sh && scripts/transport-boundary-check.sh",
+      "fixture": "ripgrep 14.1.1 (the Claude binary as rg)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-R2-transport-boundary.txt",
+          "sha256": "e76ee89221390893b8a8cfafb4ceac654f44139bc7c46fe36529f7f90d9d874f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "memory extracted service suite and standalone journey (F1)"
+      ],
+      "command": "PATH=<python3.13>:$PATH MEMORY_TEST_DATABASE_URL=postgres://mac02@localhost:5432/postgres services/memory/scripts/extracted-build.sh; MEMORY_JOURNEY_PROVIDER=stand-in services/memory/scripts/standalone-journey.sh",
+      "fixture": "Python 3.13.18; memory toolchain pinned by the service",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P07-B2-R2-memory-gates-py313.txt",
+          "sha256": "b84a451ad0ee5d47430ac163d60340b2d1b85af47464f7501e6f0e9d6285f782"
+        }
+      ]
+    }
+  ]
+}

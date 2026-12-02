@@ -1116,6 +1116,26 @@ mod ui_reads;
 
 #[path = "department_archive_tests.rs"]
 mod archive_tests;
+#[path = "blueprint_apply_tests.rs"]
+mod blueprint_apply;
+#[path = "blueprint_apply_competing_tests.rs"]
+mod blueprint_apply_competing;
+#[path = "blueprint_apply_origin_tests.rs"]
+mod blueprint_apply_origin;
+#[path = "blueprint_binding_tests.rs"]
+mod blueprint_binding;
+#[path = "blueprint_carried_tests.rs"]
+mod blueprint_carried;
+#[path = "blueprint_tests.rs"]
+mod blueprint_export;
+#[path = "blueprint_hold_tests.rs"]
+mod blueprint_hold;
+#[path = "blueprint_journey_documents_tests.rs"]
+mod blueprint_journey_documents;
+#[path = "blueprint_plan_tests.rs"]
+mod blueprint_plan;
+#[path = "blueprint_samples_tests.rs"]
+mod blueprint_samples;
 #[path = "delegated_administration_tests.rs"]
 mod delegated_administration;
 #[path = "department_goal_tests.rs"]

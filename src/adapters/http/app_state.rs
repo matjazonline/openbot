@@ -64,6 +64,7 @@ pub struct AppState {
     pub company_resend_api_accounts: Arc<dyn CompanyResendApiAccounts>,
     pub channel_use_cases: Arc<ChannelUseCases>,
     pub department_use_cases: Arc<crate::use_cases::department::DepartmentUseCases>,
+    pub blueprint_use_cases: Arc<crate::application::blueprint::BlueprintUseCases>,
     pub schedule_use_cases: Arc<ScheduleUseCases>,
     pub agent_use_cases: Arc<AgentUseCases>,
     pub onboarding_use_cases: Arc<crate::use_cases::onboarding::OnboardingUseCases>,
@@ -196,6 +197,12 @@ impl FromRef<AppState> for Arc<ChannelUseCases> {
 impl FromRef<AppState> for Arc<crate::use_cases::department::DepartmentUseCases> {
     fn from_ref(app_state: &AppState) -> Self {
         app_state.department_use_cases.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<crate::application::blueprint::BlueprintUseCases> {
+    fn from_ref(app_state: &AppState) -> Self {
+        app_state.blueprint_use_cases.clone()
     }
 }
 

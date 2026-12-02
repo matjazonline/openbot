@@ -44,26 +44,31 @@ async fn begin_room_write<'a>(
     unit: Option<DepartmentId>,
 ) -> AppResult<(Transaction<'a, Postgres>, Option<ManagementRole>)> {
     let mut tx = super::workflow::management::begin(persistence, company, actor).await?;
+    let role = room_authority_on(&mut tx, company, actor, unit).await?;
+    Ok((tx, role))
+}
+
+/// The actor's company authority and the role with which they manage `unit`, on a transaction
+/// that already holds the actor's account.
+async fn room_authority_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    unit: Option<DepartmentId>,
+) -> AppResult<Option<ManagementRole>> {
     super::workflow::authority::authorize_person_with_locks(
-        &mut tx,
+        tx,
         company,
         actor,
         super::workflow::row_locks::RowLocks::Wait,
     )
     .await?;
-    let role = match unit {
+    match unit {
         Some(unit) => {
-            management_role_on(
-                &mut tx,
-                actor.user_id(),
-                company,
-                ManagementTarget::Unit(unit),
-            )
-            .await?
+            management_role_on(tx, actor.user_id(), company, ManagementTarget::Unit(unit)).await
         }
-        None => None,
-    };
-    Ok((tx, role))
+        None => Ok(None),
+    }
 }
 
 /// Lock the principals a roster write touches, in id order.
@@ -140,6 +145,23 @@ pub(super) async fn create_room(
     company_id: Uuid,
     room: RoomCreate,
 ) -> AppResult<Channel> {
+    let mut tx =
+        super::workflow::management::begin(persistence, CompanyId::new(company_id), actor).await?;
+    let id = create_room_on(&mut tx, actor, company_id, room).await?;
+    tx.commit().await?;
+    load_channel(persistence, id)
+        .await?
+        .ok_or_else(|| AppError::Internal("Created room was not found".into()))
+}
+
+/// Create a room with its members on a caller's transaction that holds the actor's account (the
+/// product command and a blueprint apply, plan 10 03C.5); the actor manages its unit.
+pub(crate) async fn create_room_on(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: WorkflowActor,
+    company_id: Uuid,
+    room: RoomCreate,
+) -> AppResult<Uuid> {
     let company = CompanyId::new(company_id);
     let settings = room.settings;
     let unit = settings
@@ -156,10 +178,11 @@ pub(super) async fn create_room(
                 .into(),
         ));
     }
-    let (mut tx, role) = begin_room_write(persistence, company, actor, Some(unit)).await?;
-    let role = role.ok_or_else(department_not_found)?;
-    prelock_room_owner_on(&mut tx, company, unit).await?;
-    lock_principals_on(&mut tx, company, &room.members).await?;
+    let role = room_authority_on(tx, company, actor, Some(unit))
+        .await?
+        .ok_or_else(department_not_found)?;
+    prelock_room_owner_on(tx, company, unit).await?;
+    lock_principals_on(tx, company, &room.members).await?;
     let id = Uuid::new_v4();
     let created_by = serde_json::to_value(CreationProvenance::user(actor.user_id()))
         .map_err(|error| AppError::Internal(error.to_string()))?;
@@ -176,25 +199,18 @@ pub(super) async fn create_room(
     .bind(&created_by)
     .bind(unit.as_uuid())
     .bind(ChannelKind::Room.as_str())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    insert_desk_addresses(
-        &mut tx,
-        company_id,
-        id,
-        &settings.slug,
-        &settings.alias_slugs,
-    )
-    .await?;
-    write_channel_email_binding(&mut tx, company_id, id, &settings).await?;
+    insert_desk_addresses(tx, company_id, id, &settings.slug, &settings.alias_slugs).await?;
+    write_channel_email_binding(tx, company_id, id, &settings).await?;
     acquire_channel_gate_on(
-        &mut tx,
+        tx,
         ChannelGateKey::new(company_id, id),
         ChannelGateAccess::ChangeSettings,
     )
     .await?;
     record_administration_on(
-        &mut tx,
+        tx,
         company,
         actor,
         role,
@@ -203,10 +219,10 @@ pub(super) async fn create_room(
     )
     .await?;
     for member in &room.members {
-        insert_member_on(&mut tx, company, id, *member, &created_by).await?;
-        provision_room_member_on(&mut tx, company, actor, id, *member).await?;
+        insert_member_on(tx, company, id, *member, &created_by).await?;
+        provision_room_member_on(tx, company, actor, id, *member).await?;
         record_administration_on(
-            &mut tx,
+            tx,
             company,
             actor,
             role,
@@ -215,10 +231,7 @@ pub(super) async fn create_room(
         )
         .await?;
     }
-    tx.commit().await?;
-    load_channel(persistence, id)
-        .await?
-        .ok_or_else(|| AppError::Internal("Created room was not found".into()))
+    Ok(id)
 }
 
 pub(super) async fn change_room_roster(
@@ -228,33 +241,44 @@ pub(super) async fn change_room_roster(
     room_id: Uuid,
     change: RoomRosterChange,
 ) -> AppResult<()> {
+    let mut tx =
+        super::workflow::management::begin(persistence, CompanyId::new(company_id), actor).await?;
+    change_room_roster_on(&mut tx, actor, company_id, room_id, change).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Add or remove one room member on a caller's transaction that holds the actor's account (the
+/// product command and a blueprint apply, plan 10 03C.5); the actor manages the room's unit.
+pub(crate) async fn change_room_roster_on(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: WorkflowActor,
+    company_id: Uuid,
+    room_id: Uuid,
+    change: RoomRosterChange,
+) -> AppResult<()> {
     let company = CompanyId::new(company_id);
-    let (mut tx, _) = begin_room_write(persistence, company, actor, None).await?;
+    room_authority_on(tx, company, actor, None).await?;
     // The company lock is held: a room's owner never changes, and a deletion waits for it.
     let unit: Uuid = sqlx::query_scalar(
         "SELECT department_id FROM channels WHERE company_id = $1 AND id = $2 AND kind = 'room'",
     )
     .bind(company_id)
     .bind(room_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(channel_not_found)?;
     let unit = DepartmentId::new(unit);
-    let role = management_role_on(
-        &mut tx,
-        actor.user_id(),
-        company,
-        ManagementTarget::Unit(unit),
-    )
-    .await?
-    .ok_or_else(channel_not_found)?;
-    prelock_room_owner_on(&mut tx, company, unit).await?;
+    let role = management_role_on(tx, actor.user_id(), company, ManagementTarget::Unit(unit))
+        .await?
+        .ok_or_else(channel_not_found)?;
+    prelock_room_owner_on(tx, company, unit).await?;
     let principal = match change {
         RoomRosterChange::Add(principal) | RoomRosterChange::Remove(principal) => principal,
     };
-    lock_principals_on(&mut tx, company, &[principal]).await?;
+    lock_principals_on(tx, company, &[principal]).await?;
     acquire_channel_gate_on(
-        &mut tx,
+        tx,
         ChannelGateKey::new(company_id, room_id),
         ChannelGateAccess::ChangeSettings,
     )
@@ -264,15 +288,15 @@ pub(super) async fn change_room_roster(
     )
     .bind(company_id)
     .bind(room_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(channel_not_found)?;
     let event = match change {
         RoomRosterChange::Add(principal) => {
             let created_by = serde_json::to_value(CreationProvenance::user(actor.user_id()))
                 .map_err(|error| AppError::Internal(error.to_string()))?;
-            insert_member_on(&mut tx, company, room_id, principal, &created_by).await?;
-            provision_room_member_on(&mut tx, company, actor, room_id, principal).await?;
+            insert_member_on(tx, company, room_id, principal, &created_by).await?;
+            provision_room_member_on(tx, company, actor, room_id, principal).await?;
             AdministrationEvent::RoomMemberAdded(room_id, principal)
         }
         RoomRosterChange::Remove(principal) => {
@@ -283,7 +307,7 @@ pub(super) async fn change_room_roster(
             .bind(company_id)
             .bind(room_id)
             .bind(principal.as_uuid())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?
             .rows_affected();
             if removed == 0 {
@@ -294,9 +318,7 @@ pub(super) async fn change_room_roster(
             AdministrationEvent::RoomMemberRemoved(room_id, principal)
         }
     };
-    record_administration_on(&mut tx, company, actor, role, unit, event).await?;
-    tx.commit().await?;
-    Ok(())
+    record_administration_on(tx, company, actor, role, unit, event).await
 }
 
 /// Name the room's automation actor (gate 09R-P03-D1 D1.4): every active member binding moves to

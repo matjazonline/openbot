@@ -122,6 +122,38 @@ impl<'a, 'db> LockedAgentPublication<'a, 'db> {
     }
 }
 
+/// Publish the agent's current draft on the caller's transaction, for an actor who manages the
+/// agent: a blueprint apply makes an agent change a revision and its publication in one
+/// transaction (plan 10 03C.2). The whole draft is published, as the publish command does.
+pub(in crate::adapters::persistence) async fn publish_current_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: AgentPublicationScope,
+    key: AgentPublicationKey,
+) -> AppResult<PublishedAgentRevision> {
+    LockedAgentPublication::lock(tx, scope).await?;
+    let draft: i64 =
+        sqlx::query_scalar("SELECT draft_revision FROM agents WHERE company_id=$1 AND id=$2")
+            .bind(scope.company.as_uuid())
+            .bind(scope.agent.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+    let expected_draft_revision = u64::try_from(draft)
+        .ok()
+        .and_then(|draft| AgentDraftRevision::new(draft).ok())
+        .ok_or_else(|| AppError::Internal("Invalid agents.draft_revision".into()))?;
+    let expected_active_revision = storage::active_on(tx, scope).await?;
+    commands::publish_on(
+        tx,
+        &PublishAgent {
+            scope,
+            expected_draft_revision,
+            expected_active_revision,
+            key,
+        },
+    )
+    .await
+}
+
 /// Trusted resource creators publish once, on their resource transaction. An ordinary draft
 /// save never calls this, and a deactivated agent with history is deliberately left inactive.
 pub(in crate::adapters::persistence) async fn publish_initial_on(

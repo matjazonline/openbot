@@ -73,6 +73,9 @@ impl TeamAuthority {
         may_assign_level(self.actor, current, requested).map_err(level_error)
     }
 }
+/// The answer to a write that hit a lock or statement bound: retry, not a refusal.
+const BUSY: &str = "Team access is busy or changed; retry the request.";
+
 pub(in crate::adapters::persistence) fn database(error: sqlx::Error) -> AppError {
     if error
         .as_database_error()
@@ -80,18 +83,37 @@ pub(in crate::adapters::persistence) fn database(error: sqlx::Error) -> AppError
         .as_deref()
         .is_some_and(|code| matches!(code, "55P03" | "57014" | "40P01"))
     {
-        return AppError::Conflict("Team access is busy or changed; retry the request.".into());
+        return AppError::Conflict(BUSY.into());
     }
     AppError::from(error)
 }
+
+/// Whether `error` is [`database`]'s busy answer, so a caller running several owners can tell
+/// it from an owner's own conflict (plan 10 p03 S1).
+pub(in crate::adapters::persistence) fn busy() -> AppError {
+    AppError::Conflict(BUSY.into())
+}
+
+pub(in crate::adapters::persistence) fn is_busy(error: &AppError) -> bool {
+    matches!(error, AppError::Conflict(message) if message == BUSY)
+}
+/// The lock and statement bounds a company-level write runs under. A caller that runs several
+/// owners in one transaction re-asserts them, since an owner may set its own (plan 10 p03 r2.2).
+pub(in crate::adapters::persistence) async fn bound_statements_on(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> AppResult<()> {
+    sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','5000ms',true)")
+        .execute(&mut **transaction).await.map_err(database)?;
+    Ok(())
+}
+
 pub(in crate::adapters::persistence) async fn start(
     pool: &PgPool,
     scope: TeamScope,
     target: Option<Uuid>,
 ) -> AppResult<Transaction<'_, Postgres>> {
     let mut transaction = pool.begin().await.map_err(database)?;
-    sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','5000ms',true)")
-        .execute(&mut *transaction).await.map_err(database)?;
+    bound_statements_on(&mut transaction).await?;
     let mut accounts = vec![scope.actor_id];
     accounts.extend(target);
     let locked: Vec<Uuid> =

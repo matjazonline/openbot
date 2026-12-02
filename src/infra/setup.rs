@@ -157,6 +157,9 @@ struct HttpComponents {
 }
 fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<AppState> {
     let p = f.persistence;
+    let blueprint_apply = c.workflow.blueprint_apply();
+    let spam_scanning = f.config.spam_scanning();
+    let blueprint_deployment = c.workflow.blueprint_deployment();
     Ok(AppState {
         attribution: f.attribution,
         local_machine_connections: Arc::new(
@@ -195,6 +198,13 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         company_resend_api_accounts: p.clone(),
         channel_use_cases: c.cases.channel,
         department_use_cases: c.cases.department,
+        blueprint_use_cases: Arc::new(crate::application::blueprint::BlueprintUseCases::new(
+            p.clone(),
+            p.clone(),
+            blueprint_apply,
+            spam_scanning,
+            blueprint_deployment,
+        )),
         schedule_use_cases: c.cases.schedules,
         agent_use_cases: c.cases.agent,
         onboarding_use_cases: c.cases.onboarding,

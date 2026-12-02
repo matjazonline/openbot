@@ -1,0 +1,14 @@
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+src/adapters/http/routes/knowledge/scope_tests.rs:95:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/http/routes/knowledge/scope_tests.rs:125:21: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/http/routes/knowledge/review_scope_tests.rs:22:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/http/routes/ui_department_knowledge_tests.rs:28:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/persistence/delegated_administration_tests.rs:687:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/persistence/knowledge/scope_test_support.rs:48:17: warning: redundant field names in struct initialization: help: replace it with: `role`
+src/adapters/persistence/workflow/knowledge_scope_fixture.rs:68:21: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/persistence/workflow/run_scope_child_tests.rs:40:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/persistence/workflow/run_scope_native_tests.rs:156:17: warning: redundant field names in struct initialization: help: replace it with: `principal`
+src/adapters/http/attribution/mod.rs:388:8: warning: this boolean expression can be simplified
+warning: `open_bots` (lib) generated 1 warning (run `cargo clippy --fix --lib -p open_bots -- ` to apply 1 suggestion)
+warning: `open_bots` (lib test) generated 10 warnings (1 duplicate) (run `cargo clippy --fix --lib -p open_bots --tests -- ` to apply 9 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 46s

@@ -42,6 +42,9 @@ pub(super) struct WorkflowProvisioning<'a> {
     pub reply_mode: ReplyMode,
     pub steps: &'a [CustomStep],
     pub key: &'a ProvisioningKey,
+    /// An agent's own workflow whose protected calls park for its binding's `approvers`
+    /// (plan 10 p05 D1.7 r9); never a desk's.
+    pub approving: bool,
 }
 
 impl Provisioning {
@@ -53,6 +56,7 @@ impl Provisioning {
             reply_mode: self.reply_mode,
             steps: &self.steps,
             key: &self.key,
+            approving: false,
         }
     }
 }
@@ -164,6 +168,41 @@ pub(super) async fn provision_on(
     }))
 }
 
+/// The source an agent's reply workflow is published with: the reply mode's steps on the agent
+/// base, the spec's own steps, the agent at the draft step, and `workflow` as its identity. A
+/// blueprint recognises a responder by recomposing it (plan 10 p04, B1 refinement 1).
+pub(in crate::adapters::persistence) fn reply_source(
+    reply_mode: ReplyMode,
+    steps: &[crate::application::workflow::templates::CustomStep],
+    agent_slug: &str,
+    workflow: WorkflowId,
+) -> Result<String, crate::application::workflow::compiler::Diagnostic> {
+    composed_source(reply_mode, steps, agent_slug, workflow, false)
+}
+
+/// [`reply_source`], approving for an agent's own workflow (D1.7 r9).
+fn composed_source(
+    reply_mode: ReplyMode,
+    steps: &[crate::application::workflow::templates::CustomStep],
+    agent_slug: &str,
+    workflow: WorkflowId,
+    approving: bool,
+) -> Result<String, crate::application::workflow::compiler::Diagnostic> {
+    let decoder = crate::adapters::workflow_source::WorkflowSourceDecoder;
+    let composer = reply_mode.agent_workflow();
+    let composer = if approving {
+        composer.approving()
+    } else {
+        composer
+    };
+    composer
+        .with_steps(steps.to_vec())
+        .compose(&decoder, AGENT_BASE_SOURCE)
+        .and_then(|source| decoder.encode(&source))
+        .and_then(|source| retarget_agent(&decoder, &source, REPLY_AGENT_STEP, agent_slug))
+        .and_then(|source| rebase_workflow_id(&decoder, &source, workflow))
+}
+
 /// Publish the reply workflow and its typed binding. Existing department desks select their
 /// replacement separately; new desks and agent principals bootstrap their first responder here.
 pub(super) async fn provision_workflow_on(
@@ -188,16 +227,13 @@ pub(super) async fn provision_workflow_on(
         .catalogue
         .template(template_id)
         .ok_or_else(|| AppError::Internal(format!("Template {template_id} is not shipped")))?;
-    let source = provisioning
-        .reply_mode
-        .agent_workflow()
-        .with_steps(provisioning.steps.to_vec())
-        .compose(&decoder, AGENT_BASE_SOURCE)
-        .and_then(|source| decoder.encode(&source))
-        .and_then(|source| {
-            retarget_agent(&decoder, &source, REPLY_AGENT_STEP, provisioning.agent_slug)
-        })
-        .and_then(|source| rebase_workflow_id(&decoder, &source, workflow));
+    let source = composed_source(
+        provisioning.reply_mode,
+        provisioning.steps,
+        provisioning.agent_slug,
+        workflow,
+        provisioning.approving,
+    );
     let source = match source {
         Ok(source) => source,
         Err(diagnostic) => {
@@ -237,6 +273,38 @@ pub(super) async fn provision_workflow_on(
     }))
 }
 
+/// The parameters a reply mode's binding takes: a reviewed reply's reviewer is the requester.
+/// Desk provisioning and a blueprint's responder both derive them here (plan 10 p04, R1-F3).
+pub(in crate::adapters::persistence) async fn reply_params_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    requester: WorkflowActor,
+    reply_mode: ReplyMode,
+) -> AppResult<Value> {
+    Ok(match reply_mode {
+        ReplyMode::Autonomous => json!({}),
+        ReplyMode::Reviewed => {
+            json!({"reviewer": person_principal_on(tx, company, requester).await?.to_string()})
+        }
+    })
+}
+
+/// The requester's person principal in the company.
+async fn person_principal_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    requester: WorkflowActor,
+) -> AppResult<Uuid> {
+    sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id=$1 AND user_id=$2 AND kind='person'",
+    )
+    .bind(company.as_uuid())
+    .bind(requester.user_id())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(missing)
+}
+
 async fn provision_binding_on(
     tx: &mut Transaction<'_, Postgres>,
     provisioning: &WorkflowProvisioning<'_>,
@@ -248,20 +316,11 @@ async fn provision_binding_on(
     let key = &provisioning.key;
     // 5. The binding: configured, then activated, as the requester.
     let binding = WorkflowBindingId::new(key.id("binding"));
-    let params = match provisioning.reply_mode {
-        ReplyMode::Autonomous => json!({}),
-        ReplyMode::Reviewed => {
-            let principal: Uuid = sqlx::query_scalar(
-                "SELECT id FROM principals WHERE company_id=$1 AND user_id=$2 AND kind='person'",
-            )
-            .bind(company.as_uuid())
-            .bind(requester.user_id())
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(missing)?;
-            json!({"reviewer": principal.to_string()})
-        }
-    };
+    let mut params = reply_params_on(tx, company, requester, provisioning.reply_mode).await?;
+    if provisioning.approving {
+        // The creating person approves until whoever manages the binding names others (r9).
+        params[crate::application::workflow::templates::APPROVERS] = json!([{"kind": "principal", "id": person_principal_on(tx, company, requester).await?.to_string()}]);
+    }
     let changes = provisioned_binding(
         BindingTarget {
             company,
@@ -289,6 +348,8 @@ pub(crate) struct AgentWorkflowOwner<'a> {
     pub agent: Uuid,
     pub principal: PrincipalId,
     pub slug: &'a str,
+    /// The agent holds a built-in that requires approval, so its own workflow approves (r9).
+    pub approving: bool,
 }
 
 /// Provision the agent's owned autonomous workflow without creating a shared intake desk.
@@ -310,6 +371,7 @@ pub(crate) async fn provision_agent_workflow_on(
             reply_mode: ReplyMode::Autonomous,
             steps: &[],
             key: &key,
+            approving: owner.approving,
         },
         WorkflowTarget::Agent {
             agent: owner.agent,

@@ -1,0 +1,186 @@
+//! What an agent's plan may not do (plan 10 p05, gate `10B-P05-D1` D1.3 r2): rules over the
+//! planned operations, not the stated fields, so a document that restates live state unchanged
+//! is not refused. They are enforced in `plan`, so the preview, the tool and the apply agree.
+//! `blueprint.procedure_source` is the carried-procedure rule (`procedures.rs`). A person's plan
+//! shares one rule, [`check_person`].
+use std::collections::HashSet;
+
+use super::super::document::DeskAccess;
+use super::super::operation::{
+    AgentKey, BindingTarget, ChannelChanges, ChannelSettings, Operation, PrincipalRef, RefusalCode,
+    Refusals, ResolvedTool, Step,
+};
+use crate::entities::department::Department;
+use crate::entities::transport::PrincipalId;
+
+/// Refuse every operation of `steps` an agent's plan may not make. `target_chain` is the
+/// target and its ancestors; `own_unit` is the run's unit, and `selected` its frozen agents.
+pub(super) fn check(
+    steps: &[Step],
+    target_chain: &[Department],
+    own_unit: crate::entities::department::DepartmentId,
+    selected: &[AgentKey],
+    refusals: &mut Refusals,
+) {
+    if !target_chain.iter().any(|unit| unit.id == own_unit) {
+        refusals.push(
+            RefusalCode::OutsideRunUnit,
+            "unit",
+            "an agent plans at its run's unit or below it",
+        );
+    }
+    let principals: HashSet<PrincipalId> = selected.iter().map(|agent| agent.principal).collect();
+    for (index, step) in steps.iter().enumerate() {
+        let operation = &step.operation;
+        let path = format!("operations[{index}]");
+        if changes_selected(operation, selected, &principals)
+            || archives_own_unit(operation, own_unit)
+        {
+            refusals.push(
+                RefusalCode::SelfChange,
+                path.clone(),
+                "an agent's plan does not change the agents its own run uses",
+            );
+        }
+        if opens_outside_access(operation) {
+            refusals.push(
+                RefusalCode::PublicAccess,
+                path.clone(),
+                "opening a unit to outsiders stays a person's action in the product",
+            );
+        }
+        if grants_provisioning(operation) {
+            refusals.push(
+                RefusalCode::ProvisioningGrant,
+                path,
+                "an agent's plan does not grant the tools that create agents or apply blueprints",
+            );
+        }
+    }
+}
+
+/// What a person's plan may not do: grant a provisioning built-in, which the product's agent save
+/// refuses at apply (it keeps or removes one, never adds one). Refused here so the preview says so
+/// before apply does (10B-C007 item 15).
+pub(super) fn check_person(steps: &[Step], refusals: &mut Refusals) {
+    for (index, step) in steps.iter().enumerate() {
+        if grants_provisioning(&step.operation) {
+            refusals.push(
+                RefusalCode::ProvisioningGrant,
+                format!("operations[{index}]"),
+                "a blueprint does not grant the tools that create agents or apply blueprints; \
+                 copy the Agent Builder from the library instead",
+            );
+        }
+    }
+}
+
+/// An operation on one of the run's own agents: its configuration, membership, roles, rooms,
+/// or a desk it answers.
+fn changes_selected(
+    operation: &Operation,
+    selected: &[AgentKey],
+    principals: &HashSet<PrincipalId>,
+) -> bool {
+    let existing = |principal: &PrincipalRef| matches!(principal, PrincipalRef::Existing(id) if principals.contains(id));
+    match operation {
+        Operation::UpdateAgent { agent, .. } => selected.iter().any(|key| key.agent == agent.agent),
+        Operation::AddMember { principal, .. } | Operation::AddRoomMember { principal, .. } => {
+            existing(principal)
+        }
+        Operation::AssignRole {
+            principal,
+            replaces,
+            ..
+        } => existing(principal) || replaces.is_some_and(|id| principals.contains(&id)),
+        Operation::RemoveMember { principal, .. }
+        | Operation::ClearRole { principal, .. }
+        | Operation::RemoveRoomMember { principal, .. } => principals.contains(principal),
+        Operation::CreateBinding {
+            target: BindingTarget::Responder { agent, .. },
+            ..
+        } => existing(agent),
+        // A new unit led by one of them: the lead is assigned with the unit (`roles.rs`).
+        Operation::CreateUnit(unit) => unit.lead.is_some_and(|lead| principals.contains(&lead)),
+        _ => false,
+    }
+}
+
+/// Archiving the run's own unit takes its agents' placements and desks with it (B1-R1-F3). The
+/// target is at or below the run's unit, so no other archive in the plan contains it.
+fn archives_own_unit(
+    operation: &Operation,
+    own_unit: crate::entities::department::DepartmentId,
+) -> bool {
+    matches!(operation, Operation::ArchiveUnit { unit } if *unit == own_unit.as_uuid())
+}
+
+/// An operation that lets outsiders in: an agent open to the public, a public desk, third
+/// parties, or an allowlist entry added.
+fn opens_outside_access(operation: &Operation) -> bool {
+    match operation {
+        Operation::CreateAgent(agent) => agent.open_to_public == Some(true),
+        Operation::UpdateAgent { changes, .. } => changes
+            .open_to_public
+            .as_ref()
+            .is_some_and(|change| change.to),
+        Operation::SetUpOwnDesk { settings, .. }
+        | Operation::CreateDesk { settings, .. }
+        | Operation::CreateRoom { settings, .. } => opens_new(settings),
+        Operation::UpdateDesk { changes, .. } | Operation::UpdateRoom { changes, .. } => {
+            opens_changed(changes)
+        }
+        _ => false,
+    }
+}
+
+fn opens_new(settings: &ChannelSettings) -> bool {
+    settings.access == Some(DeskAccess::Public)
+        || settings.third_parties == Some(true)
+        || settings
+            .allowlist
+            .as_ref()
+            .is_some_and(|allowlist| !allowlist.is_empty())
+}
+
+fn opens_changed(changes: &ChannelChanges) -> bool {
+    changes
+        .access
+        .as_ref()
+        .is_some_and(|change| change.to == DeskAccess::Public)
+        || changes
+            .third_parties
+            .as_ref()
+            .is_some_and(|change| change.to)
+        || changes
+            .allowlist
+            .as_ref()
+            .is_some_and(|change| change.to.iter().any(|entry| !change.from.contains(entry)))
+}
+
+/// An operation that gives an agent a provisioning built-in binding it did not have. A binding is
+/// its alias and tool, as the agent save keeps one only when both match: a held tool restated
+/// under another alias is a new binding, which the save refuses (10B-P07-B1-R1-S1).
+fn grants_provisioning(operation: &Operation) -> bool {
+    let provisioning = |tools: &[ResolvedTool]| -> HashSet<(String, String)> {
+        tools
+            .iter()
+            .filter_map(|tool| match tool {
+                ResolvedTool::Builtin { alias, tool } if tool.is_provisioning() => {
+                    Some((alias.as_str().to_owned(), tool.name().to_owned()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    match operation {
+        Operation::CreateAgent(agent) => !provisioning(&agent.tools).is_empty(),
+        Operation::UpdateAgent { changes, .. } => changes.tools.as_ref().is_some_and(|change| {
+            let before = provisioning(&change.from);
+            provisioning(&change.to)
+                .iter()
+                .any(|tool| !before.contains(tool))
+        }),
+        _ => false,
+    }
+}

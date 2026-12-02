@@ -1,0 +1,10 @@
+test application::blueprint::document_tests::blueprint_binding_parse_enforces_one_form_builder_steps_the_cap_and_one_key ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_responder_steps_at_the_bound_fit_the_record ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_template_copy_at_another_revision_is_a_conflict ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_roles_a_template_needing_an_unheld_role_is_refused_at_plan ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_template_copy_is_the_desk_units_to_make ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_the_own_desk_is_configured_in_place_and_its_lead_binding_untouched ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_a_responder_with_steps_reads_back_and_an_edited_one_is_not_recomposed ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_each_form_applies_updates_and_replans_to_nothing ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_authorization_permitted_matches_apply ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 5512 filtered out; finished in 6.86s

@@ -150,6 +150,24 @@ impl WorkflowServices {
         &self.persistence
     }
 
+    /// The decision page's plan of an `apply_blueprint` proposal for `viewer`, who has read the
+    /// decision (plan 10 p05, 05C.3); `None` for any other decision.
+    pub async fn blueprint_review(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        viewer: crate::application::workflow::WorkflowActor,
+        decision: crate::application::workflow::decisions::DecisionId,
+    ) -> crate::app_error::AppResult<
+        Option<crate::application::workflow::provisioning::blueprint_review::BlueprintReview>,
+    > {
+        crate::adapters::persistence::workflow::provisioning::PostgresBlueprintProposals::new(
+            self.persistence.clone(),
+            self.templates.clone(),
+        )
+        .review(company, viewer, decision)
+        .await
+    }
+
     pub fn escalations(
         &self,
     ) -> &dyn crate::application::workflow::escalation::WorkflowEscalations {
@@ -181,6 +199,10 @@ impl WorkflowServices {
     /// The shipped template catalogue (p08 D2.5).
     pub fn template_catalogue(&self) -> &TemplateCatalogue {
         self.templates.catalogue()
+    }
+
+    pub fn blueprint_deployment(&self) -> crate::application::blueprint::BlueprintDeployment {
+        self.templates.blueprint()
     }
 
     pub fn template_copies(
@@ -230,6 +252,17 @@ impl WorkflowServices {
     pub fn company_agents(&self) -> Arc<dyn crate::use_cases::agent::CompanyAgents> {
         Arc::new(
             crate::adapters::persistence::company_agent::CompanyAgentService::new(
+                self.persistence.clone(),
+                self.templates.clone(),
+            ),
+        )
+    }
+
+    /// Blueprint apply (plan 10 p03): it runs department, agent and desk writes, so it carries the
+    /// provisioning templates they create desks and agents with.
+    pub fn blueprint_apply(&self) -> Arc<dyn crate::application::ports::blueprint::BlueprintApply> {
+        Arc::new(
+            crate::adapters::persistence::blueprint_apply::PostgresBlueprintApply::new(
                 self.persistence.clone(),
                 self.templates.clone(),
             ),

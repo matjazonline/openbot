@@ -10,6 +10,15 @@ pub fn provisioning_tool_schemas(kind: ProvisioningKind) -> (Value, Value) {
         ),
         ProvisioningKind::CreateAgent => (agent_input(), agent_result()),
         ProvisioningKind::CreateDeskForAgent => (desk_input(), desk_result()),
+        ProvisioningKind::ReadUnitBlueprint
+        | ProvisioningKind::PlanBlueprint
+        | ProvisioningKind::ApplyBlueprint => {
+            let (input, success) = super::blueprint::schemas(kind.name());
+            return (
+                input,
+                json!({"oneOf":[success, super::blueprint::error_schema()]}),
+            );
+        }
     };
     (input, json!({"oneOf":[success, error_result()]}))
 }

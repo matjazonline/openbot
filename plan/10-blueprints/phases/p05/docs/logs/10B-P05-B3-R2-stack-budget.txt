@@ -1,0 +1,30 @@
+10:24  up 18 days, 17:12, 6 users, load averages: 7.93 8.54 9.16
+running the test suite with a 2048 KiB thread stack
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 22 tests
+test adapters::http::routes::agent::api_tests::library_builder_copy_keeps_its_grants_on_an_explicit_model ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_read_and_plan_answer_within_the_run_unit ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_agent_origin_rules_refuse_public_access_and_provisioning_grants ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_with_an_approver_gone_from_the_company_is_unavailable ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_review_names_the_agents_an_archive_affects ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_gives_long_texts_as_byte_counts ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_stays_within_the_listing_bound ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_read_result_names_child_units_when_too_large ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_refusals_keep_their_code_and_other_errors_propagate ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_results_match_their_output_schemas ... ok
+test application::workflow::provisioning::blueprint_review::tests::blueprint_review_bound_omits_what_does_not_fit_and_blocks_approve ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_rejection_returns_the_reviewers_feedback ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_stale_proposal_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_review_plans_the_proposal_for_its_viewer ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_parks_then_applies_as_the_approver ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_that_only_waited_answers_busy_and_keeps_its_approval ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_plan_gone_stale_after_approval_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_refuses_outside_the_run_unit_and_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_a_lowered_binding_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_scope_a_child_run_reaches_down_not_up_or_across ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_no_effect_without_an_approving_row ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::library_builder_copy_parks_its_apply_for_the_copier_and_applies_as_them ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 5560 filtered out; finished in 25.09s

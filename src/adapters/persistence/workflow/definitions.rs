@@ -113,11 +113,22 @@ impl WorkflowDraftCopies for PostgresPersistence {
             draft.company(),
         )
         .await?;
-        insert_draft(&mut tx, draft, None, Some(department)).await?;
-        event(&mut tx, draft, copy.actor(), "copied", None).await?;
+        insert_copy_on(&mut tx, draft, copy.actor(), department).await?;
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// A template copy managed by `department`, with its event, under the caller's company lock: the
+/// product's copy and a blueprint's per-binding copy (plan 10 p04, gate r2.1).
+pub(super) async fn insert_copy_on(
+    tx: &mut Transaction<'_, Postgres>,
+    draft: &CompanyWorkflowDraft,
+    actor: WorkflowActor,
+    department: DepartmentId,
+) -> AppResult<()> {
+    insert_draft(tx, draft, None, Some(department)).await?;
+    event(tx, draft, actor, "copied", None).await
 }
 
 #[async_trait]
@@ -141,20 +152,7 @@ impl WorkflowDefinitions for PostgresPersistence {
         company: CompanyId,
         version: VersionId,
     ) -> AppResult<Option<Arc<PublishedBundle>>> {
-        let query = format!(
-            "SELECT {VERSION_COLUMNS} FROM workflow_versions \
-            WHERE company_id = $1 AND id = $2 AND EXISTS \
-            (SELECT 1 FROM workflow_definitions AS definition \
-             WHERE definition.company_id = workflow_versions.company_id \
-               AND definition.id = workflow_versions.workflow_id AND NOT definition.archived) AND NOT EXISTS(SELECT 1 FROM native_mcp_brokers AS broker WHERE broker.company_id=workflow_versions.company_id AND broker.version_id=workflow_versions.id)"
-        );
-        sqlx::query_as::<_, VersionRow>(&query)
-            .bind(company.as_uuid())
-            .bind(version.as_uuid())
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|row| row.restore().map(|command| command.bundle))
-            .transpose()
+        selectable_version_on(&mut *self.pool.acquire().await?, company, version).await
     }
     async fn save_draft(&self, command: PreparedDraft) -> AppResult<()> {
         let state = command.state();
@@ -368,4 +366,28 @@ async fn insert_version(
     .await
     .map_err(write_error)?;
     Ok(())
+}
+
+/// A version a binding may select: of a definition that is not archived, and not a native MCP
+/// broker's. The binding lifecycle's check, on the caller's connection so a blueprint apply runs
+/// it in its transaction (plan 10 p04, gate r2.2).
+pub(in crate::adapters::persistence) async fn selectable_version_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    version: VersionId,
+) -> AppResult<Option<Arc<PublishedBundle>>> {
+    let query = format!(
+        "SELECT {VERSION_COLUMNS} FROM workflow_versions \
+        WHERE company_id = $1 AND id = $2 AND EXISTS \
+        (SELECT 1 FROM workflow_definitions AS definition \
+         WHERE definition.company_id = workflow_versions.company_id \
+           AND definition.id = workflow_versions.workflow_id AND NOT definition.archived) AND NOT EXISTS(SELECT 1 FROM native_mcp_brokers AS broker WHERE broker.company_id=workflow_versions.company_id AND broker.version_id=workflow_versions.id)"
+    );
+    sqlx::query_as::<_, VersionRow>(&query)
+        .bind(company.as_uuid())
+        .bind(version.as_uuid())
+        .fetch_optional(&mut *db)
+        .await?
+        .map(|row| row.restore().map(|command| command.bundle))
+        .transpose()
 }

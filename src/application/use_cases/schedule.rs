@@ -128,6 +128,12 @@ impl From<Uuid> for ScheduleScope {
 /// The longest run-now command key a client may send.
 pub const MAX_RUN_NOW_KEY_BYTES: usize = 200;
 
+/// An interval schedule's shortest period.
+pub const MIN_INTERVAL_SECONDS: i64 = 60;
+/// Its longest: ten years. The next run is the clock plus the interval, which overflows long
+/// before `i64::MAX` seconds (plan 10 p04 B2-F3).
+pub const MAX_INTERVAL_SECONDS: i64 = 10 * 366 * 24 * 60 * 60;
+
 #[derive(Clone)]
 pub struct ScheduleUseCases {
     persistence: Arc<dyn SchedulePersistence>,
@@ -198,7 +204,8 @@ impl ScheduleUseCases {
         Ok((actor, company, schedule))
     }
 
-    fn validate_write(write: &ScheduleWrite) -> AppResult<()> {
+    /// The shapes a schedule write must have; a blueprint apply calls it before the owner (r2.8).
+    pub(crate) fn validate_write(write: &ScheduleWrite) -> AppResult<()> {
         if write.name.trim().is_empty() {
             return Err(AppError::BadRequest(
                 "Schedule name cannot be empty.".into(),
@@ -207,9 +214,14 @@ impl ScheduleUseCases {
         match write.schedule_type {
             ScheduleType::Interval => {
                 let secs = write.interval_seconds.unwrap_or(0);
-                if secs < 60 {
+                if secs < MIN_INTERVAL_SECONDS {
                     return Err(AppError::BadRequest(
                         "Interval must be at least 60 seconds (1 minute).".into(),
+                    ));
+                }
+                if secs > MAX_INTERVAL_SECONDS {
+                    return Err(AppError::BadRequest(
+                        "Interval must be at most ten years.".into(),
                     ));
                 }
             }
@@ -500,6 +512,11 @@ mod tests {
         let mut fast = base.clone();
         fast.interval_seconds = Some(59);
         assert!(ScheduleUseCases::validate_write(&fast).is_err());
+        let mut slow = base.clone();
+        slow.interval_seconds = Some(MAX_INTERVAL_SECONDS + 1);
+        assert!(ScheduleUseCases::validate_write(&slow).is_err());
+        slow.interval_seconds = Some(MAX_INTERVAL_SECONDS);
+        assert!(ScheduleUseCases::validate_write(&slow).is_ok());
         let mut one_off = base;
         one_off.schedule_type = ScheduleType::OneOff;
         one_off.interval_seconds = None;

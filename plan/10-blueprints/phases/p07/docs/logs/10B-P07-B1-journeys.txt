@@ -1,0 +1,13 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 58s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 5 tests
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_a_reviewer_role_held_only_by_an_agent_is_refused ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_change_a_unit_from_its_export ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_share_a_unit_with_another_company ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_recreate_a_company_from_its_root ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5595 filtered out; finished in 20.66s
+

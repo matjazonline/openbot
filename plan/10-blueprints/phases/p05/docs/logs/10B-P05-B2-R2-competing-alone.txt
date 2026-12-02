@@ -1,0 +1,10 @@
+22:49  up 18 days,  5:36, 6 users, load averages: 9.35 9.52 11.92
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_holder_past_the_lock_bound_answers_busy_then_the_retry_applies ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5564 filtered out; finished in 3.69s
+
+22:49  up 18 days,  5:36, 6 users, load averages: 9.16 9.48 11.89

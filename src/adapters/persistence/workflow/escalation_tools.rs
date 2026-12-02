@@ -163,6 +163,7 @@ impl SqlLocalAction for EscalationEffects {
         tx: &mut Transaction<'_, Postgres>,
         action: &FrozenAction,
         subject: &ApprovalSubject,
+        _: super::action_dispatch::EffectWindow,
     ) -> AppResult<Value> {
         let request = action.request();
         let kind = EscalationTool::parse(request.operation_key.as_str()).ok_or_else(missing)?;

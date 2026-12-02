@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "round": "10B-P03-B1-R2",
+  "artifact": "c8d3fadf1952bb1266f7807551640db20bda3e57fbe1721f88bca4406c267ca5",
+  "checks": [
+    {
+      "criteria": [
+        "focused family discovered (81: R1's 78 + 3 for F1, F4 busy, F4 deadline); name diff +3 -0"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ --list",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-blueprint-list.txt",
+          "sha256": "8db889527da9a44474f4c481797167524d5a954c4eb5006a32f8c21ae3ef3014"
+        },
+        {
+          "path": "logs/b1r2-names-before.txt",
+          "sha256": "32385d504202b9b8ac6696d96cb2cebd78fc95b01b63bc1783e32f205a34e827"
+        },
+        {
+          "path": "logs/b1r2-names-after.txt",
+          "sha256": "d657a315a2845d7abb4e83d6851b5a2322505b00c3163f59e98bbca1278d9c6f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F1-F4, S1, S2 corrections; 03A-03E and p01/p02 families"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-blueprint-tests.txt",
+          "sha256": "4c16c1999fecc71352c065709c399a227a714a6747622453736c7c3bbe16f6ee"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "touched owners: company_level_authority (BUSY, is_busy), use_cases::channel (check_spam_interlock visibility)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- company_level_authority company_invite use_cases::channel",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-owner-tests.txt",
+          "sha256": "2d9f579e49d73db6a64646f40e45626846ee18a21df52617f57afb3f5ae7fe0f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget 2048 KiB for the blueprint_ family; STACK_BUDGET_KIB unchanged"
+      ],
+      "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-stack-budget.txt",
+          "sha256": "62481575d28ee1343e34c59fff2ade2c6445643b3903b1ed0a1d0a25279f1bbf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F2: apply_step 19 KiB (was 84), apply_on 15 KiB (was 22)"
+      ],
+      "command": "bash scripts/stack-frames.sh <lib test binary> 8",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-stack-frames.txt",
+          "sha256": "65d93cfcea683530ecbe4d40842263dd7f3e2a9174e2a4df46f9c75565e13d8f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no warning in changed files (10 baseline warnings in untouched files)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1r2-clippy.txt",
+          "sha256": "388b238ebcc50292dbfb8c95b47f8cc5b8f6a827cf78c25d31935461986b5ca4"
+        }
+      ]
+    }
+  ]
+}

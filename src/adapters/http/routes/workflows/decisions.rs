@@ -185,7 +185,24 @@ pub async fn page(
         .decisions()
         .read_decision(company(company_id), actor(&user)?, DecisionId(decision))
         .await?;
-    Ok(Html(workflow_decision_page(&view)))
+    let review = review(&engine, company_id, &user, &view).await?;
+    Ok(Html(workflow_decision_page(&view, review.as_ref())))
+}
+
+/// The plan of an open `apply_blueprint` approval for the viewer (05C.3); `None` otherwise.
+async fn review(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    user: &AuthenticatedUser,
+    view: &DecisionView,
+) -> AppResult<Option<crate::application::workflow::provisioning::blueprint_review::BlueprintReview>>
+{
+    if !crate::adapters::http::pages::shows_blueprint_review(view) {
+        return Ok(None);
+    }
+    engine
+        .blueprint_review(company(company_id), actor(user)?, view.decision)
+        .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -220,8 +237,10 @@ async fn section_after(
         Ok(done) => DecisionOutcome::Done(done),
         Err(refusal) => DecisionOutcome::Refused(refusal),
     };
+    let review = review(engine, company_id, user, &view).await?;
     Ok(Html(workflow_decision_section(
         &view,
+        review.as_ref(),
         Some(outcome),
         if banner.is_err() { inputs } else { None },
     )))

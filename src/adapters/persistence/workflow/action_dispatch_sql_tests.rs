@@ -94,7 +94,7 @@ async fn workflow_action_dispatch_sql_deferred_run_deadline_rejects_effect_and_r
         .await
         .unwrap();
     Effect(0)
-        .apply(&mut tx, &action, &request.subject)
+        .apply(&mut tx, &action, &request.subject, EffectWindow::now())
         .await
         .unwrap();
     receipt(&mut tx, &request, marker, "local").await.unwrap();
@@ -131,8 +131,9 @@ impl SqlLocalAction for BlockedEffect<'_> {
         tx: &mut Transaction<'_, Postgres>,
         action: &FrozenAction,
         subject: &ApprovalSubject,
+        window: EffectWindow,
     ) -> AppResult<Value> {
-        let result = Effect(0).apply(tx, action, subject).await?;
+        let result = Effect(0).apply(tx, action, subject, window).await?;
         self.entered.notify_one();
         self.release.notified().await;
         Ok(result)

@@ -244,3 +244,90 @@ fn next_state(revision: BindingStateRevision) -> LifecycleResult<BindingStateRev
         .and_then(BindingStateRevision::new)
         .ok_or_else(missing)?)
 }
+
+/// A configuration a blueprint states (plan 10 p04, gate `10B-P04-D1` D1.4, r2.2): the change
+/// `BindingService::configure` would prepare, for a caller that holds the company lock and writes
+/// it on its own transaction with `save_binding_on`.
+///
+/// - A new binding (`current` is `None`) is configured inactive at revision 1, with no resources
+///   and the default escalation; a bundle declaring resource slots is refused, as
+///   `provisioned_binding` refuses it.
+/// - An existing one keeps its resources, escalation and active flag; the version, parameters,
+///   trigger and run-as are the stated ones.
+/// - `ConfiguredBinding::new` checks the parameters against the workflow's schema, and
+///   `check_message_trigger` the trigger against the association. The run-as readiness
+///   `configure` adds has nothing new to check: a new binding holds no resources, and plan refuses
+///   a run-as change on one that does (r2.2). The selectable version and every check under the
+///   lock are `save_binding_on`'s and `selectable_version_on`'s.
+pub fn prepared_configuration(
+    target: BindingTarget,
+    association: RelatedAssociation,
+    current: Option<&BindingState>,
+    bundle: Arc<PublishedBundle>,
+    change: StatedConfiguration,
+) -> LifecycleResult<PreparedBinding> {
+    let (revision, expected, state, active, resources, escalation) = match current {
+        None => {
+            if !bundle.compiled().graph().definition().resources.is_empty() {
+                return Err(AppError::BadRequest(
+                    "binding.resources: a blueprint cannot fill resource slots".into(),
+                )
+                .into());
+            }
+            (
+                BindingRevision::new(1).expect("first configuration"),
+                None,
+                BindingStateRevision::new(1).expect("first state"),
+                false,
+                Default::default(),
+                None,
+            )
+        }
+        Some(current) => (
+            current
+                .configuration
+                .revision()
+                .get()
+                .checked_add(1)
+                .and_then(BindingRevision::new)
+                .ok_or_else(missing)?,
+            Some(current.revision),
+            next_state(current.revision)?,
+            current.active,
+            current.configuration.resources().clone(),
+            current.configuration.escalation(),
+        ),
+    };
+    let configuration = Arc::new(ConfiguredBinding::new(
+        BindingConfiguration {
+            escalation,
+            id: target.binding,
+            revision,
+            company_id: target.company,
+            params: change.params,
+            resources,
+            run_as: change.run_as,
+            message_trigger: change.message_trigger,
+        },
+        bundle,
+    )?);
+    configuration.check_message_trigger(association)?;
+    Ok(PreparedBinding {
+        actor: target.actor,
+        expected,
+        state: BindingState {
+            configuration,
+            association,
+            revision: state,
+            active,
+        },
+        room_member: None,
+    })
+}
+
+/// What a blueprint states of a binding's configuration.
+pub struct StatedConfiguration {
+    pub params: serde_json::Value,
+    pub run_as: WorkflowActor,
+    pub message_trigger: Option<crate::domain::workflow::MessageTrigger>,
+}

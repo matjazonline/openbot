@@ -1,0 +1,8 @@
+== documented field the parser refuses (room.colour)
+thread 'application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways' (78100491) panicked at src/application/blueprint/docs_fields_tests.rs:93:9:
+room: the parser accepts [] the docs do not list; the docs list ["colour"] the parser refuses
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5594 filtered out; finished in 0.09s
+== parser field the docs miss (desk.third_parties)
+thread 'application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways' (78109273) panicked at src/application/blueprint/docs_fields_tests.rs:93:9:
+desk: the parser accepts ["third_parties"] the docs do not list; the docs list [] the parser refuses
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5594 filtered out; finished in 0.08s

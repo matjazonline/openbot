@@ -1,0 +1,20 @@
+document           parser=['format_version', 'unit'] docs=['format_version', 'unit'] ok
+unit               parser=['slug'] docs=['slug'] ok
+escalation         parser=['hops', 'notify'] docs=['hops', 'notify'] ok
+budget             parser=['cap_micros', 'period'] docs=['cap_micros', 'period'] ok
+roles              parser=[] docs=[] ok
+sponsors           parser=[] docs=[] ok
+agent              parser=['slug'] docs=['slug'] ok
+model              parser=['model', 'provider'] docs=['model', 'provider'] ok
+tool               parser=[] docs=[] ok
+mcp                parser=['connection', 'operation'] docs=['connection', 'operation'] ok
+skill              parser=['slug'] docs=['slug'] ok
+desk               parser=[] docs=[] ok
+room               parser=['slug'] docs=['slug'] ok
+binding            parser=[] docs=[] ok
+responder          parser=['agent', 'reply'] docs=['agent', 'reply'] ok
+template           parser=['name'] docs=['name'] ok
+procedure_binding  parser=['id'] docs=['id'] ok
+schedule           parser=['name', 'timezone'] docs=['name', 'timezone'] ok
+procedure          parser=['id', 'source', 'title'] docs=['id', 'source', 'title'] ok
+ALL MATCH

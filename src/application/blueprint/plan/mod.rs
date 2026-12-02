@@ -1,0 +1,602 @@
+//! Plan (plan 10, 02A–02C; gate `10B-P02-D1` r3): a parsed document and the live rows it names
+//! become the ordered operations apply executes, or every reason it cannot be applied. Pure: no
+//! `async`, no persistence, no clock.
+//!
+//! The walk visits the document's units parents first. Each unit's own changes go to the phase
+//! they belong to (r2.5 order), so the concatenated phases are the plan. Agents are resolved after
+//! the walk, when every placement the plan adds or removes is known, because an owner checks an
+//! agent's reach at the moment its operation runs and every later use checks the final reach.
+//!
+//! A refusal path names a list entry by its slug (`unit.units[lab].agents[helper]`): parse sorts
+//! entity and set lists, so an index would point at another entry than the author wrote. Ordered
+//! lists, an agent's tools and skills, keep their index.
+mod agent_rules;
+mod agents;
+mod bindings;
+mod channels;
+pub mod cost;
+mod procedures;
+mod roles;
+mod schedules;
+mod units;
+
+use std::collections::{HashMap, HashSet};
+
+use uuid::Uuid;
+
+use super::canonical;
+use super::document::{BindingForm, Blueprint, GrantSource, PinnedModel, UnitSpec};
+use super::operation::{
+    Authority, ChangePlan, MAX_PLAN_COST, Origin, PrincipalRef, RefusalCode, Refusals, SkillRef,
+    Skipped, Step, UnitRef,
+};
+use crate::app_error::AppResult;
+use crate::application::ports::blueprint::{
+    AddressTarget, ChannelRecord, McpConnectionRecord, PlanAgent, PlanInputs, PlanNames, PlanSkill,
+    PlanUnit, ReadyModel, UnitNeeds,
+};
+use crate::entities::department::{Department, DepartmentId, DepartmentRole};
+use crate::entities::transport::PrincipalId;
+use crate::entities::value_objects::{DepartmentSlug, PrincipalSlug};
+
+/// Every name `blueprint` defines or references: the key of the plan read.
+pub fn names(blueprint: &Blueprint) -> PlanNames {
+    let mut names = PlanNames::default();
+    collect(&blueprint.unit, &mut names);
+    names.addresses.sort();
+    names.addresses.dedup();
+    names.skills.sort();
+    names.skills.dedup();
+    names.mcp_connections.sort();
+    names.mcp_connections.dedup();
+    names.mcp_operations.sort();
+    names.mcp_operations.dedup();
+    names.procedures.sort();
+    names.procedures.dedup();
+    names.run_as.sort();
+    names.run_as.dedup();
+    names
+}
+
+fn collect(unit: &UnitSpec, names: &mut PlanNames) {
+    names.units.push(UnitNeeds {
+        slug: unit.slug.clone(),
+        members: unit.members.is_some(),
+        roles: unit.roles.is_some(),
+        archived: unit.archived == Some(true),
+    });
+    let addresses = &mut names.addresses;
+    addresses.push(unit.slug.to_string());
+    let principals = unit
+        .members
+        .iter()
+        .flatten()
+        .chain(unit.roles.iter().flat_map(|roles| {
+            let lead = roles.lead.iter().filter_map(|holder| holder.0.as_ref());
+            let reviewers = roles.reviewers.iter().flatten();
+            let sponsors = roles.sponsors.iter().flat_map(|sponsors| {
+                let decider = sponsors
+                    .decider
+                    .iter()
+                    .filter_map(|holder| holder.0.as_ref());
+                decider.chain(sponsors.informed.iter().flatten())
+            });
+            lead.chain(reviewers).chain(sponsors)
+        }));
+    addresses.extend(principals.map(ToString::to_string));
+    for desk in unit.desk.iter().chain(&unit.desks) {
+        addresses.extend(desk.slug.iter().map(ToString::to_string));
+        addresses.extend(desk.aliases.iter().flatten().map(ToString::to_string));
+    }
+    for room in &unit.rooms {
+        addresses.push(room.slug.to_string());
+        addresses.extend(room.aliases.iter().flatten().map(ToString::to_string));
+        addresses.extend(room.roster.iter().flatten().map(ToString::to_string));
+    }
+    for binding in unit
+        .desk
+        .iter()
+        .chain(&unit.desks)
+        .flat_map(|desk| desk.bindings.iter().flatten())
+    {
+        if let Some(run_as) = &binding.run_as {
+            names.addresses.push(run_as.to_string());
+            names.run_as.push(run_as.to_string());
+        }
+        match binding.form() {
+            BindingForm::Responder(responder) => names.addresses.push(responder.agent.to_string()),
+            BindingForm::Procedure(procedure) => names.procedures.push(procedure.id),
+            BindingForm::Template(_) => {}
+        }
+    }
+    for procedure in &unit.procedures {
+        names.procedures.push(procedure.id);
+        names
+            .carried
+            .push(crate::application::ports::blueprint::CarriedSource {
+                id: procedure.id,
+                title: procedure.title.clone(),
+                description: procedure.description.clone(),
+                source: procedure.source.clone(),
+            });
+    }
+    names
+        .skills
+        .extend(unit.skills.iter().map(|skill| skill.slug.clone()));
+    for agent in &unit.agents {
+        names.addresses.push(agent.slug.to_string());
+        names.agents.push(agent.slug.to_string());
+        names.skills.extend(agent.skills.iter().flatten().cloned());
+        for grant in agent.tools.iter().flatten() {
+            if let GrantSource::Mcp(mcp) = &grant.source {
+                names.mcp_connections.push(mcp.connection.clone());
+                names.mcp_operations.push(mcp.operation.to_string());
+            }
+        }
+    }
+    for child in &unit.units {
+        collect(child, names);
+    }
+}
+
+/// 02A.1: the plan of `blueprint` against the live rows in `inputs`, or every refusal (at most
+/// [`super::operation::MAX_REFUSALS`]). `Err` is a serialization failure only.
+pub fn plan(
+    blueprint: &Blueprint,
+    inputs: &PlanInputs,
+    origin: &Origin,
+    catalogue: &crate::application::workflow::templates::TemplateCatalogue,
+) -> AppResult<Result<ChangePlan, Refusals>> {
+    let Some(target) = inputs.target.first() else {
+        return Err(crate::app_error::AppError::Internal(
+            "a plan read returned no target".into(),
+        ));
+    };
+    let mut planner = Planner::new(target, inputs, blueprint, catalogue);
+    planner.carry_procedures(&blueprint.unit, origin);
+    planner.root(&blueprint.unit);
+    planner.resolve_agents();
+    planner.check_roles();
+    let Planner {
+        mut refusals,
+        phases,
+        skipped,
+        index,
+        ..
+    } = planner;
+    let steps: Vec<Step> = phases.into_iter().flatten().collect();
+    match origin {
+        Origin::Agent {
+            own_unit,
+            selected_agents,
+        } => agent_rules::check(
+            &steps,
+            &inputs.target,
+            *own_unit,
+            selected_agents,
+            &mut refusals,
+        ),
+        Origin::Person => agent_rules::check_person(&steps, &mut refusals),
+    }
+    let cost = cost::cost(&steps, inputs);
+    if cost > MAX_PLAN_COST {
+        let advice = if cost::oversized_archive(&steps, inputs) {
+            "a unit this large is archived from its own archive action, not by a blueprint"
+        } else {
+            "apply part of the document first, one unit at a time"
+        };
+        refusals.push(
+            RefusalCode::TooLarge,
+            "unit",
+            format!(
+                "the plan costs {cost} of the {MAX_PLAN_COST} one apply holds (about 8 new agents \
+                 with desks, or {MAX_PLAN_COST} member changes); {advice}"
+            ),
+        );
+    }
+    if !refusals.is_empty() {
+        return Ok(Err(refusals));
+    }
+    let document_digest = canonical::document_digest(blueprint)?;
+    let plan_digest = canonical::digest_of(&serde_json::json!({
+        "format_version": 1,
+        "document_digest": document_digest,
+        "target": index.target.id.as_uuid(),
+        "operations": steps,
+    }))?;
+    Ok(Ok(ChangePlan {
+        steps,
+        plan_digest,
+        document_digest,
+        skipped,
+    }))
+}
+
+/// The viewer a preview marks steps for: the units they manage and whether they are the company
+/// owner (a role at the root is the owner's alone, gate 10B-P03-D1 r2.1).
+pub struct Viewer {
+    pub managed: HashSet<DepartmentId>,
+    pub owner: bool,
+    /// The viewer's person principal: a `run_as` naming them is theirs to choose (r2.3).
+    pub principal: Option<PrincipalId>,
+}
+
+/// 02C.3: whether `viewer` could perform `step` themselves. A mark for the preview only; apply is
+/// the check. A unit the plan creates lies inside the target, which the viewer manages to see the
+/// preview at all.
+pub fn permitted(step: &Step, viewer: &Viewer, inputs: &PlanInputs) -> bool {
+    let managed = &viewer.managed;
+    match &step.authority {
+        Authority::Owner => viewer.owner,
+        Authority::Root => inputs
+            .target
+            .last()
+            .is_some_and(|root| managed.contains(&root.id)),
+        Authority::Unit(UnitRef::Existing(unit)) => managed.contains(&DepartmentId::new(*unit)),
+        Authority::Unit(UnitRef::New(_)) => true,
+        Authority::Agent(agent) => inputs
+            .agents
+            .iter()
+            .find(|candidate| candidate.record.id == *agent)
+            .is_some_and(|agent| {
+                agent
+                    .placements
+                    .iter()
+                    .any(|placement| managed.contains(&placement.unit))
+            }),
+        Authority::RunAs(principal) => viewer.owner || viewer.principal == Some(*principal),
+        Authority::Definition(definition) => inputs
+            .procedures
+            .iter()
+            .find(|procedure| procedure.id == *definition)
+            .is_some_and(|procedure| {
+                procedure
+                    .managing_units
+                    .iter()
+                    .any(|unit| managed.contains(unit))
+            }),
+        Authority::All(parts) => parts.iter().all(|authority| {
+            permitted(
+                &Step {
+                    operation: step.operation.clone(),
+                    authority: authority.clone(),
+                },
+                viewer,
+                inputs,
+            )
+        }),
+    }
+}
+
+/// Where in the plan an operation goes (r2.5): each phase's prerequisites come before it.
+#[derive(Debug, Clone, Copy)]
+enum Phase {
+    Restore,
+    CreateUnit,
+    Skill,
+    CreateAgent,
+    Place,
+    UpdateAgent,
+    Unplace,
+    Channel,
+    /// Carried procedures (plan 10 p04 B2), published before a binding binds them.
+    Procedure,
+    /// Desk bindings (plan 10 p04), once their desks, agents and roles are in place.
+    Binding,
+    /// Binding schedules (B2), once their bindings exist.
+    Schedule,
+    UnitSettings,
+    Archive,
+}
+
+const PHASES: usize = 13;
+
+/// The live rows by the keys the document uses.
+struct Index<'a> {
+    target: &'a Department,
+    target_parent: Option<&'a Department>,
+    root: DepartmentId,
+    units: HashMap<&'a str, &'a PlanUnit>,
+    addresses: HashMap<&'a str, AddressTarget>,
+    agents: HashMap<PrincipalId, &'a PlanAgent>,
+    skills: HashMap<&'a str, &'a PlanSkill>,
+    channels: HashMap<Uuid, &'a ChannelRecord>,
+    /// Principals a read list names that have no address: no document can state them, so no
+    /// stated list removes them (refinement 2).
+    unaddressed: HashSet<PrincipalId>,
+    mcp: HashMap<&'a str, &'a McpConnectionRecord>,
+    mcp_by_id: HashMap<Uuid, &'a McpConnectionRecord>,
+    models: &'a [ReadyModel],
+    chains: HashMap<DepartmentId, &'a [DepartmentId]>,
+    defaults: HashMap<DepartmentId, Option<PinnedModel>>,
+    /// Agents the document writes, by address.
+    written: HashSet<&'a str>,
+    /// Every address the document states: agents, desks, rooms and their aliases.
+    claimed: HashSet<&'a str>,
+}
+
+impl<'a> Index<'a> {
+    fn new(target: &'a Department, inputs: &'a PlanInputs, blueprint: &'a Blueprint) -> Self {
+        let mut written = HashSet::new();
+        let mut claimed = HashSet::new();
+        stated_addresses(&blueprint.unit, &mut written, &mut claimed);
+        Self {
+            target,
+            target_parent: inputs.target.get(1),
+            root: inputs.target.last().map_or(target.id, |root| root.id),
+            units: inputs
+                .units
+                .iter()
+                .map(|unit| (unit.department.slug.as_str(), unit))
+                .collect(),
+            addresses: inputs
+                .addresses
+                .iter()
+                .map(|address| (address.slug.as_str(), address.target))
+                .collect(),
+            agents: inputs
+                .agents
+                .iter()
+                .map(|agent| (agent.record.principal, agent))
+                .collect(),
+            skills: inputs
+                .skills
+                .iter()
+                .map(|skill| (skill.record.slug.as_str(), skill))
+                .collect(),
+            channels: inputs
+                .channels
+                .iter()
+                .map(|channel| (channel.channel.id, channel))
+                .collect(),
+            unaddressed: inputs
+                .principals
+                .iter()
+                .filter(|principal| principal.slug.is_none())
+                .map(|principal| principal.id)
+                .collect(),
+            mcp: inputs
+                .mcp_connections
+                .iter()
+                .map(|connection| (connection.slug.as_str(), connection))
+                .collect(),
+            mcp_by_id: inputs
+                .mcp_connections
+                .iter()
+                .map(|connection| (connection.id, connection))
+                .collect(),
+            models: &inputs.models,
+            chains: inputs
+                .chains
+                .iter()
+                .map(|chain| (chain.unit, chain.chain.as_slice()))
+                .collect(),
+            defaults: inputs
+                .default_models
+                .iter()
+                .map(|default| {
+                    let model = default.model.as_ref().map(|(provider, model)| PinnedModel {
+                        provider: provider.clone(),
+                        model: model.clone(),
+                    });
+                    (default.unit, model)
+                })
+                .collect(),
+            written,
+            claimed,
+        }
+    }
+
+    fn inside_target(&self, unit: DepartmentId) -> bool {
+        self.chains
+            .get(&unit)
+            .is_some_and(|chain| chain.contains(&self.target.id))
+    }
+}
+
+/// The agents the document writes and every address it states (parse has made them unique).
+fn stated_addresses<'a>(
+    unit: &'a UnitSpec,
+    written: &mut HashSet<&'a str>,
+    claimed: &mut HashSet<&'a str>,
+) {
+    written.extend(unit.agents.iter().map(|agent| agent.slug.as_str()));
+    claimed.extend(unit.agents.iter().map(|agent| agent.slug.as_str()));
+    let desks = unit.desk.iter().chain(&unit.desks);
+    for desk in desks {
+        claimed.extend(desk.slug.iter().map(|slug| slug.as_str()));
+        claimed.extend(desk.aliases.iter().flatten().map(|alias| alias.as_str()));
+    }
+    for room in &unit.rooms {
+        claimed.insert(room.slug.as_str());
+        claimed.extend(room.aliases.iter().flatten().map(|alias| alias.as_str()));
+    }
+    for child in &unit.units {
+        stated_addresses(child, written, claimed);
+    }
+}
+
+/// A unit (or role holding) an agent is placed in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PlacementKey {
+    unit: UnitRef,
+    role: Option<DepartmentRole>,
+}
+
+#[derive(Debug, Default)]
+struct PlacementDelta {
+    added: Vec<PlacementKey>,
+    removed: Vec<PlacementKey>,
+}
+
+/// An agent the document writes, resolved after the walk.
+struct AgentJob<'a> {
+    spec: &'a super::document::AgentSpec,
+    unit: UnitRef,
+    path: String,
+    existing: Option<&'a PlanAgent>,
+}
+
+struct Planner<'a> {
+    index: Index<'a>,
+    refusals: Refusals,
+    phases: [Vec<Step>; PHASES],
+    skipped: Vec<Skipped>,
+    jobs: Vec<AgentJob<'a>>,
+    placements: HashMap<PrincipalRef, PlacementDelta>,
+    /// A created unit, then its ancestors: what an agent placed in it reaches.
+    new_chains: HashMap<DepartmentSlug, Vec<UnitRef>>,
+    /// Skills the document defines: owner and reference.
+    doc_skills: HashMap<&'a str, (UnitRef, SkillRef)>,
+    inputs: &'a PlanInputs,
+    catalogue: &'a crate::application::workflow::templates::TemplateCatalogue,
+    /// Bindings whose roles are checked once every role step is planned (r2.4).
+    role_checks: Vec<bindings::RoleCheck>,
+    /// What each carried procedure's binding binds (B2), settled before the walk.
+    carried: HashMap<Uuid, procedures::Carried>,
+    /// `CreateBinding` steps so far: a new binding's `BindingRef::New` (B2).
+    new_bindings: u32,
+    /// The plan is an agent's (proposal 2): it carries no procedure.
+    agent_origin: bool,
+}
+
+impl<'a> Planner<'a> {
+    fn new(
+        target: &'a Department,
+        inputs: &'a PlanInputs,
+        blueprint: &'a Blueprint,
+        catalogue: &'a crate::application::workflow::templates::TemplateCatalogue,
+    ) -> Self {
+        Self {
+            inputs,
+            catalogue,
+            role_checks: Vec::new(),
+            carried: HashMap::new(),
+            new_bindings: 0,
+            agent_origin: false,
+            index: Index::new(target, inputs, blueprint),
+            refusals: Refusals::default(),
+            phases: Default::default(),
+            skipped: Vec::new(),
+            jobs: Vec::new(),
+            placements: HashMap::new(),
+            new_chains: HashMap::new(),
+            doc_skills: HashMap::new(),
+        }
+    }
+
+    fn push(&mut self, phase: Phase, operation: super::operation::Operation, authority: Authority) {
+        self.phases[phase as usize].push(Step {
+            operation,
+            authority,
+        });
+    }
+
+    fn refuse(&mut self, code: RefusalCode, path: impl Into<String>, message: impl Into<String>) {
+        self.refusals.push(code, path, message);
+    }
+
+    fn place(&mut self, principal: &PrincipalRef, unit: &UnitRef, role: Option<DepartmentRole>) {
+        self.placements
+            .entry(principal.clone())
+            .or_default()
+            .added
+            .push(PlacementKey {
+                unit: unit.clone(),
+                role,
+            });
+    }
+
+    fn unplace(&mut self, principal: PrincipalId, unit: &UnitRef, role: Option<DepartmentRole>) {
+        self.placements
+            .entry(PrincipalRef::Existing(principal))
+            .or_default()
+            .removed
+            .push(PlacementKey {
+                unit: unit.clone(),
+                role,
+            });
+    }
+
+    /// Each stated person or agent; an unknown one is refused and left out.
+    fn principals(&mut self, slugs: &[PrincipalSlug], at: &str) -> Vec<PrincipalRef> {
+        slugs
+            .iter()
+            .filter_map(|slug| self.principal(slug, &format!("{at}[{slug}]")))
+            .collect()
+    }
+
+    /// Whether a stated list that leaves `principal` out removes it.
+    fn removable(&self, principal: PrincipalId) -> bool {
+        !self.index.unaddressed.contains(&principal)
+    }
+
+    /// `unit`, then its ancestors.
+    fn chain_of(&self, unit: &UnitRef) -> Vec<UnitRef> {
+        match unit {
+            UnitRef::Existing(id) => self
+                .index
+                .chains
+                .get(&DepartmentId::new(*id))
+                .map(|chain| {
+                    chain
+                        .iter()
+                        .map(|unit| UnitRef::Existing(unit.as_uuid()))
+                        .collect()
+                })
+                .unwrap_or_else(|| vec![unit.clone()]),
+            UnitRef::New(slug) => self
+                .new_chains
+                .get(slug)
+                .cloned()
+                .unwrap_or_else(|| vec![unit.clone()]),
+        }
+    }
+
+    /// The units a placement set reaches (`agent_reaches`): each and its ancestors, the root alone
+    /// when there is none.
+    fn reach<'k>(&self, units: impl Iterator<Item = &'k UnitRef>) -> HashSet<UnitRef> {
+        let mut reach: HashSet<UnitRef> = units.flat_map(|unit| self.chain_of(unit)).collect();
+        if reach.is_empty() {
+            reach.insert(UnitRef::Existing(self.index.root.as_uuid()));
+        }
+        reach
+    }
+
+    /// A person or agent by address, refused when nothing answers to it.
+    fn principal(&mut self, slug: &PrincipalSlug, path: &str) -> Option<PrincipalRef> {
+        match self.index.addresses.get(slug.as_str()) {
+            Some(AddressTarget::Person(principal) | AddressTarget::Agent(principal)) => {
+                Some(PrincipalRef::Existing(*principal))
+            }
+            Some(AddressTarget::Channel { .. }) => {
+                self.refuse(
+                    RefusalCode::UnknownReference,
+                    path,
+                    format!("`{slug}` is a desk or room, not a person or agent"),
+                );
+                None
+            }
+            None if self.index.written.contains(slug.as_str()) => {
+                Some(PrincipalRef::NewAgent(slug.clone()))
+            }
+            None => {
+                self.refuse(
+                    RefusalCode::UnknownReference,
+                    path,
+                    format!("no person or agent has the address `{slug}`"),
+                );
+                None
+            }
+        }
+    }
+}
+
+/// `""` states "none" for optional text.
+fn text(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+#[cfg(test)]
+#[path = "../plan_tests.rs"]
+mod tests;

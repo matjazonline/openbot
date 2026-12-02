@@ -13,6 +13,9 @@ fn every_builtin() -> Vec<AgentBuiltinTool> {
         AgentBuiltinTool::ListCompanyAgents,
         AgentBuiltinTool::CreateAgent,
         AgentBuiltinTool::CreateDeskForAgent,
+        AgentBuiltinTool::ReadUnitBlueprint,
+        AgentBuiltinTool::PlanBlueprint,
+        AgentBuiltinTool::ApplyBlueprint,
         AgentBuiltinTool::SearchKnowledge,
         AgentBuiltinTool::SearchMemory,
         AgentBuiltinTool::MemoryTimeline,
@@ -30,6 +33,9 @@ fn every_builtin() -> Vec<AgentBuiltinTool> {
             | AgentBuiltinTool::ListCompanyAgents
             | AgentBuiltinTool::CreateAgent
             | AgentBuiltinTool::CreateDeskForAgent
+            | AgentBuiltinTool::ReadUnitBlueprint
+            | AgentBuiltinTool::PlanBlueprint
+            | AgentBuiltinTool::ApplyBlueprint
             | AgentBuiltinTool::SearchKnowledge
             | AgentBuiltinTool::SearchMemory
             | AgentBuiltinTool::MemoryTimeline

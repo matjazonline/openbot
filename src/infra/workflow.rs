@@ -17,7 +17,7 @@ use crate::adapters::persistence::workflow::child_publication::ChildPublicationD
 use crate::adapters::persistence::workflow::http::HttpPublicationSelection;
 use crate::adapters::persistence::workflow::mcp::McpPublicationSelection;
 use crate::adapters::persistence::workflow::provisioning::{
-    AssistantChannelService, ProvisioningDeployment, ProvisioningEffects,
+    AssistantChannelService, ProvisioningDeployment,
 };
 use crate::adapters::persistence::workflow::tool_publication::ToolPublicationDirectory;
 use crate::adapters::workflow_agent::AgentActionTools;
@@ -257,8 +257,9 @@ fn compose_tools(
     ));
     let provisioning = Arc::new(ProvisioningRuntime::new(
         persistence.clone(),
-        ProvisioningEffects::new(templates.clone()),
+        templates.clone(),
         lease,
+        Some(notices.clone()),
     ));
     let store = Arc::new(persistence.clone());
     let knowledge = crate::application::workflow::knowledge::KnowledgeSearchRuntime::new(

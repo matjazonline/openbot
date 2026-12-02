@@ -1,0 +1,34 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 09s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 11 tests
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_export_names_omissions ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_lists_refusals_and_offers_no_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_history_shows_person_and_agent_origins ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_stale_apply_rerenders_with_what_changed ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_preview_renders_operations_marks_and_apply ... ok
+test adapters::http::pages::company_departments::blueprint::tests::blueprint_page_hostile_document_text_is_escaped ... ok
+test adapters::http::pages::tests::rendered_markup_carries_no_inline_javascript ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io ... FAILED
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_foreign_unit_under_the_owners_path_is_not_found ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_preview_apply_stale_and_history ... ok
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_card_and_panels_answer_managers_only ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io' (79236297) panicked at src/adapters/persistence/workflow/agent_history_freeze_guard_tests.rs:435:5:
+assertion `left == right` failed
+  left: Number(9)
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 5590 filtered out; finished in 3.37s
+
+error: test failed, to rerun pass `--lib`

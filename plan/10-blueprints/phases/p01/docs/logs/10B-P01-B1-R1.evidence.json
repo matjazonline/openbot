@@ -1,0 +1,146 @@
+{
+ "version": 1,
+ "round": "10B-P01-B1-R1",
+ "artifact": "e77f4dc970818922a66b8c51721bfac04ddcb06617ac9072eec61fc1444dd000",
+ "checks": [
+  {
+   "criteria": [
+    "focused test family count: blueprint_document_, blueprint_export_, blueprint_export_authorization_ (26)"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_ --list",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-blueprint-list.txt",
+     "sha256": "8acfcf3f332ee7fa144d02123beceb536beefe0d319568076fe15a0e8f08d015"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "01A-01D focused checks: document, bounds, encodings, digest, pure export, database export, route authorization"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint_",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-blueprint-tests.txt",
+     "sha256": "35ecef63e6b1cded5622e0c97927e7ee5314f3a2a07f9de2985282ca37a4d2ec"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "01B.5 stack budget at 2048 KiB with the depth-8 document; STACK_BUDGET_KIB unchanged"
+   ],
+   "command": "bash scripts/stack-budget.sh --offline -- blueprint_",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-stack-budget.txt",
+     "sha256": "7753b892be8b6a04a746556c8d386c5ecd9dfd36ca4eb1df0a17abc492c15dfc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "neighbor: department JSON routes (route module gained the blueprint route)"
+   ],
+   "command": "cargo +1.95.0 test --locked --offline --lib -- adapters::http::routes::department::tests",
+   "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests use openbot_p09p01_mac02_test), rustc 1.95.0, CARGO_TARGET_DIR=scratchpad target-b3",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-department-routes.txt",
+     "sha256": "18d3c9384649994c72dca70c38a8401ab19ff2f1fe52fb27e6d3e030b53d4521"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo +1.95.0 fmt --check",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-fmt.txt",
+     "sha256": "7d9194200c54db10dacab9d259736590ea30262337b114a8a5e612bf5625c977"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy: no warning in a B1 file (ten pre-existing elsewhere)"
+   ],
+   "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-clippy.txt",
+     "sha256": "a373538d0e299d5c731848806ef812cf8e0f4c0ff2c283275b0fdefd5dc61c2d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "binary compiles with the new app state wiring"
+   ],
+   "command": "cargo +1.95.0 check --locked --offline --bins",
+   "fixture": "working tree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-check-bins.txt",
+     "sha256": "8b1fd2394f7b6f177ede882431154a419bd9f404f00add314c912e91a7fc0ec0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "artifact freeze"
+   ],
+   "command": "snapshot.sh plan/10-blueprints/phases/p01/docs",
+   "fixture": "n/a",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/10B-P01-B1-R1-snapshot.txt",
+     "sha256": "3847df3480cd4072200ff39145ee7ede95cc96754e4f2664394b48f251141fcd"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "workflow-kind binding read from the database"
+   ],
+   "command": "n/a",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "fixture needs a published workflow tool registration; mapping covered by the pure export test"
+  },
+  {
+   "criteria": [
+    "agent-actor export request"
+   ],
+   "command": "n/a",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "the route authenticates a person; agents have no HTTP session (owner p05)"
+  },
+  {
+   "criteria": [
+    "full repository suite and CI gate"
+   ],
+   "command": "p07 full gate",
+   "fixture": "n/a",
+   "status": "NOT EXERCISED",
+   "reason": "final gate at p07 per AGENTS.md"
+  }
+ ]
+}

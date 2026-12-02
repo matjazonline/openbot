@@ -1,0 +1,86 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 78 tests
+test adapters::persistence::blueprint_plan::tests::blueprint_plan_bound_refuses_a_named_list_read_past_it ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_apply_authorization_route_applies_answers_stale_and_hides_the_unit ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_application_record_refuses_update_and_delete ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_competing_one_key_twice_makes_one_application_both_callers_see ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_late_refusal_leaves_nothing_behind ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_competing_two_creates_of_one_slug_commit_once ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_plan_authorization_marks_what_the_viewer_cannot_do_and_hides_the_unit ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_product_edit_between_plan_and_apply_is_stale_unless_untouched ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_each_step_needs_its_owners_manager ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_competing_an_archive_racing_the_apply_refuses_the_apply ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_competing_a_role_removed_while_waiting_refuses_the_apply_whole ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_idempotent_replays_the_same_document_and_refuses_another ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_nesting_before_the_typed_parse ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_raw_and_canonical_bytes ... ok
+test application::blueprint::document_tests::blueprint_document_classifies_every_write_field ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_admitted_unit_tree_reaches_the_depth_rule_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_tree_parses_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_digest_is_stable_under_order_and_changes_with_any_stated_value ... ok
+test application::blueprint::document_tests::blueprint_document_digest_of_a_fixed_document_is_pinned ... ok
+test application::blueprint::document_tests::blueprint_document_enforces_each_count_and_text_bound ... ok
+test application::blueprint::document_tests::blueprint_document_grants_state_one_kind_and_reserved_aliases_stay_built_in ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_bad_shapes_with_the_path ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_duplicates_and_shared_addresses ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_explicit_null_including_yaml_empty_and_tilde ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path ... ok
+test application::blueprint::document_tests::blueprint_document_states_clearing_with_values ... ok
+test application::blueprint::document_tests::blueprint_document_trims_text_as_the_write_normalizers_do ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_and_json_parse_to_equal_values_and_one_digest ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_refuses_aliases_anchors_tags_and_streams ... ok
+test application::blueprint::export_tests::blueprint_export_is_deterministic_and_reimports_in_both_encodings ... ok
+test application::blueprint::export_tests::blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel ... ok
+test application::blueprint::export_tests::blueprint_export_of_a_root_states_no_members ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_yaml_over_the_bound_while_its_json_fits ... ok
+test application::blueprint::export_tests::blueprint_export_writes_each_stated_field_and_places_agents_once ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_decider_change_assigns_first_and_removes_the_decider_last ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_lead_change_is_one_assignment_that_replaces ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_model_outside_the_agents_reach_is_refused ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_role_holding_counts_as_a_placement_for_reach ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_stated_list_replaces_and_an_unstated_one_is_untouched ... ok
+test application::blueprint::plan::tests::blueprint_plan_a_written_agent_joins_its_unit_whether_members_are_stated_or_not ... ok
+test application::blueprint::plan::tests::blueprint_plan_an_older_mcp_version_re_plans_to_the_current_one ... ok
+test application::blueprint::plan::tests::blueprint_plan_archive_is_last_and_a_re_plan_of_an_archived_unit_is_empty ... ok
+test application::blueprint::plan::tests::blueprint_plan_collects_at_most_sixty_four_refusals ... ok
+test application::blueprint::plan::tests::blueprint_plan_create_with_an_existing_lead_uses_the_create_with_lead ... ok
+test application::blueprint::plan::tests::blueprint_plan_creates_a_new_child_with_its_contents_in_order ... ok
+test application::blueprint::plan::tests::blueprint_plan_default_model_is_equal_updated_or_refused ... ok
+test application::blueprint::plan::tests::blueprint_plan_digest_excludes_the_viewer_mark_and_skipped_units ... ok
+test application::blueprint::plan::tests::blueprint_plan_digest_follows_touched_rows_and_the_document_only ... ok
+test application::blueprint::plan::tests::blueprint_plan_every_unknown_reference_is_reported_together ... ok
+test application::blueprint::plan::tests::blueprint_plan_names_list_what_the_document_uses_and_which_lists_it_states ... ok
+test application::blueprint::plan::tests::blueprint_plan_no_operation_removes_an_unnamed_entity ... ok
+test application::blueprint::plan::tests::blueprint_plan_places_the_root_at_the_target_a_child_or_a_new_child ... ok
+test application::blueprint::plan::tests::blueprint_plan_reach_follows_the_placements_the_plan_adds_and_removes ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_a_desk_room_or_agent_at_a_units_own_desk_address ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_more_operations_than_the_plan_bound ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_outside_target_moves_and_kind_conflicts ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_sponsor_sets_the_owner_cannot_reach ... ok
+test application::blueprint::plan::tests::blueprint_plan_refuses_two_tools_whose_defaulted_aliases_meet ... ok
+test application::blueprint::plan::tests::blueprint_plan_restores_parents_first_and_refuses_a_child_under_an_archived_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_root_restrictions ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_of_a_goal_with_a_decider_and_informed_sponsors_is_empty ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_of_an_export_is_empty_at_the_unit_and_at_its_parent ... ok
+test application::blueprint::plan::tests::blueprint_plan_three_hundred_live_members_against_a_stated_list_remove_every_one ... ok
+test application::blueprint::plan::tests::blueprint_plan_updates_stated_fields_only_and_an_equal_document_is_empty ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_creates_every_kind_in_one_operation_and_replans_to_nothing ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit ... ok
+test adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_reports_every_missing_name_and_resolves_by_reach ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_keeps_a_kept_tools_binding_row ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+test adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_an_export_plans_back_to_nothing_through_the_database ... ok
+test adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_refuses_an_archived_target_and_reads_only_stated_lists ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_timing_a_three_hundred_member_replacement_stays_inside_the_deadline ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_roundtrip_an_export_applied_in_a_second_company_exports_the_same ... ok
+
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 5426 filtered out; finished in 5.39s
+
+exit=0

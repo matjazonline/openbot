@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     adapters::http::{app_state::AppState, auth::AuthenticatedUser},
     app_error::{AppError, AppResult},
+    application::blueprint::{BlueprintUseCases, Encoding},
     application::ports::department::{DepartmentEdit, DepartmentWrite},
     entities::{
         department::{Department, DepartmentId, DepartmentRole},
@@ -39,6 +40,22 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/companies/{company_id}/departments/{department_id}/rollup",
             get(goal_rollup_json),
+        )
+        .route(
+            "/api/companies/{company_id}/departments/{department_id}/blueprint",
+            get(export_blueprint),
+        )
+        .route(
+            "/api/companies/{company_id}/departments/{department_id}/blueprint/plan",
+            // 02D.1: bounded at the document bound before parsing.
+            post(plan_blueprint).layer(axum::extract::DefaultBodyLimit::max(
+                crate::application::blueprint::parse::MAX_DOCUMENT_BYTES,
+            )),
+        )
+        .route(
+            "/api/companies/{company_id}/departments/{department_id}/blueprint/apply",
+            // The document travels as a JSON string; its own bound applies when it is parsed.
+            post(apply_blueprint).layer(axum::extract::DefaultBodyLimit::max(APPLY_BODY_BYTES)),
         )
         .route(
             "/api/companies/{company_id}/departments/{department_id}/archive",
@@ -228,6 +245,188 @@ async fn goal_rollup_json(
         .goal_rollup(user.id, company_id, DepartmentId::new(department_id))
         .await?;
     Ok((StatusCode::OK, Json(rollup)))
+}
+
+/// Whether the request asks for YAML (`Accept: application/yaml`); JSON otherwise.
+fn wants_yaml(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get_all(axum::http::header::ACCEPT)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|range| {
+            range
+                .split(';')
+                .next()
+                .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/yaml"))
+        })
+}
+
+/// Plan 10, 01D: the unit's blueprint, for a person who manages it; anyone else gets `404`.
+async fn export_blueprint(
+    State(blueprints): State<Arc<BlueprintUseCases>>,
+    user: AuthenticatedUser,
+    Path((company_id, department_id)): Path<(Uuid, Uuid)>,
+    headers: axum::http::HeaderMap,
+) -> AppResult<axum::response::Response> {
+    let (encoding, content_type) = if wants_yaml(&headers) {
+        (Encoding::Yaml, "application/yaml")
+    } else {
+        (Encoding::Json, "application/json")
+    };
+    let bytes = blueprints
+        .export_unit(
+            user.id,
+            company_id,
+            DepartmentId::new(department_id),
+            encoding,
+        )
+        .await?;
+    Ok((
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, content_type)],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Whether the body is YAML (`Content-Type: application/yaml`); JSON otherwise.
+fn sends_yaml(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/yaml"))
+}
+
+/// Plan 10, 02D: the plan of a document against the unit, for a person who manages it; anyone
+/// else gets `404`. Read-only.
+async fn plan_blueprint(
+    State(blueprints): State<Arc<BlueprintUseCases>>,
+    user: AuthenticatedUser,
+    Path((company_id, department_id)): Path<(Uuid, Uuid)>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> AppResult<impl IntoResponse> {
+    let encoding = if sends_yaml(&headers) {
+        Encoding::Yaml
+    } else {
+        Encoding::Json
+    };
+    let preview = blueprints
+        .preview(
+            user.id,
+            company_id,
+            DepartmentId::new(department_id),
+            &body,
+            encoding,
+        )
+        .await?;
+    Ok(Json(preview))
+}
+
+/// The apply body bound: a document at its own bound, escaped as a JSON string, plus the digest
+/// and key. `parse` then holds the document itself to `MAX_DOCUMENT_BYTES`.
+const APPLY_BODY_BYTES: usize = 2 * crate::application::blueprint::parse::MAX_DOCUMENT_BYTES + 4096;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplyBlueprintPayload {
+    document: String,
+    #[serde(default)]
+    encoding: Option<String>,
+    plan_digest: String,
+    key: String,
+}
+
+/// 03D: apply a previewed document. `404` to a non-manager; `409` with the fresh digest for a
+/// stale plan, or for a key used with another document; the step owner's refusal otherwise.
+async fn apply_blueprint(
+    State(blueprints): State<Arc<BlueprintUseCases>>,
+    user: AuthenticatedUser,
+    Path((company_id, department_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<ApplyBlueprintPayload>,
+) -> AppResult<axum::response::Response> {
+    let encoding = match payload.encoding.as_deref() {
+        None | Some("json") => Encoding::Json,
+        Some("yaml") => Encoding::Yaml,
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "blueprint.invalid: encoding is json or yaml".into(),
+            ));
+        }
+    };
+    let outcome = blueprints
+        .apply(
+            user.id,
+            company_id,
+            DepartmentId::new(department_id),
+            payload.document.as_bytes(),
+            encoding,
+            payload.plan_digest,
+            payload.key,
+        )
+        .await?;
+    match outcome {
+        Ok(application) => Ok(Json(serde_json::json!({
+            "application": application.id,
+            "operations": application.operations,
+            "replayed": application.replayed,
+        }))
+        .into_response()),
+        Err(refusal) => apply_refusal(refusal),
+    }
+}
+
+/// An apply that changed nothing, as its status and body (03D.2).
+fn apply_refusal(
+    refusal: crate::application::ports::blueprint::ApplyRefusal,
+) -> AppResult<axum::response::Response> {
+    use crate::application::ports::blueprint::ApplyRefusal;
+    use axum::http::StatusCode;
+    let (status, body) = match refusal {
+        ApplyRefusal::Stale { plan_digest } => (
+            StatusCode::CONFLICT,
+            serde_json::json!({"code": "blueprint.stale", "plan_digest": plan_digest}),
+        ),
+        ApplyRefusal::KeyConflict => (
+            StatusCode::CONFLICT,
+            serde_json::json!({"code": "blueprint.key_conflict"}),
+        ),
+        ApplyRefusal::Refused(refusals) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({
+                "code": "blueprint.refused",
+                "refusals": refusals.list,
+                "truncated": refusals.truncated,
+            }),
+        ),
+        ApplyRefusal::Deadline => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({
+                "code": "blueprint.too_large",
+                "message": "the apply ran past its time bound; apply part of the document first",
+            }),
+        ),
+        ApplyRefusal::Operation { index, op, error } => {
+            let (status, message) = match error {
+                AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+                AppError::Conflict(message) => (StatusCode::CONFLICT, message),
+                AppError::Forbidden(message) => (StatusCode::FORBIDDEN, message),
+                AppError::NotFound(message) => (StatusCode::NOT_FOUND, message),
+                other => return Err(other),
+            };
+            (
+                status,
+                serde_json::json!({
+                    "code": "blueprint.operation_refused",
+                    "message": message,
+                    "operation": {"index": index, "op": op},
+                }),
+            )
+        }
+    };
+    Ok((status, Json(body)).into_response())
 }
 
 async fn update_department_json(

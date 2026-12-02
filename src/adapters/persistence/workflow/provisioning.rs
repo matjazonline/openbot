@@ -8,6 +8,16 @@
 #[path = "provisioning_agent.rs"]
 mod agent;
 use agent::provision_agent_on;
+#[path = "provisioning_blueprint.rs"]
+mod blueprint;
+pub(in crate::adapters::persistence) use blueprint::{
+    CarriedWrite, DeskBinding, ProcedureWrite, Responder, TemplateCopy, binding_state_on,
+    carried_procedure_on, configure_binding_on, provision_responder_on, publish_procedure_on,
+    publish_template_copy_on, republish_responder_on, set_binding_active_on,
+};
+#[path = "provisioning_blueprint_tools.rs"]
+mod blueprint_tools;
+pub use blueprint_tools::PostgresBlueprintProposals;
 #[path = "provisioning_builder.rs"]
 mod builder;
 #[path = "provisioning_department.rs"]
@@ -20,6 +30,9 @@ pub(crate) use department::{
 };
 #[path = "provisioning_native.rs"]
 mod native;
+#[cfg(test)]
+pub(in crate::adapters::persistence) use blueprint::oversized;
+pub(in crate::adapters::persistence) use native::{reply_params_on, reply_source};
 #[path = "provisioning_room.rs"]
 mod room;
 pub(crate) use native::NativeWorkflow as AgentWorkflow;
@@ -74,7 +87,8 @@ impl SqlActionAuthority for ProvisioningActionAuthority {
             resource: provisioning_status(request.scope.company)?,
             policy: CurrentActionPolicy {
                 tool: builtin_provisioning_snapshot(request.scope.company, kind)?,
-                approval_required: false,
+                // The trusted side's answer, which no stored binding can lower (p05 D1.1).
+                approval_required: kind.requires_approval(),
             },
         })
     }
@@ -85,10 +99,17 @@ fn provisioning_status(company: CompanyId) -> AppResult<ResourceStatus> {
         id: RuntimeResourceId::new(company.as_uuid()),
         company_id: company,
         kind: TypeName::parse(PROVISIONING).map_err(|_| invalid())?,
-        supported_contracts: [LIST_COMPANY_AGENTS, CREATE_AGENT, CREATE_DESK_FOR_AGENT]
-            .into_iter()
-            .map(|name| TypeName::parse(name).map_err(|_| invalid()))
-            .collect::<AppResult<BTreeSet<_>>>()?,
+        supported_contracts: [
+            LIST_COMPANY_AGENTS,
+            CREATE_AGENT,
+            CREATE_DESK_FOR_AGENT,
+            READ_UNIT_BLUEPRINT,
+            PLAN_BLUEPRINT,
+            APPLY_BLUEPRINT,
+        ]
+        .into_iter()
+        .map(|name| TypeName::parse(name).map_err(|_| invalid()))
+        .collect::<AppResult<BTreeSet<_>>>()?,
         authorized: true,
         readiness: ResourceReadiness::Ready,
     })
@@ -175,6 +196,8 @@ pub struct ProvisioningDeployment {
     catalogue: Arc<TemplateCatalogue>,
     refused_kinds: &'static [&'static str],
     app_domain: String,
+    /// How long a blueprint apply may hold the company row (plan 10 p05, 10B-C006).
+    hold: crate::adapters::persistence::blueprint_apply::HoldLimits,
 }
 impl ProvisioningDeployment {
     pub fn new(
@@ -186,10 +209,41 @@ impl ProvisioningDeployment {
             catalogue,
             refused_kinds,
             app_domain: app_domain.into(),
+            hold: crate::adapters::persistence::blueprint_apply::HoldLimits::PRODUCTION,
         }
+    }
+    /// The test suite's hold: debug builds under parallel load are several times slower, and
+    /// the production bound is held by the serial `blueprint_apply_hold_` tests (10B-C006 item 8).
+    #[cfg(test)]
+    pub fn with_suite_hold(mut self) -> Self {
+        self.hold = crate::adapters::persistence::blueprint_apply::HoldLimits::SUITE;
+        self
+    }
+    /// A hold of the test's choosing, for the serial action-path hold test (B2-R1-F1).
+    #[cfg(test)]
+    pub fn with_hold(
+        mut self,
+        limits: crate::adapters::persistence::blueprint_apply::HoldLimits,
+    ) -> Self {
+        self.hold = limits;
+        self
+    }
+    pub fn hold_limits(&self) -> crate::adapters::persistence::blueprint_apply::HoldLimits {
+        self.hold
     }
     pub fn catalogue(&self) -> &TemplateCatalogue {
         &self.catalogue
+    }
+    pub fn refused_kinds(&self) -> &'static [&'static str] {
+        self.refused_kinds
+    }
+    /// What the blueprint use cases plan against (plan 10 p04): the catalogue, and the step kinds
+    /// provisioning refuses, which carried procedures are compiled with.
+    pub fn blueprint(&self) -> crate::application::blueprint::BlueprintDeployment {
+        crate::application::blueprint::BlueprintDeployment {
+            catalogue: Arc::clone(&self.catalogue),
+            refused_kinds: self.refused_kinds,
+        }
     }
 }
 
@@ -197,10 +251,12 @@ impl ProvisioningDeployment {
 /// so the effect, its marker and its receipt commit together.
 pub struct ProvisioningEffects {
     templates: ProvisioningDeployment,
+    /// A blueprint apply cancels its own statement at its hold's end on another connection.
+    pool: sqlx::PgPool,
 }
 impl ProvisioningEffects {
-    pub fn new(templates: ProvisioningDeployment) -> Self {
-        Self { templates }
+    pub fn new(templates: ProvisioningDeployment, pool: sqlx::PgPool) -> Self {
+        Self { templates, pool }
     }
 }
 
@@ -211,11 +267,24 @@ impl SqlLocalAction for ProvisioningEffects {
         tx: &mut Transaction<'_, Postgres>,
         action: &FrozenAction,
         subject: &ApprovalSubject,
+        window: super::action_dispatch::EffectWindow,
     ) -> AppResult<Value> {
         let request = action.request();
         let company = request.scope.company;
         let kind =
             ProvisioningKind::parse(request.contract.contract.name.as_str()).ok_or_else(missing)?;
+        // Each blueprint tool authorizes on its own unit, or as the approver (D1.2, D1.4).
+        if kind.is_blueprint() {
+            return Box::pin(blueprint_tools::effect_on(
+                tx,
+                &self.templates,
+                &self.pool,
+                action,
+                subject,
+                window,
+            ))
+            .await;
+        }
         let requester = match requester_on(tx, request.scope).await? {
             Some(requester) => requester,
             None => return Ok(ProvisioningRefusal::Forbidden.tool_error()),
@@ -280,6 +349,9 @@ impl SqlLocalAction for ProvisioningEffects {
                     },
                 )
             }
+            ProvisioningKind::ReadUnitBlueprint
+            | ProvisioningKind::PlanBlueprint
+            | ProvisioningKind::ApplyBlueprint => Err(missing()),
         }
     }
 }
@@ -717,6 +789,7 @@ async fn compiled(
             tx,
             draft.company(),
             &selection,
+            &std::collections::BTreeSet::new(),
             &mut captured,
         )
         .await

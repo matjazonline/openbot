@@ -162,6 +162,28 @@ impl CompanyWorkflowDraft {
             origin,
         }
     }
+
+    /// The next revision of this draft with `source`, keeping its title, description and origin:
+    /// what a department desk following its lead and a blueprint recomposing a responder save.
+    /// `None` when the revision would overflow.
+    pub(crate) fn revised(&self, source: String) -> Option<Self> {
+        let revision = self
+            .revision
+            .get()
+            .checked_add(1)
+            .and_then(DraftRevision::new)?;
+        Some(Self::saved(
+            self.company,
+            self.workflow,
+            revision,
+            super::super::lifecycle::DraftContent {
+                title: self.title.clone(),
+                description: self.description.clone(),
+                source,
+            },
+            self.origin.clone(),
+        ))
+    }
 }
 
 pub struct CopyTemplateRequest {

@@ -797,3 +797,6 @@ mod schema_constraint_tests;
 
 #[path = "unit_archive_runs_tests.rs"]
 mod unit_archive_runs;
+
+#[path = "blueprint_hold_renewal_tests.rs"]
+mod blueprint_hold_renewal;

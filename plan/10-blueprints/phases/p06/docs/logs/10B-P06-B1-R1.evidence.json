@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "round": "10B-P06-B1-R1",
+  "artifact": "ab4604193b9eacbdf71f44a1cfea6363518347e7839b8dcdefbd8f32a44983d0",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint: no findings in changed files (10 unrelated, unchanged)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --lib --tests",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-clippy.txt",
+          "sha256": "a676d90b66874d46a9415ea6ebbc36bb174b5c69c3ec028128c1629ae8c3f929"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "06A.1-06A.7 page and route tests",
+        "06B samples",
+        "preview/plan routes, plan tool and decision review after the group/callouts keys"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- blueprint pages::workflow_decision department_ui_ ui_department",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/10B-P06-B1-focused.txt",
+          "sha256": "04868930fe6f2ba305675bdd85c878ab1df787d31788fc848a2f5fd8ba453376"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser checks of the department page (06 focused checks)"
+      ],
+      "command": "none",
+      "fixture": "DATABASE_URL=postgres://mac02@localhost:5432/openbot_p09p01_mac02 (tests: openbot_p10p05b2c_mac02_test); toolchain 1.95.0; debug target scratchpad/target-b3; other sessions load the machine at times",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "no department-page browser script exists in scripts/tests (p06 decision 4)"
+    }
+  ]
+}

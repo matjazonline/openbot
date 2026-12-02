@@ -1,0 +1,23 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 15 tests
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_settlements_one_wins ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_locks_a_member_approver_before_the_company ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_a_stale_proposal_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_parks_then_applies_as_the_approver ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_that_only_waited_answers_busy_and_keeps_its_approval ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_apply_rejection_returns_the_reviewers_feedback ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_read_and_plan_answer_within_the_run_unit ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_gives_long_texts_as_byte_counts ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_plan_result_stays_within_the_listing_bound ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_read_result_names_child_units_when_too_large ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_refusals_keep_their_code_and_other_errors_propagate ... ok
+test application::workflow::provisioning::blueprint::tests::blueprint_tool_results_match_their_output_schemas ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_a_lowered_binding_is_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_refuses_outside_the_run_unit_and_asks_no_one ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_tool_trust_no_effect_without_an_approving_row ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 5550 filtered out; finished in 10.55s
+
+exit 0

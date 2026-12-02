@@ -1,0 +1,19 @@
+## blueprint_binding
+test application::blueprint::document_tests::blueprint_binding_parse_enforces_one_form_builder_steps_the_cap_and_one_key ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_roles_a_template_needing_an_unheld_role_is_refused_at_plan ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_the_own_desk_is_configured_in_place_and_its_lead_binding_untouched ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_each_form_applies_updates_and_replans_to_nothing ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_authorization_permitted_matches_apply ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5512 filtered out; finished in 7.36s
+## flaky run 1
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_resource_selection_agent_builder_skills_follow_the_placement_reach ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::delegated_builder::delegated_admin_builder_uses_actual_lead_requester_for_creation_listing_and_root_desk_refusal ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5515 filtered out; finished in 16.48s
+## flaky run 2
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_resource_selection_agent_builder_skills_follow_the_placement_reach ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::delegated_builder::delegated_admin_builder_uses_actual_lead_requester_for_creation_listing_and_root_desk_refusal ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5515 filtered out; finished in 16.50s
+## flaky run 3
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_resource_selection_agent_builder_skills_follow_the_placement_reach ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::delegated_builder::delegated_admin_builder_uses_actual_lead_requester_for_creation_listing_and_root_desk_refusal ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5515 filtered out; finished in 16.23s
