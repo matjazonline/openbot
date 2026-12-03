@@ -1,0 +1,3 @@
+$ PATH=/usr/bin:/bin scripts/transport-boundary-check.sh
+ripgrep (rg) is required
+exit 2

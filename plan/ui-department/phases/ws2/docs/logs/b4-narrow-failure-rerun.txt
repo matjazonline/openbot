@@ -1,0 +1,290 @@
+npm warn EBADENGINE Unsupported engine {
+npm warn EBADENGINE   package: 'bb-plugin-openbot-local@0.2.0',
+npm warn EBADENGINE   required: { node: '24.21.0', bbPluginSdk: '=0.6.50' },
+npm warn EBADENGINE   current: { node: 'v24.22.3', npm: '11.19.1' }
+npm warn EBADENGINE }
+npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+
+added 55 packages, and audited 56 packages in 3s
+
+11 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+
+> bb-plugin-openbot-local@0.2.0 typecheck
+> tsc --noEmit
+
+
+> bb-plugin-openbot-local@0.2.0 test
+> node scripts/build.mjs && node scripts/build.mjs --test && node test/run.mjs
+
+built 1 plugin entry
+built 18 test entries
+✔ bundle transport uses trusted TLS and live identity with exact maximum streaming bytes (318.336125ms)
+✔ bundle transport refuses redirects, revoked authority, corrupt digests and oversized declared bodies (34.166834ms)
+✔ bundle body cancellation closes the active request and joins promptly (33.564708ms)
+✔ real trusted WSS reconnect rewraps immutable outbox and native tracking continues offline without duplicate SDK calls (1009.174875ms)
+✔ authorization rejection stops reconnect attempts and never enters the SDK (13.09075ms)
+✔ shutdown during a stalled TLS handshake joins network and dispatcher within the host drain (18.491875ms)
+✔ real WSS rejects stale_identity before journal receipt or SDK entry (31.425834ms)
+✔ real WSS rejects changed_digest before journal receipt or SDK entry (30.948916ms)
+✔ real WSS rejects binary before journal receipt or SDK entry (29.305417ms)
+✔ real WSS rejects unknown_field before journal receipt or SDK entry (30.2585ms)
+✔ public plugin service reload joins SDK work before storage closes and settings changes stop admission (322.738459ms)
+✔ configuration refuses non-origin URL http:// (0.98225ms)
+✔ configuration refuses non-origin URL https:// (0.153125ms)
+✔ configuration refuses non-origin URL https://path (0.09925ms)
+✔ configuration refuses non-origin URL https:// (0.090167ms)
+✔ configuration refuses non-origin URL https:// (0.109541ms)
+✔ configuration canonicalizes HTTPS and refuses arbitrary project paths/duplicates/bounds (1.751125ms)
+✔ user UTF8 prompt bound remains32KiB with fixed native operation header (14.070208ms)
+✔ actual peer command decoder canonicalizes field order and rejects hash/date/field changes (0.818291ms)
+✔ chunk transport roundtrips the exact2MiB limit and rejects overflow before send (33.000209ms)
+✔ chunks reject interleaving, invalid UTF8/base64, unsafe integers and time expiry (5.8245ms)
+✔ real SQLite survives receipt/intent reopen and replay keeps immutable payloads (24.991916ms)
+✔ competing stale intent claimants have exactly one durable SDK entry marker (10.672625ms)
+✔ missing command under reconcile enters durable recovery without a fresh SDK claim (18.747042ms)
+✔ acknowledgment cannot forget an unknown future or restore an already-pruned cursor (8.024833ms)
+✔ preflight refusal is durable but cannot follow the SDK intent cut (15.927792ms)
+✔ fixed4096 history bound fails controlled admission and never allocates a dangling sequence (3529.115708ms)
+✔ real process interruption at enrollment before-pending recovers the same durable claim (298.070542ms)
+✔ real process interruption at enrollment pending recovers the same durable claim (202.436666ms)
+✔ real process interruption at enrollment server-commit recovers the same durable claim (253.831625ms)
+✔ real process interruption at enrollment receipt recovers the same durable claim (394.466708ms)
+✔ real process interruption at enrollment journal recovers the same durable claim (192.343417ms)
+✔ real process interruption at enrollment paired recovers the same durable claim (169.434292ms)
+✔ real process interruption at enrollment cleaned recovers the same durable claim (167.701458ms)
+✔ changed origin never receives a saved pending credential or pairing claim (4.804667ms)
+✔ complete initial pairing 400 clears rejected input and explicit replacement starts a fresh attempt (7.901458ms)
+✔ complete initial pairing 401 clears rejected input and explicit replacement starts a fresh attempt (7.392375ms)
+✔ complete initial pairing 403 clears rejected input and explicit replacement starts a fresh attempt (6.780875ms)
+✔ complete initial pairing 404 clears rejected input and explicit replacement starts a fresh attempt (7.427834ms)
+✔ transport retains original pending secrets and ignores replacement input until outcome is resolved (6.39775ms)
+✔ incomplete_rejection retains original pending secrets and ignores replacement input until outcome is resolved (6.742041ms)
+✔ actual process interruption during definitive rejection cleaned cannot enroll stale input as a new identity (164.279875ms)
+✔ actual process interruption during definitive rejection rejected cannot enroll stale input as a new identity (164.969041ms)
+✔ a complete rejection cannot clear a Pending record or secret input once its journal is initialized (4.530458ms)
+✔ real competing connector processes exclude each other and OS releases graceful and killed owners (1050.883709ms)
+✔ native MCP arguments bound hostile objects before cloning or durable intent and preserve valid Unicode (3.169292ms)
+✔ an explicit A descriptor keeps A ownership after B replaces the mapping pointer and cannot borrow a counter (41.311833ms)
+✔ exact acknowledged identity is required before creating an intent and duplicate request mappings refuse (15.19525ms)
+✔ physical SQLite reopen preserves immutable invocation, receipt and original absolute deadline (25.869375ms)
+✔ record and byte bounds refuse before a second admission while saved identity remains recoverable (40.679917ms)
+✔ unresolved effects pin exact source through collection; resolved collection refuses a later old callback (18.709875ms)
+✔ MCP native preflight refuses an older core before any provider mutation; instructions-only still launch (176.701541ms)
+✔ registered MCP proxy lists and describes the exact frozen contract without creating effect intents (59.154083ms)
+✔ TLS proxy journals before POST, retries a lost response with the same owner, rotates credentials and holds through pending approval (16719.268584ms)
+✔ native abort cancels the immutable invocation even when the admission response was lost (42.014875ms)
+✔ only a proven first-attempt admission rejection retires after restart; ambiguous errors retain the intent (592.928083ms)
+✔ a positively received first rejection is durable even if native cancellation races its response cleanup (16.389542ms)
+✔ unknown outcome survives a physical plugin journal restart; status from B resolves A without another admission (26.296208ms)
+✔ MCP HTTPS transport refuses oversized replies, redirects, invalid metadata and an individual request deadline (80.988125ms)
+✔ native immutable cache preserves namespaced YAML, exact assets, modes and tree hashes, and checks server authority on every hit (272.6225ms)
+✔ native cache bytes refuses without reconstructing a mapped bundle (61.255958ms)
+✔ native cache mode refuses without reconstructing a mapped bundle (54.820583ms)
+✔ native cache symlink refuses without reconstructing a mapped bundle (80.076917ms)
+✔ native cache missing refuses without reconstructing a mapped bundle (55.100375ms)
+✔ native cache capacity refuses before writes and the download/materialization slot is bounded (21.886083ms)
+✔ configured spawn holds before positive mapping, durably binds its receipt, then rechecks and supplies full required configuration (105.775625ms)
+✔ configured lost spawn receipt never recovers authority from editable metadata or repeats a spawn (55.620375ms)
+✔ native cache cancellation joins owned writes without publishing a partial bundle (5.265958ms)
+✔ native cache keeps command and session references through acknowledgement and retires only the confirmed unchanged mapping (63.120709ms)
+✔ native cache abort during materialization removes its owned temporary directory before returning (26.527916ms)
+✔ native cache inventory rejects unexpected bytes in another bundle before admitting new materialization (35.953166ms)
+✔ native handoff rejects case-colliding directory components before writes and preserves identical repeated parents (33.878708ms)
+✔ MCP contracts retain exact schema bytes and reject substituted binding/source identities before cache writes (36.1875ms)
+✔ create sends explicit full native permissions (44.972292ms)
+✔ send sends explicit full native permissions (17.317166ms)
+✔ create sends explicit auto native permissions (8.90875ms)
+✔ send sends explicit auto native permissions (22.827875ms)
+✔ create sends explicit accept_edits native permissions (16.327833ms)
+✔ send sends explicit accept_edits native permissions (22.972375ms)
+✔ unsupported full access at provider refuses before native intent (20.6285ms)
+✔ unsupported full access at server refuses before native intent (18.080459ms)
+✔ unsupported full access at host refuses before native intent (12.263791ms)
+✔ unsupported full access at manual refuses before native intent (7.129875ms)
+✔ catalog advertises only permission modes allowed by provider and both ceilings (4.800125ms)
+✔ permission policy has no implicit default or legacy permission decoder (0.195416ms)
+✔ native idle admission preserves prompt order, queue identity and separate originating turns (69.290375ms)
+✔ native human admission preserves prompt order, queue identity and separate originating turns (42.925333ms)
+✔ native openbot admission preserves prompt order, queue identity and separate originating turns (30.424125ms)
+✔ native queue idle_to_busy race is decided at admission without steering or a second SDK call (30.999667ms)
+✔ native queue busy_to_idle race is decided at admission without steering or a second SDK call (17.625875ms)
+✔ accepted native queue work survives lost SDK response and replay with one mutation and original order (14.389833ms)
+✔ bounded mapping traversal passes a retained oldest page and wraps after reclaiming full history (577.808833ms)
+✔ real WSS mapping traversal preserves the oldest page across timeout/reconnect and visits later mappings (4096) (6185.460417ms)
+✔ real WSS mapping traversal preserves the oldest page across timeout/reconnect and visits later mappings (205) (9342.656ms)
+✔ same-point journal restore retains mapping while SQL-only history rollback cannot reconstruct it at an equal cursor (14.108708ms)
+✔ terminal receipts remain for90days after ACK and old compacted effects cannot enter the SDK again (7.718083ms)
+✔ uncertainty and pending local references survive compaction and only unchanged confirmed mappings retire (5.835ms)
+✔ 64MiB outbox pressure coalesces progress and preserves its reserved unacknowledged terminal summary (69.521083ms)
+✔ real WSS retirement requires current nonce and unchanged binding after server confirmation (75.221958ms)
+✔ real WSS mapping retirement rejects a stale connection before deleting local ownership (61.795917ms)
+✔ full mapping history pauses new creates while existing native work completes and ACKs drain (691.564875ms)
+✔ lost read-only deliveries reconcile without poisoning native admission (64.130041ms)
+✔ native startup error before turn acceptance stays uncertain across restart without resubmission (20.392958ms)
+✔ create freezes explicit local checkout/provider/model and duplicate concurrent delivery submits once (10.39ms)
+✔ lost send response reopens intent and recovers exact turn without sending again (10.438542ms)
+✔ spawn gap recovers positive plugin metadata, while absent threads never recreate (18.085666ms)
+✔ human turn, idle thread and unrelated permission prompts cannot complete or take ownership (19.507167ms)
+✔ persistent missing native thread coalesces evidence and retains effect capacity (25.747584ms)
+✔ resolved matching permission updates running without item event across journal reopen (14.3385ms)
+✔ preflight model refusal is durable before any SDK mutation (8.47ms)
+✔ preflight provider refusal is durable before any SDK mutation (5.59725ms)
+✔ preflight project refusal is durable before any SDK mutation (6.367875ms)
+✔ preflight expired refusal is durable before any SDK mutation (10.115334ms)
+✔ preflight gate refusal is durable before any SDK mutation (9.102083ms)
+✔ preflight foreign refusal is durable before any SDK mutation (5.525709ms)
+✔ unknown work consumes eight effect slots but explicit mapped-thread stop retains headroom (51.827542ms)
+✔ service abort cancels actual SDK wait and retains ambiguous intent without broad stop (14.826833ms)
+✔ matching terminal output stays within UTF8 bound and unknown usage remains null (39.211291ms)
+✔ ambiguous duplicate matching requests cannot attribute a human or second turn (5.215083ms)
+✔ compacted sparse native replay survives restart and uses completed snapshots (7.947917ms)
+✔ sparse native replay never invents missing request correlation (4.897666ms)
+✔ sparse native replay never invents missing acceptance correlation (12.802917ms)
+✔ prunable partial or started text cannot become final output without a completed snapshot (12.753958ms)
+✔ startup paired selectedProjects change prevents connector and native admission (25.949666ms)
+✔ startup paired openbotOrigin change prevents connector and native admission (9.334875ms)
+✔ startup paired enrollment change prevents connector and native admission (5.642708ms)
+✔ startup enrolling selectedProjects change prevents connector and native admission (30.141875ms)
+✔ startup enrolling openbotOrigin change prevents connector and native admission (9.593417ms)
+✔ startup enrolling enrollment change prevents connector and native admission (10.614667ms)
+✔ legitimate internal Pending to Paired secret writes do not cancel connector startup (10.050583ms)
+✔ profile ownership excludes competing processes and refuses unsafe directory/symlink (180.995667ms)
+✔ supervisor observes failure, stops siblings and joins real children (100.523292ms)
+✔ shutdown escalates a child which ignores TERM and joins it within the fixed drain (5083.739084ms)
+ℹ tests 133
+ℹ suites 0
+ℹ pass 133
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17999.544667
+
+> bb-plugin-openbot-local@0.2.0 test:guards
+> node --test compatibility/check-source.test.mjs scripts/install-local.test.mjs
+
+✔ bundled public SDK declarations match the pinned source and all approved patches (5.171792ms)
+✔ multiple source patches validate all inputs before mutation and accept partial preparation (941.203792ms)
+✔ source verification rejects changed tracked GUI source before any build, from any cwd (291.816875ms)
+✔ prepared source accepts only the exact approved patch and rejects tampering (1221.778709ms)
+✔ cohesive source patch adds absent inputs and refuses partial or unsafe preparation (1316.4365ms)
+✔ pinned compatibility extension retains 75 percent source capacity headroom (0.601958ms)
+✔ options require separate absolute directories and distinct unprivileged ports (3.315625ms)
+✔ preflight reports every missing or mismatched prerequisite together (0.15ms)
+✔ the plugin directory must be absent or empty because Cloudroom runs it in place (1.574375ms)
+✔ the archive must match its own integrity file and any trusted copy (1.9365ms)
+✔ Cloudroom CLI calls address only the installed profile (0.383375ms)
+✔ readiness follows the wrapper status lines (147.753459ms)
+✔ shell quoting keeps printed commands copyable (0.272125ms)
+✔ the command line refuses bad options before running anything (60.563417ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3850.949833
+plugin exit 0
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 31 tests
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_claude_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_codex_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_opencode_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::harness::rig::workflow::guard_tests::doop_agent_strict_mcp_error_maps_to_a_terminal_failure ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_committed_delivery_marker_before_socket_never_blindly_dispatches ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_after_admission_before_peer_connect_dispatches_once ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_competing_workers_native_thread_followup_controls_and_company_fences ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::guide_tests::doop_agent_actual_guide_text_bound_preserves_unknown_without_reissue ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::guide_tests::doop_agent_pinned_guide_skills_preserve_the_full_capture_with_existing_bounds ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_before_admission_commit_reconstructs_workers_server_and_peer ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_imported_instructions_cannot_grant_canvas_creation_or_publication has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observed_human_conflict_retains_business_reason_without_an_edit has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observed_human_conflict_retains_business_reason_without_an_edit ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_wrong_identity_or_claimed_success_with_empty_canvas_cannot_complete has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... FAILED
+test application::local_agents::wire_tests::cloudroom_protocol_rust_node_command_hash_preserves_exact_deadline_and_text ... ok
+test application::local_agents::wire_tests::cloudroom_submission_rust_node_evidence_has_thread_without_turn_or_terminal_authority ... ok
+test application::workflow::agent::mcp_policy::tests::doop_agent_mcp_policy_parsing_is_typed_and_serialization_is_required ... ok
+test application::workflow::agent::mcp_policy::tests::doop_agent_strict_mcp_policy_does_not_classify_business_fields_or_text ... ok
+test application::workflow::publication::tests::agent_tests::doop_agent_mcp_error_policy_is_frozen_in_preparation_and_checkpoint_identity ... ok
+test application::workflow::registry::tests::doop_agent_mcp_error_policy_requires_an_explicit_literal_enum ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::failure_tests::doop_agent_revoked_write_after_approval_never_enters_remote_frame_creation ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::failure_tests::doop_agent_incomplete_provider_stream_cannot_complete_or_duplicate_canvas has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::failure_tests::doop_agent_incomplete_provider_stream_cannot_complete_or_duplicate_canvas ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_database_first_freeze_binds_current_version_and_trusted_mcp_policy ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::policy_tests::doop_agent_saved_mcp_error_refuses_restart_and_saved_final_without_provider_or_write ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::recovery_tests::doop_recovery_create_call_timeout_after_acceptance_remains_unknown has been running for over 60 seconds
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::recovery_tests::doop_recovery_create_call_timeout_after_acceptance_remains_unknown ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_wrong_identity_or_claimed_success_with_empty_canvas_cannot_complete ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_imported_instructions_cannot_grant_canvas_creation_or_publication ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io' (65862580) panicked at src/adapters/persistence/workflow/agent_history_freeze_guard_tests.rs:435:5:
+assertion `left == right` failed
+  left: Number(9)
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model stdout ----
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model' (65858042) panicked at src/adapters/persistence/workflow/doop_document_tests.rs:344:23:
+document timed out: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas", "get_frame"]
+
+---- adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success stdout ----
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success' (65858039) panicked at src/adapters/persistence/workflow/doop_document_tests.rs:344:23:
+document timed out: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas"]
+
+---- adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion stdout ----
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion' (65858040) panicked at src/adapters/persistence/workflow/doop_document_tests.rs:344:23:
+document timed out: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas", "get_frame"]
+
+---- adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas stdout ----
+Doop step edit failed: workflow.interrupted
+Doop step edit failed: agent.unresolved
+Doop step edit failed: agent.unresolved
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas' (65858044) panicked at src/adapters/persistence/workflow/doop_document_agent_tests.rs:62:5:
+assertion `left == right` failed: RunView { payload_restricted: false, dependencies: Some(RunDependencies { manifest: DependencyManifestId(7e51cfa1-cbf5-4fd0-b054-d8d2ef053bff), root: RunId(dab34eb4-3ceb-47c8-a971-7fac1a888468), agents: [SelectedAgentSummary { via_role: None, manifest: DependencyManifestId(7e51cfa1-cbf5-4fd0-b054-d8d2ef053bff), bindings: [SelectedToolSummary { binding: AgentBindingId(65b0baa8-771b-4498-854b-5a7fb76c24a5), alias: AgentToolAlias(TypeName("get_canvas")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("get_canvas"), reviewed_version: e7e1338a-7d9e-49f6-8589-2c6255eda81e, remote_name: McpToolName("get_canvas") } }, SelectedToolSummary { binding: AgentBindingId(a596e5a1-7f83-40ae-aed2-d818803c91f3), alias: AgentToolAlias(TypeName("get_frame")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("get_frame"), reviewed_version: 469a1ba8-c155-4fae-ae66-83337a83a1f4, remote_name: McpToolName("get_frame") } }, SelectedToolSummary { binding: AgentBindingId(19edec73-2297-4891-a9c8-d326ab1bab6b), alias: AgentToolAlias(TypeName("create_frame")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("create_frame"), reviewed_version: 1af4b707-3477-4b1b-8e88-aaa0b5e37ffb, remote_name: McpToolName("create_frame") } }, SelectedToolSummary { binding: AgentBindingId(7fe42ba2-961c-4374-8799-91d47d89b5df), alias: AgentToolAlias(TypeName("edit_frame_html")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("edit_frame_html"), reviewed_version: c2aae5a2-532f-451e-a5b9-5a9b38e29ff5, remote_name: McpToolName("edit_frame_html") } }, SelectedToolSummary { binding: AgentBindingId(b6b363b1-a02d-449f-9278-0cb5fdec5a96), alias: AgentToolAlias(TypeName("get_frame_screenshot")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("get_frame_screenshot"), reviewed_version: e1f2f85f-2c70-4c11-a511-6b95dd80524e, remote_name: McpToolName("get_frame_screenshot") } }], assignments: [SelectedSkillSummary { assignment: AgentSkillAssignmentId(339e1adb-2cb7-4062-b47c-f07bd8386c42), skill: 370b69d1-e71c-4f15-8417-65b82f48ecb5, name: "doop-document-guide-1" }, SelectedSkillSummary { assignment: AgentSkillAssignmentId(39b76f4c-e96e-479d-9dfe-01092fc03386), skill: 1ba4628d-7054-4d52-ab83-2acce1dbd8e6, name: "doop-document-guide-2" }, SelectedSkillSummary { assignment: AgentSkillAssignmentId(27f28e18-121f-49a1-9144-2e82c0137566), skill: cfb26afc-84d4-4dde-9e14-d236f5461e93, name: "doop-document-guide-3" }], agent_id: AgentId(78ac5853-445e-487d-9731-51d065d82bb9), revision_id: AgentRevisionId(b51c3ae1-5d5d-4e0d-a7a5-662dbde4c9db), key: "doop-document-editor", model: Some("openai / gpt-4o-mini"), tools: ["get_canvas", "get_frame", "create_frame", "edit_frame_html", "get_frame_screenshot"], skills: ["doop-document-guide-1", "doop-document-guide-2", "doop-document-guide-3"] }], agents_truncated: false, workflows: [WorkflowVersionSelection { workflow_id: WorkflowId(00000000-0000-0000-0000-000000000001), version_id: VersionId(4fc6261e-2e62-4038-b7ed-f56377e63783) }], workflows_truncated: false }), calls: CallProvenancePage { items: [CallProvenance { kind: ActionInvocation, record: a86ca1bd-347d-4bc0-be28-8523ef9c62f3, origin: AgentToolOrigin { manifest: DependencyManifestId(7e51cfa1-cbf5-4fd0-b054-d8d2ef053bff), agent: AgentId(78ac5853-445e-487d-9731-51d065d82bb9), revision: AgentRevisionId(b51c3ae1-5d5d-4e0d-a7a5-662dbde4c9db), binding: AgentBindingId(a596e5a1-7f83-40ae-aed2-d818803c91f3) }, tool: SelectedToolSummary { binding: AgentBindingId(a596e5a1-7f83-40ae-aed2-d818803c91f3), alias: AgentToolAlias(TypeName("get_frame")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("get_frame"), reviewed_version: 469a1ba8-c155-4fae-ae66-83337a83a1f4, remote_name: McpToolName("get_frame") } } }, CallProvenance { kind: ActionInvocation, record: b925a724-7b3e-4dad-b400-dd102cf48229, origin: AgentToolOrigin { manifest: DependencyManifestId(7e51cfa1-cbf5-4fd0-b054-d8d2ef053bff), agent: AgentId(78ac5853-445e-487d-9731-51d065d82bb9), revision: AgentRevisionId(b51c3ae1-5d5d-4e0d-a7a5-662dbde4c9db), binding: AgentBindingId(19edec73-2297-4891-a9c8-d326ab1bab6b) }, tool: SelectedToolSummary { binding: AgentBindingId(19edec73-2297-4891-a9c8-d326ab1bab6b), alias: AgentToolAlias(TypeName("create_frame")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("create_frame"), reviewed_version: 1af4b707-3477-4b1b-8e88-aaa0b5e37ffb, remote_name: McpToolName("create_frame") } } }, CallProvenance { kind: ActionInvocation, record: da31191d-0777-4f7f-82c7-4b6ac618d2c0, origin: AgentToolOrigin { manifest: DependencyManifestId(7e51cfa1-cbf5-4fd0-b054-d8d2ef053bff), agent: AgentId(78ac5853-445e-487d-9731-51d065d82bb9), revision: AgentRevisionId(b51c3ae1-5d5d-4e0d-a7a5-662dbde4c9db), binding: AgentBindingId(65b0baa8-771b-4498-854b-5a7fb76c24a5) }, tool: SelectedToolSummary { binding: AgentBindingId(65b0baa8-771b-4498-854b-5a7fb76c24a5), alias: AgentToolAlias(TypeName("get_canvas")), target: Mcp { connection: 08c0b760-32e7-4936-9ac8-65f196219600, operation: TypeName("get_canvas"), reviewed_version: e7e1338a-7d9e-49f6-8589-2c6255eda81e, remote_name: McpToolName("get_canvas") } } }], truncated: false }, detail: RunDetail { summary: RunSummary { role_holders: [], role_holders_truncated: false, run: RunId(dab34eb4-3ceb-47c8-a971-7fac1a888468), binding: WorkflowBindingId(ae7efac8-a6f4-4337-bbe7-51e4f11f2bdb), workflow: WorkflowId(00000000-0000-0000-0000-000000000001), version: VersionId(4fc6261e-2e62-4038-b7ed-f56377e63783), association: Channel(RelatedChannelId(95974f42-faba-4e17-a79b-6502e1369d66)), state: "failed", waiting_reason: None, revision: 79, actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, parent: None, rerun_of: None, created_at: 2026-11-28T20:35:23.703933Z, deadline: 2026-11-29T20:35:23.703933Z, finished_at: Some(2026-11-28T20:36:34.021214Z) }, executions: [ExecutionSummary { execution: c2779b82-0079-4024-8bf2-c56f5f536f18, step: "edit", activation: 11, activated_at: Some(2026-11-28T20:35:55.201011Z), completed_at: None, route: None }, ExecutionSummary { execution: 29e048ab-edc4-402e-a4d0-1ebc639da002, step: "verify_created_canvas", activation: 10, activated_at: Some(2026-11-28T20:35:53.422822Z), completed_at: Some(2026-11-28T20:35:53.443907Z), route: Some("success") }, ExecutionSummary { execution: c750083d-6e46-47ff-b674-09b17604e275, step: "created_canvas", activation: 9, activated_at: Some(2026-11-28T20:35:51.540977Z), completed_at: Some(2026-11-28T20:35:51.553537Z), route: Some("success") }, ExecutionSummary { execution: a39ebdc4-5ccb-4d47-9412-99edf50dd178, step: "read_created", activation: 8, activated_at: Some(2026-11-28T20:35:47.626938Z), completed_at: Some(2026-11-28T20:35:49.703450Z), route: Some("success") }, ExecutionSummary { execution: 0d284638-0e62-4fa8-b22c-52ec3213e397, step: "verify_created_workspace", activation: 7, activated_at: Some(2026-11-28T20:35:45.730487Z), completed_at: Some(2026-11-28T20:35:45.749335Z), route: Some("success") }, ExecutionSummary { execution: 9b847169-6ba1-420c-b10a-0d0234d37a9a, step: "created", activation: 6, activated_at: Some(2026-11-28T20:35:43.982474Z), completed_at: Some(2026-11-28T20:35:43.991914Z), route: Some("success") }, ExecutionSummary { execution: 5786e501-1abe-4201-a06a-4eff0e4373a9, step: "create", activation: 5, activated_at: Some(2026-11-28T20:35:36.519891Z), completed_at: Some(2026-11-28T20:35:42.100782Z), route: Some("success") }, ExecutionSummary { execution: 81bc3401-1ae8-41b0-aebb-f27074618fad, step: "verify_workspace", activation: 4, activated_at: Some(2026-11-28T20:35:33.774059Z), completed_at: Some(2026-11-28T20:35:33.792309Z), route: Some("success") }, ExecutionSummary { execution: 1eef25b3-2d3f-4e39-b378-04a88c957d82, step: "verify_bot", activation: 3, activated_at: Some(2026-11-28T20:35:30.968582Z), completed_at: Some(2026-11-28T20:35:31.109452Z), route: Some("success") }, ExecutionSummary { execution: 4bed749b-e43e-42fd-9554-2bd3b14c9913, step: "profile", activation: 2, activated_at: Some(2026-11-28T20:35:26.929998Z), completed_at: Some(2026-11-28T20:35:28.603452Z), route: Some("success") }, ExecutionSummary { execution: 27a2e35c-1b9b-4344-acd1-fed812d11068, step: "canonical", activation: 1, activated_at: Some(2026-11-28T20:35:25.275937Z), completed_at: Some(2026-11-28T20:35:25.286383Z), route: Some("success") }], executions_truncated: false, waits: [WaitSummary { wait: b10eca0c-575e-483b-9adf-b7c531687c66, execution: c2779b82-0079-4024-8bf2-c56f5f536f18, reason: "decision", state: "completed", deadline: 2026-11-28T20:55:22.171213Z, decision: Some(80ba0ea3-b4f9-4c1f-9ecd-3d86d8a4d3bb), child_run: None }, WaitSummary { wait: 2ea9d3f3-a7e8-4e7e-9eb0-7fc5a25c3985, execution: 5786e501-1abe-4201-a06a-4eff0e4373a9, reason: "decision", state: "completed", deadline: 2026-11-28T20:55:22.171213Z, decision: Some(a3ecf3c8-fee2-4847-a500-0318e56f53e3), child_run: None }], waits_truncated: false, actions: [ActionSummary { marker: 97e527db-197f-448e-bed8-78948530c5f6, execution: c2779b82-0079-4024-8bf2-c56f5f536f18, invocation: a86ca1bd-347d-4bc0-be28-8523ef9c62f3, argument_digest: "a0f6a4bc11d839c4a389625c5316aa7945ba001255984464174d32e48a020008", effect_kind: "remote", attempt: 3, created_at: 2026-11-28T20:36:24.414258Z, has_receipt: true, evidence_conflict: false, destinations: [] }, ActionSummary { marker: ee344bba-dca1-40d5-b006-c2a5fd8f65fd, execution: c2779b82-0079-4024-8bf2-c56f5f536f18, invocation: b925a724-7b3e-4dad-b400-dd102cf48229, argument_digest: "bb16f5cfc14ec5d00234439992451698edf59a44428b9bce77ab7dbc294d25db", effect_kind: "remote", attempt: 3, created_at: 2026-11-28T20:36:19.974448Z, has_receipt: true, evidence_conflict: false, destinations: [] }, ActionSummary { marker: f546768a-b524-4b36-beeb-6beba730938c, execution: c2779b82-0079-4024-8bf2-c56f5f536f18, invocation: da31191d-0777-4f7f-82c7-4b6ac618d2c0, argument_digest: "62fbc77c0cec22b469e196d101274aac6c0d15150211d8ab13f6a631c4fab173", effect_kind: "remote", attempt: 1, created_at: 2026-11-28T20:36:00.564830Z, has_receipt: true, evidence_conflict: false, destinations: [] }, ActionSummary { marker: 4b86f338-91df-4748-bc49-18c5b08d6714, execution: a39ebdc4-5ccb-4d47-9412-99edf50dd178, invocation: fe9bdb6e-245e-4146-bd7f-cf9651e4fc5f, argument_digest: "62fbc77c0cec22b469e196d101274aac6c0d15150211d8ab13f6a631c4fab173", effect_kind: "remote", attempt: 1, created_at: 2026-11-28T20:35:48.692381Z, has_receipt: true, evidence_conflict: false, destinations: [] }, ActionSummary { marker: edcddc76-1565-427f-bf5e-73067bc31363, execution: 5786e501-1abe-4201-a06a-4eff0e4373a9, invocation: ffc03bed-538a-4c72-b697-465a1a4bd10a, argument_digest: "b94d4e8584de5acf49287463775e7e0203e770308976df5086e4d3e8c93cd940", effect_kind: "remote", attempt: 2, created_at: 2026-11-28T20:35:41.212715Z, has_receipt: true, evidence_conflict: false, destinations: [] }, ActionSummary { marker: eff21e2c-d0ed-4767-8672-e096340c274a, execution: 4bed749b-e43e-42fd-9554-2bd3b14c9913, invocation: c17a3320-b55d-442b-beb3-bf4fdc07867c, argument_digest: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", effect_kind: "remote", attempt: 1, created_at: 2026-11-28T20:35:27.835834Z, has_receipt: true, evidence_conflict: false, destinations: [] }], actions_truncated: false }, workflow_title: "Workflow", draft_revision: 1, channel_name: Some("document-notices"), trigger_message: None, response: None, input: Object {"brief": String("Write a short synthetic project brief."), "title": String("Synthetic document")}, params: Object {"action_approval": Object {"deadline": String("2026-11-28T20:55:22.171213+00:00"), "reviewers": Array [Object {"id": String("c6d5ea24-b8ee-46aa-9e16-726dfa210c6b"), "kind": String("principal")}]}, "doop_origin": String("https://doop.example.test"), "expected_bot_id": String("user-bot-a"), "expected_workspace_id": String("workspace-a"), "result_destinations": Array [Object {"id": String("0fb8761e-a610-4a50-b4ce-fc2c6da22165"), "kind": String("user")}]}, lineage: None, reruns: [], reruns_truncated: false, children: [], children_truncated: false, controls: [], controls_truncated: false, reconciliations: [], reconciliations_truncated: false, events: [RunEvent { sequence: 18, kind: "attempt_failed:4", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c2779b82-0079-4024-8bf2-c56f5f536f18), decision: None, terminal_state: None, created_at: 2026-11-28T20:36:33.852188Z }, RunEvent { sequence: 17, kind: "attempt_failed:3", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c2779b82-0079-4024-8bf2-c56f5f536f18), decision: None, terminal_state: None, created_at: 2026-11-28T20:36:26.583601Z }, RunEvent { sequence: 16, kind: "action_approved", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c2779b82-0079-4024-8bf2-c56f5f536f18), decision: Some(80ba0ea3-b4f9-4c1f-9ecd-3d86d8a4d3bb), terminal_state: None, created_at: 2026-11-28T20:36:15.250001Z }, RunEvent { sequence: 15, kind: "action_approval_opened", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c2779b82-0079-4024-8bf2-c56f5f536f18), decision: Some(80ba0ea3-b4f9-4c1f-9ecd-3d86d8a4d3bb), terminal_state: None, created_at: 2026-11-28T20:36:14.064122Z }, RunEvent { sequence: 14, kind: "attempt_failed:1", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c2779b82-0079-4024-8bf2-c56f5f536f18), decision: None, terminal_state: None, created_at: 2026-11-28T20:36:07.260685Z }, RunEvent { sequence: 13, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(29e048ab-edc4-402e-a4d0-1ebc639da002), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:53.056809Z }, RunEvent { sequence: 12, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(c750083d-6e46-47ff-b674-09b17604e275), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:51.163448Z }, RunEvent { sequence: 11, kind: "io_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(a39ebdc4-5ccb-4d47-9412-99edf50dd178), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:49.510202Z }, RunEvent { sequence: 10, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(0d284638-0e62-4fa8-b22c-52ec3213e397), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:45.356268Z }, RunEvent { sequence: 9, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(9b847169-6ba1-420c-b10a-0d0234d37a9a), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:43.669109Z }, RunEvent { sequence: 8, kind: "io_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(5786e501-1abe-4201-a06a-4eff0e4373a9), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:41.937975Z }, RunEvent { sequence: 7, kind: "action_approved", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(5786e501-1abe-4201-a06a-4eff0e4373a9), decision: Some(a3ecf3c8-fee2-4847-a500-0318e56f53e3), terminal_state: None, created_at: 2026-11-28T20:35:37.695991Z }, RunEvent { sequence: 6, kind: "action_approval_opened", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(5786e501-1abe-4201-a06a-4eff0e4373a9), decision: Some(a3ecf3c8-fee2-4847-a500-0318e56f53e3), terminal_state: None, created_at: 2026-11-28T20:35:37.309446Z }, RunEvent { sequence: 5, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(81bc3401-1ae8-41b0-aebb-f27074618fad), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:33.339529Z }, RunEvent { sequence: 4, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(1eef25b3-2d3f-4e39-b378-04a88c957d82), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:30.658761Z }, RunEvent { sequence: 3, kind: "io_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(4bed749b-e43e-42fd-9554-2bd3b14c9913), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:28.460899Z }, RunEvent { sequence: 2, kind: "pure_step_completed", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: Some(27a2e35c-1b9b-4344-acd1-fed812d11068), decision: None, terminal_state: None, created_at: 2026-11-28T20:35:24.967430Z }, RunEvent { sequence: 1, kind: "admitted", actor: 0fb8761e-a610-4a50-b4ce-fc2c6da22165, execution: None, decision: None, terminal_state: None, created_at: 2026-11-28T20:35:23.703933Z }], events_truncated: false, channel_calls: ChannelCallPage { items: [], truncated: false }, called_by: None }
+  left: "failed"
+ right: "succeeded"
+
+
+failures:
+    adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success
+    adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion
+    adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model
+    adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas
+    adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::native::doop_agent_current_preparation_reaches_ready_before_model_io
+
+test result: FAILED. 23 passed; 5 failed; 3 ignored; 0 measured; 5238 filtered out; finished in 110.00s
+
+error: test failed, to rerun pass `--lib`
+rerun exit 101

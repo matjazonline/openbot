@@ -1,0 +1,113 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B10-R2",
+ "artifact": "795716d23e855f139c23d3efc5473b3b7d4baab1db890ebb4e5242008281b76c",
+ "checks": [
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- workflow::worker::tests polling_tests (36 passed)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-focused.txt",
+     "sha256": "9144efd2c7a5a6443476af63013221498f32617f51cfdc0cf1e0c089550f8b38"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "workflow_chain_ with ChainBudget::admits forced false (expected: 4 of 5 fail)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-forced-no-chain.txt",
+     "sha256": "0ba3cfa7d1f957af1cd6b04650d8886fbf43cea7e04c13dfb691f2abccc17849"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "RUST_MIN_STACK=2097152 scripts/test-network-isolation.sh cargo test --lib -- doop_setup_tests::document_tests, three runs (37 passed each)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-doop-documents-1.txt",
+     "sha256": "eb92d7c966a152eb61b510864f0c1e2564dcf041c14762332702772981670904"
+    },
+    {
+     "path": "logs/b10-r1-doop-documents-2.txt",
+     "sha256": "7d524d1091bd7993014b718808febcd0f442a1d67d1a5af1d21e58fe217a7a31"
+    },
+    {
+     "path": "logs/b10-r1-doop-documents-3.txt",
+     "sha256": "79dc79bc21a6960a0991038c59eb60878b841d296eb08600ea8e9240aa9a6e0f"
+    },
+    {
+     "path": "logs/b10-r1-doop-agent-alone.txt",
+     "sha256": "3bcc2d62c8fd87015a33473905ec35657c637cedf73e86011744f1f83ad36c19"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- workflow::worker:: polling_tests (44 passed: helpers, 8 scripted-port chain tests, 5 database chain tests, polling)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r2-focused.txt",
+     "sha256": "cce5ea04d8d5b77c52e3c0c25a928fc79cb7d63f44de0f0472ad13bc3da094dd"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "workflow::worker:: with ChainBudget::admits forced true (expected: 3 budget tests fail)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r2-forced-no-budget.txt",
+     "sha256": "131943785a18af9a8e00eafc2b8244595fa06d743669a96f342c1bbbaa5bf330"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo fmt --check, cargo clippy --all-targets -D warnings, git diff HEAD --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r2-static.txt",
+     "sha256": "f271a0b5cff13d7177a030478baf3f56b0370f28c6d45a2c38df9b734e2a9e74"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "stack budget and the whole suite with the worker change (scripts/check.sh)",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "Runs once after review as the final full gate (finding UI-DEP-WS2-B8-F1); about three hours."
+  }
+ ]
+}

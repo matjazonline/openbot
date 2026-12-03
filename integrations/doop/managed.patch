@@ -7583,7 +7583,7 @@ index 5edffd929b6cdeb7a6edfa8f3a842f752ba14a4c..ef023c87500b3874678b2928040a81de
      var script = document.createElement('script')
      replayScript = script
 diff --git a/src/lib/frameRuntime.ts b/src/lib/frameRuntime.ts
-index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedda8df3b0d 100644
+index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a154bdafb267c604e50adb4a089a0447ee722c12 100644
 --- a/src/lib/frameRuntime.ts
 +++ b/src/lib/frameRuntime.ts
 @@ -12,9 +12,45 @@ import { FRAME_TEXT_RUNTIME } from './frameTextRuntime'
@@ -7682,9 +7682,16 @@ index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedd
      if (html.length > 20000) html = html.slice(0, 20000) + '\\n<!-- truncated -->'
      return html
    }
-@@ -850,29 +887,29 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+@@ -849,30 +886,36 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+     return el.style.getPropertyValue(axis) || cs[axis]
    }
  
++  /* Chrome 158 computes flex-start and flex-end as flow-start and flow-end; the
++     panel, and the CSS it writes, keep the names every engine reads */
++  function flexAlignment(value) {
++    return value.replace(/flow-(start|end)/, 'flex-$1')
++  }
++
    function imageFill(el, cs) {
 -    if (el.tagName === 'IMG') return { kind: 'img', src: el.currentSrc || el.src || '', size: cs.objectFit, repeat: 'no-repeat' }
 +    if (el.tagName === 'IMG') return { kind: 'img', src: canonicalPrivateHtml(el.currentSrc || el.src || ''), size: cs.objectFit, repeat: 'no-repeat' }
@@ -7718,7 +7725,7 @@ index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedd
      el.style.setProperty('contain', contain === 'none' ? 'size' : contain === 'content' ? 'size layout style paint' : contain + ' size', 'important')
    }
  
-@@ -884,18 +921,29 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+@@ -884,18 +927,29 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
      if (!image || image.kind !== expected.kind || image.src !== expected.src) return false
      if (styleEdit) endStyleEdit(styleEdit.selector, false)
      if (styleTimer) { clearTimeout(styleTimer); styleTimer = null; postEdited() }
@@ -7757,7 +7764,7 @@ index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedd
      return true
    }
  
-@@ -918,14 +966,14 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+@@ -918,14 +972,14 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
      var inline = {}
      for (var j = 0; j < el.style.length; j++) {
        var name = el.style[j]
@@ -7774,7 +7781,18 @@ index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedd
      }
      var classes = (el.getAttribute('class') || '').trim().split(/[ ]+/).filter(Boolean)
      var text = ''
-@@ -1100,6 +1148,9 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+@@ -962,8 +1016,8 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+       display: cs.display,
+       flexDirection: cs.flexDirection,
+       flexWrap: cs.flexWrap,
+-      justifyContent: cs.justifyContent,
+-      alignItems: cs.alignItems,
++      justifyContent: flexAlignment(cs.justifyContent),
++      alignItems: flexAlignment(cs.alignItems),
+       writingMode: cs.writingMode,
+       width: px(cs.width),
+       height: px(cs.height),
+@@ -1100,6 +1154,9 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
    function applyStyle(selector, styles) {
      var el = styleTarget(selector)
      if (!el || isLocked(el)) return false
@@ -7784,7 +7802,7 @@ index cac98cfe2e475152dde20d9a6b4680ed1f98e4f7..a5edec9361f6b26bbc9ff26f0c93aedd
      var textPatch = isTextPatch(styles)
      var gesture = styleEdit && styleEdit.selector === selector
      function noteRuns(change) {
-@@ -1186,10 +1237,21 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
+@@ -1186,10 +1243,21 @@ export const FRAME_BOOTSTRAP = `<!doctype html>
        parent.postMessage({ type: 'doop:style-gesture-result', reqId: d.reqId, info: changed ? inspect(d.selector) : null }, '*')
      }
      if (d.type === 'doop:html' && typeof d.html === 'string' && !editing) {
@@ -8505,7 +8523,7 @@ index 56f4c87d73c5026492103912dc351f4311b8fee8..26d430c038979a9757fbb060c1da09ff
    deleteFrame: (id: string) => {
      writes.push(`delete:${id}`)
 diff --git a/tests/elementPanelBrowser.test.ts b/tests/elementPanelBrowser.test.ts
-index 9bbe58c18be6c2bc33426832d611db9792a0c01d..f493718ff194a012c5c4441f2caf2d587e36c4d4 100644
+index 9bbe58c18be6c2bc33426832d611db9792a0c01d..8a06d8a4d8d2860d6a9b06630fc703ae5b0f0e91 100644
 --- a/tests/elementPanelBrowser.test.ts
 +++ b/tests/elementPanelBrowser.test.ts
 @@ -405,17 +405,20 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
@@ -8540,6 +8558,18 @@ index 9bbe58c18be6c2bc33426832d611db9792a0c01d..f493718ff194a012c5c4441f2caf2d58
      for (const [mode, size, repeat] of [
        ['contain', 'contain', 'no-repeat'],
        ['tile', 'auto', 'repeat'],
+@@ -623,7 +626,10 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
+       () => getComputedStyle(document.querySelector('#flex')!).justifyContent === 'space-between',
+     )
+     await page.click('[aria-label="Align children bottom right"]')
+-    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#flex')!).alignItems === 'flex-end')
++    /* Chrome 158 computes flex-end as flow-end */
++    await frame.waitForFunction(() =>
++      /^fl(ex|ow)-end$/.test(getComputedStyle(document.querySelector('#flex')!).alignItems),
++    )
+     expect(await frame.$eval('#flex', (el) => getComputedStyle(el).justifyContent)).toBe('space-between')
+     await number('Gap', 14)
+     expect(await frame.$eval('#flex', (el) => getComputedStyle(el).rowGap)).toBe('7px')
 diff --git a/tests/fixtures/canvasClipboard.html b/tests/fixtures/canvasClipboard.html
 index 8ba273a884f670a8e147a99f8b561734bfe8a659..770286b9a705f0a67b1b08201748b93e050bdf96 100644
 --- a/tests/fixtures/canvasClipboard.html
@@ -10388,7 +10418,7 @@ index 050fb1f22e6d2bdecc10d6fd3248657aa306a163..d5b488f45677a1145688a09c161b6b51
  
  describe('a run that only writes tokens has delivered its card', () => {
 diff --git a/tests/runnerQueue.test.ts b/tests/runnerQueue.test.ts
-index 659148ad76e844ec6bc9012e802c2dd8f72d7eb3..be828c9e3d4048f071c1498ac297e055888e15dd 100644
+index 659148ad76e844ec6bc9012e802c2dd8f72d7eb3..cafa385fa1aa8211283f9414db67590109fb733b 100644
 --- a/tests/runnerQueue.test.ts
 +++ b/tests/runnerQueue.test.ts
 @@ -9,6 +9,7 @@ vi.mock('../server/db/persist.ts', () => ({
@@ -10417,6 +10447,17 @@ index 659148ad76e844ec6bc9012e802c2dd8f72d7eb3..be828c9e3d4048f071c1498ac297e055
  })
  
  describe('a card with a runner pick', () => {
+@@ -61,6 +62,10 @@ describe('claiming work per connection', () => {
+     const first = actions.addQueuedCard(canvasId, 'one', 'alice', ['doop'], [], 'alice', undefined, plan)!
+     const second = actions.addQueuedCard(canvasId, 'two', 'alice', ['doop'], [], 'alice', undefined, chatgpt)!
+     const third = actions.addQueuedCard(canvasId, 'three', 'alice', ['doop'], [], 'alice', undefined, plan)!
++    /* cards queued in one millisecond tie on age, and a tie goes to the
++       newest scanned: a step apart each, so the oldest is unambiguous */
++    first.startedAt -= 2
++    second.startedAt -= 1
+     const work = actions.nextWork(canvasId, DOOP)
+     expect(work).toMatchObject({ payer: 'alice', runner: plan })
+     const key = actions.workKey('alice', plan)
 diff --git a/tests/storage.test.ts b/tests/storage.test.ts
 index b3902ac797be1a4dc4e7495239c7988e2a59305f..6b5886e7693875505a0975f3364801ceb6c54610 100644
 --- a/tests/storage.test.ts

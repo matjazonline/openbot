@@ -1,0 +1,36 @@
+# Attribution lifecycle log-capture flake (B8)
+# cd services/attribution && ATTRIBUTION_TEST_ADMIN_URL=postgres://mac02@localhost:55432/postgres SQLX_OFFLINE=true cargo test --locked --offline --lib
+
+## Before the fix: 6 full lib runs on a quiet machine
+run 1: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi 
+run 2: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi 
+run 3: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi 
+run 4: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi 
+run 5: test result: FAILED. 119 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out attribution_company_lifecycle_operator_signal_survives_restart_and_repair ... FAILED
+run 6: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi 
+
+Failure (run 5):
+thread 'adapters::identity::http_tests::boundary_tests::attribution_company_lifecycle_operator_signal_survives_restart_and_repair' (71426084) panicked at src/adapters/identity/http_boundary_tests.rs:58:5:
+assertion failed: log.contains("company status healthy") &&
+    log.contains("expired=false reconciliation_failed=false")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+## Negative check: expected log text broken on purpose (restored afterwards)
+test adapters::identity::http_tests::boundary_tests::attribution_company_lifecycle_operator_signal_survives_restart_and_repair ... FAILED
+test adapters::identity::http_tests::boundary_tests::attribution_company_lifecycle_operator_signal_survives_restart_and_repair ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.23s
+assertion failed: log.contains("company status healthy FORCED") &&
+
+## After the fix (child-process capture, shared helper in_log_fixture_process): 12 full lib runs
+run 1: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 2: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 3: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 4: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 5: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 6: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 7: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 8: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 9: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 10: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 11: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
+run 12: test result: ok. 120 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi

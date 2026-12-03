@@ -268,6 +268,12 @@ jobs:
         run: |
           cargo test --locked --offline --lib dump_room_browser_fixtures -- --ignored
           node --test scripts/tests/room-composer-browser.mjs
+      - name: Departments workspace browser protocol
+        env:
+          DEPARTMENT_BROWSER_FIXTURES: /tmp/departments-browser
+        run: |
+          cargo test --locked --offline --lib department_workspace_export_browser_fixtures -- --ignored
+          node --test scripts/tests/departments-browser.mjs
       - name: Database-backed test suite (isolated network)
         run: scripts/test-network-isolation.sh cargo test --locked --offline --all-targets
       - name: Decision browser forms

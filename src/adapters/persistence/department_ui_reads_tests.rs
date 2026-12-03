@@ -176,3 +176,138 @@ async fn department_ui_reads_name_people_and_agents_and_list_owned_desks() {
         .unwrap();
     assert!(!cut && offered.len() == choices.len());
 }
+
+/// The workspace's roster reads (plan `ui-department` 01): an agent lead is named with its
+/// picture; a person's picture comes from their account, and a stored value the domain refuses
+/// shows the initial; the lead is flagged among the members; one principal in two departments
+/// counts in both.
+#[tokio::test]
+async fn department_workspace_roster_names_agent_leads_avatars_and_shared_principals() {
+    use crate::entities::department::DepartmentRole;
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let company = CompanyId::new(f.company);
+    let support = f.create("Support", None).await;
+    let sales = f.create("Sales", None).await;
+    for department in [&support, &sales] {
+        f.use_cases
+            .add_member(f.owner, f.company, department.id, f.member_principal)
+            .await
+            .unwrap();
+    }
+    f.use_cases
+        .add_member(f.owner, f.company, support.id, f.agent_principal)
+        .await
+        .unwrap();
+    for (department, lead) in [(&support, f.agent_principal), (&sales, f.member_principal)] {
+        f.use_cases
+            .assign_role(
+                f.owner,
+                f.company,
+                department.id,
+                crate::application::ports::department::DepartmentRoleAssignment {
+                    role: DepartmentRole::Lead,
+                    principal: lead,
+                    decider: false,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "UPDATE agents SET avatar_url = 'https://example.test/agent.png' WHERE id = \
+         (SELECT agent_id FROM principals WHERE id = $1)",
+    )
+    .bind(f.agent_principal.as_uuid())
+    .execute(f.pool())
+    .await
+    .unwrap();
+    let account_avatar = async |value: Option<&str>| {
+        sqlx::query("UPDATE users SET avatar_url = $2 WHERE id = $1")
+            .bind(f.member)
+            .bind(value)
+            .execute(f.pool())
+            .await
+            .unwrap();
+    };
+    // Passes the column's scheme check, but `AvatarUrl` refuses a bare scheme.
+    account_avatar(Some("http://")).await;
+
+    let summaries = f
+        .departments
+        .summaries(company, &[support.id, sales.id])
+        .await
+        .unwrap();
+    let summary = |id| summaries.iter().find(|summary| summary.id == id).unwrap();
+    assert_eq!(
+        (summary(support.id).people, summary(support.id).agents),
+        (1, 1)
+    );
+    assert_eq!(summary(support.id).lead, Some(f.agent_principal));
+    assert_eq!(
+        (summary(sales.id).people, summary(sales.id).agents),
+        (1, 0),
+        "the shared member counts in both"
+    );
+    assert_eq!(summary(sales.id).lead, Some(f.member_principal));
+
+    let members = |department| {
+        let departments = f.departments.clone();
+        async move {
+            departments
+                .member_page(company, department, None, 10)
+                .await
+                .unwrap()
+        }
+    };
+    let avatar = |principal: &DepartmentPrincipal| {
+        principal
+            .avatar
+            .as_ref()
+            .map(|avatar| avatar.as_str().to_owned())
+    };
+    let support_members = members(support.id).await;
+    assert_eq!(support_members.len(), 2);
+    let (agent, agent_leads) = support_members
+        .iter()
+        .find(|(principal, _)| principal.principal_id == f.agent_principal)
+        .unwrap();
+    assert_eq!(agent.kind, PrincipalKind::Agent);
+    assert!(*agent_leads, "the agent lead is flagged");
+    assert_eq!(
+        avatar(agent).as_deref(),
+        Some("https://example.test/agent.png")
+    );
+    let (person, person_leads) = support_members
+        .iter()
+        .find(|(principal, _)| principal.principal_id == f.member_principal)
+        .unwrap();
+    assert!(!*person_leads);
+    assert_eq!(
+        avatar(person),
+        None,
+        "a refused stored value shows the initial"
+    );
+    let sales_members = members(sales.id).await;
+    assert_eq!(sales_members.len(), 1);
+    assert!(sales_members[0].1, "the lead is also a member");
+
+    let lead = f
+        .departments
+        .principals_by_id(company, &[f.agent_principal])
+        .await
+        .unwrap();
+    assert_eq!(
+        avatar(&lead[0]).as_deref(),
+        Some("https://example.test/agent.png")
+    );
+    account_avatar(Some("https://example.test/me.png")).await;
+    let sales_members = members(sales.id).await;
+    assert_eq!(
+        avatar(&sales_members[0].0).as_deref(),
+        Some("https://example.test/me.png")
+    );
+    account_avatar(None).await;
+    assert_eq!(avatar(&members(sales.id).await[0].0), None);
+}

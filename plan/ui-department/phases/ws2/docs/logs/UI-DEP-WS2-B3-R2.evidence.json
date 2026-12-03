@@ -1,0 +1,157 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B3-R2",
+ "artifact": "4b77fbdbbdef8690be6c3f9872ee6d22fde26024462c74bb60cbde5e8fa1c974",
+ "checks": [
+  {
+   "criteria": [
+    "AC8",
+    "AC7"
+   ],
+   "command": "cargo test --locked --offline --lib department_workspace_ (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 after the index was removed)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-workspace.txt",
+     "sha256": "df32e023e9c7f4e3dd0ca67ef6648fb728036988c3b528c995c6b75206a7d1be"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "cargo test --lib department_ui_ / department_views_ / ui_departments \u2014 run on the corrected tree before the final ParentLabel boxing (a type-only change; the workspace suite, clippy and browser suite ran after it)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 after the index was removed)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-department_ui_.txt",
+     "sha256": "1c89c62704db0ca9318746e08a862f7084dd55b1bc9f17284cd33d1f4cedc702"
+    },
+    {
+     "path": "logs/b3-r2-department_views_.txt",
+     "sha256": "5123da37c3fa78076b4a73d0d367166c5e23fdbb20b63742cec99bdab649af12"
+    },
+    {
+     "path": "logs/b3-r2-ui_departments.txt",
+     "sha256": "312ff848cefbba8dd49241725fd3b94f98cbc554b734ed2103d331c6fcb27ab1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "cargo test --lib workflow::reads::tests / run_filter_tests (RunFilter.finished_since) \u2014 run on the corrected tree before the final ParentLabel boxing (a type-only change; the workspace suite, clippy and browser suite ran after it)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 after the index was removed)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-workflow__reads__tests.txt",
+     "sha256": "d79c5523356bfa3b3114349206e1253ff468f64671c9470ef136ff00d9915df8"
+    },
+    {
+     "path": "logs/b3-r2-run_filter_tests.txt",
+     "sha256": "3b8fb740c9439e4b1c8548105aae603a00035ffbdae74827973b96650e9bf43b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8",
+    "AC7"
+   ],
+   "command": "scripts/tests/departments-browser.sh (final tree; exporter + 11 node tests)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 after the index was removed); Node 24, Playwright 1.55.1 Chromium",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-browser.txt",
+     "sha256": "26ac3072721d00e0746067385408fa31e459c87156639399709fb5fcfbdb1891"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "sqlx migrate run (ws2 schema DB, index removed) + SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_schema (reset 2026-11-28)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-sqlx.txt",
+     "sha256": "69eb51c5edc9128a366792b6778e7d26e9ffd16b52ce955cf0d6e3d981aca958"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "cargo fmt --check / scripts/check-css.sh",
+   "fixture": "worktree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    },
+    {
+     "path": "logs/b3-r2-css.txt",
+     "sha256": "b2344a76eecde6666b5a3ad61e4fcf3030f968f83e4b9ee01d1c4ccbdba43db2"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "cargo clippy --all-targets -- -D warnings -A clippy::redundant_field_names (final tree)",
+   "fixture": "worktree",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b3-r2-clippy-without-main-lint.txt",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "cargo clippy --all-targets -- -D warnings (final tree): 9 redundant_field_names errors in 8 test files identical to main, pre-existing and unrelated",
+   "fixture": "worktree, rustc 1.99.1",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b3-r2-clippy.txt",
+     "sha256": "f4afa0cc8471017ddeff4541245115ce0c374e235a634353a904d49355dbce00"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "desk-bound decision page for a non-reviewer lead (B1-F6)",
+   "status": "NOT EXERCISED",
+   "reason": "needs a desk-bound DecisionFixture; links stay off; with the user",
+   "files": [],
+   "fixture": "none (not run)"
+  },
+  {
+   "criteria": [
+    "AC8"
+   ],
+   "command": "full suite, stack budget, realistic-volume plans (channel_activity, finished_since), CI hooks",
+   "status": "NOT EXERCISED",
+   "reason": "B4 gate item",
+   "files": [],
+   "fixture": "none (not run)"
+  }
+ ]
+}

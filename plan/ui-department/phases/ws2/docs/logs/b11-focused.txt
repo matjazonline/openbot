@@ -1,0 +1,126 @@
+start 2026-12-01T12:51:26Z load { 8.30 9.39 9.90 }
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11m 57s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 1116 tests
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_lease_tests::knowledge_run_level_history_expiry_during_statement_and_commit_rolls_back_taint_and_proof has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_receipt_tests::uncertainty_tests::workflow_action_uncertainty_actual_effect_errors_and_exact_retirement has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_receipt_tests::uncertainty_tests::workflow_action_uncertainty_pending_failures_consult_expired_action_proof has been running for over 60 seconds
+PROVEN scenario=completion_race order=Receipt attempt=1
+PROVEN scenario=completion_race order=Completion attempt=1
+PHASE scenario=live_conflict phase=entered elapsed_ms=54 owner=true attempt=2 lease_remaining_ms=2928 run_remaining_ms=86399434 db_now=2026-12-01 13:06:01.675323+00
+PHASE scenario=live_conflict phase=before_snapshot elapsed_ms=135 owner=true attempt=2 lease_remaining_ms=2847 run_remaining_ms=86399353 db_now=2026-12-01 13:06:01.755706+00
+PHASE scenario=live_conflict phase=conflicted elapsed_ms=251 owner=true attempt=2 lease_remaining_ms=2729 run_remaining_ms=86399235 db_now=2026-12-01 13:06:01.873844+00
+PHASE scenario=live_conflict phase=finished elapsed_ms=292 owner=true attempt=2 lease_remaining_ms=2687 run_remaining_ms=86399193 db_now=2026-12-01 13:06:01.915608+00
+PHASE scenario=live_conflict phase=returned_snapshot elapsed_ms=407 owner=true attempt=2 lease_remaining_ms=2574 run_remaining_ms=86399080 db_now=2026-12-01 13:06:02.029121+00
+PHASE scenario=live_conflict phase=before_retire elapsed_ms=411 owner=true attempt=2 lease_remaining_ms=2571 run_remaining_ms=86399077 db_now=2026-12-01 13:06:02.031818+00
+BACKSTOP prior_bounds interrupted=lapsed_exact_fence; no receipt/effect
+BACKSTOP prior_bounds release=false lapsed_exact_fence; no durable delta
+BACKSTOP prior_bounds reserve_remote=unknown entry_committed=false; no provider poll
+BACKSTOP prior_bounds release=false lapsed_exact_fence; no durable delta
+VOID attempt scenario=prior_bounds attempt=1 qualified fixture stall; backstop passed
+BACKSTOP prior_bounds reserve_remote=unknown entry_committed=true; no provider poll
+BACKSTOP prior_bounds release=false lapsed_exact_fence; no durable delta
+VOID attempt scenario=prior_bounds attempt=2 qualified fixture stall; backstop passed
+BACKSTOP prior_bounds release=false lapsed_exact_fence; no durable delta
+VOID attempt scenario=prior_bounds attempt=3 qualified fixture stall; backstop passed
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::boundary_tests::workflow_action_reconciliation_siblings_existing_job_reopen_gates_preserve_history has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::bounds_tests::prior_bounds_tests::workflow_action_reconciliation_bounds_128_prior_consuming_129_total_then_lost_refuses has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::poison_tests::workflow_action_reconciliation_eligibility_poison_codes_preserve_history has been running for over 60 seconds
+PHASE scenario=mixed phase=claimed_snapshot elapsed_ms=10 owner=true attempt=2 lease_remaining_ms=2973 run_remaining_ms=86398257 db_now=2026-12-01 13:09:03.330121+00
+PHASE scenario=mixed phase=live_recovery elapsed_ms=56 owner=true attempt=2 lease_remaining_ms=2928 run_remaining_ms=86398212 db_now=2026-12-01 13:09:03.374837+00
+PHASE scenario=mixed phase=receipt_only_dispatches:renew elapsed_ms=56 owner=true attempt=2 lease_remaining_ms=2927 run_remaining_ms=86398211 db_now=2026-12-01 13:09:03.375782+00
+PHASE scenario=mixed phase=receipt_only_dispatches:renewed elapsed_ms=61 owner=true attempt=2 lease_remaining_ms=2998 run_remaining_ms=86398206 db_now=2026-12-01 13:09:03.380719+00
+PHASE scenario=mixed phase=receipt_only_dispatches elapsed_ms=102 owner=true attempt=2 lease_remaining_ms=2958 run_remaining_ms=86398166 db_now=2026-12-01 13:09:03.420635+00
+PHASE scenario=mixed phase=receipt_only_snapshot elapsed_ms=116 owner=true attempt=2 lease_remaining_ms=2943 run_remaining_ms=86398151 db_now=2026-12-01 13:09:03.435583+00
+PHASE scenario=mixed phase=supported_dispatch:renew elapsed_ms=117 owner=true attempt=2 lease_remaining_ms=2942 run_remaining_ms=86398150 db_now=2026-12-01 13:09:03.437097+00
+PHASE scenario=mixed phase=supported_dispatch:renewed elapsed_ms=125 owner=true attempt=2 lease_remaining_ms=2998 run_remaining_ms=86398143 db_now=2026-12-01 13:09:03.444374+00
+PHASE scenario=mixed phase=supported_dispatch elapsed_ms=210 owner=true attempt=2 lease_remaining_ms=2913 run_remaining_ms=86398058 db_now=2026-12-01 13:09:03.529002+00
+PHASE scenario=mixed phase=applied_snapshot elapsed_ms=229 owner=true attempt=2 lease_remaining_ms=2893 run_remaining_ms=86398038 db_now=2026-12-01 13:09:03.548702+00
+PHASE scenario=mixed phase=completion:renew elapsed_ms=230 owner=true attempt=2 lease_remaining_ms=2892 run_remaining_ms=86398037 db_now=2026-12-01 13:09:03.549614+00
+PHASE scenario=mixed phase=completion:renewed elapsed_ms=237 owner=true attempt=2 lease_remaining_ms=2998 run_remaining_ms=86398030 db_now=2026-12-01 13:09:03.556557+00
+PHASE scenario=mixed phase=before_completion elapsed_ms=239 owner=true attempt=2 lease_remaining_ms=2996 run_remaining_ms=86398029 db_now=2026-12-01 13:09:03.558213+00
+PHASE scenario=mixed phase=completed elapsed_ms=270 owner=false attempt=2 lease_remaining_ms=0 run_remaining_ms=86397998 db_now=2026-12-01 13:09:03.58882+00
+PHASE scenario=mixed phase=claimed_snapshot elapsed_ms=10 owner=true attempt=2 lease_remaining_ms=2973 run_remaining_ms=86398316 db_now=2026-12-01 13:09:05.521069+00
+PHASE scenario=mixed phase=live_recovery elapsed_ms=52 owner=true attempt=2 lease_remaining_ms=2932 run_remaining_ms=86398275 db_now=2026-12-01 13:09:05.562175+00
+PHASE scenario=mixed phase=receipt_only_dispatches:renew elapsed_ms=52 owner=true attempt=2 lease_remaining_ms=2931 run_remaining_ms=86398274 db_now=2026-12-01 13:09:05.563232+00
+PHASE scenario=mixed phase=receipt_only_dispatches:renewed elapsed_ms=57 owner=true attempt=2 lease_remaining_ms=2998 run_remaining_ms=86398269 db_now=2026-12-01 13:09:05.568042+00
+PHASE scenario=mixed phase=receipt_only_dispatches elapsed_ms=95 owner=true attempt=2 lease_remaining_ms=2961 run_remaining_ms=86398232 db_now=2026-12-01 13:09:05.605366+00
+PHASE scenario=mixed phase=receipt_only_snapshot elapsed_ms=107 owner=true attempt=2 lease_remaining_ms=2949 run_remaining_ms=86398219 db_now=2026-12-01 13:09:05.617574+00
+PHASE scenario=mixed phase=supported_dispatch:renew elapsed_ms=108 owner=true attempt=2 lease_remaining_ms=2948 run_remaining_ms=86398218 db_now=2026-12-01 13:09:05.618497+00
+PHASE scenario=mixed phase=supported_dispatch:renewed elapsed_ms=114 owner=true attempt=2 lease_remaining_ms=2998 run_remaining_ms=86398212 db_now=2026-12-01 13:09:05.624485+00
+PHASE scenario=mixed phase=supported_dispatch elapsed_ms=190 owner=true attempt=2 lease_remaining_ms=2922 run_remaining_ms=86398136 db_now=2026-12-01 13:09:05.700431+00
+PHASE scenario=mixed phase=applied_snapshot elapsed_ms=205 owner=true attempt=2 lease_remaining_ms=2907 run_remaining_ms=86398121 db_now=2026-12-01 13:09:05.715399+00
+PHASE scenario=mixed phase=completion:renew elapsed_ms=206 owner=true attempt=2 lease_remaining_ms=2907 run_remaining_ms=86398121 db_now=2026-12-01 13:09:05.715984+00
+PHASE scenario=mixed phase=completion:renewed elapsed_ms=213 owner=true attempt=2 lease_remaining_ms=2996 run_remaining_ms=86398113 db_now=2026-12-01 13:09:05.723414+00
+PHASE scenario=mixed phase=before_completion elapsed_ms=215 owner=true attempt=2 lease_remaining_ms=2995 run_remaining_ms=86398112 db_now=2026-12-01 13:09:05.725047+00
+PHASE scenario=mixed phase=completed elapsed_ms=246 owner=false attempt=2 lease_remaining_ms=0 run_remaining_ms=86398081 db_now=2026-12-01 13:09:05.756332+00
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::reopen_tests::state_witness_tests::workflow_action_reconciliation_first_old_controls has been running for over 60 seconds
+PHASE scenario=high_bounds phase=source_ready elapsed_ms=0 owner=true attempt=130 lease_remaining_ms=2985 run_remaining_ms=86360342 db_now=2026-12-01 13:09:28.336568+00
+PHASE scenario=high_bounds phase=catalog elapsed_ms=8 owner=true attempt=130 lease_remaining_ms=2977 run_remaining_ms=86360334 db_now=2026-12-01 13:09:28.344164+00
+PHASE scenario=high_bounds phase=before_snapshot elapsed_ms=148 owner=true attempt=130 lease_remaining_ms=2837 run_remaining_ms=86360194 db_now=2026-12-01 13:09:28.484547+00
+PHASE scenario=high_bounds phase=invalid_exclusions:renew elapsed_ms=149 owner=true attempt=130 lease_remaining_ms=2835 run_remaining_ms=86360193 db_now=2026-12-01 13:09:28.485641+00
+PHASE scenario=high_bounds phase=invalid_exclusions:renewed elapsed_ms=157 owner=true attempt=130 lease_remaining_ms=2995 run_remaining_ms=86360184 db_now=2026-12-01 13:09:28.494882+00
+PHASE scenario=high_bounds phase=invalid_exclusions elapsed_ms=367 owner=true attempt=130 lease_remaining_ms=2785 run_remaining_ms=86359973 db_now=2026-12-01 13:09:28.705173+00
+PHASE scenario=high_bounds phase=reject_candidate:renew elapsed_ms=370 owner=true attempt=130 lease_remaining_ms=2784 run_remaining_ms=86359973 db_now=2026-12-01 13:09:28.705878+00
+PHASE scenario=high_bounds phase=reject_candidate:renewed elapsed_ms=376 owner=true attempt=130 lease_remaining_ms=2998 run_remaining_ms=86359967 db_now=2026-12-01 13:09:28.711982+00
+PHASE scenario=high_bounds phase=reject_candidate elapsed_ms=394 owner=true attempt=130 lease_remaining_ms=2980 run_remaining_ms=86359948 db_now=2026-12-01 13:09:28.730255+00
+PHASE scenario=high_bounds phase=unchanged elapsed_ms=568 owner=true attempt=130 lease_remaining_ms=2803 run_remaining_ms=86359772 db_now=2026-12-01 13:09:28.906689+00
+PHASE scenario=high_bounds phase=reject_candidate:renew elapsed_ms=576 owner=true attempt=130 lease_remaining_ms=2796 run_remaining_ms=86359765 db_now=2026-12-01 13:09:28.914005+00
+PHASE scenario=high_bounds phase=reject_candidate:renewed elapsed_ms=588 owner=true attempt=130 lease_remaining_ms=2998 run_remaining_ms=86359754 db_now=2026-12-01 13:09:28.924479+00
+PHASE scenario=high_bounds phase=reject_candidate elapsed_ms=606 owner=true attempt=130 lease_remaining_ms=2980 run_remaining_ms=86359736 db_now=2026-12-01 13:09:28.942201+00
+PHASE scenario=high_bounds phase=unchanged elapsed_ms=763 owner=true attempt=130 lease_remaining_ms=2824 run_remaining_ms=86359580 db_now=2026-12-01 13:09:29.098991+00
+PHASE scenario=high_bounds phase=reject_historical:renew elapsed_ms=764 owner=true attempt=130 lease_remaining_ms=2822 run_remaining_ms=86359578 db_now=2026-12-01 13:09:29.100322+00
+PHASE scenario=high_bounds phase=reject_historical:renewed elapsed_ms=775 owner=true attempt=130 lease_remaining_ms=2997 run_remaining_ms=86359567 db_now=2026-12-01 13:09:29.11158+00
+PHASE scenario=high_bounds phase=reject_historical elapsed_ms=785 owner=true attempt=130 lease_remaining_ms=2987 run_remaining_ms=86359557 db_now=2026-12-01 13:09:29.121401+00
+PHASE scenario=high_bounds phase=unchanged elapsed_ms=877 owner=true attempt=130 lease_remaining_ms=2895 run_remaining_ms=86359465 db_now=2026-12-01 13:09:29.213438+00
+PHASE scenario=high_bounds phase=reject_historical:renew elapsed_ms=879 owner=true attempt=130 lease_remaining_ms=2894 run_remaining_ms=86359464 db_now=2026-12-01 13:09:29.214697+00
+PHASE scenario=high_bounds phase=reject_historical:renewed elapsed_ms=884 owner=true attempt=130 lease_remaining_ms=2999 run_remaining_ms=86359459 db_now=2026-12-01 13:09:29.219317+00
+PHASE scenario=high_bounds phase=reject_historical elapsed_ms=891 owner=true attempt=130 lease_remaining_ms=2990 run_remaining_ms=86359451 db_now=2026-12-01 13:09:29.22748+00
+PHASE scenario=high_bounds phase=unchanged elapsed_ms=981 owner=true attempt=130 lease_remaining_ms=2901 run_remaining_ms=86359362 db_now=2026-12-01 13:09:29.316873+00
+PHASE scenario=high_bounds phase=supported_positive:renew elapsed_ms=982 owner=true attempt=130 lease_remaining_ms=2900 run_remaining_ms=86359361 db_now=2026-12-01 13:09:29.317791+00
+PHASE scenario=high_bounds phase=supported_positive:renewed elapsed_ms=987 owner=true attempt=130 lease_remaining_ms=2998 run_remaining_ms=86359356 db_now=2026-12-01 13:09:29.322529+00
+PHASE scenario=high_bounds phase=supported_clean elapsed_ms=990 owner=true attempt=130 lease_remaining_ms=2996 run_remaining_ms=86359353 db_now=2026-12-01 13:09:29.325444+00
+PHASE scenario=high_bounds phase=supported_before_snapshot elapsed_ms=1069 owner=true attempt=130 lease_remaining_ms=2916 run_remaining_ms=86359273 db_now=2026-12-01 13:09:29.405424+00
+PHASE scenario=high_bounds phase=supported_reserve:renew elapsed_ms=1070 owner=true attempt=130 lease_remaining_ms=2915 run_remaining_ms=86359273 db_now=2026-12-01 13:09:29.405755+00
+PHASE scenario=high_bounds phase=supported_reserve:renewed elapsed_ms=1076 owner=true attempt=130 lease_remaining_ms=2998 run_remaining_ms=86359266 db_now=2026-12-01 13:09:29.412621+00
+PHASE scenario=high_bounds phase=supported_reserved elapsed_ms=1208 owner=true attempt=130 lease_remaining_ms=2866 run_remaining_ms=86359134 db_now=2026-12-01 13:09:29.544461+00
+PHASE scenario=high_bounds phase=supported_entered elapsed_ms=1235 owner=true attempt=130 lease_remaining_ms=2840 run_remaining_ms=86359108 db_now=2026-12-01 13:09:29.570878+00
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::workflow_action_reconciliation_native_attribution_shape has been running for over 60 seconds
+PHASE scenario=prior_bounds phase=competitor_started elapsed_ms=58 owner=false attempt=128 lease_remaining_ms=0 run_remaining_ms=86162319 db_now=2026-12-01 13:10:20.282246+00
+PHASE scenario=prior_bounds phase=claimed_129 elapsed_ms=94 owner=true attempt=129 lease_remaining_ms=2983 run_remaining_ms=86162285 db_now=2026-12-01 13:10:20.316584+00
+PHASE scenario=prior_bounds phase=claimed_snapshot elapsed_ms=203 owner=true attempt=129 lease_remaining_ms=2892 run_remaining_ms=86162174 db_now=2026-12-01 13:10:20.42765+00
+PHASE scenario=prior_bounds phase=consumed_129 elapsed_ms=291 owner=true attempt=129 lease_remaining_ms=2807 run_remaining_ms=86162089 db_now=2026-12-01 13:10:20.512563+00
+PHASE scenario=prior_bounds phase=consumed_snapshot elapsed_ms=398 owner=true attempt=129 lease_remaining_ms=2698 run_remaining_ms=86161980 db_now=2026-12-01 13:10:20.621488+00
+PHASE scenario=prior_bounds phase=parked elapsed_ms=720 owner=false attempt=129 lease_remaining_ms=0 run_remaining_ms=86161659 db_now=2026-12-01 13:10:20.942406+00
+PHASE scenario=prior_bounds phase=pre_settlement_snapshot elapsed_ms=941 owner=false attempt=129 lease_remaining_ms=0 run_remaining_ms=86161438 db_now=2026-12-01 13:10:21.16348+00
+TIMELINE prior_bounds verifier_entered_ms=56 verifier_ready_ms=58 release_ms=943 verifier_returned_ms=943 settle_entered_ms=943 settle_returned_ms=971 command_ended_ms=971 result=Ok(Blocked { reason: BoundExceeded })
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_scheduled_check has been running for over 60 seconds
+PROVEN scenario=(q) fence loss=expiry attempt=1 branch=adopted_then_refused
+PROVEN scenario=(r) applies=true early=true attempt=1 branch=resolved_adopted
+PROVEN scenario=(s) cancel=true attempt=1 branch=lapsed
+PROVEN scenario=(q) applies=true attempt=1 branch=adopted
+PROVEN scenario=(q) fence loss=cancel attempt=1 branch=adopted_then_refused
+PROVEN scenario=(r) applies=true early=false attempt=1 branch=resolved_adopted
+PROVEN scenario=(s) cancel=false attempt=1 branch=lapsed
+PROVEN scenario=(q) applies=false attempt=1 branch=not_applied
+PROVEN scenario=(r) applies=false early=true attempt=1 branch=resolved_not_applied
+PROVEN scenario=(r) applies=false early=false attempt=1 branch=resolved_not_applied
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::cancellation_order_tests::workflow_action_cancellation_company_before_run_all_callers has been running for over 60 seconds
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::memory_steps_tests::e2e::memory_e2e_thread_readers_6_8_9_load_only_levels_0_to_6_from_the_real_service ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::maintenance_tests::workflow_maintenance_discovers_all_active_states_and_future_jobs has been running for over 60 seconds
+SETTLE repoll op=competing at=src/adapters/persistence/workflow/lease_tests.rs:266:14 attempt=1 not_applied=pair, no winner
+SETTLE loser op=competing at=src/adapters/persistence/workflow/lease_tests.rs:266:14 not_applied=Workflow lease.claim not applied: persistence bound elapsed before commit
+SETTLE repoll op=scripted at=src/adapters/persistence/workflow/lease_tests.rs:253:30 attempt=1 not_applied=Workflow lease.claim not applied: persistence bound elapsed before commit
+SETTLE repoll op=scripted at=src/adapters/persistence/workflow/lease_tests.rs:253:30 attempt=2 not_applied=Workflow lease.claim not applied: persistence bound elapsed before commit
+
+test result: ok. 1115 passed; 0 failed; 1 ignored; 0 measured; 4183 filtered out; finished in 832.26s
+
+exit  load { 7.35 7.68 8.67 } end 2026-12-01T13:17:25Z

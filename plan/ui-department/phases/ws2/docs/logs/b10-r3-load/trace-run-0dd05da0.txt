@@ -1,0 +1,19 @@
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 85820677-e1ef-4f63-a293-d18dad7da69a Job -> Ok(Done) succ=Some(b1950d60-51f6-44cd-b84d-b28cf816c308) 1083ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 85820677-e1ef-4f63-a293-d18dad7da69a Job -> Ok(Done) succ=None 1087ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job b1950d60-51f6-44cd-b84d-b28cf816c308 -> Ok(Done) succ=Some(490aa163-0b01-4924-abf6-67d9d1ae427f) 4599ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 490aa163-0b01-4924-abf6-67d9d1ae427f Job -> Ok(Done) succ=Some(861f6398-ce97-46cc-b959-f62dd1335fd1) 1007ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 490aa163-0b01-4924-abf6-67d9d1ae427f Job -> Ok(Done) succ=None 536ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job 861f6398-ce97-46cc-b959-f62dd1335fd1 -> Ok(Done) succ=Some(ebbec62f-4f57-469a-a6d5-20fda3ee8821) 867ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job ebbec62f-4f57-469a-a6d5-20fda3ee8821 -> Ok(Done) succ=None 2523ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job ebbec62f-4f57-469a-a6d5-20fda3ee8821 Job -> Ok(Done) succ=Some(3f22f687-75d4-40fa-b6b3-7c6a070a8c8c) 3594ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job 3f22f687-75d4-40fa-b6b3-7c6a070a8c8c -> Ok(Done) succ=Some(efa22535-4e2d-47df-883c-6a9f083111ce) 1122ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job efa22535-4e2d-47df-883c-6a9f083111ce Job -> Ok(Done) succ=Some(5b909d33-e418-4901-a661-2426e8cde041) 944ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job 5b909d33-e418-4901-a661-2426e8cde041 -> Ok(Done) succ=Some(ea11f6ea-10e9-4e1b-a35c-d97551a9f09e) 4517ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job ea11f6ea-10e9-4e1b-a35c-d97551a9f09e Job -> Ok(Done) succ=Some(549303d0-b334-4892-9262-a9d65cb63423) 1145ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job ea11f6ea-10e9-4e1b-a35c-d97551a9f09e Job -> Ok(Done) succ=None 596ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf chain job 549303d0-b334-4892-9262-a9d65cb63423 -> Ok(Done) succ=Some(1359d539-91c7-492d-89e6-82bd5b4e9e6a) 1006ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 1359d539-91c7-492d-89e6-82bd5b4e9e6a Job -> Ok(Deferred) succ=None 1480ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 1359d539-91c7-492d-89e6-82bd5b4e9e6a Job -> Ok(Done) succ=None 13440ms
+WKTRACE bb980c66-95b2-4033-aaac-04f40d156589 run 0dd05da0-4122-4ec8-a1b3-288054518cbf poll job 1359d539-91c7-492d-89e6-82bd5b4e9e6a Job -> Ok(Deferred) succ=None 523ms
+WKTRACE 917715ce-00a4-4b44-89ac-e3c433194aa7 run 0dd05da0-4122-4ec8-a1b3-288054518cbf DROPPED poll job 1359d539-91c7-492d-89e6-82bd5b4e9e6a Job
+document timed out RUN=0dd05da0-4122-4ec8-a1b3-288054518cbf: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas"]; DIAG=[("profile", 1, "completed", Some("completed"), None, None, None,

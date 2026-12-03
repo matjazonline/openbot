@@ -1,0 +1,20 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 7 tests
+test adapters::http::routes::workflows::tests::run_filter_tests::run_top_level_query_decodes_the_documented_lineage_values ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_board_view_filter_json_routes_take_a_workflow_of_the_company ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_combines_with_binding_state_and_the_cursor ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_matches_a_parent_through_its_pinned_child ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_finds_only_an_agent_of_the_company ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_follows_the_version_each_run_started_on ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_top_level_lists_a_parent_once_and_rolls_up_its_child ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4989 filtered out; finished in 4.52s
+
+exit 0

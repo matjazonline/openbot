@@ -472,3 +472,6 @@ mod phase03_tests;
 
 #[path = "workflow_guard_tests.rs"]
 mod guard_tests;
+
+#[path = "chain_tests.rs"]
+mod chain_tests;

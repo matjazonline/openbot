@@ -51,6 +51,9 @@ export TEST_DATABASE_URL="${database_url_base%/*}/${check_database}${database_ur
 export DATABASE_URL="$TEST_DATABASE_URL"
 check_database_created=false
 check_work="$(mktemp -d "${TMPDIR:-/tmp}/openbot-check.XXXXXX")" || exit 1
+# The physical path: macOS keeps its temporary directory behind the /var symlink, and `npm ci`
+# refuses a package directory it reaches through a symlink ("Missing: plugin from lock file").
+check_work="$(cd "$check_work" && pwd -P)" || exit 1
 export CHECK_WORK="$check_work"
 export MEMORY_TEST_DATABASE_URL="${MEMORY_TEST_DATABASE_URL:-${database_url_base%/*}/postgres${database_url_query}}"
 export MEMORY_INTEGRATION_ADMIN_URL="${MEMORY_INTEGRATION_ADMIN_URL:-$MEMORY_TEST_DATABASE_URL}"
@@ -69,6 +72,7 @@ export WORKFLOW_DECISION_BROWSER_FIXTURES="$check_work/decision"
 export WORKFLOW_CALLS_BROWSER_FIXTURES="$check_work/calls"
 export AGENT_HISTORY_BROWSER_FIXTURES="$check_work/history"
 export ROOM_BROWSER_FIXTURES="$check_work/room"
+export DEPARTMENT_BROWSER_FIXTURES="$check_work/departments"
 check_knowledge_image="openbot-check-knowledge:$check_suffix"
 check_memory_image="openbot-check-memory:$check_suffix"
 check_attribution_image="openbot-check-attribution:$check_suffix"
@@ -195,7 +199,8 @@ gate "Browser protocols using native markup" node --test \
   scripts/tests/skill-bundle-browser.mjs scripts/tests/workflow-agent-picker-browser.mjs \
   scripts/tests/session-revocation-browser.mjs scripts/tests/vault-authoring-browser.mjs \
   scripts/tests/workflow-decisions.mjs scripts/tests/agent-history-browser.mjs \
-  scripts/tests/workflow-run-calls.mjs scripts/tests/room-composer-browser.mjs
+  scripts/tests/workflow-run-calls.mjs scripts/tests/room-composer-browser.mjs \
+  scripts/tests/departments-browser.mjs
 gate "Stack budget" scripts/test-network-isolation.sh scripts/stack-budget.sh --offline
 gate "Lease budget" scripts/test-network-isolation.sh scripts/lease-budget.sh --offline
 gate "Blueprint hold budget" scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline

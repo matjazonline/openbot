@@ -10,6 +10,9 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# Every rule below reads a failing `rg` as "no match", so without ripgrep they would all pass.
+command -v rg >/dev/null || { echo "ripgrep (rg) is required" >&2; exit 2; }
+
 failures="$(mktemp)"
 trap 'rm -f "$failures"' EXIT
 

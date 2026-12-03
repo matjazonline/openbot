@@ -1,0 +1,6 @@
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5270 filtered out; finished in 11.04s
+ℹ tests 14
+ℹ pass 14
+ℹ fail 0

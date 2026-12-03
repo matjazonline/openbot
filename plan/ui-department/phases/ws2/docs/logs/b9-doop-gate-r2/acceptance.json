@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "status": "PASS",
+  "runs": [
+    {
+      "name": "all-disk",
+      "status": "PASS",
+      "checks": 42,
+      "report_sha256": "baa0ca3f91066ed63be4c913afed28264c8068709a747261517a55792a69e693",
+      "cleanup_sha256": "a8de1e962a6b0677277d570b3a4b7d44641fdde6547d25a863542e656cb0f477"
+    },
+    {
+      "name": "all-bucket",
+      "status": "PASS",
+      "checks": 43,
+      "report_sha256": "8262826453dcc2446baec9fe3b38c0438c4031a3afc09a45d2f7072b1c409723",
+      "cleanup_sha256": "a8de1e962a6b0677277d570b3a4b7d44641fdde6547d25a863542e656cb0f477"
+    },
+    {
+      "name": "e2e-disk",
+      "status": "PASS",
+      "checks": 9,
+      "report_sha256": "f9ceec3fe911ffc9c810fbb2bb42a2712fb1dd5475cca99e80123df9e5552313",
+      "cleanup_sha256": "a8de1e962a6b0677277d570b3a4b7d44641fdde6547d25a863542e656cb0f477"
+    },
+    {
+      "name": "e2e-bucket",
+      "status": "PASS",
+      "checks": 10,
+      "report_sha256": "dc986eabe832cd432cc68955ef3d5c1616c0c7cfecc243fc13d63e0f13d7fdcb",
+      "cleanup_sha256": "a8de1e962a6b0677277d570b3a4b7d44641fdde6547d25a863542e656cb0f477"
+    }
+  ],
+  "scope": "actual private image, both storage modes and both required probe families",
+  "identity": {
+    "source": "65d2050142f1069c8cc792e383b2d3b87613fea10aa9b208a75562bf713517cc",
+    "image": {
+      "image_id": "sha256:dc92348261b82faa9e553e10f9c3f1e396b54d6378c68ece07336bed667722a6",
+      "manifest_digest": "sha256:dc92348261b82faa9e553e10f9c3f1e396b54d6378c68ece07336bed667722a6",
+      "archive_sha256": "e57d4a54ec0d45b22c540702fe80da2cef4678399c0cfc1a0bc36514762a162d",
+      "user": "node"
+    },
+    "openbot_helper_sha256": "3a3d227d3a1959f75fddbabae351823b89f59e568cfaea31f5aabf3555b81c1b"
+  }
+}

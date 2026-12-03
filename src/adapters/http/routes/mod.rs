@@ -12,6 +12,9 @@ pub mod company;
 pub mod company_invite;
 mod connection_levels;
 pub mod department;
+mod department_workspace;
+#[cfg(test)]
+pub(crate) use department_workspace::serve_for_tests as department_workspace_get;
 pub mod health;
 mod knowledge;
 mod live_updates;
@@ -140,6 +143,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(ui_companies::router())
         .merge(ui_dashboard::router())
         .merge(ui_departments::router())
+        .merge(department_workspace::router())
         .merge(ui_invites::router())
         .merge(ui_deliveries::router())
         .merge(ui_profile::router())

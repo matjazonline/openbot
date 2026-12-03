@@ -1,0 +1,74 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B5-R1",
+ "artifact": "d1c8e7b26c132813aa227aec3167af55e2781dad7931c5fa04990f7ae4087db7",
+ "checks": [
+  {
+   "criteria": [
+    "B1-F6"
+   ],
+   "command": "cargo test --lib -- department_workspace_ attention_ workflow::tests::admission_tests::decision_tests message_delivery_tests::managed (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b5-r1-targeted.txt",
+     "sha256": "704a47d33d1e6eb7b97d3c1ff3613dc77ee2b0dabbced3e1d96b7c930c166d30"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F6"
+   ],
+   "command": "cargo test --lib -- department_workspace_ attention_ workflow::tests::admission_tests::decision_tests message_delivery_tests::managed (first run; the test's wrong refusal assumption for the Support lead, corrected)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b5-r1-targeted-first-fail.txt",
+     "sha256": "051bee191fa357a7e8410561d85d00dc9528c7a424c4612c1f5f60c4c65e6d77"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F6"
+   ],
+   "command": "cargo test --lib -- live::department_workspace_live_a_lead_opens (with managed_team_work forced to clear decision links; discriminating run, code restored)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b5-r1-without-change.txt",
+     "sha256": "a3a6c0e2c556cc7dd691b6d1c92a99d4d243dff9991c67714d868b0ba6ccee4a"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F6",
+    "B1-F8"
+   ],
+   "command": "cargo clippy --all-targets -- -D warnings (only main's 9 redundant_field_names errors, none in B5 files)",
+   "fixture": "none",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b5-r1-clippy.txt",
+     "sha256": "ead9f824bb12a1640bc1edb18ec306559d3766039665b6d70f6207b0531b8dcb"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check.sh full gate",
+   "fixture": "full suite",
+   "status": "NOT EXERCISED",
+   "reason": "the user asked for targeted tests only",
+   "files": []
+  }
+ ]
+}

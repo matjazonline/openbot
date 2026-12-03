@@ -38,6 +38,7 @@ pub(super) fn department(slug: &str, parent: Option<DepartmentId>) -> Department
         archived: None,
         kind: DepartmentKind::Standing,
         target_date: None,
+        icon: Default::default(),
         created_by: CreationProvenance::system(),
         created_at: Utc::now(),
     }

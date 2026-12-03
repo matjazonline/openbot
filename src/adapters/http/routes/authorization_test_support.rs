@@ -312,7 +312,7 @@ async fn account(p: &PostgresPersistence, role: &str) -> User {
     user
 }
 
-async fn create_company(p: &PostgresPersistence, owner: &User) -> Company {
+pub(super) async fn create_company(p: &PostgresPersistence, owner: &User) -> Company {
     CompanyPersistence::create(
         p,
         owner.id,

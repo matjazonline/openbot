@@ -1,0 +1,1942 @@
+$ vitest run "--maxWorkers=2"
+
+ RUN  v5.0.3 /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source
+
+12:31:16 PM [vite] ws proxy error:
+AggregateError: 
+    at internalConnectMultiple (node:net:1430:18)
+    at afterConnectMultiple (node:net:2099:7)
+12:31:16 PM [vite] http proxy error: /api/auth/get-session
+AggregateError: 
+    at internalConnectMultiple (node:net:1430:18)
+    at afterConnectMultiple (node:net:2099:7)
+ ✓  parallel  tests/elementPanelBrowser.test.ts (56 tests) 35100ms
+   ✓ element design controls (56)
+     ✓ edits fonts and alignment through the sandbox, persists them, and supports undo and RTL 1245ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: false) 349ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: true) 628ms
+     ✓ validates image URLs, replaces through Enter, and persists sizing with undo 1605ms
+     ✓ replaces responsive images from a local file, preserving their box and supporting undo/redo 500ms
+     ✓ replaces CSS image fills without changing their positioning or background color 501ms
+     ✓ preserves image sizing without Typed OM () 319ms
+     ✓ preserves image sizing without Typed OM (#photo { width: 50%; height: auto; }) 301ms
+     ✓ keeps flex row distribution and intrinsic sizing across repeated replacements 816ms
+     ✓ keeps flex column distribution and intrinsic sizing across repeated replacements 820ms
+     ✓ keeps background color and opacity editable alongside an image fill 490ms
+     ✓ edits flex direction, alignment, spacing and padding without overwriting the other axes; saves and undoes 1454ms
+     ✓ positions and aligns transformed layers without disturbing siblings; saves and undoes geometry 1693ms
+     ✓ preserves fill RGB/alpha independently of element opacity, clips content, and reads nonstandard weights 723ms
+     ✓ reads stylesheet sizes and switches between flex fill, fixed, and content sizing 355ms
+     ✓ settles position and alignment before restoring stylesheet transitions 446ms
+     ✓ settles position and alignment before restoring inline transitions 443ms
+     ✓ fills the physical dimensions of a vertical-writing flex row 515ms
+     ✓ fills the physical dimensions of a vertical-writing flex column 484ms
+     ✓ fills to the parent edge with fractional borders and padding 433ms
+     ✓ scrubs negative geometry without probe animations and restores translations on cancel and undo 524ms
+     ✓ scrubs a fractional position onto whole values, zoomed in too 466ms
+     ✓ scrubs live in both directions, saves, and undoes/redoes the edit 782ms
+     ✓ covers numeric units, padding shorthand, CSS lengths, modifiers, and bounds 1377ms
+     ✓ cancels with Escape and cleans up capture when interrupted or selection changes 322ms
+     ✓ preserves typing and keyboard adjustment and leaves nonnumeric lengths alone 514ms
+     ✓ reconciles the displayed value with computed CSS after a drag finishes 301ms
+     ✓ restores original CSS units, absent properties, priorities, and shorthands on Escape without saving 603ms
+     ✓ saves a paused drag as one undo step and drops a paused cancellation 5235ms
+     ✓ keeps remote edits when a preview is cancelled 335ms
+     ✓ links dimensions for typing and dragging, persists the ratio, and restores both dimensions on cancel/undo 2100ms
+     ✓ recognizes authored aspect ratios and maintains them in Fill mode 748ms
+     ✓ keeps an existing width Fill proportional when linking 459ms
+     ✓ keeps an existing height Fill proportional when linking 489ms
+     ✓ adds up a fast run of nudges sent before any of them lands 629ms
+     ✓ undoes a nudge whose save is still pending 564ms
+     ✓ leaves a standalone canvas element in place 403ms
+     ✓ preserves stylesheet-derived image dimensions when unlinking 369ms
+     ✓ uses a loaded image natural ratio instead of its auto fallback while editing 468ms
+     ✓ requires positive dimensions before linking and supports the keyboard toggle 549ms
+     ✓ creates a token from a field with that field's value, and binds the field 571ms
+ ✓  parallel  tests/privateRendering.test.ts (18 tests) 8001ms
+   ✓ the real browser export fetches public bytes anonymously and admits them before drawing 661ms
+   ✓ an authorized headless screenshot paints the private image pixels 917ms
+   ✓ the authenticated materializer binds a draft to its live parent even when the reader owns both canvases 325ms
+   ✓ inline media and SVG failures are bounded while the actual source data remains canonical 446ms
+   ✓ real editor roundtrip retains private hashes and deeply escaped srcdoc while preserving authored data URLs 335ms
+   ✓ the real Image fill URL edit prepares a new private file before the opaque child decodes it 683ms
+   ✓ the actual editor removes old private frame bytes when its live canvas is deleted 304ms
+ ✓  parallel  tests/drawingBrowser.test.ts (88 tests) 48733ms
+   ✓ drawing on the canvas (88)
+     ✓ draws a frame with reverse drag at a panned/zoomed viewport, then adds editable shapes inside it 958ms
+     ✓ creates standalone transparent circles, constrained rectangles and SVG paths 792ms
+     ✓ types literal multiline text without triggering shortcuts, keeps escaped text and drops empty drafts 444ms
+     ✓ draws smooth Bézier curves by dragging anchors, including a curved closed path 925ms
+     ✓ drags a circle into a frame, into another frame, and back onto the canvas with undo/redo 1154ms
+     ✓ edits anchors and handles, converts curves, deletes points, and undoes each change 992ms
+     ✓ selects asymmetric handles and anchors without changing the path or saving 678ms
+     ✓ edits transformed paths without moving their other endpoint (standalone: false) 586ms
+     ✓ edits transformed paths without moving their other endpoint (standalone: true) 534ms
+     ✓ resizes an edited standalone path through its shell's grips 531ms
+     ✓ keeps a Layers pick when a save refreshes the element being text-edited 726ms
+     ✓ snaps edited anchors, allows Alt to bypass snapping, and cancels on pointer cancellation 547ms
+     ✓ cancels interrupted gestures and lets Space pan without drawing 406ms
+     ✓ cancels moving an element on Escape, pointer cancellation, and page changes 588ms
+     ✓ constrains a layer drag with Shift held before pressing (selection: none) 386ms
+     ✓ constrains a layer drag with Shift held before pressing (selection: frame) 400ms
+     ✓ constrains a layer drag with Shift held before pressing (selection: multiple) 402ms
+     ✓ keeps Shift-click frame selection without moving or prematurely selecting its layer 436ms
+     ✓ constrains a svg vertically when Shift is held before the drag 408ms
+     ✓ constrains a drawing vertically when Shift is held before the drag 405ms
+     ✓ keeps the drag selection when an earlier click has a pending timer 1135ms
+     ✓ keeps the drag selection when an earlier click has a pending reply 1399ms
+     ✓ keeps a click a click when its hit test answers after the pointer has moved on 987ms
+     ✓ drags an HTML rectangle directly at zoom 0.5, saving once with undo/redo 670ms
+     ✓ drags an HTML rectangle directly at zoom 1, saving once with undo/redo 748ms
+     ✓ drags an HTML rectangle directly at zoom 2, saving once with undo/redo 669ms
+     ✓ moves a transformed layer in screen space without changing its transform or siblings 396ms
+     ✓ cancels an HTML layer drag on escape without saving 337ms
+     ✓ cancels an HTML layer drag on pointer without saving 350ms
+     ✓ cancels an HTML layer drag on blur without saving 301ms
+     ✓ cancels an HTML layer drag on page without saving 329ms
+     ✓ cancels an HTML layer drag on remote without saving 340ms
+     ✓ drags a selected group from its child (drawing: false) and constrains movement with Shift 366ms
+     ✓ drags a selected group from its child (drawing: true) and constrains movement with Shift 353ms
+     ✓ freely drags absolutely positioned SVG, text and image layers: <svg id="rect" width="100" height="80"><rect width="100" height="80" fill="coral"/></svg> 350ms
+     ✓ freely drags absolutely positioned SVG, text and image layers: <p id="rect" style="width:100px;height:80px;margin:0"><span>Text layer</span></p> 366ms
+     ✓ freely drags absolutely positioned SVG, text and image layers: <img id="rect" width="100" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"> 387ms
+     ✓ reparents an image with a live insertion bar and growing container at zoom 0.5 646ms
+     ✓ reparents an image with a live insertion bar and growing container at zoom 1 687ms
+     ✓ reparents an image with a live insertion bar and growing container at zoom 2 671ms
+     ✓ reorders DOM siblings in a block layout 368ms
+     ✓ reorders DOM siblings in a column layout 362ms
+     ✓ reorders DOM siblings in a row layout 366ms
+     ✓ reorders DOM siblings in a reverse row layout 371ms
+     ✓ reorders DOM siblings in a RTL row layout 377ms
+     ✓ reorders DOM siblings in a grid layout 352ms
+     ✓ reorders DOM siblings in a wrapped row layout 366ms
+     ✓ moves an absolutely positioned image into an empty container and puts it in flow 375ms
+     ✓ does not commit a layout drop on escape 399ms
+     ✓ does not commit a layout drop on pointer 306ms
+     ✓ does not commit a layout drop on blur 321ms
+     ✓ does not commit a layout drop on remote 330ms
+     ✓ does not commit a layout drop on locked 391ms
+     ✓ does not commit a layout drop on outside 368ms
+     ✓ does not commit a layout drop on same slot 384ms
+     ✓ uses the release position when an earlier target reply is delayed 377ms
+     ✓ keeps a path-selected image selected when it enters a div containing plain text 359ms
+     ✓ removes imported transform translation while retaining rotation and scale: translateX(-50%) 372ms
+     ✓ removes imported transform translation while retaining rotation and scale: translate(-50%, 20px) rotate(20deg) scale(1.2) 371ms
+     ✓ matches CSS order when dropping after the last visible flex item (outside) 519ms
+     ✓ matches CSS order when dropping after the last visible flex item (already last in DOM) 529ms
+     ✓ keeps fast layer drags and cancellation correct while doop:move-hit is delayed 771ms
+     ✓ keeps fast layer drags and cancellation correct while doop:style-gesture is delayed 831ms
+     ✓ keeps fast layer drags and cancellation correct while doop:move-target is delayed 872ms
+     ✓ waits for a pending document before picking the layer to drag 1582ms
+     ✓ drops the hover outline of a layer the document no longer has, without the pointer moving 487ms
+     ✓ formats selected text from the toolbar, saves it, and supports canvas undo after editing 424ms
+     ✓ bolds a picked text layer whole from the canvas and undoes it in one step 359ms
+     ✓ leaves a layer inside a locked frame alone on a format shortcut 623ms
+     ✓ still enters text editing on double-click and moves the whole frame from its title 515ms
+     ✓ preserves transformed shape geometry across moves: scale(2) 842ms
+     ✓ preserves transformed shape geometry across moves: rotate(30deg) scale(1.5) 902ms
+     ✓ measures drawing geometry consistently once the world settles at the zoom 784ms
+     ✓ lays the drag preview out at design px while the world is zoomed 562ms
+     ✓ keeps a peer cursor on its spot while the world switches layout zoom 607ms
+     ✓ grabs the visibly top drawing through stacking contexts instead of reverse DOM order 452ms
+     ✓ handles a drag that ends before its iframe hit test returns (cancel: false) 551ms
+     ✓ handles a drag that ends before its iframe hit test returns (cancel: true) 512ms
+     ✓ does not grab a drawing behind non-drawing content 504ms
+     ✓ preserves canvas comments and lets comment pins interrupt drawing without creating a shape 305ms
+     ✓ comments on a frame as a whole where the Comment tool finds no element 531ms
+     ✓ drags a comment pin off its element onto the canvas, onto the frame, and back onto an element 1575ms
+     ✓ keeps all tools reachable on phones, clear of zoom, and accepts touch drawing 797ms
+stderr | tests/slackAgent.test.ts > design jobs > retries failed result delivery without dispatching or spending again
+[slack] session update deferred Ev3dcb948ec0
+
+ ✓  parallel  tests/slackAgent.test.ts (35 tests) 1390ms
+ ✓  parallel  tests/layerTransfer.test.ts (32 tests) 53ms
+ ✓  parallel  tests/styleCarry.test.ts (40 tests) 32ms
+ ✓  parallel  tests/prototypeBrowser.test.ts (16 tests) 4365ms
+   ✓ prototype player (16)
+     ✓ navigates on click, goes back, and opens and closes an overlay 445ms
+     ✓ draws connectors and the flow start in Prototype mode only 350ms
+     ✓ keeps interactions inert in a frame the editor drives 599ms
+     ✓ review fixes (8)
+       ✓ closes an overlay on Escape before the overlay screen runs its own key:Escape 373ms
+       ✓ runs only the top screen’s delays and keys while an overlay is open 1271ms
+ ✓  parallel  tests/elementResizeBrowser.test.ts (39 tests) 14174ms
+   ✓ element resize handles (39)
+     ✓ commits a fast drag after a delayed begin reply (Shift: false) 440ms
+     ✓ drags the corner to resize, saving once and recording one undo step 305ms
+     ✓ resizes Fill children in row / horizontal-tb and restores Fill on undo 460ms
+     ✓ resizes Fill children in column / horizontal-tb and restores Fill on undo 470ms
+     ✓ resizes Fill children in row-reverse / vertical-rl and restores Fill on undo 457ms
+     ✓ resizes Fill children in column-reverse / vertical-rl and restores Fill on undo 477ms
+     ✓ resizes wrapped Fill children in a row layout 305ms
+     ✓ resizes wrapped Fill children in a column layout 300ms
+     ✓ restores inline flex priority when Shift is released 343ms
+     ✓ restores Fill after releasing Shift during a cross-axis drag 309ms
+     ✓ grows from the computed size, so a padded content box keeps its padding 315ms
+     ✓ keeps the aspect ratio with Shift 308ms
+     ✓ puts the element back on Escape without saving 633ms
+     ✓ files each gesture on release as its own undo step 713ms
+     ✓ keeps a later panel edit when an earlier save echoes back 930ms
+     ✓ puts the element back when the grips leave mid-drag 510ms
+     ✓ removes handles after the Rotation control rotates an element 550ms
+     ✓ still resizes through positive ancestor scales and a zero individual rotation 337ms
+     ✓ offers no grips on an inline run or a locked layer 443ms
+     ✓ ⇧-click picks several elements in the frame, outlining each, and a plain click narrows back to one 751ms
+     ✓ keeps the shell's grips, ring and badge on a standalone element whose own shape is picked 423ms
+     ✓ withholds the shell's grips from a standalone element whose shape is locked 420ms
+     ✓ outlines a layer wider than its frame in full, hovered and selected, while the frame clips its content 354ms
+ ✓  parallel  tests/richTextBrowser.test.ts (23 tests) 1670ms
+   ✓ rich text editing (23)
+     ✓ saves pending typing before a scrub on selected words, so a cancel leaves nothing of the preview 542ms
+ ✓  parallel  tests/importer.test.ts (23 tests) 2218ms
+   ✓ webpage capture (18)
+     ✓ uses direct Chromium for bare domains when Context.dev is not configured 605ms
+     ✓ returns a bounded screenshot and text preview when requested 725ms
+     ✓ returns a capture error when the acquired HTML renders no visible content 723ms
+ ✓  parallel  tests/drawingMove.test.ts (24 tests) 61ms
+ ✓  parallel  tests/githubApp.test.ts (19 tests) 4118ms
+ ✓  parallel  tests/mcp-comments-write.test.ts (14 tests) 104ms
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/config.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/globals.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/featureFlagUtils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/types.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/json-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/bot-detection.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/string-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/type-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/number-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/bucketed-rate-limiter.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/user-agent-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/utils/index.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/gzip.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/logs/logs-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/logs/index.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/metrics/metrics-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/metrics/index.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/chunk-ids.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/error-properties-builder.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/parsers/base.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/parsers/safari.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/parsers/chrome.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/parsers/gecko.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/parsers/index.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/dom-exception-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/error-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/error-event-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/string-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/types.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/object-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/event-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/primitive-coercer.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/coercers/promise-rejection-event.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/exception-steps.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/logger.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/general-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/cookie-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/uuidv7.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/url-targeting-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/constants.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/element-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/autocapture-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/request-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/event-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/disposable.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/types/compression.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/types/surveys.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/setup-pnpm/node_modules/.bin/store/v11/links/@/fflate/0.4.8/3d6bb6f51514b78f73eff8bf58c4fef7e18a9483e0eef595f39f3a49c6c31e1d/node_modules/fflate/esm/browser.js"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/encode-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/simple-event-emitter.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/blocked-uas.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/device-model-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/surveys/activation.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/surveys/property-matching.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/property-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/surveys/keys.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/extension-runtime.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/surveys/events.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/promise-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/browser-common/dist/utils/elements-chain-utils.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/error-tracking/release.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to a source file outside its package: "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/core/dist/metrics/config.mjs"
+Sourcemap for "/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/posthog-js/dist/module.no-external.js" points to missing source files
+stderr | tests/svgImport.test.ts
+VITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.
+
+ ✓  parallel  tests/svgImport.test.ts (16 tests) 37ms
+ ✓  parallel  tests/frameExport.test.ts (24 tests) 289ms
+ ✓  parallel  tests/webhooks.test.ts (39 tests) 25ms
+ ✓  parallel  tests/canvasCommentsRoute.test.ts (12 tests) 5111ms
+   ✓ POST /api/canvases/:id/comments (5)
+     ✓ survives a restart and comes back in the room state 1508ms
+   ✓ retains the element placement across a server restart 1573ms
+stderr | tests/linearAgent.test.ts > delegation jobs > retries failed result delivery without dispatching or spending again
+[linear] session update deferred a76bcc95-8ef7-4668-8a85-3f0f338b4f0b
+
+ ✓  parallel  tests/linearAgent.test.ts (22 tests) 1175ms
+ ✓  parallel  tests/approvalAutomations.test.ts (16 tests) 624ms
+stderr | tests/layersRename.test.tsx > renaming in the Layers panel > refuses the undo when the renamed layer is gone rather than renaming its neighbour
+undo failed Error: Layer removed
+    at saveLayerName (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:181:28)
+    at apply (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:615:11)
+    at step (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:706:27)
+
+ ✓  parallel  tests/layersRename.test.tsx (25 tests) 541ms
+ ✓  parallel  tests/guideEdits.test.ts (20 tests) 541ms
+stderr | tests/pageEdits.test.ts > keeps a duplicate retryable when its page cannot be restored on redo
+redo failed PrerequisiteFailed [Error]: Too many pages
+    at applyOrdered (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:540:13)
+    at step (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:706:21)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/pageEdits.test.ts:363:3
+    at async file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20 {
+  remaining: { type: 'group', entries: [ [Object], [Object] ], ordered: true },
+  applied: null,
+  canvasId: undefined,
+  [cause]: Error: Too many pages
+      at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/pageEdits.test.ts:362:38
+      at async file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20
+}
+
+ ✓  parallel  tests/pageEdits.test.ts (19 tests) 68ms
+ ✓  parallel  tests/mcp-tools.test.ts (9 tests) 93ms
+ ✓  parallel  tests/privateResourceOwnership.test.ts (11 tests) 5044ms
+   ✓ orders a competing child write and deletion through shutdown without resurrecting its frame or refs 1354ms
+   ✓ removes memory authority first, orders a competing frame write, and cascades private children before acknowledging deletion 1492ms
+ ✓  parallel  tests/ingest.test.ts (13 tests) 3891ms
+ ✓  parallel  tests/openaiAgent.test.ts (25 tests) 9ms
+ ✓  parallel  tests/pathEditing.test.ts (28 tests) 23ms
+ ✓  parallel  tests/pageControlsBrowser.test.ts (3 tests) 6798ms
+   ✓ page list controls and keyboard history (3)
+     ✓ drags pages, double-clicks to rename, and restores a deleted page and frame with Cmd+Z 2206ms
+     ✓ moves a selected frame through the page picker and undoes the move 1119ms
+     ✓ claims Backspace on the canvas: deletes the selection, never leaves the page 380ms
+ ✓  parallel  tests/elementClipboard.test.ts (18 tests) 141ms
+ ✓  parallel  tests/drawing.test.ts (14 tests) 26ms
+ ✓  parallel  tests/pdfExport.test.ts (15 tests) 4068ms
+   ✓ renderFramePdfPage (1)
+     ✓ keeps a block that straddles the frame’s bottom edge, with viewport units at the frame’s size 688ms
+   ✓ GET /api/canvases/:id/export.pdf (5)
+     ✓ returns one vector page per frame, each sized to its frame, in the order listed 765ms
+     ✓ exports every visible frame on a page, in reading order, when no frames are named 329ms
+ ✓  parallel  tests/designTokenWrites.test.ts (14 tests) 27ms
+ ✓  parallel  tests/selectionKeys.test.ts (18 tests) 27ms
+stderr | tests/prototype.test.ts
+VITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.
+
+ ✓  parallel  tests/prototype.test.ts (21 tests) 11ms
+ ✓  parallel  tests/access.test.ts (16 tests) 2143ms
+DOMException [NotSupportedError]: Failed to fetch from "about:blank#doop-export-0-end": URL scheme "about" is not supported.
+    at FetchRequestValidationUtility.validateSchema (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/utilities/FetchRequestValidationUtility.js:90:19)
+    at Fetch.send (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/Fetch.js:126:39)
+    at ResourceFetch.fetch (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/ResourceFetch.js:70:38)
+    at #loadStyleSheet (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/html-link-element/HTMLLinkElement.js:391:44)
+    at [connectedToDocument] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/html-link-element/HTMLLinkElement.js:213:41)
+    at [connectedToNode] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/node/Node.js:801:53)
+    at [appendChild] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/node/Node.js:421:45)
+    at [appendChild] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/element/Element.js:1102:62)
+    at HTMLParser.parseEndOfStartTag (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/html-parser/HTMLParser.js:489:53)
+    at HTMLParser.parse (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/html-parser/HTMLParser.js:213:34)
+DOMException [NotSupportedError]: Failed to fetch from "about:blank#doop-export-0-end": URL scheme "about" is not supported.
+    at FetchRequestValidationUtility.validateSchema (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/utilities/FetchRequestValidationUtility.js:90:19)
+    at Fetch.send (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/Fetch.js:126:39)
+    at ResourceFetch.fetch (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/fetch/ResourceFetch.js:70:38)
+    at #loadStyleSheet (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/html-link-element/HTMLLinkElement.js:391:44)
+    at [connectedToDocument] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/html-link-element/HTMLLinkElement.js:213:41)
+    at [connectedToNode] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/node/Node.js:801:53)
+    at [appendChild] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/node/Node.js:421:45)
+    at [appendChild] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/nodes/element/Element.js:1102:62)
+    at HTMLParser.parseEndOfStartTag (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/html-parser/HTMLParser.js:489:53)
+    at HTMLParser.parse (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/happy-dom/lib/html-parser/HTMLParser.js:213:34)
+ ✓  parallel  tests/frameRaster.test.ts (18 tests) 89ms
+ ✓  parallel  tests/shareLinkRoles.test.ts (13 tests) 2283ms
+ ✓  parallel  tests/pages.test.ts (5 tests) 5931ms
+   ✓ creates, reorders and copies pages while preserving frame membership and access control 2283ms
+   ✓ duplicates a page with its frames right after the source, numbering the name when taken 1628ms
+ ✓  parallel  tests/modelCatalog.test.ts (7 tests) 1996ms
+ ✓  parallel  tests/automations.test.ts (16 tests) 2128ms
+ ✓  parallel  tests/tokensPanel.test.tsx (8 tests) 168ms
+ ✓  parallel  tests/privateMediaCache.test.ts (16 tests) 73100ms
+   ✓ actual disk, Chromium and current private cache authority (6)
+     ✓ warm image bytes never grant anonymous or foreign reads and no extra render starts 639ms
+     ✓ multi-frame PDF loses the entire result when one selected frame alone disappears 378ms
+     ✓ normal MCP credential revoked after real render completion cannot return pixels or prime a readable result 339ms
+   ✓ actual thumbnail and context competing claimants (4)
+     ✓ two contents pending for one thumbnail deliver their own actual pixels and never mislabel persisted bytes 831ms
+     ✓ the production thumbnail path refuses the twentieth claimant while exactly three actual renders hold its pipeline 2643ms
+     ✓ the production page owner refuses the twenty-first claimant and never exceeds four live contexts 2481ms
+     ✓ an actual context waiter expires at30s without starting a fifth render 30808ms
+   ✓ current browser and PDF credential delivery (3)
+     ✓ a revoked browser session cannot reuse warmed bytes while a second normal session still reads the same parent 340ms
+     ✓ a normal browser session revoked after actual render completion cannot receive the pending bytes 366ms
+     ✓ MCP PDF revalidates the same normal credential after actual vector-page completion 316ms
+   ✓ current workspace membership at private read boundaries (2)
+     ✓ revoked membership denies warmed image and asset paths before cache or disk reuse 303ms
+   ✓ the actual thumbnail queue expires after30s before using the spare fourth context 30748ms
+ ✓  parallel  tests/privateConsumers.test.ts (6 tests) 6297ms
+   ✓ the actual prototype component paints scoped private files with its normal cookie API 1225ms
+   ✓ the actual history component paints scoped private files with its normal cookie API 545ms
+   ✓ the actual memory component paints scoped private files with its normal cookie API 818ms
+   ✓ normal HTML download embeds exact authorized private bytes and observable invalidation revokes its real object URL 420ms
+   ✓ a real foreign-parent draft cannot fall back to a successful older stored image 437ms
+   ✓ the real drawing drag preview materializes private image and font bytes under its source frame 717ms
+stderr | tests/imageGen.test.ts > who pays > never bills the server when the account lookup itself fails
+[image-gen] could not read the connected model accounts Error: db down
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/imageGen.test.ts:127:41
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:1628:35
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:26
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3321:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3316:10)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3301:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3259:10)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3882:64
+
+ ✓  parallel  tests/imageGen.test.ts (16 tests) 44ms
+ ✓  parallel  tests/billing.test.ts (13 tests) 4238ms
+   ✓ workspaces behind Stripe (11)
+     ✓ survives a restart with the billing state intact 1929ms
+ ✓  parallel  tests/mcp-comments.test.ts (11 tests) 102ms
+ ✓  parallel  tests/privateExport.test.ts (6 tests) 6252ms
+   ✓ get_frame_screenshot returns a real image within the workflow 16 KiB inline field budget 580ms
+   ✓ export_frame png supplies bounded media and a current-session full download 630ms
+   ✓ export_frame jpg supplies bounded media and a current-session full download 603ms
+   ✓ large PDF exports keep inline blobs bounded and provide an authenticated full file location 1107ms
+stderr | tests/canvasComments.test.ts > where a canvas comment leads > puts a frame the resident agent creates for a canvas comment on its page, beside the pin
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:948:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/canvasComments.test.ts > where a canvas comment leads > puts a frame the resident agent creates for a canvas comment on its page, beside the pin
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:948:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stdout | tests/canvasComments.test.ts > where a canvas comment leads > puts a frame the resident agent creates for a canvas comment on its page, beside the pin
+[doop-agent] ANTHROPIC_API_KEY not set — the free Doop Agent tier is off. Users who connect a model account of their own still get the agent; everyone else sees queued cards and @mentions go unpicked. See README → "The Doop Agent".
+
+ ✓  parallel  tests/canvasComments.test.ts (13 tests) 18ms
+ ✓  parallel  tests/designTokensHttp.test.ts (10 tests) 3950ms
+   ✓ design tokens over MCP (3)
+     ✓ survives a restart 1680ms
+ ✓  parallel  tests/privateClipboardCopies.test.ts (9 tests) 3636ms
+ ✓  parallel  tests/oidcAccountLinking.test.ts (6 tests) 3508ms
+ ✓  parallel  tests/rulersBrowser.test.ts (8 tests) 1847ms
+   ✓ rulers and guides (8)
+     ✓ snaps a moved frame onto the guide, and Alt moves it freely 462ms
+     ✓ moves a guide, undoes it, and removes it by dropping it on its ruler 355ms
+ ✓  parallel  tests/layersDragAcross.test.tsx (6 tests) 249ms
+stderr | tests/elementIdBackfill.test.ts > backfillElementIds > writes no comment when the frame write fails, so the selectors stay for the next boot
+[comments] element id backfill: frame f1 not written, left for the next boot: Error: db down
+    at Proxy.saveFrameNow (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/elementIdBackfill.test.ts:34:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Module.backfillElementIds (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:749:9)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/elementIdBackfill.test.ts:165:20
+
+ ✓  parallel  tests/workspaces.test.ts (13 tests) 4073ms
+   ✓ workspaces (self-hosted, billing off) (13)
+     ✓ survives a restart 1635ms
+ ✓  parallel  tests/fonts.test.ts (23 tests) 18ms
+ ✓  parallel  tests/elementIdBackfill.test.ts (10 tests) 1732ms
+   ✓ backfillElementIds (5)
+     ✓ survives frame HTML nested deeper than the call stack 1716ms
+ ✓  parallel  tests/backgrounds.test.ts (17 tests) 43ms
+ ✓  parallel  tests/desktopConnect.test.ts (18 tests) 2093ms
+ ✓  parallel  tests/privateFileAccess.test.ts (42 tests) 3032ms
+ ✓  parallel  tests/commentNotifications.test.ts (14 tests) 16ms
+ ✓  parallel  tests/frameApproval.test.ts (11 tests) 4140ms
+   ✓ persists current approvals and stale approvals through a server restart 1743ms
+ ✓  parallel  tests/multiElementSelection.test.ts (16 tests) 23ms
+ ✓  parallel  tests/designTokens.test.ts (17 tests) 6ms
+ ✓  parallel  tests/frameReplay.test.ts (6 tests) 3182ms
+   ✓ sandboxed frame replay (6)
+     ✓ captures rendered content and mutations while preserving the sandbox and masking 303ms
+     ✓ bounds failed downloads and cancels pending retries when recording stops 2587ms
+ ✓  parallel  tests/privateCanvasCreation.test.ts (7 tests) 7750ms
+   ✓ HTTP reports uncertainty without SQL details, phantom children, or resurrection after restart 1422ms
+   ✓ failed optional welcome creation retains the account without a phantom document or demo 1461ms
+   ✓ startup binds no listener while seed is pending or failed, then seeds only committed children 2644ms
+ ✓  parallel  tests/mcpSchemas.test.ts (4 tests) 99ms
+ ✓  parallel  tests/svgImportBrowser.test.ts (3 tests) 1752ms
+   ✓ importing SVG files (3)
+     ✓ reads the paint the browser computes: class rules, currentColor and inherited fills 785ms
+     ✓ keeps the effects a style block gives shapes, text and images, as the browser computes them 322ms
+     ✓ opens the path editor on a shape inside an imported group, keeps its percentage layout and adds points on the outline 504ms
+ ✓  parallel  tests/claudeExtension.test.ts (4 tests) 5202ms
+   ✓ packages the same installed dependencies under Bun and Node 950ms
+   ✓ runs the extracted download and forwards real Doop tools, instructions and resources 441ms
+   ✓ completes OAuth with Doop and reuses the sign-in after restarting the extension 763ms
+ ✓  parallel  tests/connectModal.test.tsx (12 tests) 183ms
+ ✓  parallel  tests/frameClipboard.test.ts (11 tests) 28ms
+ ✓  parallel  tests/frameApprovalControl.test.tsx (7 tests) 109ms
+ ✓  parallel  tests/layersStack.test.tsx (9 tests) 219ms
+ ✓  parallel  tests/privateCanvasCopies.test.ts (3 tests) 3675ms
+   ✓ copies each private asset once, rewrites HTML/CSS/SVG/srcset/reference/token/font carriers, and survives source deletion 1492ms
+ ✓  parallel  tests/frameVersions.test.ts (7 tests) 4740ms
+   ✓ frame version history (7)
+     ✓ folds a burst of tweaks into one version and opens a new one on the next redesign 335ms
+     ✓ files what a stream replaced once, not once per chunk 320ms
+     ✓ survives a restart 1805ms
+stdout | tests/residentComments.test.ts > the resident agent replying in a thread > posts the reply under the root as the agent and remembers the thread
+[doop-agent] ANTHROPIC_API_KEY not set — the free Doop Agent tier is off. Users who connect a model account of their own still get the agent; everyone else sees queued cards and @mentions go unpicked. See README → "The Doop Agent".
+
+stderr | tests/residentComments.test.ts > settling the comments a run was about > still resolves a thread the agent closed itself during the run
+[resident] could not reply in thread aD8YokEs: thread resolved, or its frame is gone
+
+ ✓  parallel  tests/residentComments.test.ts (13 tests) 14ms
+ ✓  parallel  tests/oidcConfig.test.ts (32 tests) 41ms
+ ✓  parallel  tests/chatCompletionsAgent.test.ts (13 tests) 16ms
+ ✓  parallel  tests/contextDev.test.ts (11 tests) 16ms
+ ✓  parallel  tests/admin.test.ts (17 tests) 7897ms
+   ✓ admin surface (17)
+     ✓ refuses to hand the role to an unverified claim on the address in production 2067ms
+     ✓ lets unverified accounts in when verification is optional, but still will not promote them 1945ms
+     ✓ promotes accounts that already existed when ADMIN_EMAILS gained them 1724ms
+stdout | tests/liveActivityDelivery.test.ts > delivers updates once, then sends a terminal event and removes the token
+[live-activities] update push for a -> 200 (working)
+
+stdout | tests/liveActivityDelivery.test.ts > delivers updates once, then sends a terminal event and removes the token
+[live-activities] end push for a -> 200 (finished)
+
+stdout | tests/liveActivityDelivery.test.ts > ends revoked subscriptions without leaking private content
+[live-activities] end push for a -> 200 (finished)
+
+stdout | tests/liveActivityDelivery.test.ts > retains tokens after transient delivery failures and removes invalid ones
+[live-activities] update push for a -> 503 (working)
+
+stdout | tests/liveActivityDelivery.test.ts > retains tokens after transient delivery failures and removes invalid ones
+[live-activities] update push for a -> 410 (working)
+
+stdout | tests/liveActivityDelivery.test.ts > starts an activity on registered devices for a task on any canvas the user belongs to, once
+[live-activities] start push for canvas other -> 200 (working)
+
+stdout | tests/liveActivityDelivery.test.ts > does not start activities for canvases the user cannot access, and drops dead start tokens
+[live-activities] start push for canvas other -> 410 (working)
+
+ ✓  parallel  tests/liveActivityDelivery.test.ts (8 tests) 916ms
+ ✓  parallel  tests/githubRecon.test.ts (22 tests) 6ms
+ ✓  parallel  tests/geminiCloudWorker.test.ts (7 tests) 236ms
+ ✓  parallel  tests/github.test.ts (15 tests) 1974ms
+ ✓  parallel  tests/frameLabelStackingBrowser.test.ts (5 tests) 665ms
+ ✓  parallel  tests/guestCanvas.test.ts (7 tests) 2367ms
+ ✓  parallel  tests/frameResizeBrowser.test.ts (7 tests) 1517ms
+   ✓ frame resize handles (7)
+     ✓ moves the near edge from a north-west grip and keeps the far corner still 451ms
+ ✓  parallel  tests/privateRenderIdentity.test.ts (6 tests) 1614ms
+   ✓ live stored private render identities (4)
+     ✓ renders an independent pinned reference after its original source frame is gone 736ms
+ ✓  parallel  tests/svgPath.test.ts (25 tests) 9ms
+ ✓  parallel  tests/storePages.test.ts (6 tests) 10ms
+stderr | tests/promptComposer.test.tsx > the Agents tab composer > still reports a send that failed while another tab was open
+Error: upload failed
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/promptComposer.test.tsx:177:32
+    at Proxy.act (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/react/cjs/react.development.js:2512:16)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/promptComposer.test.tsx:177:11
+    at async file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20
+
+stderr | tests/promptComposer.test.tsx > the Agents tab composer > flies the camera to the first new frame on this canvas only
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+
+stderr | tests/promptComposer.test.tsx > the Agents tab composer > flies the camera to the first new frame after a send
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: An update to PromptBar inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PromptBar (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PromptBar.tsx:189:22)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at TabsContent (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:153:13)
+    at PanelTabPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:240:26)
+    at div
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Tabs (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tabs/dist/index.mjs:27:7)
+    at PanelTabsRoot (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:155:26)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at ActivityPanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ActivityPanel.tsx:58:26)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+
+ ✓  parallel  tests/promptComposer.test.tsx (9 tests) 141ms
+ ✓  parallel  tests/elementIds.test.ts (15 tests) 3321ms
+   ✓ stampElementId (14)
+     ✓ does not throw on an escape past Unicode or on deeply nested markup 3306ms
+ ✓  parallel  tests/localClaudeConnection.test.tsx (7 tests) 125ms
+ ✓  parallel  tests/confirmDialogs.test.tsx (4 tests) 119ms
+stderr | tests/inspectorScrub.test.tsx > lets undo wait for a slow scrub save, so the inverse write never lands first
+Warning: You called act(async () => ...) without await. This could lead to unexpected testing behaviour, interleaving multiple act calls and mixing their scopes. You should - await act(async () => ...);
+
+ ✓  parallel  tests/inspectorScrub.test.tsx (7 tests) 97ms
+ ✓  parallel  tests/fontLibrary.test.ts (9 tests) 2420ms
+ ✓  parallel  tests/privateReferences.test.ts (34 tests) 47ms
+ ✓  parallel  tests/inspiration.test.ts (10 tests) 28ms
+ ✓  parallel  tests/avatar.test.ts (4 tests) 2167ms
+ ✓  parallel  tests/thumbs.test.ts (8 tests) 7ms
+ ✓  parallel  tests/layerLock.test.ts (11 tests) 10ms
+ ✓  parallel  tests/privateTokenReferences.test.ts (14 tests) 22328ms
+   ✓ HTTP refuses an unused or used foreign token before any state change (used: false) 1409ms
+   ✓ HTTP refuses an unused or used foreign token before any state change (used: true) 1582ms
+   ✓ HTTP refuses an unused or used missing token before any state change (used: false) 1436ms
+   ✓ HTTP refuses an unused or used missing token before any state change (used: true) 1367ms
+   ✓ MCP refuses an unused or used foreign token before any state change (used: false) 1409ms
+   ✓ MCP refuses an unused or used foreign token before any state change (used: true) 1427ms
+   ✓ MCP refuses an unused or used missing token before any state change (used: false) 1425ms
+   ✓ MCP refuses an unused or used missing token before any state change (used: true) 1458ms
+   ✓ HTTP rejects a base/foreign edit before rename, aliases, theme declarations or restyling 1564ms
+   ✓ HTTP rejects a theme/foreign edit before rename, aliases, theme declarations or restyling 1367ms
+   ✓ HTTP rejects a base/missing edit before rename, aliases, theme declarations or restyling 1530ms
+   ✓ HTTP rejects a theme/missing edit before rename, aliases, theme declarations or restyling 1408ms
+   ✓ MCP preserves valid-item batch semantics, same-parent CSS and literal strings while rejecting foreign theme values 1569ms
+   ✓ MCP refuses a foreign value edit before its rename or theme can affect the document 1391ms
+ ✓  parallel  tests/commentMove.test.ts (9 tests) 3ms
+ ✓  parallel  tests/previews.test.ts (12 tests) 7ms
+ ✓  parallel  tests/guides.test.ts (4 tests) 5011ms
+   ✓ stores guides per page, broadcasts them live, gates them by access and survives a restart 2360ms
+   ✓ refuses a page copy whose guides would pass the canvas limit 510ms
+ ✓  parallel  tests/privateExportOperation.test.ts (6 tests) 106ms
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stdout | tests/runnerQueue.test.ts
+[doop-agent] ANTHROPIC_API_KEY not set — the free Doop Agent tier is off. Users who connect a model account of their own still get the agent; everyone else sees queued cards and @mentions go unpicked. See README → "The Doop Agent".
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/runnerQueue.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+ ✓  parallel  tests/runnerQueue.test.ts (9 tests) 32ms
+ ✓  parallel  tests/privateMediaValidation.test.ts (8 tests) 1162ms
+ ✓  parallel  tests/chatgptProviderSwitch.test.tsx (7 tests) 110ms
+stderr | tests/selection.test.ts > review follow-ups > a failing member of a group does not stop the others, and the survivors stay redoable
+undo failed for 1 frame(s) Error: boom
+    at Object.<anonymous> (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/selection.test.ts:152:29)
+    at Object.Mock [as updateFrame] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/spy.DgMTfhrK.js:323:40)
+    at apply (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:635:17)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:514:67
+    at Array.map (<anonymous>)
+    at settle (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:514:52)
+    at apply (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:579:26)
+    at step (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/history.ts:706:27)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/selection.test.ts:155:5
+
+ ✓  parallel  tests/selection.test.ts (10 tests) 11ms
+ ✓  parallel  tests/publicUrl.test.ts (22 tests) 173ms
+ ✓  parallel  tests/claudeInstall.test.tsx (9 tests) 39ms
+ ✓  parallel  tests/agentRunners.test.ts (9 tests) 7ms
+ ✓  parallel  tests/liveActivities.test.ts (10 tests) 2523ms
+ ✓  parallel  tests/mcpReadOnlyFeedback.test.ts (8 tests) 102ms
+ ✓  parallel  tests/localAgentRuns.test.ts (7 tests) 13ms
+stderr | tests/imagePaste.test.ts > files pasted together > keeps the frames that landed when a sibling request fails
+1 of 2 frame(s) failed Error: offline
+    at Object.<anonymous> (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/imagePaste.test.ts:118:13)
+    at Object.Mock [as createFrame] (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/spy.DgMTfhrK.js:323:40)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/frameClipboard.ts:103:68
+    at Array.map (<anonymous>)
+    at settleFrames (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/frameClipboard.ts:103:53)
+    at importIncoming (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/frameClipboard.ts:429:24)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at pasteFilesCentered (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/lib/frameClipboard.ts:443:18)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/imagePaste.test.ts:120:5
+    at async file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20
+
+stderr | tests/imagePaste.test.ts > files pasted together > still lands the vector when a bitmap’s upload fails, and reports that failure when nothing lands
+1 of 2 file(s) failed Error: Image is larger than 5 MB
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/imagePaste.test.ts:128:43
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:1628:35
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:26
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3321:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3316:10)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3301:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3259:10)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:3882:64
+
+stderr | tests/imagePaste.test.ts > files pasted together > still lands the vector when a bitmap’s upload fails, and reports that failure when nothing lands
+1 of 1 file(s) failed Error: Image is larger than 5 MB
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/tests/imagePaste.test.ts:133:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/vitest/dist/chunks/run.BTlFXlnv.js:2783:20
+
+ ✓  parallel  tests/imagePaste.test.ts (7 tests) 45ms
+ ✓  parallel  tests/fitSelectionBrowser.test.ts (4 tests) 6169ms
+   ✓ zoom to selection with the panels open (4)
+     ✓ keeps the fitted frame clear of the side panels and centred between them 404ms
+     ✓ fits a linked frame beside the Inspector the link opens 575ms
+     ✓ docked: the stage fills the gap between the columns and fits there 670ms
+     ✓ docked: fits a linked frame inside the stage the Inspector narrows 544ms
+ ✓  parallel  tests/deleteSelection.test.ts (10 tests) 10ms
+ ✓  parallel  tests/localAgentRouting.test.ts (9 tests) 7ms
+ ✓  parallel  tests/resourceCopyBounds.test.ts (4 tests) 11ms
+ ✓  parallel  tests/modelPickerRunners.test.tsx (5 tests) 131ms
+ ✓  parallel  tests/slackIntegration.test.ts (7 tests) 3951ms
+ ✓  parallel  tests/appleSignIn.test.ts (8 tests) 4217ms
+stderr | tests/repoCards.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/repoCards.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1361:43
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stdout | tests/repoCards.test.ts
+[doop-agent] ANTHROPIC_API_KEY not set — the free Doop Agent tier is off. Users who connect a model account of their own still get the agent; everyone else sees queued cards and @mentions go unpicked. See README → "The Doop Agent".
+
+stderr | tests/repoCards.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/repoCards.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+ ✓  parallel  tests/repoCards.test.ts (5 tests) 17ms
+ ✓  parallel  tests/webFonts.test.ts (13 tests) 7ms
+ ✓  parallel  tests/framePlacement.test.ts (8 tests) 4ms
+ ✓  parallel  tests/cssPrune.test.ts (11 tests) 223ms
+ ✓  parallel  tests/privatePdfRendering.test.ts (2 tests) 17373ms
+   ✓ renders real private images and an embedded font on both PDF pages through disk storage 5020ms
+   ✓ renders real private images and an embedded font on both PDF pages through bucket storage 12353ms
+ ✓  parallel  tests/canvasEvents.test.ts (6 tests) 10ms
+ ✓  parallel  tests/privateIdleRevocation.test.ts (3 tests) 3522ms
+ ✓  parallel  tests/companyPolicy.test.ts (16 tests) 4ms
+ ✓  parallel  tests/privateMcpReaders.test.ts (4 tests) 52ms
+ ✓  parallel  tests/keyRotation.test.tsx (3 tests) 142ms
+ ✓  parallel  tests/prototypeMcp.test.ts (3 tests) 33ms
+ ✓  parallel  tests/secretBox.test.ts (8 tests) 1138ms
+ ✓  parallel  tests/linearMcp.test.ts (3 tests) 1191ms
+ ✓  parallel  tests/anthropicAccount.test.ts (2 tests) 2142ms
+ ✓  parallel  tests/community.test.ts (4 tests) 3876ms
+   ✓ keeps a listing across a restart 1752ms
+ ✓  parallel  tests/fontFrameWrites.test.ts (6 tests) 19ms
+ ✓  parallel  tests/switchSelect.test.tsx (6 tests) 85ms
+stdout | tests/stopCard.test.ts > a run whose card is stopped > aborts the model turn in flight and does not complete the card
+[resident] run start canvas=canvas-stop agent=Doop model=Test on=ann feedback=0 comments=0 cards=1
+
+stdout | tests/stopCard.test.ts > a run whose card is stopped > stays stopped when Retry lands before the stopped run has let go
+[resident] run start canvas=canvas-stop agent=Doop model=Test on=ann feedback=0 comments=0 cards=1
+
+stdout | tests/stopCard.test.ts > a run whose card is stopped > stays stopped when Retry lands before the stopped run has let go
+[resident] run start canvas=canvas-stop agent=Doop model=Test on=ann feedback=0 comments=0 cards=1
+
+ ✓  parallel  tests/stopCard.test.ts (5 tests) 301ms
+ ✓  parallel  tests/privateMediaStorage.test.ts (9 tests) 8164ms
+ ✓  parallel  tests/layersEye.test.tsx (4 tests) 89ms
+ ✓  parallel  tests/providerKeyAccounts.test.ts (3 tests) 2279ms
+ ✓  parallel  tests/taskFrames.test.ts (8 tests) 18ms
+ ✓  parallel  tests/agentFeedback.test.ts (5 tests) 1506ms
+ ✓  parallel  tests/frameRasterZoom.test.ts (8 tests) 1655ms
+   ✓ settled canvas zoom (5)
+     ✓ leaves a 100vh column and its bottom-anchored footer where they were (density) 425ms
+     ✓ leaves a 100vh column and its bottom-anchored footer where they were (counter) 367ms
+ ✓  parallel  tests/geminiCloudMcp.test.ts (1 test) 61ms
+ ✓  parallel  tests/residentQueue.test.ts (9 tests) 3ms
+ ✓  parallel  tests/codexInstall.test.tsx (6 tests) 72ms
+ ✓  parallel  tests/privateNetworkLifetime.test.ts (3 tests) 204ms
+ ✓  parallel  tests/desktopAuth.test.ts (11 tests) 6ms
+ ✓  parallel  tests/comments.test.ts (7 tests) 3ms
+ ✓  parallel  tests/websiteAccess.test.ts (12 tests) 5ms
+ ✓  parallel  tests/commentReplies.test.ts (8 tests) 108ms
+ ✓  parallel  tests/chatgptModelCatalog.test.ts (3 tests) 15ms
+ ✓  parallel  tests/mcpCanvasIdentity.test.ts (4 tests) 2505ms
+ ✓  parallel  tests/elementLink.test.tsx (6 tests) 76ms
+ ✓  parallel  tests/frameResize.test.ts (12 tests) 4ms
+ ✓  parallel  tests/layersKeys.test.tsx (4 tests) 80ms
+ ✓  parallel  tests/layersMove.test.ts (14 tests) 12ms
+stderr | tests/linearKeyRotation.test.tsx
+VITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.
+
+ ✓  parallel  tests/linearKeyRotation.test.tsx (5 tests) 77ms
+ ✓  parallel  tests/agentRunner.test.ts (10 tests) 3ms
+ ✓  parallel  tests/browserDetection.test.ts (12 tests) 789ms
+   ✓ browser detection (12)
+     ✓ finds Chrome using the PROGRAMFILES directory 670ms
+ ✓  parallel  tests/rosterPanel.test.tsx (2 tests) 46ms
+ ✓  parallel  tests/linearIntegration.test.ts (6 tests) 2549ms
+ ✓  parallel  tests/authFormBrowser.test.ts (3 tests) 1405ms
+   ✓ sign-up form error handling (3)
+     ✓ says the app could not be reached when the platform answers instead of it 499ms
+     ✓ offers sign-in when the account already exists 403ms
+     ✓ shows what the API said for every other failure 359ms
+ ✓  parallel  tests/chatgptConnection.test.tsx (26 tests) 246ms
+ ✓  parallel  tests/companyManaged.test.ts (3 tests) 6422ms
+   ✓ revokes owner read/list/copy/room access and preserves removal across restart 1751ms
+ ✓  parallel  tests/canvasRole.test.ts (20 tests) 3ms
+ ✓  parallel  tests/privateReplay.test.ts (2 tests) 442ms
+ ✓  parallel  tests/follow.test.ts (10 tests) 7ms
+ ✓  parallel  tests/anthropicTurn.test.ts (2 tests) 23ms
+ ✓  parallel  tests/elementContextMenu.test.tsx (2 tests) 99ms
+ ✓  parallel  tests/layersSelection.test.ts (8 tests) 4ms
+ ✓  parallel  tests/iosSelection.test.ts (7 tests) 16ms
+ ✓  parallel  tests/supportChat.test.ts (7 tests) 523ms
+ ✓  parallel  tests/agentKeys.test.ts (7 tests) 2406ms
+ ✓  parallel  tests/chromeCapture.test.ts (5 tests) 17ms
+ ✓  parallel  tests/reasoningEffort.test.ts (3 tests) 4159ms
+   ✓ reports a server default outside the four, which the pickers then show as its own item 2063ms
+ ✓  parallel  tests/frameConcurrentSave.test.ts (12 tests) 2093ms
+ ✓  parallel  tests/i18n.test.ts (6 tests) 44ms
+ ✓  parallel  tests/webhookRoutes.test.ts (5 tests) 42ms
+ ✓  parallel  tests/snapGuides.test.ts (11 tests) 3ms
+ ✓  parallel  tests/cssValues.test.ts (13 tests) 4ms
+ ✓  parallel  tests/stepSlider.test.tsx (6 tests) 28ms
+ ✓  parallel  tests/tools.test.ts (10 tests) 3ms
+ ✓  parallel  tests/storageBucketBounds.test.ts (7 tests) 216ms
+ ✓  parallel  tests/claudeConnection.test.ts (28 tests) 24ms
+stderr | tests/cardPrompt.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/cardPrompt.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at Module.onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at /Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/actions.ts:1249:41
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stdout | tests/cardPrompt.test.ts
+[doop-agent] ANTHROPIC_API_KEY not set — the free Doop Agent tier is off. Users who connect a model account of their own still get the agent; everyone else sees queued cards and @mentions go unpicked. See README → "The Doop Agent".
+
+stderr | tests/cardPrompt.test.ts
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the default connection TypeError: Cannot read properties of undefined (reading 'select')
+    at getStoredDefault (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:18:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:55:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+stderr | tests/cardPrompt.test.ts
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[doop-agent] could not read the connected model accounts TypeError: Cannot read properties of undefined (reading 'select')
+    at getLocalAgentPreference (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/localAgentPreferences.ts:7:26)
+    at readConnections (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentDefaults.ts:52:5)
+    at pickModel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/agentModel.ts:317:29)
+    at runAgent (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:387:23)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:123:29)
+    at onFeedback (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:105:3)
+    at sweep (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/server/resident.ts:134:34)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+
+ ✓  parallel  tests/cardPrompt.test.ts (6 tests) 13ms
+ ✓  parallel  tests/anthropicRouting.test.ts (4 tests) 5ms
+ ✓  parallel  tests/mcpPdfExport.test.ts (3 tests) 988ms
+   ✓ export_frame format pdf (3)
+     ✓ returns one multi-page PDF as an embedded resource, pages in the order given 961ms
+ ✓  parallel  tests/homePromptVisibility.test.tsx (3 tests) 78ms
+ ✓  parallel  tests/env.test.ts (8 tests) 8ms
+ ✓  parallel  tests/frameRasterBrowser.test.ts (7 tests) 398ms
+stdout | tests/canvasCreationVisibility.test.ts > one initial canvas publication boundary > seed waits for a durable parent before creating either child
+⟡ seeded demo canvas NXSPspJY_d
+
+ ✓  parallel  tests/canvasCreationVisibility.test.ts (4 tests) 13ms
+ ✓  parallel  tests/elementResize.test.ts (9 tests) 3ms
+ ✓  parallel  tests/materializationJob.test.ts (3 tests) 157ms
+ ✓  parallel  tests/frameExportModal.test.tsx (3 tests) 153ms
+ ✓  parallel  tests/defaultRouting.test.ts (5 tests) 3ms
+ ✓  parallel  tests/privatePreparation.test.ts (4 tests) 55ms
+ ✓  parallel  tests/localAgentMcp.test.ts (1 test) 45ms
+ ✓  parallel  tests/privateStorageWrapper.test.ts (3 tests) 7ms
+ ✓  parallel  tests/userEventsHttp.test.ts (3 tests) 2623ms
+ ✓  parallel  tests/oidc.test.ts (4 tests) 7458ms
+   ✓ boot-time refusal on partial OIDC config (1)
+     ✓ exits rather than boot when only some of the three required vars are set 2958ms
+ ✓  parallel  tests/privateMcpMedia.test.ts (5 tests) 545ms
+ ✓  parallel  tests/interactionsPanelBrowser.test.ts (1 test) 709ms
+ ✓  parallel  tests/frameVisibilityBrowser.test.ts (1 test) 299ms
+ ✓  parallel  tests/rosterRouting.test.ts (4 tests) 5ms
+ ✓  parallel  tests/webCapture.test.ts (5 tests) 16ms
+ ✓  parallel  tests/frameRuntimeBody.test.ts (2 tests) 210ms
+ ✓  parallel  tests/privateMaterializationDrain.test.ts (1 test) 32551ms
+   ✓ real held disk reads retain all four materializer slots after the default thirty-second caller deadline 32550ms
+ ✓  parallel  tests/agentToolParity.test.ts (3 tests) 38ms
+ ✓  parallel  tests/mcpScreenshotCache.test.ts (2 tests) 374ms
+ ✓  parallel  tests/panelIconTab.test.tsx (4 tests) 34ms
+ ✓  parallel  tests/firstCanvasLanding.test.ts (7 tests) 2888ms
+ ✓  parallel  tests/privateMaterializationCosts.test.ts (4 tests) 9ms
+ ✓  parallel  tests/residentTokenWork.test.ts (6 tests) 5ms
+ ✓  parallel  tests/textSelectionBrowser.test.ts (3 tests) 847ms
+   ✓ text selection while editing (3)
+     ✓ replaces an existing selection with the next drag 316ms
+ ✓  parallel  tests/theme.test.tsx (5 tests) 15ms
+stderr | tests/pagePanel.test.tsx > shows the active page and its colour, and follows the page in view
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipPortal (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:222:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+
+stderr | tests/pagePanel.test.tsx > shows the active page and its colour, and follows the page in view
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > shows the active page and its colour, and follows the page in view
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > paints the page from a typed hex, clears it from an empty field, and undoes
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipPortal (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:222:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+
+stderr | tests/pagePanel.test.tsx > paints the page from a typed hex, clears it from an empty field, and undoes
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > paints the page from a typed hex, clears it from an empty field, and undoes
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > paints the page from a typed hex, clears it from an empty field, and undoes
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > closes from its header
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at button
+    at Button (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/button.tsx:71:67)
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-slot/dist/index.mjs:10:11
+    at file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-primitive/dist/index.mjs:31:13
+    at PopperAnchor (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:50:13)
+    at TooltipTrigger (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:171:13)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Presence (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-presence/dist/index.mjs:21:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipPortal (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:222:11)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at Popper (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/node_modules/@radix-ui/react-popper/dist/index.mjs:32:11)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+Warning: The current testing environment is not configured to support act(...)
+    at Tooltip (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:77:5)
+    at Tooltip (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:28:20)
+    at PanelClose (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:266:23)
+    at header
+    at PanelHeader (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:131:24)
+    at div
+    at Panel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/panel.tsx:49:18)
+    at PagePanel (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/PagePanel.tsx:26:22)
+    at Provider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-context/dist/index.mjs:38:15)
+    at TooltipProvider (file:///Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/node_modules/@radix-ui/react-tooltip/dist/index.mjs:32:5)
+    at TooltipProvider (/Users/mac02/.cache/ws2-check/doop-gate-b9-2/source/managed-source/src/components/ui/tooltip.tsx:16:28)
+
+stderr | tests/pagePanel.test.tsx > closes from its header
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/pagePanel.test.tsx > closes from its header
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+ ✓  parallel  tests/pagePanel.test.tsx (3 tests) 41ms
+ ✓  parallel  tests/elementCommentPositionBrowser.test.ts (1 test) 770ms
+ ✓  parallel  tests/localAgentPreferences.test.ts (4 tests) 38ms
+ ✓  parallel  tests/storage.test.ts (13 tests) 28ms
+ ✓  parallel  tests/frameStack.test.ts (8 tests) 3ms
+ ✓  parallel  tests/hideUi.test.ts (5 tests) 2ms
+stderr | tests/pdfImport.test.ts > importPdf > makes one frame per page at the page’s CSS size
+warning: dropping unclosed device
+
+ ✓  parallel  tests/pdfImport.test.ts (5 tests) 102ms
+ ✓  parallel  tests/duplicatePersistence.test.ts (1 test) 4502ms
+   ✓ persists a complete canvas duplicate across a server restart 4501ms
+ ✓  parallel  tests/accountDeletion.test.ts (2 tests) 3ms
+ ✓  parallel  tests/frameLocalEdits.test.ts (1 test) 1284ms
+   ✓ local frame edits (1)
+     ✓ does not replay locally saved HTML, but still renders undo 734ms
+ ✓  parallel  tests/modelTurnRetry.test.ts (5 tests) 18ms
+ ✓  parallel  tests/fontLibraryRace.test.ts (2 tests) 310ms
+   ✓ addFont (2)
+     ✓ keeps one entry per face when the same face is uploaded concurrently 307ms
+ ✓  parallel  tests/layerDrop.test.ts (3 tests) 7ms
+ ✓  parallel  tests/layersHide.test.ts (7 tests) 9ms
+ ✓  parallel  tests/rate-limit-wiring.test.ts (1 test) 755ms
+   ✓ configurable tool rate limits (1)
+     ✓ applies a lowered MCP_UPLOADS_PER_MIN to upload_asset 754ms
+ ✓  parallel  tests/frameHtml.test.ts (3 tests) 1945ms
+ ✓  parallel  tests/canvasRevisionPersistence.test.ts (1 test) 2387ms
+ ✓  parallel  tests/frameStackStore.test.ts (5 tests) 6ms
+ ✓  parallel  tests/frameVersionBursts.test.ts (3 tests) 18ms
+stderr | tests/valueScrub.test.tsx > useValueScrub > scrubs a fractional start onto whole values
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > scrubs a fractional start onto whole values
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > snaps to tens with Shift and tenths with Alt
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > snaps to tens with Shift and tenths with Alt
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > adds up fractional pointer moves instead of rounding each away
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > adds up fractional pointer moves instead of rounding each away
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > leaves a whole start alone until the pointer moves
+Warning: The current testing environment is not configured to support act(...)
+
+stderr | tests/valueScrub.test.tsx > useValueScrub > leaves a whole start alone until the pointer moves
+Warning: The current testing environment is not configured to support act(...)
+
+ ✓  parallel  tests/valueScrub.test.tsx (4 tests) 15ms
+ ✓  parallel  tests/frameRenameBrowser.test.ts (1 test) 185ms
+ ✓  parallel  tests/frameHidden.test.ts (4 tests) 1863ms
+ ✓  parallel  tests/privatePdfBudget.test.ts (2 tests) 4ms
+ ✓  parallel  tests/linear.test.ts (10 tests) 18ms
+ ✓  parallel  tests/codexConnection.test.ts (18 tests) 5ms
+ ✓  parallel  tests/mcpTokens.test.ts (2 tests) 854ms
+ ✓  parallel  tests/rulers.test.ts (9 tests) 3ms
+ ✓  parallel  tests/frameStackActions.test.ts (3 tests) 5ms
+ ✓  parallel  tests/commentsPanel.test.tsx (2 tests) 31ms
+ ✓  parallel  tests/exportModal.test.tsx (1 test) 72ms
+ ✓  parallel  tests/frameLockActivity.test.ts (3 tests) 7ms
+ ✓  parallel  tests/frameActorClientId.test.ts (1 test) 1865ms
+ ✓  parallel  tests/localAgentEffort.test.ts (2 tests) 1819ms
+ ✓  parallel  tests/commentHandBack.test.ts (1 test) 909ms
+ ✓  parallel  tests/syncMigrations.test.ts (1 test) 891ms
+   ✓ upgrades an existing OSS database without the deferred Figma migration 890ms
+ ✓  parallel  tests/frameLock.test.ts (2 tests) 3357ms
+   ✓ keeps the lock across a server restart 1535ms
+ ✓  parallel  tests/canvasShares.test.ts (4 tests) 3ms
+ ✓  parallel  tests/workspaceCache.test.ts (3 tests) 5ms
+ ✓  parallel  tests/panelWidths.test.ts (5 tests) 2ms
+ ✓  parallel  tests/componentLayerLint.test.ts (20 tests) 369ms
+   ✓ component-layer lint rule (20)
+     ✓ reports raw button 350ms
+ ✓  parallel  tests/geminiCloudImport.test.ts (2 tests) 3357ms
+ ✓  parallel  tests/notificationPrefs.test.ts (3 tests) 31ms
+ ✓  parallel  tests/shell.test.ts (15 tests) 3ms
+ ✓  parallel  tests/spaceScroll.test.ts (3 tests) 6ms
+ ✓  parallel  tests/webpageImport.test.ts (2 tests) 6ms
+stderr | tests/accountMenu.test.tsx
+VITE_POSTHOG_KEY is unset — PostHog is disabled and no events will be sent.
+
+ ✓  parallel  tests/accountMenu.test.tsx (2 tests) 66ms
+ ✓  parallel  tests/avatarFace.test.tsx (2 tests) 18ms
+ ✓  parallel  tests/agentFeedbackHttp.test.ts (1 test) 1871ms
+ ✓  parallel  tests/frameSnapshot.test.ts (4 tests) 4ms
+ ✓  parallel  tests/translateGuard.test.ts (4 tests) 3ms
+ ✓  parallel  tests/presentShortcut.test.ts (2 tests) 2ms
+ ✓  parallel  tests/chatgptTokenRefresh.test.ts (1 test) 4ms
+ ✓  parallel  tests/composerPlacement.test.ts (4 tests) 2ms
+ ✓  parallel  tests/locate.test.ts (2 tests) 2ms
+ ✓  parallel  tests/userEventsObservers.test.ts (3 tests) 3ms
+ ✓  parallel  tests/viewFit.test.ts (4 tests) 2ms
+ ✓  parallel  tests/canvasClipboard.test.ts (3 tests) 159ms
+ ✓  parallel  tests/panelLayout.test.ts (4 tests) 5ms
+ ✓  parallel  tests/website.test.ts (2 tests) 3ms
+ ✓  parallel  tests/desktopLinks.test.ts (1 test) 55ms
+ ✓  parallel  tests/claudeModels.test.ts (22 tests) 3ms
+ ✓  parallel  tests/localFonts.test.ts (3 tests) 3ms
+ ✓  parallel  tests/guardedBatch.test.ts (2 tests) 2ms
+ ✓  parallel  tests/authError.test.ts (6 tests) 2ms
+ ✓  parallel  tests/localAgentSelection.test.ts (2 tests) 3ms
+ ✓  parallel  tests/identity.test.ts (1 test) 5ms
+ ✓  parallel  tests/pageBackground.test.ts (3 tests) 2ms
+ ✓  parallel  tests/localClaudeBrowser.test.tsx (1 test) 14ms
+ ✓  parallel  tests/viewMenu.test.ts (4 tests) 3ms
+ ✓  parallel  tests/pageSelection.test.ts (2 tests) 2ms
+ ✓  parallel  tests/legacyPagesMigration.test.ts (1 test) 1012ms
+   ✓ persists legacy membership before reordering, including after reopening the database 1011ms
+ ✓  parallel  tests/homePrompt.test.ts (3 tests) 2ms
+ ✓  parallel  tests/privateMcpLifetime.test.ts (1 test) 30166ms
+   ✓ the actual default 30s preview deadline retains all four slots until begun current-reader leaves settle 30165ms
+ ✓  parallel  tests/escapedHtml.test.ts (4 tests) 2ms
+ ✓  parallel  tests/geminiCloudAllowance.test.ts (1 test) 3ms
+ ✓  parallel  tests/privateMediaLimits.test.ts (2 tests) 2ms
+ ✓  parallel  tests/signupLanding.test.ts (3 tests) 2ms
+ ✓  parallel  tests/cn.test.ts (3 tests) 5ms
+ ✓  parallel  tests/privateStorageLifecycle.test.ts (1 test) 142ms
+ ✓  parallel  tests/signupRestrictions.test.ts (2 tests) 1881ms
+ ✓  clipboard  tests/elementContextMenuBrowser.test.ts (16 tests) 7834ms
+   ✓ frame and element context menus (16)
+     ✓ renames a frame from the Layers panel without losing editor focus 504ms
+     ✓ renames a image from the Layers panel without losing editor focus 347ms
+     ✓ renames nested layer #photo and restores its name after reload 706ms
+     ✓ renames nested layer #text and restores its name after reload 682ms
+     ✓ renames nested layer #box and restores its name after reload 668ms
+     ✓ opens the frame menu only from its title, and targets the clicked element 513ms
+     ✓ shares hide, unlock, and link actions with the layer panel 580ms
+     ✓ keeps rename undo and redo in sync with an actively edited text layer 753ms
+     ✓ opens the element menu during inline text editing and preserves the final text 333ms
+     ✓ ignores a delayed hit from a dismissed menu when another element is right-clicked 351ms
+     ✓ waits for the matching iframe document before using a position-based selector 569ms
+     ✓ copies table rows and cells through the Layers menu 622ms
+ ↓  clipboard  tests/canvasClipboardBrowser.test.ts (17 tests | 17 skipped)
+ ✓  clipboard  tests/pageCanvasBrowser.test.ts (11 tests) 2848ms
+   ✓ page camera and snapping (11)
+     ✓ selects a linked element after its frame mounts on the first page 379ms
+     ✓ selects a linked element after its frame mounts on the second page 347ms
+     ✓ stamps an element that has no id yet when its link is copied 350ms
+     ✓ opens links to script-created elements on the first page 305ms
+     ✓ opens links to script-created elements on the second page 307ms
+
+ Test Files  302 passed | 1 skipped (303)
+      Tests  2711 passed | 17 skipped (2728)
+   Start at  12:31:13
+   Duration  356.07s (tests 86%, import 11%, environment 1%, transform 1%)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents 2 Vite servers from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter

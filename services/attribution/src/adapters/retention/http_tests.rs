@@ -296,32 +296,11 @@ async fn attribution_recovery_retention_competing_claims_poison_and_cancellation
 
 #[test]
 fn attribution_limits_operational_signals_never_capture_request_secrets() {
-    // Tracing callsite interest is process-global. A separate test process makes
-    // capture independent of other tests registering callsites with no subscriber.
-    if std::env::var_os("ATTRIBUTION_LOG_FIXTURE_CHILD").is_some() {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(operational_signals());
-    } else {
-        let module = module_path!().split_once("::").unwrap().1;
-        let test = format!(
-            "{module}::attribution_limits_operational_signals_never_capture_request_secrets"
-        );
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &test, "--nocapture"])
-            .env("ATTRIBUTION_LOG_FIXTURE_CHILD", "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-    }
+    super::super::boundary_tests::in_log_fixture_process(
+        module_path!(),
+        "attribution_limits_operational_signals_never_capture_request_secrets",
+        operational_signals,
+    );
 }
 async fn operational_signals() {
     let w = Commerce::new().await;

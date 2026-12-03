@@ -1,0 +1,19 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 7 tests
+test adapters::persistence::workflow::reads::tests::dump_run_list_query_shapes ... ignored, writes the query-plan script's input; run on demand
+test adapters::persistence::workflow::reads::tests::run_list_is_slow_only_past_the_threshold ... ok
+test adapters::persistence::workflow::reads::tests::the_slow_read_log_names_the_lineage ... ok
+test adapters::persistence::workflow::reads::tests::the_slow_read_log_names_a_run_state_and_never_the_callers_text ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_each_present_filter_once_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_board_queries_bind_each_scope_filter_once_in_placeholder_order ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 5256 filtered out; finished in 0.00s
+

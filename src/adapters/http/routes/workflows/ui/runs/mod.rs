@@ -842,6 +842,9 @@ fn run_filter(scope: Scope, state: Option<String>) -> RunFilter {
         lineage: RunLineage::Any,
         department: scope.department,
         goal: scope.goal,
+        channels: None,
+        open: false,
+        finished_since: None,
     }
 }
 

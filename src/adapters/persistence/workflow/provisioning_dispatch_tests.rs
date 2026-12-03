@@ -495,9 +495,17 @@ async fn provisioning_losing_an_address_race_is_a_conflict_refusal() {
         let request = request.clone();
         async move { service.dispatch_local(&request).await }
     });
-    crate::adapters::persistence::test_support::wait_until_backends_are_blocked(pool, 1).await;
-    let waiting:i64=sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%INSERT INTO addresses%' AND datname=current_database()")
-        .fetch_one(pool).await.unwrap();
+    // Wait for this INSERT itself: the suite shares the database, so counting every waiting
+    // backend can be satisfied by another test's lock wait before this one blocks.
+    let mut waiting = 0_i64;
+    for _ in 0..500 {
+        waiting = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%INSERT INTO addresses%' AND datname=current_database()")
+            .fetch_one(pool).await.unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     rival.commit().await.unwrap();
     let LocalDispatchResult::Committed(receipt) = provisioning.await.unwrap().unwrap() else {
         panic!("the refusal is committed")

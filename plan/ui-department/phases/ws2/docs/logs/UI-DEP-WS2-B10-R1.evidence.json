@@ -1,0 +1,85 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B10-R1",
+ "artifact": "b138fbcb11622a089c276edf2e1e48bc2aef965165d9e74fa6a0998b4df82f99",
+ "checks": [
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- workflow::worker::tests polling_tests (36 passed)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-focused.txt",
+     "sha256": "9144efd2c7a5a6443476af63013221498f32617f51cfdc0cf1e0c089550f8b38"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "workflow_chain_ with ChainBudget::admits forced false (expected: 4 of 5 fail)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-forced-no-chain.txt",
+     "sha256": "0ba3cfa7d1f957af1cd6b04650d8886fbf43cea7e04c13dfb691f2abccc17849"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "RUST_MIN_STACK=2097152 scripts/test-network-isolation.sh cargo test --lib -- doop_setup_tests::document_tests, three runs (37 passed each)",
+   "fixture": "database openbot_b10 on localhost:55432",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b10-r1-doop-documents-1.txt",
+     "sha256": "eb92d7c966a152eb61b510864f0c1e2564dcf041c14762332702772981670904"
+    },
+    {
+     "path": "logs/b10-r1-doop-documents-2.txt",
+     "sha256": "7d524d1091bd7993014b718808febcd0f442a1d67d1a5af1d21e58fe217a7a31"
+    },
+    {
+     "path": "logs/b10-r1-doop-documents-3.txt",
+     "sha256": "79dc79bc21a6960a0991038c59eb60878b841d296eb08600ea8e9240aa9a6e0f"
+    },
+    {
+     "path": "logs/b10-r1-doop-agent-alone.txt",
+     "sha256": "3bcc2d62c8fd87015a33473905ec35657c637cedf73e86011744f1f83ad36c19"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo fmt --check, cargo clippy --all-targets -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b9-b10-r1-static.txt",
+     "sha256": "e59f94e360a3c7676a2d8904bf8e95325f1c2451ba33d7c58f937e41a855ddf1"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "stack budget and the whole suite with the worker change (scripts/check.sh)",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "Runs once after review as the final full gate (finding UI-DEP-WS2-B8-F1); about three hours."
+  }
+ ]
+}

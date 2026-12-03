@@ -1,0 +1,63 @@
+# Stack budget gate failure (B8): Doop document agent tests at their ~60 s bounds
+# All runs: RUST_MIN_STACK=2097152 scripts/test-network-isolation.sh cargo test --locked --offline --lib -- <filter>, owned DB on localhost:55432
+
+## Group doop_setup_tests::document_tests::agent_tests (7 tests), 3 runs
+run 1: test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5267 filtered out; finished in 66.17s
+run 2: test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5267 filtered out; finished in 65.42s
+run 3: test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 5267 filtered out; finished in 80.32
+  FAILED doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... FAILED
+  FAILED doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas ... FAILED
+document timed out: Some(("running", None, ["result", "notify", "verify_final_canvas", "final_canvas", "read_final", "verify_editor", "edit", "verify_created_canvas", "created_canvas", "read_created",
+called `Result::unwrap()` on an `Err` value: "scenario lifetime exceeded"
+
+## Alone (--exact), one at a time
+observe_policy: exit 101 59.71s; published_editor: exit 101 69.38s; conflict_hidden: exit 0 39.98s
+
+## Serial (--test-threads=1)
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 5267 filtered out; finished in 447.15s
+
+## This phase's only write-path change (index workflow_run_events_newest) ruled out: observe_policy alone
+with index run 1: finished in 54.79s
+with index run 2: finished in 49.55s
+with index run 3: finished in 48.41s
+without index run 1: finished in 58.74s
+without index run 2: finished in 60.32s
+without index run 3: finished in 52.53s
+
+## Where the time goes (temporary instrumentation in Document::drive, removed): elapsed, state, steps done/open
+   0.35s queued    None             done= 0 open=['canonical:open'] decisions=0
+   0.40s running   None             done= 1 open=['profile:open'] decisions=0
+   2.35s running   None             done= 1 open=['profile:open'] decisions=0
+   2.56s running   None             done= 2 open=['verify_bot:open'] decisions=0
+   4.81s running   None             done= 3 open=['verify_workspace:open'] decisions=0
+   7.12s running   None             done= 4 open=['create:open'] decisions=0
+   9.97s waiting   Some("decision") done= 4 open=['create:open'] decisions=1
+  10.05s running   None             done= 4 open=['create:open'] decisions=0
+  12.27s running   None             done= 4 open=['create:open'] decisions=0
+  12.51s running   None             done= 5 open=['created:open'] decisions=0
+  14.31s running   None             done= 6 open=['verify_created_workspace:open'] decisions=0
+  15.82s running   None             done= 7 open=['read_created:open'] decisions=0
+  18.32s running   None             done= 7 open=['read_created:open'] decisions=0
+  18.58s running   None             done= 8 open=['created_canvas:open'] decisions=0
+  20.20s running   None             done= 9 open=['verify_created_canvas:open'] decisions=0
+  21.86s running   None             done=10 open=['edit:open'] decisions=0
+  26.20s running   None             done=10 open=['edit:open'] decisions=0
+  28.25s running   None             done=10 open=['edit:open'] decisions=0
+  30.28s running   None             done=10 open=['edit:open'] decisions=1
+  30.36s waiting   Some("decision") done=10 open=['edit:open'] decisions=1
+  30.50s running   None             done=10 open=['edit:open'] decisions=0
+  33.24s running   None             done=10 open=['edit:open'] decisions=0
+  34.24s running   None             done=11 open=['verify_editor:open'] decisions=0
+  35.98s running   None             done=12 open=['read_final:open'] decisions=0
+  38.49s running   None             done=12 open=['read_final:open'] decisions=0
+  38.80s running   None             done=13 open=['final_canvas:open'] decisions=0
+  40.39s running   None             done=14 open=['verify_final_canvas:open'] decisions=0
+  42.12s running   None             done=15 open=['notify:open'] decisions=0
+  44.60s waiting   Some("effect")   done=15 open=['notify:open'] decisions=0
+  46.70s running   None             done=16 open=['result:open'] decisions=0
+  48.64s succeeded None             done=17 open=[] decisions=0
+
+## Trial bound counting waits (5 + 3*(steps + waits)), all 38 document tests, 3 runs: NOT adopted, kept for the Doop stage
+run 1: test result: FAILED. 35 passed; 2 failed; 1 ignored; 0 measured; 5236 filtered out; finished in 280.
+run 2: test result: FAILED. 36 passed; 1 failed; 1 ignored; 0 measured; 5236 filtered out; finished in 267.
+run 3: test result: ok. 37 passed; 0 failed; 1 ignored; 0 measured; 5236 filtered out; finished in 264.20s

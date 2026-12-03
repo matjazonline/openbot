@@ -72,7 +72,7 @@ async fn teammate(pool: &PgPool, company: Uuid, role: &str) -> (Uuid, PrincipalI
 
 /// A company agent made the way production makes them (01DEP-P03-D1): published, with its
 /// default desk, so it can lead a department desk. The company gets a model connection for it.
-async fn company_agent(
+pub(in crate::adapters::persistence) async fn company_agent(
     persistence: &PostgresPersistence,
     company: Uuid,
     owner: Uuid,

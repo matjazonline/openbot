@@ -65,6 +65,8 @@ pub struct AppState {
     pub channel_use_cases: Arc<ChannelUseCases>,
     pub department_use_cases: Arc<crate::use_cases::department::DepartmentUseCases>,
     pub blueprint_use_cases: Arc<crate::application::blueprint::BlueprintUseCases>,
+    /// The Departments workspace's authorized reads.
+    pub department_workspace: Arc<crate::application::department_workspace::DepartmentWorkspace>,
     pub schedule_use_cases: Arc<ScheduleUseCases>,
     pub agent_use_cases: Arc<AgentUseCases>,
     pub onboarding_use_cases: Arc<crate::use_cases::onboarding::OnboardingUseCases>,

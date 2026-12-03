@@ -398,12 +398,10 @@ fn agent_placement_card(
                         )
                     })
                     .collect::<String>();
+                // The name opens the department's read-only page; editing is the Departments tab's.
                 format!(
-                    r#"<li><a class="link-hover" href="{url}">{name}</a> <span class="font-mono text-xs opacity-60">{slug}</span>{roles}</li>"#,
-                    url = super::departments_url(
-                        company_id,
-                        Some(crate::entities::department::DepartmentId::new(department.id))
-                    ),
+                    r#"<li><a class="link-hover" href="/ui/departments/{id}?company_id={company_id}">{name}</a> <span class="font-mono text-xs opacity-60">{slug}</span>{roles}</li>"#,
+                    id = department.id,
                     name = escape_html_text(&department.name),
                     slug = escape_html_text(&department.slug),
                 )

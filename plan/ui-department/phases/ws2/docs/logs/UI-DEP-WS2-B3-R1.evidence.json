@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B3-R1",
+  "artifact": "43e932c6351aa0198fa21690c7b1aa0ac78722d41da0b8d1af163365884ecc80",
+  "checks": [
+    {
+      "criteria": [
+        "AC8",
+        "AC7"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-test-department_workspace_.txt",
+          "sha256": "ccf20c7b7cdc4ef5b9560583ea54ded51a9cfb38cc947e88f08720a77b6bc00f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "cargo test --lib department_ui_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-test-department_ui_.txt",
+          "sha256": "ff2c0a4b1fa4430f24301b0ea7509b5e24845547531ac0881d46d8242560ad59"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "cargo test --lib department_views_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-test-department_views_.txt",
+          "sha256": "40975a61ee1872919c714901f67bae2e6e670bc6488c78bf64a805a416004656"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8",
+        "AC6"
+      ],
+      "command": "cargo test --lib ui_departments",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-test-ui_departments.txt",
+          "sha256": "660699718b3ffa1d44ad96e9b1545ad69d53813d0bb60d1b8aff9bfce355c131"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib workflow::reads::tests / run_filter_tests",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-test-workflow__reads__tests.txt",
+          "sha256": "9699ece43e6b183b9215bf0d2ac9101db7fbaed6f7e3888c082c533d9f3f6bcd"
+        },
+        {
+          "path": "logs/b3-test-run_filter_tests.txt",
+          "sha256": "49f7c1d20235577166db09632db690e42310395c030cba1b6a7dceeaf69975c9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8",
+        "AC7"
+      ],
+      "command": "node --test scripts/tests/departments-browser.mjs x3 on the fixtures exported by departments-browser.sh (export in logs/b3-browser.txt)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-browser-repeat-1.txt",
+          "sha256": "727a3a5416de92af7e202e95051a173a93962ecfb2ca8f9ce3c734e9c1e3324f"
+        },
+        {
+          "path": "logs/b3-browser-repeat-2.txt",
+          "sha256": "d7c58d9d0e9ac61ec6617769b71147c9a31ad3114d2a21a2ba3eeef111c93b5f"
+        },
+        {
+          "path": "logs/b3-browser-repeat-3.txt",
+          "sha256": "5b30f1952edf84d8e2879c032b4ee3e7aaf123c5dec8de7ae7e0e7334e48c335"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "sqlx migrate run + cargo sqlx prepare --check -- --all-targets",
+      "fixture": "postgres db ui_department_ws2_schema",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-sqlx-migrate.txt",
+          "sha256": "f81ff95cc78b74035949e55cbe991826d1110bb29975ec21e0df0fd00a2eaeda"
+        },
+        {
+          "path": "logs/b3-sqlx-prepare-check.txt",
+          "sha256": "b134f48df27775a75a2ba56d67717955b808c1200408e6b8d8fa4497b8cc5117"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "scripts/check-css.sh / cargo check --all-targets / cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b3-check.txt",
+          "sha256": "94d58f7858a5ed36e83b1a5af5a3dbdd4a287e1bee9ab46ac5b04671681a8069"
+        },
+        {
+          "path": "logs/b3-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "scripts/tests/departments-browser.sh first run: export OK, node 1 of 11 failed (URL read raced navigation; fixed with expect.poll)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable, reset 2026-11-28 for the new index)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b3-browser.txt",
+          "sha256": "f636353936f86ef5414f02dc0429e6c2bdd758ee3083beb37994f3c73005b447"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "run_agents with real agent exchanges",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no fixture; label logic unit-tested",
+      "files": []
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "desk-bound decision page for a non-reviewer lead (B1-F6)",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "needs a desk-bound DecisionFixture; links stay off",
+      "files": []
+    },
+    {
+      "criteria": [
+        "B4"
+      ],
+      "command": "clippy, full suite, stack budget, realistic-volume plans, CI hooks",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    }
+  ]
+}

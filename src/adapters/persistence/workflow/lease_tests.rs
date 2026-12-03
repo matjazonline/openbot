@@ -743,6 +743,9 @@ pub(in crate::adapters::persistence::workflow) mod resolution_gate;
 #[path = "lease_resolution_tests.rs"]
 mod resolution_tests;
 
+#[path = "lease_unconfirmed_tests.rs"]
+mod unconfirmed_tests;
+
 #[path = "completion_tests.rs"]
 mod completion_tests;
 

@@ -1,0 +1,59 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B6-R1",
+ "artifact": "82992b785657fe3f0335f0a4d138fddc2b44261b0695f42263cb993b65734d5c",
+ "checks": [
+  {
+   "criteria": [
+    "B1-F6 escalations"
+   ],
+   "command": "cargo test --lib -- department_workspace_ attention_ workflow::tests::admission_tests::decision_tests (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b6-r1-targeted.txt",
+     "sha256": "1b3e92d067f1b3158a2acd336464ecc07e60f447566b4fc1f4098eedb72da318"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F6 escalations"
+   ],
+   "command": "cargo test --lib -- department_workspace_attention_links_an_escalation_for_a_lead (EscalationDecision removed from kept kinds; discriminating run, code restored)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b6-r1-without-change.txt",
+     "sha256": "b37d834f28f190ae679b4f0060887b034f15e29a44bf154a0597944b179a5e75"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F6 escalations"
+   ],
+   "command": "cargo clippy --all-targets -- -D warnings (only main's 9 redundant_field_names errors)",
+   "fixture": "none",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b6-r1-clippy.txt",
+     "sha256": "ead9f824bb12a1640bc1edb18ec306559d3766039665b6d70f6207b0531b8dcb"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/check.sh full gate",
+   "fixture": "full suite",
+   "status": "NOT EXERCISED",
+   "reason": "the user asked for targeted tests only",
+   "files": []
+  }
+ ]
+}

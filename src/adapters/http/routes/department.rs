@@ -19,7 +19,7 @@ use crate::{
     application::blueprint::{BlueprintUseCases, Encoding},
     application::ports::department::{DepartmentEdit, DepartmentWrite},
     entities::{
-        department::{Department, DepartmentId, DepartmentRole},
+        department::{Department, DepartmentIcon, DepartmentId, DepartmentRole},
         transport::PrincipalId,
     },
     use_cases::department::DepartmentUseCases,
@@ -83,6 +83,8 @@ pub struct DepartmentCreatePayload {
     pub description: Option<String>,
     pub charter: Option<String>,
     pub parent_id: Option<Uuid>,
+    /// One of the fixed choices; `team` when omitted. An unknown choice is refused.
+    pub icon: Option<DepartmentIcon>,
     /// The principal to hold the `lead` role from the start.
     pub lead: Option<Uuid>,
     pub escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
@@ -133,6 +135,8 @@ pub struct DepartmentUpdatePayload {
     pub kind: Option<crate::entities::department::DepartmentKind>,
     #[serde(default, deserialize_with = "present")]
     pub target_date: Option<Option<chrono::NaiveDate>>,
+    /// Every department has one; it cannot be cleared.
+    pub icon: Option<DepartmentIcon>,
 }
 
 /// A field that is present, even as `null`, is `Some`; an absent one stays `None` via `default`.
@@ -204,6 +208,7 @@ async fn create_department_json(
         description: payload.description,
         charter: payload.charter,
         parent_id: payload.parent_id.map(DepartmentId::new),
+        icon: payload.icon,
         created_by: None,
         escalation: payload.escalation,
     };
@@ -446,6 +451,7 @@ async fn update_department_json(
         parent_id: payload
             .parent_id
             .map(|parent| parent.map(DepartmentId::new)),
+        icon: payload.icon,
     };
     let department = departments
         .update_department(user.id, company_id, DepartmentId::new(department_id), edit)

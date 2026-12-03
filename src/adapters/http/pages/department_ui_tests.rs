@@ -20,6 +20,7 @@ fn department(company_id: Uuid, name: &str, slug: &str, parent: Option<&Departme
         is_root: false,
         escalation: None,
         archived: None,
+        icon: crate::entities::department::DepartmentIcon::Team,
         id: DepartmentId::new(Uuid::new_v4()),
         company_id,
         name: name.into(),
@@ -38,6 +39,7 @@ fn principal(kind: PrincipalKind, name: &str, detail: &str) -> DepartmentPrincip
         kind,
         name: name.into(),
         detail: detail.into(),
+        avatar: None,
     }
 }
 
@@ -655,7 +657,7 @@ fn department_ui_agent_settings_show_its_direct_address_and_departments() {
         tree.company.id
     )));
     assert!(html.contains(&format!(
-        r#"<a class="link-hover" href="/ui/companies?company_id={}&amp;tab=departments&amp;department_id={}">Sales</a>"#,
+        r#"<a class="link-hover" href="/ui/departments/{1}?company_id={0}">Sales</a>"#,
         tree.company.id, tree.sales.id
     )));
     assert!(html.contains(r#"<span class="badge badge-outline badge-sm">lead</span>"#));

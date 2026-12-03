@@ -46,6 +46,7 @@ use crate::entities::department::{
 };
 use crate::entities::participant::PrincipalKind;
 use crate::entities::transport::PrincipalId;
+use crate::entities::value_objects::AvatarUrl;
 use crate::entities::value_objects::DepartmentSlug;
 use crate::use_cases::company::company_not_found;
 use crate::use_cases::department::department_not_found;
@@ -103,26 +104,46 @@ async fn require_parent_management_on(
 
 /// A principal named as the department pages show it: an agent by its current name and handle, a
 /// person by their account's username and email (not `display_label`, which a rename leaves).
-const PRINCIPAL_CHOICE: &str = "SELECT principal.id, principal.kind, \
-     COALESCE(agent.name, account.username::text, principal.display_label) AS name, \
-     COALESCE(agent.slug::text, account.email::text, '') AS detail \
-     FROM principals AS principal \
-     LEFT JOIN agents AS agent ON agent.company_id = principal.company_id \
-      AND agent.id = principal.agent_id \
-     LEFT JOIN users AS account ON account.id = principal.user_id \
-     WHERE principal.company_id = $1";
+/// A principal as the department forms name it; [`principal_choices`] reads these columns.
+macro_rules! principal_choice_columns {
+    () => {
+        "SELECT principal.id, principal.kind, \
+         COALESCE(agent.name, account.username::text, principal.display_label) AS name, \
+         COALESCE(agent.slug::text, account.email::text, '') AS detail, \
+         COALESCE(agent.avatar_url, account.avatar_url) AS avatar"
+    };
+}
+macro_rules! principal_choice_from {
+    () => {
+        "FROM principals AS principal \
+         LEFT JOIN agents AS agent ON agent.company_id = principal.company_id \
+          AND agent.id = principal.agent_id \
+         LEFT JOIN users AS account ON account.id = principal.user_id"
+    };
+}
+const PRINCIPAL_CHOICE_COLUMNS: &str = principal_choice_columns!();
+const PRINCIPAL_CHOICE_FROM: &str = principal_choice_from!();
+const PRINCIPAL_CHOICE: &str = concat!(
+    principal_choice_columns!(),
+    " ",
+    principal_choice_from!(),
+    " WHERE principal.company_id = $1"
+);
 
 fn principal_choices(
-    rows: Vec<(Uuid, String, String, String)>,
+    rows: Vec<(Uuid, String, String, String, Option<String>)>,
 ) -> AppResult<Vec<DepartmentPrincipal>> {
     rows.into_iter()
-        .map(|(id, kind, name, detail)| {
+        .map(|(id, kind, name, detail, avatar)| {
             Ok(DepartmentPrincipal {
                 principal_id: PrincipalId::new(id),
                 kind: PrincipalKind::from_str(&kind)
                     .map_err(|error| AppError::Internal(error.to_string()))?,
                 name,
                 detail,
+                // Stored pictures passed the same check when saved; a value that no longer
+                // parses falls back to the initial rather than reaching an `<img src>`.
+                avatar: avatar.and_then(|url| AvatarUrl::parse(&url).ok().flatten()),
             })
         })
         .collect()
@@ -130,9 +151,9 @@ fn principal_choices(
 
 pub(super) const DEPARTMENT_COLUMNS: &str = "department.id, department.company_id, department.name, \
      department.slug::text AS slug, department.description, department.charter, \
-     department.parent_id, department.is_root, department.created_by, department.created_at, \
-     department.escalation, department.archived_at, department.archived_by, department.kind, \
-     department.target_date";
+     department.parent_id, department.is_root, department.icon, department.created_by, \
+     department.created_at, department.escalation, department.archived_at, department.archived_by, \
+     department.kind, department.target_date";
 
 #[derive(sqlx::FromRow)]
 pub(super) struct DepartmentDb {
@@ -144,6 +165,7 @@ pub(super) struct DepartmentDb {
     charter: Option<String>,
     parent_id: Option<Uuid>,
     is_root: bool,
+    icon: String,
     created_by: serde_json::Value,
     escalation: Option<serde_json::Value>,
     archived_at: Option<DateTime<Utc>>,
@@ -204,6 +226,9 @@ impl TryFrom<DepartmentDb> for Department {
                 || AppError::Internal(format!("Invalid departments.kind for {}", db.id)),
             )?,
             target_date: db.target_date,
+            icon: db.icon.parse().map_err(|error| {
+                AppError::Internal(format!("Invalid departments.icon for {}: {error}", db.id))
+            })?,
             created_at: db.created_at,
         })
     }
@@ -1419,8 +1444,146 @@ impl DepartmentPersistence for PostgresDepartments {
         let mut connection = self.persistence.pool.acquire().await?;
         goal_rollup::goal_choices_on(&mut connection, user_id, company).await
     }
+
+    async fn summaries(
+        &self,
+        company: CompanyId,
+        departments: &[DepartmentId],
+    ) -> AppResult<Vec<crate::application::ports::department::DepartmentSummary>> {
+        use crate::application::ports::department::{DepartmentSummary, MAX_DEPARTMENT_SUMMARIES};
+        if departments.len() > MAX_DEPARTMENT_SUMMARIES {
+            return Err(AppError::BadRequest(
+                "Too many department summaries.".into(),
+            ));
+        }
+        let ids: Vec<Uuid> = departments.iter().map(|id| id.as_uuid()).collect();
+        let rows: Vec<(Uuid, i64, i64, i64, Option<Uuid>)> = sqlx::query_as(
+            "SELECT department.id, \
+                    (SELECT COUNT(*) FROM department_members AS member \
+                     JOIN principals AS principal ON principal.company_id = member.company_id \
+                      AND principal.id = member.principal_id AND principal.kind = 'person' \
+                     WHERE member.company_id = department.company_id \
+                       AND member.department_id = department.id), \
+                    (SELECT COUNT(*) FROM department_members AS member \
+                     JOIN principals AS principal ON principal.company_id = member.company_id \
+                      AND principal.id = member.principal_id AND principal.kind = 'agent' \
+                     WHERE member.company_id = department.company_id \
+                       AND member.department_id = department.id), \
+                    (SELECT COUNT(*) FROM channels AS desk \
+                     WHERE desk.company_id = department.company_id \
+                       AND desk.department_id = department.id), \
+                    (SELECT holder.principal_id FROM department_roles AS holder \
+                     WHERE holder.company_id = department.company_id \
+                       AND holder.department_id = department.id AND holder.role = 'lead') \
+             FROM departments AS department \
+             WHERE department.company_id = $1 AND department.id = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&ids)
+        .fetch_all(&self.persistence.pool)
+        .await?;
+        let count = |value: i64| {
+            u64::try_from(value)
+                .map_err(|_| AppError::Internal("Department count cannot be negative".into()))
+        };
+        rows.into_iter()
+            .map(|(id, people, agents, desks, lead)| {
+                Ok(DepartmentSummary {
+                    id: DepartmentId::new(id),
+                    people: count(people)?,
+                    agents: count(agents)?,
+                    desks: count(desks)?,
+                    lead: lead.map(PrincipalId::new),
+                })
+            })
+            .collect()
+    }
+
+    async fn member_page(
+        &self,
+        company: CompanyId,
+        department: DepartmentId,
+        after: Option<&crate::application::ports::department::RosterPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<(DepartmentPrincipal, bool)>> {
+        let rows: Vec<(Uuid, String, String, String, Option<String>, bool)> =
+            sqlx::query_as(&format!(
+                "WITH roster AS ({PRINCIPAL_CHOICE_COLUMNS}, \
+                     EXISTS (SELECT 1 FROM department_roles AS holder \
+                             WHERE holder.company_id = member.company_id \
+                               AND holder.department_id = member.department_id \
+                               AND holder.principal_id = member.principal_id \
+                               AND holder.role = 'lead') AS lead \
+                 {PRINCIPAL_CHOICE_FROM} \
+                 JOIN department_members AS member ON member.company_id = principal.company_id \
+                  AND member.principal_id = principal.id AND member.department_id = $2 \
+                 WHERE principal.company_id = $1) \
+                 SELECT * FROM roster WHERE $3::text IS NULL OR (name, id) > ($3, $4) \
+                 ORDER BY name, id LIMIT $5"
+            ))
+            .bind(company.as_uuid())
+            .bind(department.as_uuid())
+            .bind(after.map(|position| position.name.as_str()))
+            .bind(after.map_or(Uuid::nil(), |position| position.id))
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.persistence.pool)
+            .await?;
+        let (principals, leads): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .map(|(id, kind, name, detail, avatar, lead)| ((id, kind, name, detail, avatar), lead))
+            .unzip();
+        Ok(principal_choices(principals)?
+            .into_iter()
+            .zip(leads)
+            .collect())
+    }
+
+    async fn desk_page(
+        &self,
+        company: CompanyId,
+        department: DepartmentId,
+        after: Option<&crate::application::ports::department::RosterPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<DepartmentDesk>> {
+        // `NOT own` sorts the department's own desk first, as `desks` does. Desks only: a room
+        // (plan 09) is not a desk of the Departments workspace's desk list.
+        let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+            "WITH owned AS ( \
+                 SELECT desk.id, desk.name, desk_slug.slug::text AS slug, \
+                        desk_record.command_key IS NOT NULL AS own \
+                 FROM channels AS desk \
+                 JOIN addresses AS desk_slug ON desk_slug.company_id = desk.company_id \
+                  AND desk_slug.channel_id = desk.id AND desk_slug.is_primary \
+                 LEFT JOIN workflow_provisioning_commands AS desk_record \
+                   ON desk_record.company_id = desk.company_id AND desk_record.command_key = $3 \
+                  AND (desk_record.result->'channel'->>'id')::uuid = desk.id \
+                 WHERE desk.company_id = $1 AND desk.department_id = $2 AND desk.kind = 'desk') \
+             SELECT id, name, slug, own FROM owned \
+             WHERE $4::text IS NULL OR (NOT own, slug, id) > (NOT $5, $4, $6) \
+             ORDER BY NOT own, slug, id LIMIT $7",
+        )
+        .bind(company.as_uuid())
+        .bind(department.as_uuid())
+        .bind(department_desk_key(department))
+        .bind(after.map(|position| position.name.as_str()))
+        .bind(after.is_some_and(|position| position.own))
+        .bind(after.map_or(Uuid::nil(), |position| position.id))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.persistence.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, slug, own)| DepartmentDesk {
+                id,
+                name,
+                slug,
+                kind: crate::entities::channel::ChannelKind::Desk,
+                own,
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
 #[path = "department_tests.rs"]
-mod tests;
+pub(in crate::adapters::persistence) mod tests;

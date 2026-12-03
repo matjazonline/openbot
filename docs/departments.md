@@ -28,6 +28,7 @@ for someone outside the company.
 | `slug` | Unique in the company; the address its own desk is created at (`slug@{company}.{application-domain}`). Desk address rules apply. Editing it later does not move the desk. |
 | `description` | One line, optional. |
 | `charter` | What the department is for, at most 4096 bytes. Agents answering on its desks read it (see "Leads"). |
+| `icon` | The picture it is shown with: one of `building`, `team`, `chart`, `headset`, `coins`, `gear`. The root starts as `building`, every other department as `team`. It is changed with the name and charter, and anything else is refused. |
 | `parent_id` | The parent department; only the root has none. Omitting it for a new department selects the root. Departments nest at most 8 levels; a change that would form a cycle is refused. |
 
 **Members** are principals: the company's people and agents. A person may be in several
@@ -294,6 +295,78 @@ Owners and admins see every department in these filters and headings. Anyone els
 departments they belong to or lead, every department they manage, and the department of each desk
 they can read, so the department of a desk in front of them is always named; any other department
 is not found as a filter.
+
+## The Departments workspace
+
+The **Departments** rail entry (`/ui/departments?company_id={company}`) opens a read-only view of
+the company's departments for its team members. Changes still happen on the company's Departments
+tab and the desk settings, and every link to them goes to the existing form.
+
+| Page | Shows |
+| --- | --- |
+| `/ui/departments` | The tree as a **map** (the default) or a **directory** (`view=directory`), with `q` search (at most 200 characters), `sort`, `branch` for one subtree, and `department_id` for the selected department in the side panel (its Work, Members and Desks previews). |
+| `/ui/departments/{department}` | One department's page with tabs `overview`, `work`, `members`, `desks` and `activity`. Work takes `filter`: `open`, `running`, `waiting`, `queued`, `succeeded`, `failed`, `cancelled` or `attention`. |
+
+Both pages take `window` (`today`, `week` or `month`) and are `no-store`. An unknown parameter,
+tab or filter is `400`. Another company's department, or one the reader cannot see, is `404`, as
+is a `department_id` that differs from the path. Returning from a department page keeps the view,
+search and selection it was opened from.
+
+**What the numbers count.** Each department counts the work on the desks it owns now, not its
+sub-departments'. Moving a desk moves its history with it, so these are operational views, not
+accounts. Runs on an agent's direct address or associated with the company are on no desk and
+count nowhere. The company summary adds up the desks the reader can inspect; its caption says
+when that is fewer than all of them. A goal's card follows the same rule: it counts its own
+desks, and a run for the goal on another department's desk counts under that department. So a
+goal's card can show nothing while the goal has work; the goal's status (see
+[Goals](#goals)) counts every run for it.
+
+- **Running** and **Waiting** are top-level runs in that state now. A child run counts only
+  through its parent.
+- **Need attention** counts actionable items, not runs: a waiting run can own a decision, and
+  one run can own several items. The four indicators overlap and are never added up.
+- **Done today** counts top-level runs that succeeded since UTC midnight. **Last 7 days** and
+  **Last 30 days** count rolling UTC windows instead. Only this indicator follows the period;
+  the Work tab's Succeeded list holds exactly the runs it counts.
+- A department's indicators link to its Work tab: Running, Waiting, Needs attention, and
+  Succeeded in the same period. Queued, Failed and Cancelled are Work filters of their own.
+
+**Who sees what.** The tree shows the departments the reader can see (see
+[Where departments show up](#where-departments-show-up)), and a parent they cannot see is
+"unavailable", never named.
+
+- Work, attention and activity cover only the desks the reader may **inspect**, desk by desk,
+  as the desk's own page decides: the owner reads every desk, anyone else a public desk or one
+  they hold a grant on. Someone who inspects none of a department's desks sees the restricted
+  state instead of numbers.
+- A manager (the owner, a root admin, or the lead of the department or one above it) sees the
+  attention items on the desks they inspect in every department they manage. Owners and admins
+  get a link on every item. Other managers get one on decisions and escalations only: those
+  pages open for anyone who can read the desk, and acting on them stays with the reviewers or
+  recipients. Run, binding and delivery pages are company administration.
+- Desk lists show every desk the department owns. Only a readable desk opens; the
+  department's managers get **Configure** on every desk, readable or not.
+- Managers also get the **settings** menu, with only the entries their role allows (edit,
+  members, desks, spend caps). Department pages add the **Spend** panel: the caps on the
+  department and everything below it, read-only. The Activity tab adds the department's recent
+  administration for them.
+
+**Refresh.** The page reloads its content every 30 seconds while the tab is visible, and right
+away when it becomes visible again. **Refresh** reloads it on demand.
+
+- A newer request replaces an older one, and a search waits 250 ms after typing stops.
+- Focus and typed text survive a reload.
+- A failed reload keeps the last content, says when it was last updated and offers **Retry**.
+  Losing access removes the content and stops reloading.
+
+**Limits.**
+
+- The map shows at most 100 departments per page. The directory and the department tabs page
+  50 rows by default (`limit`, at most 100), through cursors tied to the page, reader, period
+  and filter.
+- The side panel previews 3 attention items, 3 runs, 5 members and 5 desks. The Overview shows
+  6 members and 3 desks. Totals never come from a preview's length.
+- A read slower than 500 ms is logged as "Department workspace read is slow".
 
 ## Memory and knowledge
 
@@ -632,9 +705,9 @@ for someone outside the company.
 | Method and path | Does |
 | --- | --- |
 | `GET /departments` | Lists the active departments the caller can see; `?include_archived=true` adds archived ones. |
-| `POST /departments` | Creates one: `name`, optional `slug` (from the name when left out), `description`, `charter`, `parent_id`, `lead` (a principal id), `escalation` (role/hops or null), and for a goal `kind: "goal"`, `target_date` (`YYYY-MM-DD`) and `sponsors` (principal ids; the first decides). |
+| `POST /departments` | Creates one: `name`, optional `slug` (from the name when left out), `description`, `charter`, `parent_id`, `icon`, `lead` (a principal id), `escalation` (role/hops or null), and for a goal `kind: "goal"`, `target_date` (`YYYY-MM-DD`) and `sponsors` (principal ids; the first decides). |
 | `GET /departments/{department_id}` | One department with its `members` and `roles`. |
-| `PATCH /departments/{department_id}` | Changes only the fields present; `null` clears an optional field, and for a child's `parent_id` selects the root. The root cannot be re-parented. `kind` (`standing` or `goal`) and `target_date` change a goal; a standing department refuses a target date, so turning a goal with a date into a standing department also sends `"target_date": null`. |
+| `PATCH /departments/{department_id}` | Changes only the fields present; `null` clears an optional field, and for a child's `parent_id` selects the root. The root cannot be re-parented. `icon` cannot be cleared. `kind` (`standing` or `goal`) and `target_date` change a goal; a standing department refuses a target date, so turning a goal with a date into a standing department also sends `"target_date": null`. |
 | `DELETE /departments/{department_id}` | Deletes it (see "Delete"). |
 | `POST /departments/{department_id}/archive` | Archives it and every department below it (see "Archive"). Optional JSON `{ "cancel_open_runs": true }` cancels their unfinished runs first. |
 | `POST /departments/{department_id}/restore` | Restores that department alone; its parent must be active. |

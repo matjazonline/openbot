@@ -153,7 +153,7 @@ async fn place(f: &Fixture, principal: PrincipalId, slug: &str) -> DepartmentId 
             unit,
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: DepartmentRole::Lead,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )

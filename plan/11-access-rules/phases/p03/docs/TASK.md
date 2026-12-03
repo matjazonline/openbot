@@ -533,3 +533,10 @@ once under load and passed alone (flake).
   Root recomputed the digest: equal. **p03 accepted in phase.** Carried to p05 (B): full suite, stack budget, the
   declared proof gaps (superseded relay retry end to end; publication recheck through approval), the unit page in a
   browser. The user asked to commit p01–p03, push to main and stop.
+- 2026-12-03: p01–p03 committed (`b517cdad`). Merged `origin/main` (`bc7696ed`); conflicts and semantic joins in
+  HANDOFF "Merge with main". On the merged tree: offline build of all targets, fmt, clippy (1 pre-existing
+  warning), `cargo sqlx migrate run` and `cargo sqlx prepare --check -- --all-targets` on a fresh DB, CSS check,
+  and the full suite `cargo test --locked --offline --all-targets` on fresh `openbot_merge11_mac02_test`:
+  lib 5678 passed, 0 failed, 39 ignored; other targets 6 and 8 passed (`logs/11A-P03-merge-full-suite.txt`).
+  `scripts/stack-budget.sh` and the browser-protocol gates were not run (p05). Pushed to main; stopped at the
+  user's request before p04.

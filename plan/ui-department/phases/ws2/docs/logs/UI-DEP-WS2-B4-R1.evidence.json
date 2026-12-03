@@ -1,0 +1,215 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B4-R1",
+ "artifact": "fa477a6046453cca72c1e787af73d60025b3926b5cece8323fc8999db45024de",
+ "checks": [
+  {
+   "criteria": [
+    "AC7",
+    "AC8",
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- department_workspace_ (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "Passed in R1, but its retained output was overwritten by the R2 reruns, so R1 no longer holds evidence for it (TASK.md, B4 evidence note). Superseded by UI-DEP-WS2-B4-R2, which hashes the current files."
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --locked --offline --lib -- department_ui_agent_settings_show_its_direct_address_and_departments run_list_query_binds rendered_markup_carries_no_inline_javascript (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-affected.txt",
+     "sha256": "8bfbeb460b82e0a3407793f29c722a709836aeb97ce4957f356a90230d3b96de"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --ignored --exact department_workspace_export_browser_fixtures, then npm run test:departments with DEPARTMENT_BROWSER_SCREENSHOTS (final tree)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable); fixtures in session scratchpad dw-fixtures; Playwright Chromium",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "Passed in R1, but its retained output was overwritten by the R2 reruns, so R1 no longer holds evidence for it (TASK.md, B4 evidence note). Superseded by UI-DEP-WS2-B4-R2, which hashes the current files."
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "narrowed scripts/check.sh (logs/b4-narrow-check.sh.txt) on the tree before the plural-label fix: quick gates, fmt, whitespace, offline check, clippy, migrations, sqlx prepare --check, DB suite, browser fixture producers, native-markup browser suites, stack budget",
+   "fixture": "postgres localhost:5432 per-run database openbot_check_<uuid> created and dropped by the narrowed check.sh, network isolated",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-narrow-check.sh.txt",
+     "sha256": "4a718259c729d5e0be462237038aee39d724c343e459de8866315aa645484efd"
+    },
+    {
+     "path": "logs/b4-narrow-check.txt",
+     "sha256": "1dd9e5dd12281ecec865a589641c29844a831dcf9d0417394675419ca65a85a5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "npm ci + plugin typecheck/test/guards, then parallel rerun of the narrowed gate's cloudroom and Doop failures (cloudroom 8/8 pass; 4 Doop document timeouts under load and the pre-existing version-7 test fail)",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable); integrations/cloudroom-plugin node_modules from lockfile",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-narrow-failure-rerun.txt",
+     "sha256": "a2e0b070038f86e88cd1e74e2f1ac2ebd99a8a3ea64dac7e0e98c245c8056f5e"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "cargo test --exact --test-threads=1 on the 6 Doop document tests that timed out under load",
+   "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-doop-serial-rerun.txt",
+     "sha256": "7f120a97cc36fef206e35909c521f94abe156e305bc7bf3bddd30e6aa2959d90"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "scripts/tests/run-list-query-plan.py workspace section via scratch runner with the seed timeout raised to 900 s (deviation in TASK)",
+   "fixture": "postgres localhost:5432 temporary plan database seeded by the tool (3.3M events)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-workspace-query-plan.txt",
+     "sha256": "18e08c000656f792512dcc632946d48be8db50d171486d334f0b9a7ec347464d"
+    },
+    {
+     "path": "logs/b4-query-shapes.json",
+     "sha256": "6f03a88b2df03c68884c8624699f4e701f3749b8642bb15f7e15033baab31278"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "trail build && trail check (5 keyword-overlap matches, dispositions in TASK)",
+   "fixture": "working tree at the frozen digest",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-trail.txt",
+     "sha256": "9aeccd375e2150d582839cce35912fcce43acac32d81c53053c712904bedd6f0"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "full scripts/check.sh, stopped by the user part-way through the DB suite",
+   "fixture": "postgres localhost:5432 per-run database openbot_check_<uuid> created and dropped by the narrowed check.sh, network isolated",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b4-check.txt",
+     "sha256": "b0199e7763e39075a5c3cc5078bf860448f529a9b023a3762e61e0f21bd42769"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Local-agent plugin package, deployment scripts, knowledge preparation, Doop runner and probe gates",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Transport/workflow-sample/integration boundaries, integration docs, workflow evidence gates",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Query statistics prerequisites and conformance inventory",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Lease budget",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Knowledge, memory and attribution services and production images; managed Doop service",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Linux network-isolation scope (macOS host)",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Reference four-department visual fixture with live counts",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  },
+  {
+   "criteria": [
+    "AC9"
+   ],
+   "command": "Query count measured with statement statistics",
+   "fixture": "none (not run)",
+   "status": "NOT EXERCISED",
+   "files": [],
+   "reason": "not run (user asked for a narrowed gate, then targeted tests only; or unavailable here)"
+  }
+ ]
+}

@@ -92,9 +92,13 @@ impl TryFrom<AttentionRow> for AttentionItem {
     }
 }
 
-/// The work list (p08 D4.2). `$14` is whether company-associated sources (no channel) are listed:
-/// only for an owner or admin, as on the decision page, and not in a one-department view.
-const ATTENTION_SQL: &str = r#"
+/// The work list's eligible sources (p08 D4.2), up to and including `ranked`: every statement
+/// that reads the queue starts from this relation, so a count and the list it counts cannot
+/// disagree about eligibility. `$14` is whether company-associated sources (no channel) are
+/// listed: only for an owner or admin, as on the decision page, and not in a one-department view.
+macro_rules! attention_sources {
+    () => {
+        r#"
 WITH params AS (
     SELECT COALESCE($5::timestamptz, CURRENT_TIMESTAMP) AS as_of
 ), raw AS (
@@ -363,7 +367,14 @@ WITH params AS (
            OR ($4 = 'my_work' AND raw.responsibility_kind = 'principal'
                                   AND raw.responsible_principal_id = $3)
            OR ($4 = 'unassigned' AND raw.responsibility_kind = 'channel_team'))
-), after_cursor AS (
+)"#
+    };
+}
+
+/// One page of the work list over [`attention_sources`].
+const ATTENTION_SQL: &str = concat!(
+    attention_sources!(),
+    r#", after_cursor AS (
     -- Every page sorts the whole filtered set, and that is inherent: `due_rank` depends on
     -- `as_of`, so no index can supply this order. The branch filters shrink the input for
     -- `my_work` and `unassigned`; `team_work` sorts everything, bounded by the working set.
@@ -378,18 +389,35 @@ WITH params AS (
 SELECT * FROM counted
 ORDER BY due_rank, priority_rank, created_at, source_kind, source_id
 LIMIT $13
-"#;
+"#
+);
+
+/// Every eligible source of [`attention_sources`] that sits on a desk, counted once per desk
+/// (no cursor and no working set: the count is exact). It binds what the list binds, so the
+/// parameters the list's tail uses (`$6`–`$13`) are typed and unused here.
+const ATTENTION_DESK_COUNTS_SQL: &str = concat!(
+    attention_sources!(),
+    r#"
+SELECT ranked.channel_id, COUNT(DISTINCT (ranked.source_kind, ranked.source_id)) AS items
+FROM ranked
+WHERE ranked.channel_id IS NOT NULL
+GROUP BY ranked.channel_id
+"#
+);
 
 /// Bind a feed statement to the fifteen parameters `query` implies, examining at most
 /// `working_set` eligible rows after the cursor.
 ///
 /// Takes the statement rather than naming `ATTENTION_SQL` so a test can hold a reference
 /// statement to exactly the parameters production binds.
-fn bind_attention<'q>(
+fn bind_attention<'q, Row>(
     sql: &'q str,
     query: AttentionQuery<'q>,
     working_set: usize,
-) -> sqlx::query::QueryAs<'q, sqlx::Postgres, AttentionRow, sqlx::postgres::PgArguments> {
+) -> sqlx::query::QueryAs<'q, sqlx::Postgres, Row, sqlx::postgres::PgArguments>
+where
+    Row: for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow>,
+{
     let cursor = query.cursor;
     let view = match query.view {
         AttentionView::MyWork => "my_work",
@@ -398,7 +426,7 @@ fn bind_attention<'q>(
     };
     let sentinel_time = DateTime::<Utc>::UNIX_EPOCH;
     let sentinel_id = Uuid::nil();
-    sqlx::query_as::<_, AttentionRow>(sql)
+    sqlx::query_as::<_, Row>(sql)
         .bind(query.company_id)
         .bind(query.visible_channel_ids)
         .bind(query.principal_id.as_uuid())
@@ -443,16 +471,33 @@ fn item_href(item: &AttentionItem) -> Option<String> {
 }
 
 impl PostgresPersistence {
+    /// `EXPLAIN (ANALYZE, BUFFERS)` of the desk-count statement exactly as
+    /// [`AttentionPersistence::attention_desk_counts`] binds it, for query-plan evidence.
+    #[cfg(test)]
+    pub(crate) async fn explain_attention_desk_counts(
+        &self,
+        query: AttentionQuery<'_>,
+    ) -> Vec<String> {
+        let sql = format!("EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) {ATTENTION_DESK_COUNTS_SQL}");
+        bind_attention::<(String,)>(&sql, query, 0)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(line,)| line)
+            .collect()
+    }
+
     /// [`AttentionPersistence::list_attention`] with the working set bounded at `working_set`, so
     /// a test reaches truncation with a few rows rather than a thousand.
-    async fn attention_page(
+    pub(in crate::adapters::persistence) async fn attention_page(
         &self,
         query: AttentionQuery<'_>,
         working_set: usize,
     ) -> AppResult<AttentionPage> {
         let limit = query.clamped_limit();
         let as_of = query.cursor.map(|cursor| cursor.as_of);
-        let rows = bind_attention(ATTENTION_SQL, query, working_set)
+        let rows = bind_attention::<AttentionRow>(ATTENTION_SQL, query, working_set)
             .fetch_all(&self.pool)
             .await
             .map_err(AppError::from)?;
@@ -503,6 +548,22 @@ impl AttentionPersistence for PostgresPersistence {
     async fn list_attention(&self, query: AttentionQuery<'_>) -> AppResult<AttentionPage> {
         self.attention_page(query, AttentionQuery::MAX_WORKING_SET)
             .await
+    }
+
+    async fn attention_desk_counts(
+        &self,
+        query: AttentionQuery<'_>,
+    ) -> AppResult<Vec<(Uuid, u64)>> {
+        bind_attention::<(Uuid, i64)>(ATTENTION_DESK_COUNTS_SQL, query, 0)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|(desk, items)| {
+                u64::try_from(items)
+                    .map(|items| (desk, items))
+                    .map_err(|_| AppError::Internal("Attention count cannot be negative".into()))
+            })
+            .collect()
     }
 
     async fn operational_summary(

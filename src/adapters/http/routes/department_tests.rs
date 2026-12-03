@@ -27,6 +27,7 @@ fn create_payload(name: &str) -> DepartmentCreatePayload {
         description: None,
         charter: None,
         parent_id: None,
+        icon: None,
         lead: None,
     }
 }
@@ -732,4 +733,78 @@ async fn goal_authorization_stranger_and_manager() {
         .await
         .expect("the parent's lead manages the goal");
     assert_eq!(body["goal"], goal.as_uuid().to_string());
+}
+
+/// The JSON API carries the icon on create, read and PATCH, keeps it when PATCH leaves it out,
+/// and refuses an unknown choice before any write.
+#[tokio::test]
+async fn department_workspace_icon_json_round_trip_and_unknown_choice() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let departments = use_cases(&f);
+    let owner = || Fixture::auth(&f.owner);
+    let state = || State(departments.clone());
+    let read = async |response: axum::response::Response| -> serde_json::Value {
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    };
+    let payload: DepartmentCreatePayload =
+        serde_json::from_str(r#"{"name": "Help Desk", "icon": "headset"}"#).unwrap();
+    let created = read(
+        create_department_json(state(), owner(), Path(f.company.id), Json(payload))
+            .await
+            .unwrap()
+            .into_response(),
+    )
+    .await;
+    assert_eq!(created["department"]["icon"], "headset");
+    let department: Uuid = serde_json::from_value(created["department"]["id"].clone()).unwrap();
+    let patched = read(
+        update_department_json(
+            state(),
+            owner(),
+            Path((f.company.id, department)),
+            Json(serde_json::from_str::<DepartmentUpdatePayload>(r#"{"icon": "coins"}"#).unwrap()),
+        )
+        .await
+        .unwrap()
+        .into_response(),
+    )
+    .await;
+    assert_eq!(patched["department"]["icon"], "coins");
+    let renamed = read(
+        update_department_json(
+            state(),
+            owner(),
+            Path((f.company.id, department)),
+            Json(serde_json::from_str::<DepartmentUpdatePayload>(r#"{"name": "Help"}"#).unwrap()),
+        )
+        .await
+        .unwrap()
+        .into_response(),
+    )
+    .await;
+    assert_eq!(renamed["department"]["icon"], "coins", "absent keeps it");
+    for body in [
+        r#"{"name": "Bad", "icon": "svg"}"#,
+        r#"{"name": "Bad", "icon": "<svg/>"}"#,
+        r#"{"name": "Bad", "icon": "Team"}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<DepartmentCreatePayload>(body).is_err(),
+            "{body} is refused by the extractor (422)"
+        );
+    }
+    assert!(serde_json::from_str::<DepartmentUpdatePayload>(r#"{"icon": "svg"}"#).is_err());
+    let detail = read(
+        get_department_json(state(), owner(), Path((f.company.id, department)))
+            .await
+            .unwrap()
+            .into_response(),
+    )
+    .await;
+    assert_eq!(detail["icon"], "coins");
 }

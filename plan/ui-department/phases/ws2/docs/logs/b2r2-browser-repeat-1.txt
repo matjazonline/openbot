@@ -1,0 +1,17 @@
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1470.015208ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1116.185875ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (551.254166ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (549.957667ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (408.675542ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (205.480292ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (618.910625ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (326.212792ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (357.530542ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5893.240875

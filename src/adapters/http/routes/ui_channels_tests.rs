@@ -59,3 +59,47 @@ fn access_mode_ui_public_checkbox_preserves_named_addresses_and_can_close_intake
         ["person@example.test"]
     );
 }
+
+/// UI-DEP-WS2-B3-F3: the department detail page's Configure link opens the desk's settings for
+/// the department's managers: its lead, and a company admin who holds no grant on the
+/// members-only desk and so cannot read it.
+#[tokio::test]
+async fn department_workspace_configure_opens_the_managed_desk_settings() {
+    use super::super::authorization_test_support::Fixture;
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let delegation = f.delegation().await;
+    for user in [&delegation.lead, &delegation.admin] {
+        let workspace = Workspace {
+            company_use_cases: f.companies.clone(),
+            channel_use_cases: f.channels.clone(),
+            department_use_cases: f.departments(),
+            schedule_use_cases: Arc::new(
+                crate::adapters::persistence::workflow::schedule_test_support::schedule_use_cases(
+                    &f.persistence,
+                ),
+            ),
+            user_use_cases: f.users.clone(),
+            config: f.config.clone(),
+            user_id: user.id,
+            viewer: Fixture::viewer(user),
+        };
+        let Html(body) = channels_page(
+            workspace,
+            Query(WorkspaceQuery {
+                company_id: Some(f.company.id),
+                channel_id: Some(delegation.desk),
+                new: None,
+            }),
+        )
+        .await
+        .expect("a manager opens desk settings");
+        assert!(!body.contains(NO_SELECTION), "{}: a pane opens", user.email);
+        assert!(
+            body.contains(r#"value="managed-desk""#),
+            "{}: the linked desk's own settings",
+            user.email
+        );
+    }
+}

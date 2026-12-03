@@ -1,0 +1,88 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 76 tests
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_list_hides_archived_departments_behind_show_archived ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_caps_footer_counts_before_constructing_the_zip_reader ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_duplicates_before_the_reader_can_hide_them ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_active_department_offers_archive_and_cancel_on_open_work ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_filters_and_desk_owner_picker_leave_archived_departments_out ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_archived_department_says_when_and_offers_restore_and_delete_only ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_unicode_metadata_that_aliases_distinct_directory_names ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_one_directory_wrapper_is_supported_without_escaping_its_root ... ok
+test adapters::http::routes::ui_departments::tests::goal_unit_archive_refusal_names_runs_in_other_departments ... ok
+test adapters::http::pages::tests::department_ui::archive::unit_archive_ui_usage_page_offers_archived_rows_and_marks_them ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_maximum_text_only_skill_has_a_byte_exact_native_round_trip ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::an_archived_workflows_binding_can_still_be_paused_but_not_activated_or_configured ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_round_trip_preserves_source_binary_files_nested_scripts_and_modes ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_unsafe_paths_case_collisions_links_and_bombs ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_large_skill_suffix_assets_round_trip_at_root_and_inside_a_wrapper ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_maximum_files_and_bytes_are_accepted_then_one_more_is_refused ... ok
+test adapters::persistence::address_tests::direct::direct_thread_policy_sql_matches_domain_for_live_and_archived_targets ... ok
+test adapters::http::routes::ui_departments::tests::unit_archive_ui_routes_archive_restore_and_refuse_on_the_card ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_keeps_desk_history_readable_by_the_units_member ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_refuses_relay_to_an_archived_units_desk ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_authority_agent_in_only_archived_units_is_managed_by_root ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_guard_refuses_active_units_under_an_archived_parent ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_allows_desk_delete_desk_move_out_and_unit_delete ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_authority_parent_manager_archives_and_archived_roles_do_not_manage ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_refuses_configuration_of_an_archived_unit ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_authority_sponsor_decider_manages_unit_and_descendants ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_listing_leaves_archived_units_out_unless_asked ... ok
+test adapters::persistence::integration::tests::unit_archive_refuses_transport_binding_link_and_reactivation ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_refuses_responder_configuration ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_root_is_refused ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_round_trip_keeps_earlier_timestamps_and_restores_one_unit ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_refuses_trigger_writes_and_allows_deletes ... ok
+test adapters::persistence::thread::inbound_tests::unit_archive_competing_archive_queued_behind_a_mail_commit_applies_after_it ... ok
+test adapters::persistence::thread::inbound_tests::unit_archive_competing_mail_commit_queued_behind_an_archive_is_refused ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_competing_trigger_write_waits_for_the_archive ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_competing_overlapping_archives_agree ... ok
+test adapters::persistence::department::tests::delegated_administration::unit_resources::unit_archive_scopes_a_resource_moves_out_and_never_in ... ok
+test adapters::persistence::knowledge::tests::scope_archive::unit_archive_scopes_knowledge_takes_nothing_in_and_lets_documents_out ... ok
+test adapters::persistence::knowledge::tests::scope_archive::unit_archive_scopes_parent_lead_reads_the_archived_child_and_a_sibling_does_not ... ok
+test adapters::persistence::knowledge::tests::scope_archive::unit_archive_scopes_roles_in_an_archived_unit_read_no_knowledge ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::private_tests::native_mcp_private_broker_refuses_public_save_archive_and_publication_without_mutation ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::unit_archive_runs_native_mcp_refuses_on_an_archived_units_desk ... ok
+test adapters::persistence::local_agents::management::tests::unit_archive_runs_local_session_refuses_on_an_archived_units_conversation ... ok
+test adapters::persistence::workflow::tests::admission_binding_tests::workflow_admission_binding_active_and_archived_selection ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::goal_trail_archive_counts_goal_runs_elsewhere ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_cancel_by_the_parent_manager_ends_open_runs_and_records_who ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_competing_admission_and_archive_agree ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_competing_cancel_and_a_running_job ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_cancel_refuses_past_its_bound_and_cancels_nothing ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_http_routes_refuse_open_work_cancel_on_request_and_restore ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_refuses_binding_configuration_and_allows_deactivate ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::lifecycle_tests::native_mcp_stop_and_archive_commit_without_broker_owner_then_revoke_old_calls_but_allow_new_explicit_input ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_refuses_open_work_and_changes_nothing ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_runs_admission_refuses_on_an_archived_desk_and_resumes_after_restore ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::unit_archive_runs_retry_and_the_run_trigger_refuse_on_an_archived_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::protection_tests::run_retention_shutdown_rolls_back_the_actual_inflight_archive_and_delete ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::retry_tests::run_retention_first_fences_waiting_production_retry_without_partial_archive ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::run_retention_archive_guards_refuse_forgery_duplicates_and_mutation ... ok
+test adapters::persistence::workflow::tests::admission_tests::unit_budget_tests::unit_archive_scopes_usage_shows_archived_caps_only_when_asked ... ok
+test adapters::persistence::workflow::tests::binding_tests::workflow_binding_sql_archive_and_actor_revocation_after_preflight ... ok
+test application::use_cases::thread::tests::unit_archive_refuses_mail_to_an_archived_units_desk ... ok
+test application::workflow::goals::tests::goal_of_archived_candidate_falls_through ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_binding_revisions_activity_cas_and_archive_preserve_snapshots ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_publication_replays_original_after_edits_archive_and_directory_failure ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_publish_archive_race_retains_history_without_late_publication ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::selectors::unit_archive_scopes_lead_reads_an_archived_childs_memory_marked_archived ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_resume_tests::channel_call_resume_archive_cancels_call_child ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_archived_unit_declines ... ok
+test adapters::persistence::workflow::tests::message_tests::goal_trail_tests::goal_trail_archive_cancels_goal_tree_with_call_child_elsewhere ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::unit_archive_ingress::unit_archive_runs_message_to_an_archived_units_desk_admits_nothing ... ok
+test adapters::persistence::workflow::tests::message_tests::workflow_tool_revocation_tests::workflow_tool_repin_and_archive_leave_published_workflows_on_their_frozen_version ... ok
+test adapters::persistence::workflow::tests::role_binding_tests::direct::unit_archive_rechecks_direct_role_bindings_on_archive_and_restore ... ok
+test adapters::persistence::workflow::tests::schedule_tests::archive::unit_archive_runs_schedule_claimed_before_the_archive_is_dropped_not_failed ... ok
+test adapters::persistence::workflow::tests::schedule_tests::archive::unit_archive_runs_schedule_is_untouched_while_archived_and_fires_once_after_restore ... ok
+test adapters::persistence::workflow::tests::workflow_sql_publish_archive_compete_and_publication_audit_failure_rolls_back ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::unit_archive_runs::goal_competing_archive_and_thread_admission ... ok
+
+test result: ok. 76 passed; 0 failed; 0 ignored; 0 measured; 5168 filtered out; finished in 39.17s
+

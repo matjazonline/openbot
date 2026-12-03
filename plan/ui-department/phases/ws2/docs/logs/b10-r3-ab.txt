@@ -1,0 +1,18 @@
+A/B at RUST_MIN_STACK=2097152, 2026-11-30T20:43:56Z, filters: document_tests::agent_tests integration_service_contract_mcp_deadline_cancels e2e::queue_crashes
+chain-on run 1 exit 101 load 16.90 8.53 6.85 | test result: FAILED. 6 passed; 4 failed; 0 ignored; 0 measured; 5281 filtered out; finishe
+    doop_agent_observed_human_conflict_retains_business_reason_without_an_edit ... FAILED
+    doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion ... FAILED
+    doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... FAILED
+    doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas ... FAILED
+chain-on run 2 exit 101 load 27.40 14.79 9.47 | test result: FAILED. 5 passed; 5 failed; 0 ignored; 0 measured; 5281 filtered out; finishe
+    doop_agent_observed_human_conflict_retains_business_reason_without_an_edit ... FAILED
+    doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion ... FAILED
+    doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... FAILED
+    doop_agent_conflict_cannot_be_hidden_by_claimed_success ... FAILED
+    doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas ... FAILED
+chain-off run 1 exit 0 load 12.36 14.96 11.40 | test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 5281 filtered out; finished i
+chain-off run 2 exit 101 load 17.62 16.31 12.31 | test result: FAILED. 8 passed; 2 failed; 0 ignored; 0 measured; 5281 filtered out; finishe
+    doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... FAILED
+    doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas ... FAILED
+0
+done

@@ -37,7 +37,7 @@ async fn report_unit(setup: &AgentSetup) -> DepartmentId {
             parent,
             crate::application::ports::department::DepartmentRoleAssignment {
                 role: DepartmentRole::Lead,
-                principal: principal,
+                principal,
                 decider: false,
             },
         )

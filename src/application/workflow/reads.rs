@@ -281,6 +281,14 @@ pub struct RunFilter {
     /// Runs recorded for this goal, wherever they run (Plan08 03D.2). The route resolves it
     /// against the goals the viewer may see.
     pub goal: Option<crate::entities::department::DepartmentId>,
+    /// Runs on these channels only. The caller derives them from what the reader may inspect;
+    /// an empty list matches nothing.
+    pub channels: Option<Vec<Uuid>>,
+    /// Queued, running or waiting runs only.
+    pub open: bool,
+    /// Runs that finished at or after this instant, as the workspace's completion count reads
+    /// them (ui-department 03).
+    pub finished_since: Option<DateTime<Utc>>,
 }
 
 /// The most parents one [`WorkflowReads::child_rollup`] takes: six board columns of 50 cards
@@ -362,6 +370,44 @@ pub trait WorkflowReads: Send + Sync {
     async fn run_detail(&self, company: CompanyId, run: RunId) -> AppResult<Option<RunDetail>>;
     /// The company a decision belongs to, for the notice link that names only the decision.
     async fn decision_company(&self, decision: Uuid) -> AppResult<Option<CompanyId>>;
+    /// The agents working each of `runs` now: the names of the agents of its activated, unfinished
+    /// steps, in one read of at most [`MAX_ROLLUP_PARENTS`] runs. A run with none is absent.
+    async fn run_agents(
+        &self,
+        company: CompanyId,
+        runs: &[RunId],
+    ) -> AppResult<std::collections::HashMap<RunId, Vec<String>>>;
+    /// Up to `limit` events of the runs on `channels`, newest first by (time, run, sequence),
+    /// after `after`. The caller derives the channels from what the reader may inspect.
+    async fn channel_activity(
+        &self,
+        company: CompanyId,
+        channels: &[Uuid],
+        after: Option<ActivityPosition>,
+        limit: usize,
+    ) -> AppResult<Vec<ActivityEvent>>;
+}
+
+/// Where a [`WorkflowReads::channel_activity`] page continues: its last event's sort key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityPosition {
+    pub at: DateTime<Utc>,
+    pub run: Uuid,
+    pub sequence: i64,
+}
+
+/// One durable run event, as activity shows it: what happened, when, on which run and desk, and
+/// who did it. No payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityEvent {
+    pub run: RunId,
+    pub sequence: i64,
+    pub kind: String,
+    pub at: DateTime<Utc>,
+    pub workflow: WorkflowId,
+    pub channel: Uuid,
+    /// The acting account's name; `None` for the system or an account since deleted.
+    pub actor: Option<String>,
 }
 
 /// One immutable published version's source, for the editor's compare (p09 B1a).

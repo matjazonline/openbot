@@ -1,0 +1,1274 @@
+== Table and index sizes (temporary clones)
+                             relname                             |  rows   |    size
+-----------------------------------------------------------------+---------+------------
+ run_dependency_manifests                                        | 1096000 | 97 MB
+ workflow_run_role_bindings                                      |  191800 | 37 MB
+ workflow_runs                                                   | 1096008 | 335 MB
+ workflow_versions                                               |   80000 | 21 MB
+ pg_toast_1194944590_index                                       |       0 | 8192 bytes
+ pg_toast_1194944684_index                                       |       0 | 8192 bytes
+ pg_toast_1194944981_index                                       |       0 | 8192 bytes
+ run_dependency_manifests_company_id_root_run_id_manifest_id_idx | 1096000 | 117 MB
+ run_dependency_manifests_company_id_run_id_manifest_id_key      | 1096000 | 92 MB
+ run_dependency_manifests_company_id_run_id_root_run_id_mani_key | 1096000 | 117 MB
+ run_dependency_manifests_pkey                                   | 1096000 | 68 MB
+ workflow_run_role_bindings_company_id_agent_id_run_id_manif_idx |  191800 | 21 MB
+ workflow_run_role_bindings_company_id_run_id_version_id_ste_idx |  191800 | 23 MB
+ workflow_run_role_bindings_pkey                                 |  191800 | 27 MB
+ workflow_runs_company_id_binding_id_created_at_id_idx           | 1096008 | 143 MB
+ workflow_runs_company_id_bundle_digest_idx                      | 1096008 | 8584 kB
+ workflow_runs_company_id_channel_id_state_idx                   |   53924 | 520 kB
+ workflow_runs_company_id_created_at_id_idx                      | 1096008 | 109 MB
+ workflow_runs_company_id_goal_unit_id_created_at_id_idx         |       0 | 8192 bytes
+ workflow_runs_company_id_id_binding_id_key                      | 1096008 | 92 MB
+ workflow_runs_company_id_id_channel_id_thread_id_key            | 1096008 | 100 MB
+ workflow_runs_company_id_id_native_mcp_call_id_key              | 1096008 | 80 MB
+ workflow_runs_company_id_id_parent_run_id_key                   | 1096008 | 81 MB
+ workflow_runs_company_id_id_parent_run_id_parent_execution__key | 1096008 | 83 MB
+ workflow_runs_company_id_id_principal_id_thread_id_key          | 1096008 | 80 MB
+ workflow_runs_company_id_id_workflow_id_key                     | 1096008 | 92 MB
+ workflow_runs_company_id_id_workflow_id_version_id_key          | 1096008 | 118 MB
+ workflow_runs_company_id_rerun_of_run_id_idx                    |       0 | 8192 bytes
+ workflow_runs_company_id_state_created_at_idx                   |  363473 | 31 MB
+ workflow_runs_company_id_state_finished_at_id_idx               |  936759 | 117 MB
+ workflow_runs_company_id_thread_id_created_at_idx               |       0 | 8192 bytes
+ workflow_runs_company_id_version_id_created_at_id_idx           | 1096008 | 135 MB
+ workflow_runs_company_id_version_id_created_at_id_idx1          |  990682 | 122 MB
+ workflow_runs_company_id_workflow_id_created_at_id_idx          | 1096008 | 143 MB
+ workflow_runs_finished_at_company_id_id_idx                     |  936759 | 68 MB
+ workflow_runs_pkey                                              | 1096008 | 68 MB
+ workflow_versions_company_id_command_key_key                    |   80000 | 5240 kB
+ workflow_versions_company_id_workflow_id_id_key                 |   80000 | 7136 kB
+ workflow_versions_pkey                                          |   80000 | 5480 kB
+(39 rows)
+
+== Shipped indexes on public.workflow_runs and public.workflow_versions
+                                                                                                        indexdef
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ CREATE INDEX workflow_retention_roots ON public.workflow_runs USING btree (finished_at, company_id, id) WHERE ((parent_run_id IS NULL) AND (state = ANY (ARRAY['succeeded'::text, 'failed'::text, 'cancelled'::text])))
+ CREATE INDEX workflow_runs_attention ON public.workflow_runs USING btree (company_id, state, created_at DESC) WHERE (state = ANY (ARRAY['waiting'::text, 'failed'::text]))
+ CREATE INDEX workflow_runs_binding_newest ON public.workflow_runs USING btree (company_id, binding_id, created_at DESC, id DESC)
+ CREATE INDEX workflow_runs_by_bundle ON public.workflow_runs USING btree (company_id, bundle_digest)
+ CREATE INDEX workflow_runs_by_thread ON public.workflow_runs USING btree (company_id, thread_id, created_at DESC) WHERE (thread_id IS NOT NULL)
+ CREATE INDEX workflow_runs_finished_by_state ON public.workflow_runs USING btree (company_id, state, finished_at DESC, id DESC) WHERE ((finished_at IS NOT NULL) AND (parent_run_id IS NULL))
+ CREATE INDEX workflow_runs_goal_idx ON public.workflow_runs USING btree (company_id, goal_unit_id, created_at DESC, id DESC) WHERE (goal_unit_id IS NOT NULL)
+ CREATE INDEX workflow_runs_newest ON public.workflow_runs USING btree (company_id, created_at DESC, id DESC)
+ CREATE INDEX workflow_runs_open_by_channel ON public.workflow_runs USING btree (company_id, channel_id, state) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text, 'waiting'::text]))
+ CREATE INDEX workflow_runs_reruns ON public.workflow_runs USING btree (company_id, rerun_of_run_id) WHERE (rerun_of_run_id IS NOT NULL)
+ CREATE INDEX workflow_runs_version_newest ON public.workflow_runs USING btree (company_id, version_id, created_at DESC, id DESC)
+ CREATE INDEX workflow_runs_version_top_level ON public.workflow_runs USING btree (company_id, version_id, created_at DESC, id DESC) WHERE (parent_run_id IS NULL)
+ CREATE INDEX workflow_runs_workflow_newest ON public.workflow_runs USING btree (company_id, workflow_id, created_at DESC, id DESC)
+ CREATE UNIQUE INDEX workflow_native_call_identity ON public.workflow_runs USING btree (company_id, id, native_mcp_call_id)
+ CREATE UNIQUE INDEX workflow_run_budget_parent_identity ON public.workflow_runs USING btree (company_id, id, parent_run_id)
+ CREATE UNIQUE INDEX workflow_run_parent_identity ON public.workflow_runs USING btree (company_id, id, parent_run_id, parent_execution_id)
+ CREATE UNIQUE INDEX workflow_run_workflow_identity ON public.workflow_runs USING btree (company_id, id, workflow_id)
+ CREATE UNIQUE INDEX workflow_runs_company_id_id_binding_id_key ON public.workflow_runs USING btree (company_id, id, binding_id)
+ CREATE UNIQUE INDEX workflow_runs_company_id_id_channel_id_thread_id_key ON public.workflow_runs USING btree (company_id, id, channel_id, thread_id)
+ CREATE UNIQUE INDEX workflow_runs_pkey ON public.workflow_runs USING btree (company_id, id)
+ CREATE UNIQUE INDEX workflow_runs_principal_thread_key ON public.workflow_runs USING btree (company_id, id, principal_id, thread_id)
+ CREATE UNIQUE INDEX workflow_usage_version_identity ON public.workflow_runs USING btree (company_id, id, workflow_id, version_id)
+ CREATE UNIQUE INDEX workflow_versions_company_id_command_key_key ON public.workflow_versions USING btree (company_id, command_key)
+ CREATE UNIQUE INDEX workflow_versions_company_id_workflow_id_id_key ON public.workflow_versions USING btree (company_id, workflow_id, id)
+ CREATE UNIQUE INDEX workflow_versions_pkey ON public.workflow_versions USING btree (company_id, id)
+(25 rows)
+
+== Workspace table and index sizes (temporary clones)
+                             relname                             |  rows   |    size
+-----------------------------------------------------------------+---------+------------
+ channels                                                        |    3300 | 648 kB
+ users                                                           |     100 | 16 kB
+ workflow_run_events                                             | 3287977 | 367 MB
+ channels_company_id_created_at_id_idx                           |    3300 | 296 kB
+ channels_company_id_department_id_idx                           |    3300 | 88 kB
+ channels_company_id_id_key                                      |    3300 | 240 kB
+ channels_pkey                                                   |    3300 | 168 kB
+ users_email_key                                                 |     100 | 16 kB
+ users_pkey                                                      |     100 | 16 kB
+ users_username_key                                              |     100 | 16 kB
+ workflow_run_events_company_id_created_at_run_id_sequence_idx   | 3287977 | 379 MB
+ workflow_run_events_company_id_run_id_decision_id_event_kin_idx |       0 | 8192 bytes
+ workflow_run_events_company_id_run_id_execution_id_event_ki_idx | 3287977 | 317 MB
+ workflow_run_events_company_id_run_id_wait_id_event_kind_idx    |       0 | 8192 bytes
+ workflow_run_events_pkey                                        | 3287977 | 243 MB
+(15 rows)
+
+== workspace_open 8 of 8 desks [shipped indexes] (plan_cache_mode = auto)
+                                                                                                                                                                                                                              QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=46.75..46.75 rows=1 width=209) (actual time=25.327..25.333 rows=51.00 loops=1)
+   Buffers: local hit=15 read=6267 written=601
+   ->  Sort  (cost=46.75..46.75 rows=1 width=209) (actual time=25.326..25.330 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=15 read=6267 written=601
+         ->  Nested Loop  (cost=0.57..46.74 rows=1 width=209) (actual time=0.078..23.781 rows=6250.00 loops=1)
+               Buffers: local hit=15 read=6267 written=601
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.036..0.062 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local read=11 written=3
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..38.43 rows=1 width=209) (actual time=0.006..2.574 rows=694.44 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = desk.id) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 8
+                     Buffers: local hit=15 read=6256 written=598
+ Planning:
+   Buffers: shared hit=70 read=3 dirtied=5, local hit=7 read=9 written=9
+ Planning Time: 0.729 ms
+ Execution Time: 25.348 ms
+(21 rows)
+
+== workspace_open 4 of 8 desks [shipped indexes] (plan_cache_mode = auto)
+                                                                                                                                                    QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=29.54..29.55 rows=1 width=209) (actual time=27.902..27.914 rows=51.00 loops=1)
+   Buffers: local hit=9 read=6265
+   ->  Sort  (cost=29.54..29.55 rows=1 width=209) (actual time=27.901..27.909 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=9 read=6265
+         ->  Nested Loop  (cost=0.57..29.53 rows=1 width=209) (actual time=0.016..25.659 rows=6250.00 loops=1)
+               Buffers: local hit=9 read=6265
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.007..0.079 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..21.22 rows=1 width=209) (actual time=0.004..2.753 rows=694.44 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = desk.id) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[])))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 4
+                     Buffers: local hit=7 read=6256
+ Planning:
+   Buffers: local hit=5 read=7
+ Planning Time: 0.348 ms
+ Execution Time: 27.933 ms
+(21 rows)
+
+== workspace_open 8 of 8 desks [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                      QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=55.35..55.36 rows=1 width=209) (actual time=46.777..46.787 rows=51.00 loops=1)
+   Buffers: local hit=15 read=6267
+   ->  Sort  (cost=55.35..55.36 rows=1 width=209) (actual time=46.776..46.780 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=15 read=6267
+         ->  Nested Loop  (cost=0.57..55.34 rows=1 width=209) (actual time=0.050..44.785 rows=6250.00 loops=1)
+               Buffers: local hit=15 read=6267
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.020..0.063 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $2) AND (department_id = $3))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..47.03 rows=1 width=209) (actual time=0.006..4.882 rows=694.44 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($4)))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 8
+                     Buffers: local hit=13 read=6258
+ Planning:
+   Buffers: local hit=5 read=7
+ Planning Time: 0.810 ms
+ Execution Time: 46.836 ms
+(21 rows)
+
+== workspace_open 4 of 8 desks [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                      QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=55.35..55.36 rows=1 width=209) (actual time=20.039..20.044 rows=51.00 loops=1)
+   Buffers: local hit=9 read=6265
+   ->  Sort  (cost=55.35..55.36 rows=1 width=209) (actual time=20.039..20.041 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=9 read=6265
+         ->  Nested Loop  (cost=0.57..55.34 rows=1 width=209) (actual time=0.019..18.591 rows=6250.00 loops=1)
+               Buffers: local hit=9 read=6265
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.009..0.037 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $2) AND (department_id = $3))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..47.03 rows=1 width=209) (actual time=0.002..2.000 rows=694.44 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($4)))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 4
+                     Buffers: local hit=7 read=6256
+ Planning Time: 0.035 ms
+ Execution Time: 20.062 ms
+(19 rows)
+
+== workspace_succeeded 8 of 8 desks today [shipped indexes] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=39.03..39.04 rows=1 width=209) (actual time=0.019..0.019 rows=0.00 loops=1)
+   Buffers: local read=4
+   ->  Sort  (cost=39.03..39.04 rows=1 width=209) (actual time=0.019..0.019 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local read=4
+         ->  Nested Loop  (cost=0.83..39.02 rows=1 width=209) (actual time=0.018..0.018 rows=0.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Buffers: local read=4
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..30.71 rows=1 width=209) (actual time=0.018..0.018 rows=0.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-28 00:00:00+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Index Searches: 1
+                     Buffers: local read=4
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (never executed)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 0
+ Planning:
+   Buffers: shared hit=16 read=6 dirtied=1, local hit=5 read=7
+ Planning Time: 0.416 ms
+ Execution Time: 0.028 ms
+(21 rows)
+
+== workspace_succeeded 8 of 8 desks 7 days [shipped indexes] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2301.55..2301.56 rows=1 width=209) (actual time=0.902..0.906 rows=51.00 loops=1)
+   Buffers: local hit=791 read=75
+   ->  Sort  (cost=2301.55..2301.56 rows=1 width=209) (actual time=0.902..0.904 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 46kB
+         Buffers: local hit=791 read=75
+         ->  Nested Loop  (cost=0.83..2301.54 rows=1 width=209) (actual time=0.303..0.879 rows=104.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 832
+               Buffers: local hit=791 read=75
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.023..0.026 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=10 read=1
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..2292.93 rows=25 width=209) (actual time=0.008..0.090 rows=104.00 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-21 17:59:02.002407+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 487
+                     Index Searches: 9
+                     Buffers: local hit=781 read=74
+ Planning:
+   Buffers: shared hit=11 read=1, local hit=12
+ Planning Time: 0.342 ms
+ Execution Time: 0.917 ms
+(24 rows)
+
+== workspace_succeeded 8 of 8 desks 30 days [shipped indexes] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=8885.21..8885.21 rows=1 width=209) (actual time=4.198..4.202 rows=51.00 loops=1)
+   Buffers: local hit=3740 read=285
+   ->  Sort  (cost=8885.21..8885.21 rows=1 width=209) (actual time=4.198..4.199 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 46kB
+         Buffers: local hit=3740 read=285
+         ->  Nested Loop  (cost=210.87..8885.20 rows=1 width=209) (actual time=1.241..4.098 rows=503.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 4024
+               Buffers: local hit=3740 read=285
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.003..0.005 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=11
+               ->  Bitmap Heap Scan on workflow_runs  (cost=210.59..8875.51 rows=111 width=209) (actual time=0.097..0.435 rows=503.00 loops=9)
+                     Recheck Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-10-29 17:59:02.003902+01'::timestamp with time zone) AND (parent_run_id IS NULL))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 2351
+                     Heap Blocks: exact=3555
+                     Buffers: local hit=3729 read=285
+                     ->  Bitmap Index Scan on workflow_runs_company_id_state_finished_at_id_idx  (cost=0.00..210.56 rows=2721 width=0) (actual time=0.077..0.077 rows=2854.00 loops=9)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-10-29 17:59:02.003902+01'::timestamp with time zone))
+                           Index Searches: 9
+                           Buffers: local hit=421 read=38
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.269 ms
+ Execution Time: 4.215 ms
+(28 rows)
+
+== workspace_succeeded 4 of 8 desks today [shipped indexes] (plan_cache_mode = auto)
+                                                                                                    QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=39.00..39.00 rows=1 width=209) (actual time=0.005..0.005 rows=0.00 loops=1)
+   Buffers: local hit=4
+   ->  Sort  (cost=39.00..39.00 rows=1 width=209) (actual time=0.005..0.005 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local hit=4
+         ->  Nested Loop  (cost=0.83..38.99 rows=1 width=209) (actual time=0.004..0.004 rows=0.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Buffers: local hit=4
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..30.68 rows=1 width=209) (actual time=0.004..0.004 rows=0.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-28 00:00:00+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[]))
+                     Index Searches: 1
+                     Buffers: local hit=4
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (never executed)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 0
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.253 ms
+ Execution Time: 0.014 ms
+(21 rows)
+
+== workspace_succeeded 4 of 8 desks 7 days [shipped indexes] (plan_cache_mode = auto)
+                                                                                                    QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2298.31..2298.31 rows=1 width=209) (actual time=0.553..0.556 rows=51.00 loops=1)
+   Buffers: local hit=866
+   ->  Sort  (cost=2298.31..2298.31 rows=1 width=209) (actual time=0.552..0.554 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: local hit=866
+         ->  Nested Loop  (cost=0.83..2298.30 rows=1 width=209) (actual time=0.077..0.540 rows=52.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 416
+               Buffers: local hit=866
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.002..0.004 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=11
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..2289.86 rows=11 width=209) (actual time=0.006..0.057 rows=52.00 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-21 17:59:02.009063+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[]))
+                     Rows Removed by Filter: 539
+                     Index Searches: 9
+                     Buffers: local hit=855
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.259 ms
+ Execution Time: 0.567 ms
+(24 rows)
+
+== workspace_succeeded 4 of 8 desks 30 days [shipped indexes] (plan_cache_mode = auto)
+                                                                                           QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=276.121..276.126 rows=51.00 loops=1)
+   Buffers: shared hit=3, local hit=169 read=36390
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=276.120..276.124 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: shared hit=3, local hit=169 read=36390
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=112.298..275.831 rows=251.00 loops=1)
+               Buffers: shared hit=3, local hit=169 read=36390
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.002..0.042 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=3 read=8
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=12.755..30.635 rows=27.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2750
+                     Index Searches: 4
+                     Buffers: shared hit=3, local hit=166 read=36382
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.205 ms
+ Execution Time: 276.140 ms
+(22 rows)
+
+== workspace_succeeded 8 of 8 desks today [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=398.312..398.312 rows=0.00 loops=1)
+   Buffers: shared hit=9, local hit=321 read=72786
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=398.311..398.311 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=9, local hit=321 read=72786
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=398.306..398.306 rows=0.00 loops=1)
+               Buffers: shared hit=3, local hit=321 read=72786
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.011..0.075 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=44.246..44.246 rows=0.00 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5556
+                     Index Searches: 8
+                     Buffers: shared hit=3, local hit=320 read=72776
+ Planning:
+   Buffers: shared hit=886, local hit=5 read=30
+ Planning Time: 1.569 ms
+ Execution Time: 398.328 ms
+(22 rows)
+
+== workspace_succeeded 8 of 8 desks 7 days [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                           QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=449.191..449.197 rows=51.00 loops=1)
+   Buffers: local hit=309 read=72798
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=449.190..449.193 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=309 read=72798
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=96.757..449.099 rows=104.00 loops=1)
+               Buffers: local hit=309 read=72798
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.041..0.095 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=18.413..49.883 rows=11.56 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5544
+                     Index Searches: 8
+                     Buffers: local hit=308 read=72788
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.167 ms
+ Execution Time: 449.228 ms
+(22 rows)
+
+== workspace_succeeded 8 of 8 desks 30 days [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=493.893..493.899 rows=51.00 loops=1)
+   Buffers: local hit=309 read=72798
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=493.893..493.896 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=309 read=72798
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=28.286..493.495 rows=503.00 loops=1)
+               Buffers: local hit=309 read=72798
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.015..0.096 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=7.321..54.803 rows=55.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5500
+                     Index Searches: 8
+                     Buffers: local hit=308 read=72788
+ Planning Time: 0.046 ms
+ Execution Time: 493.916 ms
+(20 rows)
+
+== workspace_succeeded 4 of 8 desks today [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=244.653..244.653 rows=0.00 loops=1)
+   Buffers: shared hit=9, local hit=138 read=36421
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=244.652..244.653 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=9, local hit=138 read=36421
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=244.647..244.647 rows=0.00 loops=1)
+               Buffers: shared hit=3, local hit=138 read=36421
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.010..0.052 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=27.175..27.175 rows=0.00 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2778
+                     Index Searches: 4
+                     Buffers: shared hit=3, local hit=137 read=36411
+ Planning:
+   Buffers: shared hit=1477, local hit=5 read=30
+ Planning Time: 1.792 ms
+ Execution Time: 244.670 ms
+(22 rows)
+
+== workspace_succeeded 4 of 8 desks 7 days [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=211.144..211.154 rows=51.00 loops=1)
+   Buffers: local hit=155 read=36404
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=211.143..211.149 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: local hit=155 read=36404
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=62.588..211.083 rows=52.00 loops=1)
+               Buffers: local hit=155 read=36404
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.009..0.067 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=7.267..23.442 rows=5.78 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2772
+                     Index Searches: 4
+                     Buffers: local hit=154 read=36394
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.060 ms
+ Execution Time: 211.175 ms
+(22 rows)
+
+== workspace_succeeded 4 of 8 desks 30 days [shipped indexes] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=174.307..174.312 rows=51.00 loops=1)
+   Buffers: local hit=155 read=36404
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=174.306..174.309 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=155 read=36404
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=59.641..174.169 rows=251.00 loops=1)
+               Buffers: local hit=155 read=36404
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.029..0.063 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=6.792..19.339 rows=27.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2750
+                     Index Searches: 4
+                     Buffers: local hit=154 read=36394
+ Planning Time: 0.189 ms
+ Execution Time: 174.341 ms
+(20 rows)
+
+== workspace_activity 8 of 8 desks first page [shipped indexes] (plan_cache_mode = force_custom_plan)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1.12..5626.38 rows=51 width=109) (actual time=0.231..0.667 rows=51.00 loops=1)
+   Buffers: local hit=1328 read=145
+   ->  Nested Loop Left Join  (cost=1.12..784338.27 rows=7111 width=109) (actual time=0.230..0.665 rows=51.00 loops=1)
+         Buffers: local hit=1328 read=145
+         ->  Nested Loop  (cost=0.98..783201.57 rows=7111 width=93) (actual time=0.229..0.645 rows=51.00 loops=1)
+               Buffers: local hit=1226 read=145
+               ->  Index Scan using workflow_run_events_company_id_created_at_run_id_sequence_idx on workflow_run_events event  (cost=0.56..229946.75 rows=757550 width=77) (actual time=0.017..0.058 rows=339.00 loops=1)
+                     Index Cond: (company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid)
+                     Index Searches: 1
+                     Buffers: local read=15
+               ->  Index Scan using workflow_runs_pkey on workflow_runs run  (cost=0.43..0.73 rows=1 width=64) (actual time=0.002..0.002 rows=0.15 loops=339)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (id = event.run_id))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 1
+                     Index Searches: 339
+                     Buffers: local hit=1226 read=130
+         ->  Index Scan using users_pkey on users account  (cost=0.14..0.16 rows=1 width=23) (actual time=0.000..0.000 rows=1.00 loops=51)
+               Index Cond: (id = event.actor_id)
+               Index Searches: 51
+               Buffers: local hit=102
+ Planning:
+   Buffers: shared hit=249 read=3 dirtied=6, local hit=2 read=13
+ Planning Time: 0.990 ms
+ Execution Time: 0.677 ms
+(24 rows)
+
+== workspace_activity 4 of 8 desks first page [shipped indexes] (plan_cache_mode = force_custom_plan)
+                                                                                                        QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.98..12974.27 rows=51 width=109) (actual time=0.117..0.775 rows=51.00 loops=1)
+   Buffers: local hit=2294 read=94
+   ->  Nested Loop Left Join  (cost=0.98..783994.49 rows=3082 width=109) (actual time=0.117..0.773 rows=51.00 loops=1)
+         Join Filter: (account.id = event.actor_id)
+         Buffers: local hit=2294 read=94
+         ->  Nested Loop  (cost=0.98..779413.82 rows=3082 width=93) (actual time=0.108..0.757 rows=51.00 loops=1)
+               Buffers: local hit=2293 read=93
+               ->  Index Scan using workflow_run_events_company_id_created_at_run_id_sequence_idx on workflow_run_events event  (cost=0.56..229946.75 rows=757550 width=77) (actual time=0.003..0.052 rows=591.00 loops=1)
+                     Index Cond: (company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid)
+                     Index Searches: 1
+                     Buffers: local hit=15 read=7
+               ->  Index Scan using workflow_runs_pkey on workflow_runs run  (cost=0.43..0.73 rows=1 width=64) (actual time=0.001..0.001 rows=0.09 loops=591)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (id = event.run_id))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[]))
+                     Rows Removed by Filter: 1
+                     Index Searches: 591
+                     Buffers: local hit=2278 read=86
+         ->  Materialize  (cost=0.00..3.50 rows=100 width=23) (actual time=0.000..0.000 rows=1.00 loops=51)
+               Storage: Memory  Maximum Storage: 17kB
+               Buffers: local hit=1 read=1
+               ->  Seq Scan on users account  (cost=0.00..3.00 rows=100 width=23) (actual time=0.007..0.007 rows=1.00 loops=1)
+                     Buffers: local hit=1 read=1
+ Planning:
+   Buffers: local hit=9
+ Planning Time: 0.307 ms
+ Execution Time: 0.786 ms
+(26 rows)
+
+== workspace_activity 1 of 8 desks first page [shipped indexes] (plan_cache_mode = force_custom_plan)
+                                                                                                      QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=14747.12..14747.18 rows=23 width=109) (actual time=135.488..135.503 rows=51.00 loops=1)
+   Buffers: shared hit=3, local hit=20908 read=19673 dirtied=2367 written=2244
+   ->  Sort  (cost=14747.12..14747.18 rows=23 width=109) (actual time=135.487..135.499 rows=51.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: shared hit=3, local hit=20908 read=19673 dirtied=2367 written=2244
+         ->  Nested Loop Left Join  (cost=0.98..14746.60 rows=23 width=109) (actual time=0.062..132.018 rows=18750.00 loops=1)
+               Join Filter: (account.id = event.actor_id)
+               Buffers: local hit=20908 read=19673 dirtied=2367 written=2244
+               ->  Nested Loop  (cost=0.98..14708.85 rows=23 width=93) (actual time=0.058..127.892 rows=18750.00 loops=1)
+                     Buffers: local hit=20906 read=19673 dirtied=2367 written=2244
+                     ->  Index Scan Backward using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs run  (cost=0.43..14425.55 rows=33 width=64) (actual time=0.038..56.411 rows=6250.00 loops=1)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852}'::uuid[])))
+                           Index Searches: 1
+                           Buffers: local hit=88 read=9049 written=1057
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..8.57 rows=1 width=77) (actual time=0.010..0.011 rows=3.00 loops=6250)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 6250
+                           Buffers: local hit=20818 read=10624 dirtied=2367 written=1187
+               ->  Materialize  (cost=0.00..3.50 rows=100 width=23) (actual time=0.000..0.000 rows=1.00 loops=18750)
+                     Storage: Memory  Maximum Storage: 17kB
+                     Buffers: local hit=2
+                     ->  Seq Scan on users account  (cost=0.00..3.00 rows=100 width=23) (actual time=0.003..0.003 rows=1.00 loops=1)
+                           Buffers: local hit=2
+ Planning:
+   Buffers: local hit=9
+ Planning Time: 0.247 ms
+ Execution Time: 135.525 ms
+(28 rows)
+
+== workspace_activity quiet desk only first page [shipped indexes] (plan_cache_mode = force_custom_plan)
+                                                                                                     QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=14747.12..14747.18 rows=23 width=109) (actual time=29.532..29.533 rows=0.00 loops=1)
+   Buffers: local read=2887 written=122
+   ->  Sort  (cost=14747.12..14747.18 rows=23 width=109) (actual time=29.531..29.532 rows=0.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local read=2887 written=122
+         ->  Nested Loop Left Join  (cost=0.98..14746.60 rows=23 width=109) (actual time=29.527..29.528 rows=0.00 loops=1)
+               Join Filter: (account.id = event.actor_id)
+               Buffers: local read=2887 written=122
+               ->  Nested Loop  (cost=0.98..14708.85 rows=23 width=93) (actual time=29.527..29.527 rows=0.00 loops=1)
+                     Buffers: local read=2887 written=122
+                     ->  Index Scan Backward using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs run  (cost=0.43..14425.55 rows=33 width=64) (actual time=29.527..29.527 rows=0.00 loops=1)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{5d743dcb-d6c7-6a64-9509-c601938c4e41}'::uuid[])))
+                           Index Searches: 1
+                           Buffers: local read=2887 written=122
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..8.57 rows=1 width=77) (never executed)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 0
+               ->  Materialize  (cost=0.00..3.50 rows=100 width=23) (never executed)
+                     ->  Seq Scan on users account  (cost=0.00..3.00 rows=100 width=23) (never executed)
+ Planning:
+   Buffers: local hit=3 read=6 written=1
+ Planning Time: 0.636 ms
+ Execution Time: 29.558 ms
+(24 rows)
+
+== workspace_activity 8 of 8 desks 200 events deep [shipped indexes] (plan_cache_mode = force_custom_plan)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1.12..5643.81 rows=51 width=109) (actual time=0.079..1.373 rows=51.00 loops=1)
+   Buffers: local hit=974 read=111 dirtied=1
+   ->  Nested Loop Left Join  (cost=1.12..785662.57 rows=7101 width=109) (actual time=0.079..1.367 rows=51.00 loops=1)
+         Buffers: local hit=974 read=111 dirtied=1
+         ->  Nested Loop  (cost=0.98..784527.46 rows=7101 width=93) (actual time=0.075..1.313 rows=51.00 loops=1)
+               Buffers: local hit=872 read=111 dirtied=1
+               ->  Index Scan using workflow_run_events_company_id_created_at_run_id_sequence_idx on workflow_run_events event  (cost=0.56..231758.05 rows=756489 width=77) (actual time=0.041..0.121 rows=243.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (ROW(created_at, run_id, sequence) < ROW('2026-11-26 17:23:49.940587+01'::timestamp with time zone, '6a33e374-3b41-5327-a521-6bdaa7624040'::uuid, '2'::bigint)))
+                     Index Searches: 1
+                     Buffers: local read=11 dirtied=1
+               ->  Index Scan using workflow_runs_pkey on workflow_runs run  (cost=0.43..0.73 rows=1 width=64) (actual time=0.005..0.005 rows=0.21 loops=243)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (id = event.run_id))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 1
+                     Index Searches: 243
+                     Buffers: local hit=872 read=100
+         ->  Index Scan using users_pkey on users account  (cost=0.14..0.16 rows=1 width=23) (actual time=0.001..0.001 rows=1.00 loops=51)
+               Index Cond: (id = event.actor_id)
+               Index Searches: 51
+               Buffers: local hit=102
+ Planning:
+   Buffers: local hit=3 read=6
+ Planning Time: 0.677 ms
+ Execution Time: 1.421 ms
+(24 rows)
+
+== workspace_open 8 of 8 desks [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                                                                                                                                              QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=46.75..46.75 rows=1 width=209) (actual time=26.356..26.360 rows=51.00 loops=1)
+   Buffers: local hit=13 read=6269 written=1
+   ->  Sort  (cost=46.75..46.75 rows=1 width=209) (actual time=26.356..26.358 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=13 read=6269 written=1
+         ->  Nested Loop  (cost=0.57..46.74 rows=1 width=209) (actual time=0.063..24.516 rows=6250.00 loops=1)
+               Buffers: local hit=13 read=6269 written=1
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.025..0.047 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local read=11
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..38.43 rows=1 width=209) (actual time=0.005..2.643 rows=694.44 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = desk.id) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 8
+                     Buffers: local hit=13 read=6258 written=1
+ Planning:
+   Buffers: shared hit=18, local hit=7 read=5
+ Planning Time: 0.736 ms
+ Execution Time: 26.382 ms
+(21 rows)
+
+== workspace_open 4 of 8 desks [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                                                                    QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=29.54..29.55 rows=1 width=209) (actual time=17.479..17.484 rows=51.00 loops=1)
+   Buffers: local hit=9 read=6265
+   ->  Sort  (cost=29.54..29.55 rows=1 width=209) (actual time=17.479..17.481 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=9 read=6265
+         ->  Nested Loop  (cost=0.57..29.53 rows=1 width=209) (actual time=0.012..16.157 rows=6250.00 loops=1)
+               Buffers: local hit=9 read=6265
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.005..0.025 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..21.22 rows=1 width=209) (actual time=0.002..1.740 rows=694.44 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = desk.id) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[])))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 4
+                     Buffers: local hit=7 read=6256
+ Planning:
+   Buffers: local hit=5 read=7
+ Planning Time: 0.349 ms
+ Execution Time: 17.495 ms
+(21 rows)
+
+== workspace_open 8 of 8 desks [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                      QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=55.35..55.36 rows=1 width=209) (actual time=46.769..46.778 rows=51.00 loops=1)
+   Buffers: local hit=15 read=6267
+   ->  Sort  (cost=55.35..55.36 rows=1 width=209) (actual time=46.769..46.773 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: local hit=15 read=6267
+         ->  Nested Loop  (cost=0.57..55.34 rows=1 width=209) (actual time=0.020..44.817 rows=6250.00 loops=1)
+               Buffers: local hit=15 read=6267
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.007..0.379 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $2) AND (department_id = $3))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..47.03 rows=1 width=209) (actual time=0.006..4.839 rows=694.44 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($4)))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 8
+                     Buffers: local hit=13 read=6258
+ Planning:
+   Buffers: local hit=5 read=7
+ Planning Time: 0.297 ms
+ Execution Time: 46.796 ms
+(21 rows)
+
+== workspace_open 4 of 8 desks [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                      QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=55.35..55.36 rows=1 width=209) (actual time=24.152..24.156 rows=51.00 loops=1)
+   Buffers: shared hit=6, local hit=9 read=6265
+   ->  Sort  (cost=55.35..55.36 rows=1 width=209) (actual time=24.151..24.153 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 51kB
+         Buffers: shared hit=6, local hit=9 read=6265
+         ->  Nested Loop  (cost=0.57..55.34 rows=1 width=209) (actual time=0.041..22.622 rows=6250.00 loops=1)
+               Buffers: local hit=9 read=6265
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.013..0.037 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $2) AND (department_id = $3))
+                     Index Searches: 1
+                     Buffers: local hit=2 read=9
+               ->  Index Scan using workflow_runs_company_id_channel_id_state_idx on workflow_runs  (cost=0.29..47.03 rows=1 width=209) (actual time=0.004..2.446 rows=694.44 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($4)))
+                     Filter: (parent_run_id IS NULL)
+                     Index Searches: 4
+                     Buffers: local hit=7 read=6256
+ Planning:
+   Buffers: shared hit=1501, local hit=5 read=30
+ Planning Time: 4.545 ms
+ Execution Time: 24.189 ms
+(21 rows)
+
+== workspace_succeeded 8 of 8 desks today [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=39.03..39.04 rows=1 width=209) (actual time=0.019..0.019 rows=0.00 loops=1)
+   Buffers: local read=4
+   ->  Sort  (cost=39.03..39.04 rows=1 width=209) (actual time=0.019..0.019 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local read=4
+         ->  Nested Loop  (cost=0.83..39.02 rows=1 width=209) (actual time=0.017..0.018 rows=0.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Buffers: local read=4
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..30.71 rows=1 width=209) (actual time=0.017..0.017 rows=0.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-28 00:00:00+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Index Searches: 1
+                     Buffers: local read=4
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (never executed)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 0
+ Planning:
+   Buffers: shared hit=27, local hit=5 read=7
+ Planning Time: 0.381 ms
+ Execution Time: 0.029 ms
+(21 rows)
+
+== workspace_succeeded 8 of 8 desks 7 days [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2301.55..2301.56 rows=1 width=209) (actual time=0.936..0.939 rows=51.00 loops=1)
+   Buffers: local hit=791 read=75
+   ->  Sort  (cost=2301.55..2301.56 rows=1 width=209) (actual time=0.935..0.937 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 46kB
+         Buffers: local hit=791 read=75
+         ->  Nested Loop  (cost=0.83..2301.54 rows=1 width=209) (actual time=0.296..0.912 rows=104.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 832
+               Buffers: local hit=791 read=75
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.007..0.010 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=10 read=1
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..2292.93 rows=25 width=209) (actual time=0.008..0.096 rows=104.00 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-21 17:59:04.585656+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 487
+                     Index Searches: 9
+                     Buffers: local hit=781 read=74
+ Planning:
+   Buffers: shared hit=14, local hit=12
+ Planning Time: 0.252 ms
+ Execution Time: 0.950 ms
+(24 rows)
+
+== workspace_succeeded 8 of 8 desks 30 days [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                                                                                              QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=8885.21..8885.21 rows=1 width=209) (actual time=4.147..4.152 rows=51.00 loops=1)
+   Buffers: local hit=3740 read=285
+   ->  Sort  (cost=8885.21..8885.21 rows=1 width=209) (actual time=4.147..4.149 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 46kB
+         Buffers: local hit=3740 read=285
+         ->  Nested Loop  (cost=210.87..8885.20 rows=1 width=209) (actual time=1.164..4.046 rows=503.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 4024
+               Buffers: local hit=3740 read=285
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.002..0.004 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=11
+               ->  Bitmap Heap Scan on workflow_runs  (cost=210.59..8875.51 rows=111 width=209) (actual time=0.094..0.429 rows=503.00 loops=9)
+                     Recheck Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-10-29 17:59:04.587072+01'::timestamp with time zone) AND (parent_run_id IS NULL))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[]))
+                     Rows Removed by Filter: 2351
+                     Heap Blocks: exact=3555
+                     Buffers: local hit=3729 read=285
+                     ->  Bitmap Index Scan on workflow_runs_company_id_state_finished_at_id_idx  (cost=0.00..210.56 rows=2721 width=0) (actual time=0.076..0.076 rows=2854.00 loops=9)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-10-29 17:59:04.587072+01'::timestamp with time zone))
+                           Index Searches: 9
+                           Buffers: local hit=421 read=38
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.265 ms
+ Execution Time: 4.163 ms
+(28 rows)
+
+== workspace_succeeded 4 of 8 desks today [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                    QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=39.00..39.00 rows=1 width=209) (actual time=0.005..0.006 rows=0.00 loops=1)
+   Buffers: local hit=4
+   ->  Sort  (cost=39.00..39.00 rows=1 width=209) (actual time=0.005..0.006 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local hit=4
+         ->  Nested Loop  (cost=0.83..38.99 rows=1 width=209) (actual time=0.004..0.004 rows=0.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Buffers: local hit=4
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..30.68 rows=1 width=209) (actual time=0.004..0.004 rows=0.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-28 00:00:00+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[]))
+                     Index Searches: 1
+                     Buffers: local hit=4
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (never executed)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 0
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.289 ms
+ Execution Time: 0.016 ms
+(21 rows)
+
+== workspace_succeeded 4 of 8 desks 7 days [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                                    QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2298.31..2298.31 rows=1 width=209) (actual time=0.627..0.631 rows=51.00 loops=1)
+   Buffers: local hit=866
+   ->  Sort  (cost=2298.31..2298.31 rows=1 width=209) (actual time=0.627..0.628 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: local hit=866
+         ->  Nested Loop  (cost=0.83..2298.30 rows=1 width=209) (actual time=0.104..0.614 rows=52.00 loops=1)
+               Join Filter: (desk.id = workflow_runs.channel_id)
+               Rows Removed by Join Filter: 416
+               Buffers: local hit=866
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.002..0.005 rows=9.00 loops=1)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (department_id = '467d9d4b-3309-85ce-eba4-4e3940804f9b'::uuid))
+                     Index Searches: 1
+                     Buffers: local hit=11
+               ->  Index Scan using workflow_runs_company_id_state_finished_at_id_idx on workflow_runs  (cost=0.55..2289.86 rows=11 width=209) (actual time=0.009..0.065 rows=52.00 loops=9)
+                     Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (state = 'succeeded'::text) AND (finished_at >= '2026-11-21 17:59:04.592237+01'::timestamp with time zone))
+                     Filter: (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[]))
+                     Rows Removed by Filter: 539
+                     Index Searches: 9
+                     Buffers: local hit=855
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.242 ms
+ Execution Time: 0.642 ms
+(24 rows)
+
+== workspace_succeeded 4 of 8 desks 30 days [without workflow_run_events_newest] (plan_cache_mode = auto)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=256.339..256.345 rows=51.00 loops=1)
+   Buffers: shared hit=3, local hit=169 read=36390
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=256.338..256.342 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: shared hit=3, local hit=169 read=36390
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=43.228..256.124 rows=251.00 loops=1)
+               Buffers: shared hit=3, local hit=169 read=36390
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.001..0.045 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=3 read=8
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=5.984..28.441 rows=27.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2750
+                     Index Searches: 4
+                     Buffers: shared hit=3, local hit=166 read=36382
+ Planning:
+   Buffers: local hit=12
+ Planning Time: 0.187 ms
+ Execution Time: 256.356 ms
+(22 rows)
+
+== workspace_succeeded 8 of 8 desks today [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=470.342..470.343 rows=0.00 loops=1)
+   Buffers: local hit=322 read=72785
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=470.342..470.342 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local hit=322 read=72785
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=470.341..470.341 rows=0.00 loops=1)
+               Buffers: local hit=322 read=72785
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.009..0.108 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=52.246..52.246 rows=0.00 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5556
+                     Index Searches: 8
+                     Buffers: local hit=321 read=72775
+ Planning:
+   Buffers: local hit=5 read=7
+ Planning Time: 0.281 ms
+ Execution Time: 470.354 ms
+(22 rows)
+
+== workspace_succeeded 8 of 8 desks 7 days [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                           QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=362.449..362.466 rows=51.00 loops=1)
+   Buffers: local hit=309 read=72798
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=362.448..362.462 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=309 read=72798
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=73.427..362.352 rows=104.00 loops=1)
+               Buffers: local hit=309 read=72798
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.051..0.183 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=13.058..40.234 rows=11.56 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5544
+                     Index Searches: 8
+                     Buffers: local hit=308 read=72788
+ Planning Time: 0.042 ms
+ Execution Time: 362.492 ms
+(20 rows)
+
+== workspace_succeeded 8 of 8 desks 30 days [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                           QUERY PLAN
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=515.633..515.645 rows=51.00 loops=1)
+   Buffers: local hit=309 read=72798
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=515.632..515.640 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=309 read=72798
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=92.388..515.204 rows=503.00 loops=1)
+               Buffers: local hit=309 read=72798
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.106..0.167 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=15.444..57.203 rows=55.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 5500
+                     Index Searches: 8
+                     Buffers: local hit=308 read=72788
+ Planning Time: 0.084 ms
+ Execution Time: 515.684 ms
+(20 rows)
+
+== workspace_succeeded 4 of 8 desks today [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=150.852..150.853 rows=0.00 loops=1)
+   Buffers: shared hit=9, local hit=138 read=36421
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=150.852..150.852 rows=0.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=9, local hit=138 read=36421
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=150.844..150.844 rows=0.00 loops=1)
+               Buffers: shared hit=3, local hit=138 read=36421
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.009..0.090 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=16.749..16.749 rows=0.00 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2778
+                     Index Searches: 4
+                     Buffers: shared hit=3, local hit=137 read=36411
+ Planning:
+   Buffers: shared hit=1477, local hit=5 read=30
+ Planning Time: 3.400 ms
+ Execution Time: 150.880 ms
+(22 rows)
+
+== workspace_succeeded 4 of 8 desks 7 days [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=239.167..239.177 rows=51.00 loops=1)
+   Buffers: local hit=155 read=36404
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=239.166..239.174 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: local hit=155 read=36404
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=97.517..239.114 rows=52.00 loops=1)
+               Buffers: local hit=155 read=36404
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.075..0.118 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=11.404..26.550 rows=5.78 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2772
+                     Index Searches: 4
+                     Buffers: local hit=154 read=36394
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.119 ms
+ Execution Time: 239.203 ms
+(22 rows)
+
+== workspace_succeeded 4 of 8 desks 30 days [without workflow_run_events_newest] (plan_cache_mode = force_generic_plan)
+                                                                                          QUERY PLAN
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=665.76..665.77 rows=1 width=209) (actual time=146.705..146.717 rows=51.00 loops=1)
+   Buffers: local hit=155 read=36404
+   ->  Sort  (cost=665.76..665.77 rows=1 width=209) (actual time=146.704..146.713 rows=51.00 loops=1)
+         Sort Key: workflow_runs.created_at DESC, workflow_runs.id DESC
+         Sort Method: top-N heapsort  Memory: 47kB
+         Buffers: local hit=155 read=36404
+         ->  Nested Loop  (cost=0.71..665.75 rows=1 width=209) (actual time=25.066..146.478 rows=251.00 loops=1)
+               Buffers: local hit=155 read=36404
+               ->  Index Scan using channels_company_id_department_id_idx on channels desk  (cost=0.28..8.30 rows=1 width=16) (actual time=0.013..0.075 rows=9.00 loops=1)
+                     Index Cond: ((company_id = $3) AND (department_id = $4))
+                     Index Searches: 1
+                     Buffers: local hit=1 read=10
+               ->  Index Scan using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs  (cost=0.43..657.44 rows=1 width=209) (actual time=3.251..16.260 rows=27.89 loops=9)
+                     Index Cond: ((company_id = $1) AND (channel_id = desk.id) AND (channel_id = ANY ($5)))
+                     Filter: ((parent_run_id IS NULL) AND (finished_at >= $6) AND (state = $2))
+                     Rows Removed by Filter: 2750
+                     Index Searches: 4
+                     Buffers: local hit=154 read=36394
+ Planning Time: 0.040 ms
+ Execution Time: 146.737 ms
+(20 rows)
+
+== workspace_activity 8 of 8 desks first page [without workflow_run_events_newest] (plan_cache_mode = force_custom_plan)
+                                                                                                                                                                                                                       QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=118330.06..118330.18 rows=51 width=109) (actual time=683.256..683.264 rows=51.00 loops=1)
+   Buffers: shared hit=3, local hit=497010 read=65438 dirtied=2932 written=2845
+   ->  Sort  (cost=118330.06..118347.83 rows=7111 width=109) (actual time=683.256..683.259 rows=51.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: top-N heapsort  Memory: 38kB
+         Buffers: shared hit=3, local hit=497010 read=65438 dirtied=2932 written=2845
+         ->  Nested Loop Left Join  (cost=14307.42..118092.82 rows=7111 width=109) (actual time=47.562..645.378 rows=150000.00 loops=1)
+               Buffers: local hit=497010 read=65438 dirtied=2932 written=2845
+               ->  Nested Loop  (cost=14307.27..116956.11 rows=7111 width=93) (actual time=47.523..547.887 rows=150000.00 loops=1)
+                     Buffers: local hit=197012 read=65436 dirtied=2932 written=2845
+                     ->  Bitmap Heap Scan on workflow_runs run  (cost=14306.72..38537.63 rows=10288 width=64) (actual time=47.468..94.478 rows=50000.00 loops=1)
+                           Recheck Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                           Heap Blocks: exact=8125
+                           Buffers: local read=11012 written=418
+                           ->  Bitmap Index Scan on workflow_runs_company_id_id_channel_id_thread_id_key  (cost=0.00..14304.15 rows=10288 width=0) (actual time=46.748..46.748 rows=50000.00 loops=1)
+                                 Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                                 Index Searches: 1
+                                 Buffers: local read=2887
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..7.61 rows=1 width=77) (actual time=0.008..0.008 rows=3.00 loops=50000)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 50000
+                           Buffers: local hit=197012 read=54424 dirtied=2932 written=2427
+               ->  Index Scan using users_pkey on users account  (cost=0.14..0.16 rows=1 width=23) (actual time=0.000..0.000 rows=1.00 loops=150000)
+                     Index Cond: (id = event.actor_id)
+                     Index Searches: 150000
+                     Buffers: local hit=299998 read=2
+ Planning:
+   Buffers: shared hit=232 dirtied=1, local hit=2 read=12
+ Planning Time: 3.072 ms
+ Execution Time: 683.299 ms
+(30 rows)
+
+== workspace_activity 4 of 8 desks first page [without workflow_run_events_newest] (plan_cache_mode = force_custom_plan)
+                                                                                                                                             QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=64218.96..64219.09 rows=51 width=109) (actual time=340.557..340.561 rows=51.00 loops=1)
+   Buffers: shared hit=12, local hit=245187 read=40533 written=87
+   ->  Sort  (cost=64218.96..64226.67 rows=3082 width=109) (actual time=340.557..340.558 rows=51.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: top-N heapsort  Memory: 38kB
+         Buffers: shared hit=12, local hit=245187 read=40533 written=87
+         ->  Nested Loop Left Join  (cost=14305.96..64116.14 rows=3082 width=109) (actual time=47.370..319.553 rows=75000.00 loops=1)
+               Buffers: shared hit=3, local hit=245187 read=40533 written=87
+               ->  Nested Loop  (cost=14305.82..63623.48 rows=3082 width=93) (actual time=47.348..274.360 rows=75000.00 loops=1)
+                     Buffers: shared hit=3, local hit=95189 read=40531 written=87
+                     ->  Bitmap Heap Scan on workflow_runs run  (cost=14305.26..27342.97 rows=4459 width=64) (actual time=47.300..78.197 rows=25000.00 loops=1)
+                           Recheck Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[])))
+                           Heap Blocks: exact=7083
+                           Buffers: shared hit=3, local read=9970 written=87
+                           ->  Bitmap Index Scan on workflow_runs_company_id_id_channel_id_thread_id_key  (cost=0.00..14304.15 rows=4459 width=0) (actual time=46.371..46.371 rows=25000.00 loops=1)
+                                 Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423}'::uuid[])))
+                                 Index Searches: 1
+                                 Buffers: shared hit=3, local read=2887 written=87
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..8.13 rows=1 width=77) (actual time=0.007..0.007 rows=3.00 loops=25000)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 25000
+                           Buffers: local hit=95189 read=30561
+               ->  Index Scan using users_pkey on users account  (cost=0.14..0.16 rows=1 width=23) (actual time=0.000..0.000 rows=1.00 loops=75000)
+                     Index Cond: (id = event.actor_id)
+                     Index Searches: 75000
+                     Buffers: local hit=149998 read=2
+ Planning:
+   Buffers: shared hit=1396, local hit=4 read=29
+ Planning Time: 5.777 ms
+ Execution Time: 340.600 ms
+(30 rows)
+
+== workspace_activity 1 of 8 desks first page [without workflow_run_events_newest] (plan_cache_mode = force_custom_plan)
+                                                                                                      QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=14747.12..14747.18 rows=23 width=109) (actual time=103.260..103.272 rows=51.00 loops=1)
+   Buffers: local hit=20863 read=19718
+   ->  Sort  (cost=14747.12..14747.18 rows=23 width=109) (actual time=103.260..103.267 rows=51.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: top-N heapsort  Memory: 36kB
+         Buffers: local hit=20863 read=19718
+         ->  Nested Loop Left Join  (cost=0.98..14746.60 rows=23 width=109) (actual time=0.039..100.306 rows=18750.00 loops=1)
+               Join Filter: (account.id = event.actor_id)
+               Buffers: local hit=20863 read=19718
+               ->  Nested Loop  (cost=0.98..14708.85 rows=23 width=93) (actual time=0.031..96.644 rows=18750.00 loops=1)
+                     Buffers: local hit=20862 read=19717
+                     ->  Index Scan Backward using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs run  (cost=0.43..14425.55 rows=33 width=64) (actual time=0.021..43.572 rows=6250.00 loops=1)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852}'::uuid[])))
+                           Index Searches: 1
+                           Buffers: local hit=1 read=9136
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..8.57 rows=1 width=77) (actual time=0.008..0.008 rows=3.00 loops=6250)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 6250
+                           Buffers: local hit=20861 read=10581
+               ->  Materialize  (cost=0.00..3.50 rows=100 width=23) (actual time=0.000..0.000 rows=1.00 loops=18750)
+                     Storage: Memory  Maximum Storage: 17kB
+                     Buffers: local hit=1 read=1
+                     ->  Seq Scan on users account  (cost=0.00..3.00 rows=100 width=23) (actual time=0.006..0.006 rows=1.00 loops=1)
+                           Buffers: local hit=1 read=1
+ Planning:
+   Buffers: local hit=4 read=5
+ Planning Time: 0.297 ms
+ Execution Time: 103.297 ms
+(28 rows)
+
+== workspace_activity quiet desk only first page [without workflow_run_events_newest] (plan_cache_mode = force_custom_plan)
+                                                                                                     QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=14747.12..14747.18 rows=23 width=109) (actual time=28.722..28.723 rows=0.00 loops=1)
+   Buffers: local read=2887
+   ->  Sort  (cost=14747.12..14747.18 rows=23 width=109) (actual time=28.721..28.722 rows=0.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: local read=2887
+         ->  Nested Loop Left Join  (cost=0.98..14746.60 rows=23 width=109) (actual time=28.717..28.718 rows=0.00 loops=1)
+               Join Filter: (account.id = event.actor_id)
+               Buffers: local read=2887
+               ->  Nested Loop  (cost=0.98..14708.85 rows=23 width=93) (actual time=28.716..28.717 rows=0.00 loops=1)
+                     Buffers: local read=2887
+                     ->  Index Scan Backward using workflow_runs_company_id_id_channel_id_thread_id_key on workflow_runs run  (cost=0.43..14425.55 rows=33 width=64) (actual time=28.716..28.716 rows=0.00 loops=1)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{5d743dcb-d6c7-6a64-9509-c601938c4e41}'::uuid[])))
+                           Index Searches: 1
+                           Buffers: local read=2887
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..8.57 rows=1 width=77) (never executed)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Index Searches: 0
+               ->  Materialize  (cost=0.00..3.50 rows=100 width=23) (never executed)
+                     ->  Seq Scan on users account  (cost=0.00..3.00 rows=100 width=23) (never executed)
+ Planning:
+   Buffers: local hit=3 read=6
+ Planning Time: 0.643 ms
+ Execution Time: 28.748 ms
+(24 rows)
+
+== workspace_activity 8 of 8 desks 200 events deep [without workflow_run_events_newest] (plan_cache_mode = force_custom_plan)
+                                                                                                                                                                                                                       QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=118405.28..118405.41 rows=51 width=109) (actual time=600.045..600.049 rows=51.00 loops=1)
+   Buffers: local hit=497625 read=64423
+   ->  Sort  (cost=118405.28..118423.04 rows=7101 width=109) (actual time=600.045..600.046 rows=51.00 loops=1)
+         Sort Key: event.created_at DESC, event.run_id DESC, event.sequence DESC
+         Sort Method: top-N heapsort  Memory: 38kB
+         Buffers: local hit=497625 read=64423
+         ->  Nested Loop Left Join  (cost=14307.42..118168.38 rows=7101 width=109) (actual time=29.015..563.253 rows=149800.00 loops=1)
+               Buffers: local hit=497625 read=64423
+               ->  Nested Loop  (cost=14307.27..117033.27 rows=7101 width=93) (actual time=29.006..470.975 rows=149800.00 loops=1)
+                     Buffers: local hit=198027 read=64421
+                     ->  Bitmap Heap Scan on workflow_runs run  (cost=14306.72..38537.63 rows=10288 width=64) (actual time=28.986..67.230 rows=50000.00 loops=1)
+                           Recheck Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                           Heap Blocks: exact=8125
+                           Buffers: local hit=1015 read=9997
+                           ->  Bitmap Index Scan on workflow_runs_company_id_id_channel_id_thread_id_key  (cost=0.00..14304.15 rows=10288 width=0) (actual time=28.309..28.309 rows=50000.00 loops=1)
+                                 Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (channel_id = ANY ('{2536fd92-1d1c-d800-e455-ee677a27e852,2ffb5b0c-07bd-0d53-a96c-dc90464e4138,e4f82e39-5be6-9801-a4b2-bbef6fb8faf7,6c61cf6f-c081-8669-e41a-a99cb37aa423,41e79c15-7490-cccf-4c03-ae066228472c,c5cb0000-b74a-898c-a506-62dbfc3b433d,03057428-cfe9-4324-4ea3-d8281e07f5a0,827122b0-7242-0baf-bae9-e04bb9731bd8}'::uuid[])))
+                                 Index Searches: 1
+                                 Buffers: local hit=1015 read=1872
+                     ->  Index Scan using workflow_run_events_pkey on workflow_run_events event  (cost=0.56..7.62 rows=1 width=77) (actual time=0.007..0.008 rows=3.00 loops=50000)
+                           Index Cond: ((company_id = 'df655f97-6f7c-9d32-6381-5bd981225cd9'::uuid) AND (run_id = run.id))
+                           Filter: (ROW(created_at, run_id, sequence) < ROW('2026-11-26 17:23:49.940587+01'::timestamp with time zone, '6a33e374-3b41-5327-a521-6bdaa7624040'::uuid, '2'::bigint))
+                           Rows Removed by Filter: 0
+                           Index Searches: 50000
+                           Buffers: local hit=197012 read=54424
+               ->  Index Scan using users_pkey on users account  (cost=0.14..0.16 rows=1 width=23) (actual time=0.000..0.000 rows=1.00 loops=149800)
+                     Index Cond: (id = event.actor_id)
+                     Index Searches: 149800
+                     Buffers: local hit=299598 read=2
+ Planning:
+   Buffers: local hit=2 read=7
+ Planning Time: 0.623 ms
+ Execution Time: 600.099 ms
+(32 rows)
+

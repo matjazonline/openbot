@@ -1,0 +1,35 @@
+{
+ "version": 1,
+ "round": "UI-DEP-WS2-B7-R1",
+ "artifact": "fd968c66eefe8d951038f4f2cbbb4f44cc29578e36534b4952d9c624f6fd8c94",
+ "checks": [
+  {
+   "criteria": [
+    "B1-F8 (b)"
+   ],
+   "command": "cargo test --lib -- run_list_query_binds_ (final tree)",
+   "fixture": "none (pure unit tests)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b7-r1-targeted.txt",
+     "sha256": "9590c4e017501cd8849226a756ead792610d8a83230b7072a8810d9f636221e4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-F8 (b)"
+   ],
+   "command": "cargo test --lib -- run_list_query_binds_ (model's goal entry removed; discriminating run, file restored)",
+   "fixture": "none (pure unit tests)",
+   "status": "FAIL",
+   "files": [
+    {
+     "path": "logs/b7-r1-without-change.txt",
+     "sha256": "d123808114b1a24704410d3e43b55e28b434bb49e69f4a9a19e63d9bc20281ef"
+    }
+   ]
+  }
+ ]
+}

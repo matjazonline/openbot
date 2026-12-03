@@ -224,6 +224,8 @@ fn unit_write(unit: &NewUnit, bound: &Bound, actor: WorkflowActor) -> AppResult<
         charter: unit.charter.clone(),
         parent_id: Some(bound.unit(&unit.parent)?),
         escalation: unit.escalation,
+        // The blueprint document carries no icon: a new unit takes the default one.
+        icon: None,
         created_by: Some(CreationProvenance::user(actor.user_id())),
         goal: (unit.kind == DepartmentKind::Goal).then(|| GoalWrite {
             target_date: unit.target_date,
@@ -239,6 +241,8 @@ fn unit_edit(changes: &UnitChanges) -> DepartmentEdit {
         description: changes.description.as_ref().map(|change| change.to.clone()),
         charter: changes.charter.as_ref().map(|change| change.to.clone()),
         parent_id: None,
+        // Not in the blueprint document: an applied edit leaves the icon as it is.
+        icon: None,
         escalation: changes.escalation.as_ref().map(|change| change.to),
         kind: changes.kind.as_ref().map(|change| change.to),
         target_date: changes.target_date.as_ref().map(|change| change.to),

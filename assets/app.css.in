@@ -1,3 +1,161 @@
 @import "tailwindcss" source(none);
 @plugin "daisyui";
 @source "../src/**/*.rs";
+
+/* Department workspaces use the shared theme and field tokens in both shells. */
+.dw-workspace {flex:1;min-width:0;overflow:auto;padding:1.5rem 1.75rem 2rem;background:var(--color-base-200);color:var(--color-base-content)}
+.dw-heading,.dw-controls,.dw-controls form,.dw-card-top,.dw-inspector-heading,.dw-person,.dw-directory-name,.dw-map-controls {display:flex;align-items:center;gap:.75rem}
+.dw-heading {justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem}
+.dw-heading h1 {font-size:2.25rem;line-height:1.2;font-weight:750;letter-spacing:-.045em}
+.dw-eyebrow,.dw-caption,.dw-muted,.dw-map-legend,.dw-directory-footer,.dw-freshness {font-size:.8rem;color:color-mix(in srgb,var(--color-base-content) 65%,transparent)}
+.dw-eyebrow {margin-bottom:.25rem;text-transform:uppercase;letter-spacing:.1em;font-size:.65rem}
+.dw-heading .dw-muted {font-size:.95rem;margin-top:.3rem}
+.dw-controls {flex-wrap:wrap;gap:.5rem}
+.dw-controls form {gap:.25rem}
+.dw-controls .select {max-width:12rem}
+.dw-freshness {display:flex;gap:.5rem;align-items:center;min-height:1.8rem;justify-content:flex-end}
+.dw-freshness time {font-variant-numeric:tabular-nums}
+.dw-caption {margin:.4rem 0}
+.dw-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--color-base-300);background:var(--color-base-100);border-radius:var(--radius-box);padding:1rem .5rem}
+.dw-metric {display:flex;align-items:center;gap:.65rem;padding:.1rem 1rem;flex-wrap:wrap;border-right:1px solid var(--color-base-300);min-width:0}
+.dw-metric:last-child {border:0}
+.dw-metric svg {flex-shrink:0;color:var(--color-primary)}
+.dw-metric.waiting svg {color:var(--color-warning)}
+.dw-metric.attention svg {color:var(--color-error)}
+.dw-metric strong {font-size:1.9rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.dw-metric span {font-size:.85rem}
+a.dw-metric {color:inherit;text-decoration:none}
+a.dw-metric:hover span,a.dw-metric:focus-visible span {text-decoration:underline}
+.dw-tabs {display:flex;gap:.4rem;margin:.8rem 0}
+.dw-tab {display:inline-flex;justify-content:center;padding:.55rem 1.25rem;font-size:.85rem;border:1px solid var(--color-base-300);border-radius:var(--radius-field);background:var(--color-base-100)}
+.dw-tab[aria-current=page] {color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 10%,var(--color-base-100));box-shadow:inset 0 -2px var(--color-primary);font-weight:650}
+.dw-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(19rem,24rem);gap:1rem;align-items:start}
+.dw-browse {min-width:0}
+.dw-panel {border:1px solid var(--color-base-300);background:var(--color-base-100);border-radius:var(--radius-box);min-width:0}
+.dw-panel h2 {font-size:1.3rem;font-weight:700;letter-spacing:-.025em}
+.dw-map {position:relative;padding:.75rem;overflow:hidden}
+.dw-map-legend {margin-bottom:.5rem}
+.dw-map-scroll {height:34rem;overflow:auto;overscroll-behavior:contain;background-image:radial-gradient(color-mix(in srgb,var(--color-base-content) 13%,transparent) .7px,transparent .7px);background-size:16px 16px}
+/* Intrinsic tree geometry is independent of the scaled stage. Clip pre-transform overflow
+   without introducing a second scroll container; native panning belongs to the viewport. */
+.dw-map-stage {position:relative;min-width:100%;min-height:100%;overflow:clip}
+.dw-tree {display:flex;flex-direction:column;align-items:center;width:max-content;position:absolute;top:0;left:0;transform-origin:top left;padding:1.25rem .75rem 1rem}
+.dw-connectors {position:absolute;inset:0;overflow:visible;pointer-events:none}
+.dw-connectors path {fill:none;stroke:color-mix(in srgb,var(--color-base-content) 30%,transparent);stroke-width:1.25}
+.dw-company-node,.dw-department-card {position:relative;background:var(--color-base-100);border:1px solid var(--color-base-300);border-radius:var(--radius-box)}
+.dw-company-node {display:flex;align-items:center;gap:1rem;padding:1rem 1.25rem;min-width:19rem;margin-bottom:2.5rem}
+.dw-company-node p,.dw-company-node small {font-size:.75rem;color:color-mix(in srgb,var(--color-base-content) 65%,transparent)}
+.dw-branches {display:flex;align-items:flex-start;justify-content:center;gap:1rem;list-style:none;margin:0;padding:0}
+.dw-branches>li {display:flex;flex-direction:column;align-items:center}
+.dw-department-card {width:14rem;padding:1rem;text-align:left}
+.dw-department-card.selected {outline:2px solid var(--color-primary);outline-offset:1px}
+.dw-card-top {gap:.5rem;margin-bottom:1rem}
+.dw-card-top h3 {font-size:1rem;line-height:1.3;font-weight:700;flex:1;overflow-wrap:anywhere}
+.dw-glyph {display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.5rem;height:2.5rem;border-radius:.6rem;background:color-mix(in srgb,var(--color-primary) 12%,transparent);color:var(--color-primary)}
+.dw-person {font-size:.8rem;min-width:0}
+.dw-person strong {font-weight:600;overflow-wrap:anywhere}
+.dw-person small,.dw-directory-name small,.dw-work-list small,.dw-attention-list small,.dw-desk-list small {display:block;font-size:.72rem;color:color-mix(in srgb,var(--color-base-content) 60%,transparent);margin-top:.15rem}
+.dw-team {font-size:.75rem;padding:.75rem 0;border-top:1px solid var(--color-base-300);margin-top:.75rem}
+.dw-mini-metrics {display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;margin:.85rem 0;font-size:.75rem}
+.dw-mini-metrics span,.dw-status {padding:.15rem .45rem;border-radius:.3rem;background:var(--color-base-200);white-space:nowrap}
+.dw-mini-metrics .running,.dw-status.running {color:var(--color-success);background:color-mix(in srgb,var(--color-success) 10%,transparent)}
+.dw-mini-metrics .waiting,.dw-status.waiting {color:var(--color-warning);background:color-mix(in srgb,var(--color-warning) 10%,transparent)}
+.dw-mini-metrics .attention {color:var(--color-error);background:color-mix(in srgb,var(--color-error) 10%,transparent)}
+.dw-card-footer {display:flex;flex-direction:column;gap:.5rem;text-align:center}
+.dw-work-link,.dw-small-link {color:var(--color-primary);font-size:.8rem}
+.dw-work-link {font-weight:600}
+.dw-branch-toggle {display:flex;flex-direction:column;align-items:center;margin-top:1rem}
+.dw-branch-toggle summary {cursor:pointer;font-size:.7rem;text-align:center;color:var(--color-primary);margin-bottom:1.5rem}
+.dw-owned-desks {display:flex;flex-direction:column;gap:.5rem;margin-top:1rem;max-width:14rem;font-size:.75rem}
+.dw-desk-chip {display:flex;gap:.5rem;align-items:center;padding:.5rem .75rem;border:1px solid var(--color-base-300);background:var(--color-base-100);border-radius:var(--radius-field);overflow-wrap:anywhere}
+.dw-map-controls {padding:.75rem 0 0;flex-wrap:wrap;font-size:.75rem}
+.dw-pagination {padding:.75rem;font-size:.75rem;border-top:1px solid var(--color-base-300)}
+.dw-inspector {padding:1.1rem}
+.dw-inspector-heading {margin-bottom:.75rem}
+.dw-inspector-heading>div {flex:1;min-width:0;overflow-wrap:anywhere}
+.dw-inspector-heading small {font-size:.75rem;opacity:.65}
+.dw-charter {padding:.7rem 0;border-block:1px solid var(--color-base-300);font-size:.85rem;overflow-wrap:anywhere}
+.dw-charter h3,.dw-facts dt {font-size:.75rem;opacity:.65}
+.dw-facts>div {display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.65rem 0;border-bottom:1px solid var(--color-base-300)}
+.dw-facts dd {font-size:.8rem;text-align:right}
+.dw-inspector .dw-tabs {display:grid;grid-template-columns:repeat(3,1fr);gap:.1rem}
+.dw-inspector .dw-tab {padding:.5rem .35rem}
+.dw-inspector-content {min-height:15rem;padding:.25rem 0 1rem}
+.dw-inspector .dw-summary {padding:.75rem 0;border-inline:0;border-radius:0;gap:0}
+.dw-inspector .dw-metric {flex-direction:column;gap:.4rem;padding:.2rem;text-align:center}
+.dw-inspector .dw-metric svg {display:none}
+.dw-inspector .dw-metric strong {font-size:1.25rem}
+.dw-inspector .dw-metric span {font-size:.65rem}
+.dw-open {width:100%;margin-top:1rem}
+.dw-notice,.dw-restricted {font-size:.8rem;padding:.75rem;background:var(--color-base-200);border-radius:var(--radius-field)}
+.dw-work-list,.dw-member-list,.dw-desk-list,.dw-attention-list {list-style:none;padding:0;margin:0}
+.dw-work-list li,.dw-attention-list li {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.75rem 0;border-bottom:1px solid var(--color-base-300);font-size:.8rem}
+.dw-work-list li>div,.dw-attention-list li>div {min-width:0;overflow-wrap:anywhere}
+.dw-attention-list time {font-size:.65rem;opacity:.6}
+.dw-status {font-size:.7rem;text-transform:capitalize}
+.dw-member-list li {padding:.65rem 0}
+.dw-desk-list li>a {display:flex;align-items:center;gap:.75rem;padding:.75rem 0}
+.dw-empty {padding:2rem 1rem;text-align:center;font-size:.9rem}
+.dw-empty .btn {margin-top:1rem}
+.dw-search {display:flex;gap:.5rem;padding:1rem;flex-wrap:wrap}
+.dw-search .input {flex:1;min-width:10rem}
+/* The containing block keeps absolute screen-reader labels inside the local scroller. */
+.dw-table-scroll {position:relative;overflow-x:auto;max-width:100%}
+.dw-directory {width:100%;font-size:.8rem;border-collapse:collapse;text-align:left}
+.dw-directory th,.dw-directory td {padding:1rem .75rem;border-bottom:1px solid var(--color-base-300)}
+.dw-directory thead {background:var(--color-base-200);font-size:.75rem}
+.dw-directory tbody th {min-width:15rem}
+.dw-directory-name {gap:.65rem;font-size:.95rem;font-weight:650}
+.dw-directory-name>div {flex:1;overflow-wrap:anywhere}
+.dw-directory tbody tr.selected {background:color-mix(in srgb,var(--color-primary) 8%,transparent);box-shadow:inset 3px 0 var(--color-primary)}
+.dw-directory .dw-mini-metrics {margin:0}
+.dw-directory-footer {display:flex;justify-content:space-between;gap:.75rem;padding:1rem;flex-wrap:wrap}
+.dw-menu {position:fixed;inset:auto;margin:0;width:216px;padding:.4rem;background:var(--color-base-100);color:var(--color-base-content);border:1px solid var(--color-base-300);border-radius:var(--radius-box);box-shadow:0 8px 30px #0003;z-index:100}
+.dw-menu a {display:block;padding:.65rem .75rem;font-size:.8rem;border-radius:var(--radius-field)}
+.dw-menu a:hover {background:var(--color-base-200)}
+.dw-workspace a:focus-visible,.dw-workspace button:focus-visible,.dw-branch-toggle summary:focus-visible {outline:2px solid var(--color-primary);outline-offset:2px}
+.dw-workspace [data-dw-focus-fallback]:focus {outline:2px solid var(--color-primary);outline-offset:2px}
+.dw-workspace[aria-busy=true] .dw-freshness {color:var(--color-primary)}
+@media(max-width:1100px) {.dw-layout{grid-template-columns:minmax(0,1fr)}.dw-inspector{max-width:none}.dw-inspector-content{min-height:0}.dw-workspace{padding:1rem}.dw-metric{gap:.35rem;padding:.3rem .65rem}.dw-metric strong{font-size:1.5rem}.dw-metric span{font-size:.75rem}}
+@media(max-width:540px) {.dw-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem 0}.dw-metric:nth-child(2){border:0}.dw-heading h1{font-size:1.9rem}.dw-controls{width:100%}.dw-controls .select{max-width:10rem}.dw-freshness{justify-content:flex-start}.dw-map-scroll{height:28rem}.dw-inspector .dw-summary{grid-template-columns:repeat(4,minmax(0,1fr))}.dw-search .input{width:100%;flex-basis:100%}.dw-heading{align-items:flex-start}.dw-heading .dw-muted{font-size:.85rem}}
+@media(prefers-reduced-motion:reduce) {.dw-workspace *{scroll-behavior:auto!important;transition:none!important}}
+.dw-root {display:flex;flex-direction:column;align-items:center}
+.dw-company-node.selected {outline:2px solid var(--color-primary);outline-offset:1px}
+.dw-detached {margin-top:1.5rem}
+.dw-unavailable {margin-top:2.5rem;padding-top:1rem;border-top:1px dashed var(--color-base-300);text-align:center}
+.dw-unavailable h3 {font-size:.8rem;font-weight:650;margin-bottom:.25rem}
+.dw-unavailable .dw-branches {margin-top:1rem}
+.dw-goal {margin:-.5rem 0 .5rem}
+.dw-window-form {display:flex;align-items:center;gap:.25rem}
+.dw-directory tbody tr.dw-depth-1 .dw-directory-name {padding-left:1rem}
+.dw-directory tbody tr.dw-depth-2 .dw-directory-name {padding-left:2rem}
+.dw-directory tbody tr.dw-depth-3 .dw-directory-name {padding-left:3rem}
+.dw-directory tbody tr.dw-depth-4 .dw-directory-name,.dw-directory tbody tr.dw-depth-5 .dw-directory-name,.dw-directory tbody tr.dw-depth-6 .dw-directory-name,.dw-directory tbody tr.dw-depth-7 .dw-directory-name {padding-left:4rem}
+.dw-breadcrumb {display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-bottom:1.25rem}
+.dw-breadcrumb a {color:var(--color-primary)}
+.dw-detail-heading {display:flex;gap:1rem;min-width:0;align-items:flex-start}
+.dw-detail-heading>.dw-glyph {flex:none;width:4.5rem;height:4.5rem}
+.dw-detail-heading>.dw-glyph svg {width:2.25rem;height:2.25rem}
+.dw-detail-identity {display:flex;flex-wrap:wrap;gap:1.25rem;align-items:center;margin-top:.75rem;font-size:.85rem}
+.dw-detail-content {min-width:0}
+.dw-overview {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(18rem,1fr);gap:1rem}
+.dw-overview-main,.dw-overview-side {display:flex;flex-direction:column;gap:1rem;min-width:0}
+.dw-detail-panel {padding:1rem;min-width:0}
+.dw-detail-panel>header {display:flex;gap:.75rem;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:.75rem}
+.dw-detail-panel h2 {font-size:1.15rem;font-weight:650}
+.dw-avatar-stack {display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;margin:.75rem 0}
+.dw-attention-person {display:flex;align-items:center;gap:.75rem;min-width:0}
+.dw-attention-person>div {min-width:0}
+.dw-work-table {min-width:40rem}
+.dw-work-table th[scope=row] {min-width:12rem;max-width:22rem;white-space:normal;overflow-wrap:anywhere;text-transform:none;letter-spacing:normal;color:inherit;font-size:inherit;font-weight:500}
+.dw-work-filters {flex-wrap:wrap}
+.dw-detail .dw-desk-list>li {display:flex;flex-wrap:wrap;gap:.5rem;justify-content:space-between}
+@media(max-width:1100px) {.dw-overview {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px) {.dw-detail-heading>.dw-glyph {width:3rem;height:3rem}.dw-detail-identity {gap:.75rem}.dw-detail-panel {padding:.75rem}}
+.dw-detail-heading {flex:1;overflow-wrap:anywhere}
+.dw-detail-heading>div,.dw-detail .dw-facts dd {min-width:0;overflow-wrap:anywhere}
+.dw-detail>.dw-tabs {flex-wrap:wrap}
+.dw-detail .dw-desk-list li>a {min-width:0;flex:1}
+.dw-detail .dw-desk-list li>a>span {min-width:0;overflow-wrap:anywhere}
+.dw-detail .dw-desk-list>li {align-items:center}
+.dw-work-filters .dw-tab {padding:.4rem .8rem}

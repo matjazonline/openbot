@@ -352,6 +352,7 @@ fn department(
         description: None,
         charter: None,
         parent_id: None,
+        icon: None,
         created_by: Some(CreationProvenance::user(user_id)),
     };
     write.normalize()?;

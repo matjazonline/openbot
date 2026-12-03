@@ -1,0 +1,53 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 41s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 40 tests
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ignored, exports browser fixtures; run by scripts/tests/departments-browser.sh
+test adapters::http::pages::department_workspace::tests::department_workspace_run_owner_names_the_agents_on_it ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_read_links_escape_their_url ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_location_urls_are_canonical ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_rows_link_only_for_administrators ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_icons_are_distinct_per_choice ... ok
+test adapters::http::routes::department::tests::department_workspace_icon_json_round_trip_and_unknown_choice ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_settings_menu_links_the_departments_tab_anchors ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_icon_form_field_parses_known_choices_only ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_escapes_names_charters_and_search ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_desks_open_only_where_readable_and_configure_for_managers ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_refuses_bad_urls_and_foreign_selections ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_indicators_open_the_list_they_count ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_member_sees_the_restricted_and_empty_states ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_map_is_the_default_view_with_the_root_selected ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_settings_anchors_exist_on_the_departments_tab ... ok
+test adapters::http::routes::ui_channels::tests::department_workspace_configure_opens_the_managed_desk_settings ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_member_restrictions_parents_spend_and_history ... ok
+test adapters::persistence::department::tests::ui_reads::department_workspace_roster_names_agent_leads_avatars_and_shared_principals ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_inspector_tabs_and_directory_paging ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_tabs_load_directly_and_refuse_bad_urls ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_captions_and_menus_follow_each_reader ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_counts_match_items_and_follow_inspection ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_inspectable_desks_equal_per_desk_inspect ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_restricted_states_and_hidden_parents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_narrows_work_and_activity_to_readable_desks ... ok
+test application::department_workspace::tests::department_workspace_cursors_are_scoped_bounded_and_not_forgeable_into_other_lists ... ok
+test application::department_workspace::tests::department_workspace_request_values_accept_only_known_choices ... ok
+test application::department_workspace::tests::department_workspace_window_cutoffs_are_utc_midnight_and_rolling_days ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_succeeded_lists_what_done_counts ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_count_query_plan ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_icon_round_trips_and_the_schema_refuses_unknown_values ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_work_filters_activity_and_card_agreement ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_leave_out_an_archived_unit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_listing_over_the_node_limit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_previews_cursors_and_desk_readability ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::department_workspace_attention_delivery_link_only_for_administrators ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_workspace_run_agents_name_the_agents_on_open_steps ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_work_preview_is_newest_above_the_board_column_cap ... ok
+
+test result: ok. 39 passed; 0 failed; 1 ignored; 0 measured; 5228 filtered out; finished in 30.42s
+

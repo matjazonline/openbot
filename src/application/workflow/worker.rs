@@ -93,11 +93,14 @@ where
             };
             match page {
                 Ok(page) => {
+                    let mut budget = ChainBudget::new(self.poll);
                     for candidate in page.candidates {
-                        let result = tokio::select! { biased;
+                        let processed = tokio::select! { biased;
                             _ = shutdown.cancelled() => return,
-                            result = Box::pin(self.process(candidate, shutdown)) => result,
+                            result = Box::pin(self.process_step(candidate, shutdown)) => result,
                         };
+                        let mut successor = processed.as_ref().ok().and_then(|done| done.successor);
+                        let result = processed.map(|done| done.disposition);
                         if matches!(result, Ok(WorkDisposition::Unsupported))
                             && let Some(ticket) = page.demand
                             && let Err(error) = self.port.withdraw_demand(self.worker, ticket).await
@@ -111,6 +114,39 @@ where
                             tracing::warn!(company_id = %candidate.scope.company.as_uuid(),
                                 run_id = %candidate.scope.run.as_uuid(), error = %error,
                                 "Workflow poll candidate failed");
+                        }
+                        // The run's next step, taken now rather than at the next poll. Its result
+                        // decides only the chain; the page reactions above stay the polled
+                        // candidate's (B10-D1).
+                        while let Some(scope) = successor.take() {
+                            if !budget.admits() {
+                                // The successor waits for the next poll; tuning evidence (B10-F2).
+                                tracing::debug!(company_id = %scope.company.as_uuid(),
+                                    run_id = %scope.run.as_uuid(),
+                                    "Workflow successor chain reached its page budget");
+                                break;
+                            }
+                            let started = Instant::now();
+                            let next = PollCandidate {
+                                scope,
+                                work: PollWork::Job,
+                            };
+                            let processed = tokio::select! { biased;
+                                _ = shutdown.cancelled() => return,
+                                result = Box::pin(self.process_step(next, shutdown)) => result,
+                            };
+                            budget.spend(started.elapsed());
+                            match processed {
+                                Ok(done) if done.disposition == WorkDisposition::Done => {
+                                    successor = done.successor;
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    tracing::warn!(company_id = %scope.company.as_uuid(),
+                                        run_id = %scope.run.as_uuid(), error = %error,
+                                        "Workflow successor failed");
+                                }
+                            }
                         }
                     }
                 }
@@ -144,6 +180,16 @@ where
         candidate: PollCandidate,
         shutdown: &CancellationToken,
     ) -> AppResult<WorkDisposition> {
+        Box::pin(self.process_step(candidate, shutdown))
+            .await
+            .map(|done| done.disposition)
+    }
+
+    async fn process_step(
+        &self,
+        candidate: PollCandidate,
+        shutdown: &CancellationToken,
+    ) -> AppResult<Processed> {
         let first = Box::pin(self.process_once(candidate, shutdown)).await;
         if !matches!(
             first,
@@ -165,6 +211,7 @@ where
                     fence: None,
                 }))
                 .await
+                .map(Processed::from)
             }
             other => other.map_err(ProcessFailure::into_error),
         }
@@ -174,30 +221,30 @@ where
         &self,
         candidate: PollCandidate,
         shutdown: &CancellationToken,
-    ) -> Result<WorkDisposition, ProcessFailure> {
+    ) -> Result<Processed, ProcessFailure> {
         let scope = candidate.scope;
         match candidate.work {
             PollWork::ExpiredRun => {
                 self.port.expire_run(scope).await?;
-                return Ok(WorkDisposition::Done);
+                return Ok(Processed::DONE);
             }
             PollWork::Wait => {
-                self.port.resume_wait(scope).await?;
-                return Ok(WorkDisposition::Done);
+                let progress = self.port.resume_wait(scope).await?;
+                return Ok(Processed::then(wait_successor(scope, &progress)));
             }
             PollWork::ExpiredLease => {
                 self.port.retire_expired_io(scope, self.lease).await?;
-                return Ok(WorkDisposition::Done);
+                return Ok(Processed::DONE);
             }
             PollWork::ExhaustedPending => {
                 self.port.retire_exhausted_work(scope, self.lease).await?;
-                return Ok(WorkDisposition::Done);
+                return Ok(Processed::DONE);
             }
             PollWork::MessageReceipt => {
                 self.port
                     .consume_message_receipts(scope, self.lease)
                     .await?;
-                return Ok(WorkDisposition::Done);
+                return Ok(Processed::DONE);
             }
             PollWork::Job => {}
         }
@@ -207,40 +254,36 @@ where
             self.port.resume_finalization(scope).await?,
             super::channel_reply::FinalizationProgress::Unstaged
         ) {
-            return Ok(WorkDisposition::Done);
+            return Ok(Processed::DONE);
         }
         let kind = self.port.step_kind(scope).await?;
-        match kind.0.as_str() {
+        let parked = match kind.0.as_str() {
             kind if super::batch::is_pure_kind(kind) => {
-                self.port
+                let batch = self
+                    .port
                     .advance_pure(scope, BatchBudget::new(16, Duration::from_millis(100))?)
                     .await?;
+                return Ok(Processed::then(batch_successor(&batch)));
             }
-            "wait.event" | "wait.timer" => {
-                if self.port.park_wait(scope).await?.is_some() {
-                    self.port.resume_wait(scope).await?;
-                }
-            }
+            "wait.event" | "wait.timer" => self.port.park_wait(scope).await?,
             // The parent parks on its child; no worker waits for the child (07-D1 §D1.2).
-            "workflow.call" | "flow.repeat" => {
-                if self.port.park_child(scope).await?.is_some() {
-                    self.port.resume_wait(scope).await?;
-                }
-            }
+            "workflow.call" | "flow.repeat" => self.port.park_child(scope).await?,
             "decision.human" if self.notices.is_some() => {
                 let notices = self.notices.ok_or_else(|| {
                     crate::app_error::AppError::Internal("Decision notices unavailable".into())
                 })?;
-                if self.port.park_decision(scope, notices).await?.is_some() {
-                    self.port.resume_wait(scope).await?;
-                }
+                self.port.park_decision(scope, notices).await?
             }
             _ if is_io_kind(&kind.0) && self.handler.supports(&kind) => {
                 return self.execute_io(scope, &kind, shutdown).await;
             }
-            _ => return Ok(WorkDisposition::Unsupported),
+            _ => return Ok(WorkDisposition::Unsupported.into()),
+        };
+        if parked.is_none() {
+            return Ok(Processed::DONE);
         }
-        Ok(WorkDisposition::Done)
+        let progress = self.port.resume_wait(scope).await?;
+        Ok(Processed::then(wait_successor(scope, &progress)))
     }
 
     async fn execute_io(
@@ -248,9 +291,9 @@ where
         scope: ActivationRequest,
         kind: &WorkflowStepKind,
         shutdown: &CancellationToken,
-    ) -> Result<WorkDisposition, ProcessFailure> {
+    ) -> Result<Processed, ProcessFailure> {
         let Some(claim) = self.port.claim_io(scope, self.worker, self.lease).await? else {
-            return Ok(WorkDisposition::Deferred);
+            return Ok(WorkDisposition::Deferred.into());
         };
         // Box the external boundary: stock-stack tests must remain safe as real
         // action/agent implementations replace the scripted handler.
@@ -270,30 +313,29 @@ where
                 .await
                 .map_err(ProcessFailure::AfterHandler);
         }
-        Ok(WorkDisposition::Done)
+        Ok(Processed::DONE)
     }
 
     /// The handler already ran, so a refused completion is confirmed here, under the claim's
     /// fence, and never re-raised: re-running the candidate would only find its own claim.
-    async fn complete_confirmed(&self, result: FencedWorkflowResult) -> AppResult<WorkDisposition> {
+    async fn complete_confirmed(&self, result: FencedWorkflowResult) -> AppResult<Processed> {
         let fence = result.fence;
         let retry = result.clone();
         let first = self.port.complete_io(result).await;
         if !matches!(first, Err(AppError::WorkflowGuard(_))) {
             // Any other outcome, error included, propagates exactly as before.
-            return first.map(|_| WorkDisposition::Done);
+            return first.map(|step| Processed::then(step.as_ref().and_then(committed_successor)));
         }
         match self.port.complete_io(retry).await {
-            Err(AppError::WorkflowGuard(violation)) => {
-                Box::pin(self.fail_on_guard(GuardFailure {
-                    scope: fence.scope,
-                    violation,
-                    site: GuardSite::Step,
-                    fence: Some(fence),
-                }))
-                .await
-            }
-            other => other.map(|_| WorkDisposition::Done),
+            Err(AppError::WorkflowGuard(violation)) => Box::pin(self.fail_on_guard(GuardFailure {
+                scope: fence.scope,
+                violation,
+                site: GuardSite::Step,
+                fence: Some(fence),
+            }))
+            .await
+            .map(Processed::from),
+            other => other.map(|step| Processed::then(step.as_ref().and_then(committed_successor))),
         }
     }
 
@@ -336,4 +378,220 @@ pub enum WorkDisposition {
     Done,
     Deferred,
     Unsupported,
+}
+
+/// What processing one candidate did, and the run's next activation when this call committed a
+/// step whose successor persistence named. The worker takes that successor at once instead of at
+/// the next poll (B10-D1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Processed {
+    disposition: WorkDisposition,
+    successor: Option<ActivationRequest>,
+}
+
+impl Processed {
+    const DONE: Self = Self::then(None);
+
+    const fn then(successor: Option<ActivationRequest>) -> Self {
+        Self {
+            disposition: WorkDisposition::Done,
+            successor,
+        }
+    }
+}
+
+impl From<WorkDisposition> for Processed {
+    fn from(disposition: WorkDisposition) -> Self {
+        Self {
+            disposition,
+            successor: None,
+        }
+    }
+}
+
+/// A replay names a successor that already existed and may already be done; only a step this
+/// call committed makes new work.
+fn committed_successor(step: &CommittedWorkflowStep) -> Option<ActivationRequest> {
+    step.successor
+        .filter(|_| step.disposition == CommitDisposition::Committed)
+}
+
+/// `completed` counts the pure steps this call committed. A replay, or a boundary at the
+/// requested job itself, commits none and names nothing new.
+fn batch_successor(batch: &BatchResult) -> Option<ActivationRequest> {
+    batch.continuation.filter(|_| batch.completed > 0)
+}
+
+fn wait_successor(scope: ActivationRequest, progress: &WaitProgress) -> Option<ActivationRequest> {
+    match progress {
+        WaitProgress::Completed(step) => committed_successor(step),
+        // The parked agent job itself was reopened, due now.
+        WaitProgress::Continued => Some(scope),
+        _ => None,
+    }
+}
+
+/// Successors share one budget per polled page: at most a page's worth of them and one poll
+/// interval of their time, so chaining holds a worker at most one interval longer than before
+/// it scans again. Checked before each successor; a long step spends it all.
+struct ChainBudget {
+    left: u16,
+    time: Duration,
+}
+
+impl ChainBudget {
+    fn new(poll: PollPolicy) -> Self {
+        Self {
+            left: poll.page_size(),
+            time: poll.interval(),
+        }
+    }
+
+    fn admits(&self) -> bool {
+        self.left > 0 && !self.time.is_zero()
+    }
+
+    fn spend(&mut self, elapsed: Duration) {
+        self.left = self.left.saturating_sub(1);
+        self.time = self.time.saturating_sub(elapsed);
+    }
+}
+
+#[cfg(test)]
+#[path = "worker_chain_tests.rs"]
+mod chain_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::workflow::{
+        ExecutionId, ResponseDisposition, RouteSelection, RunId, TransitionTarget,
+    };
+    use uuid::Uuid;
+
+    fn activation() -> ActivationRequest {
+        ActivationRequest {
+            company: super::super::CompanyId::new(Uuid::new_v4()),
+            run: RunId::new(Uuid::new_v4()),
+            execution: ExecutionId::new(Uuid::new_v4()),
+            job: WorkflowJobId(Uuid::new_v4()),
+        }
+    }
+
+    fn step(
+        disposition: CommitDisposition,
+        successor: Option<ActivationRequest>,
+    ) -> CommittedWorkflowStep {
+        CommittedWorkflowStep {
+            disposition,
+            response_disposition: ResponseDisposition::Automatic,
+            output: serde_json::json!({}),
+            route: RouteSelection::Success,
+            target: TransitionTarget::End,
+            successor,
+        }
+    }
+
+    fn batch(
+        disposition: BatchDisposition,
+        completed: u8,
+        continuation: Option<ActivationRequest>,
+    ) -> BatchResult {
+        BatchResult {
+            disposition,
+            response_disposition: None,
+            completed,
+            last: activation(),
+            continuation,
+        }
+    }
+
+    #[test]
+    fn worker_chain_only_a_committed_step_names_its_successor() {
+        let next = activation();
+        assert_eq!(
+            committed_successor(&step(CommitDisposition::Committed, Some(next))),
+            Some(next)
+        );
+        assert_eq!(
+            committed_successor(&step(CommitDisposition::Replayed, Some(next))),
+            None
+        );
+        assert_eq!(
+            committed_successor(&step(CommitDisposition::Committed, None)),
+            None
+        );
+    }
+
+    #[test]
+    fn worker_chain_a_pure_batch_continues_only_after_committing_a_step() {
+        let next = activation();
+        assert_eq!(
+            batch_successor(&batch(BatchDisposition::Yielded, 16, Some(next))),
+            Some(next)
+        );
+        assert_eq!(
+            batch_successor(&batch(BatchDisposition::Boundary, 2, Some(next))),
+            Some(next)
+        );
+        // A replay of a completed execution and a boundary at the requested job commit nothing.
+        assert_eq!(
+            batch_successor(&batch(BatchDisposition::Replay, 0, Some(next))),
+            None
+        );
+        assert_eq!(
+            batch_successor(&batch(BatchDisposition::Boundary, 0, Some(next))),
+            None
+        );
+        assert_eq!(
+            batch_successor(&batch(BatchDisposition::Completed, 3, None)),
+            None
+        );
+    }
+
+    #[test]
+    fn worker_chain_waits_continue_on_a_committed_successor_or_a_reopened_job() {
+        let (scope, next) = (activation(), activation());
+        let completed =
+            |disposition| WaitProgress::Completed(Box::new(step(disposition, Some(next))));
+        assert_eq!(
+            wait_successor(scope, &completed(CommitDisposition::Committed)),
+            Some(next)
+        );
+        assert_eq!(
+            wait_successor(scope, &completed(CommitDisposition::Replayed)),
+            None
+        );
+        assert_eq!(wait_successor(scope, &WaitProgress::Continued), Some(scope));
+        for progress in [
+            WaitProgress::Pending,
+            WaitProgress::Refused,
+            WaitProgress::NextRound,
+            WaitProgress::Expired(CommitDisposition::Committed),
+            WaitProgress::Failed {
+                disposition: CommitDisposition::Committed,
+                reason: WaitFailureReason::InvalidOutput,
+            },
+        ] {
+            assert_eq!(wait_successor(scope, &progress), None, "{progress:?}");
+        }
+    }
+
+    #[test]
+    fn worker_chain_budget_is_one_page_of_successors_and_one_interval() {
+        let poll = PollPolicy::new(Duration::from_secs(1), 2).unwrap();
+        let mut budget = ChainBudget::new(poll);
+        assert!(budget.admits());
+        budget.spend(Duration::from_millis(10));
+        assert!(budget.admits());
+        budget.spend(Duration::from_millis(10));
+        assert!(!budget.admits(), "a page's worth of successors");
+
+        let poll = PollPolicy::new(Duration::from_millis(300), 16).unwrap();
+        let mut budget = ChainBudget::new(poll);
+        budget.spend(Duration::from_millis(200));
+        assert!(budget.admits());
+        budget.spend(Duration::from_millis(200));
+        assert!(!budget.admits(), "one poll interval of successor time");
+    }
 }

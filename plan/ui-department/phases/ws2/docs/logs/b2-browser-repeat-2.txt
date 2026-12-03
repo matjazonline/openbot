@@ -1,0 +1,14 @@
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1134.205833ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1166.667083ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (560.573166ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (562.805833ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (297.397125ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (205.888625ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4140.9455

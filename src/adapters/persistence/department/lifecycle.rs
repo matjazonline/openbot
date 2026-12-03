@@ -119,9 +119,9 @@ async fn insert_department_on(
     .map_err(|error| AppError::Internal(error.to_string()))?;
     let department = sqlx::query_as::<_, DepartmentDb>(&format!(
         "INSERT INTO departments AS department \
-             (id, company_id, name, slug, description, charter, parent_id, created_by, escalation, \
-              kind, target_date) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING {DEPARTMENT_COLUMNS}"
+             (id, company_id, name, slug, description, charter, parent_id, icon, created_by, \
+              escalation, kind, target_date) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {DEPARTMENT_COLUMNS}"
     ))
     .bind(id.as_uuid())
     .bind(company.as_uuid())
@@ -130,6 +130,7 @@ async fn insert_department_on(
     .bind(&write.description)
     .bind(&write.charter)
     .bind(parent_id.map(DepartmentId::as_uuid))
+    .bind(write.icon.unwrap_or_default().as_str())
     .bind(created_by)
     .bind(
         write
@@ -180,6 +181,7 @@ pub(crate) async fn update_department_on(
         .charter
         .clone()
         .unwrap_or_else(|| current.charter.clone());
+    let icon = edit.icon.unwrap_or(current.icon);
     if current.is_root
         && (edit.parent_id.unwrap_or(current.parent_id) != current.parent_id
             || slug != current.slug.as_str())
@@ -226,7 +228,7 @@ pub(crate) async fn update_department_on(
     let updated = sqlx::query_as::<_, DepartmentDb>(&format!(
         "UPDATE departments AS department \
             SET name = $3, slug = $4, description = $5, charter = $6, parent_id = $7, escalation = $8, \
-                kind = $9, target_date = $10 \
+                kind = $9, target_date = $10, icon = $11 \
           WHERE department.company_id = $1 AND department.id = $2 \
          RETURNING {DEPARTMENT_COLUMNS}"
     ))
@@ -240,6 +242,7 @@ pub(crate) async fn update_department_on(
     .bind(escalation.map(serde_json::to_value).transpose().map_err(|error| AppError::Internal(error.to_string()))?)
     .bind(kind.as_str())
     .bind(target_date)
+    .bind(icon.as_str())
     .fetch_one(&mut **tx)
     .await
     .map_err(|error| slug_conflict(error, &slug))?;

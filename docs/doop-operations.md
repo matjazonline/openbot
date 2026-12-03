@@ -8,7 +8,9 @@ the deployment checks before enabling confidential use.
 ## Supported artifact and runtime
 
 [The source record](../integrations/doop/source.json) and [integration evidence](../integrations/doop/README.md)
-identify the accepted package. The upstream base is `01584b34f6cadcf21767127280cc6e320a6d748a`;
+identify the accepted package; the source record has since moved to a newer package (see
+[changes since the retained image](../integrations/doop/README.md#changes-since-the-retained-image)).
+The upstream base is `01584b34f6cadcf21767127280cc6e320a6d748a`;
 the managed fingerprint is `e0c063c43c5bc70018eb8e09d0add0d32ef35159fff843bc9646da7ebe4c4464`.
 The patch SHA256 is `4621d91534b24db5e5cb35f535bda9d579c808120eddcf3876ad67d793ed298c`;
 the lock SHA256 is `9fc8b3c110b390a9c46975da45c3a297090096703f9d9721dcea19f84dad28e3`.

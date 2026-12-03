@@ -1,0 +1,116 @@
+$ vitest run tests/elementPanelBrowser.test.ts
+
+ RUN  v5.0.3 /Users/mac02/.cache/ws2-check/doop-b9/managed-source
+
+12:13:47 PM [vite] ws proxy error:
+AggregateError: 
+    at internalConnectMultiple (node:net:1430:18)
+    at afterConnectMultiple (node:net:2099:7)
+ ❯  parallel  tests/elementPanelBrowser.test.ts (56 tests | 10 failed) 82083ms
+   ❯ element design controls (56)
+     ✓ edits fonts and alignment through the sandbox, persists them, and supports undo and RTL 1190ms
+     ✓ offers unused fonts when a linked stylesheet arrives after inspection 167ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: false) 349ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: true) 541ms
+     ✓ validates image URLs, replaces through Enter, and persists sizing with undo 1508ms
+     ✓ replaces responsive images from a local file, preserving their box and supporting undo/redo 507ms
+     ✓ replaces CSS image fills without changing their positioning or background color 513ms
+     ✓ preserves image sizing without Typed OM () 316ms
+     ✓ preserves image sizing without Typed OM (#photo { width: 50%; height: auto; }) 319ms
+     ✓ keeps flex row distribution and intrinsic sizing across repeated replacements 782ms
+     ✓ keeps flex column distribution and intrinsic sizing across repeated replacements 798ms
+     ✓ keeps background color and opacity editable alongside an image fill 510ms
+     ✓ keeps the old image after upload failure and allows retrying the same file 295ms
+     ✓ does not overwrite a layer changed while its image is uploading 230ms
+     × edits flex direction, alignment, spacing and padding without overwriting the other axes; saves and undoes 5170ms
+     × aligns children to the physical bottom right in row / ltr / horizontal-tb / nowrap 5005ms
+     × aligns children to the physical bottom right in column / ltr / horizontal-tb / nowrap 5003ms
+     × aligns children to the physical bottom right in row-reverse / ltr / horizontal-tb / nowrap 5003ms
+     × aligns children to the physical bottom right in column-reverse / ltr / horizontal-tb / nowrap 5003ms
+     × aligns children to the physical bottom right in row / rtl / horizontal-tb / nowrap 5002ms
+     × aligns children to the physical bottom right in row / ltr / vertical-rl / nowrap 5002ms
+     × aligns children to the physical bottom right in column / ltr / vertical-lr / nowrap 5002ms
+     × aligns children to the physical bottom right in row / ltr / sideways-lr / nowrap 5002ms
+     × aligns children to the physical bottom right in row / ltr / horizontal-tb / wrap-reverse 5002ms
+     ✓ positions and aligns transformed layers without disturbing siblings; saves and undoes geometry 1586ms
+     ✓ preserves fill RGB/alpha independently of element opacity, clips content, and reads nonstandard weights 748ms
+     ✓ reads stylesheet sizes and switches between flex fill, fixed, and content sizing 424ms
+     ✓ settles position and alignment before restoring stylesheet transitions 391ms
+     ✓ settles position and alignment before restoring inline transitions 500ms
+     ✓ fills the physical dimensions of a vertical-writing flex row 457ms
+     ✓ fills the physical dimensions of a vertical-writing flex column 498ms
+     ✓ fills to the parent edge with fractional borders and padding 453ms
+     ✓ scrubs negative geometry without probe animations and restores translations on cancel and undo 537ms
+     ✓ scrubs a fractional position onto whole values, zoomed in too 455ms
+     ✓ scrubs live in both directions, saves, and undoes/redoes the edit 768ms
+     ✓ covers numeric units, padding shorthand, CSS lengths, modifiers, and bounds 1400ms
+     ✓ cancels with Escape and cleans up capture when interrupted or selection changes 368ms
+     ✓ preserves typing and keyboard adjustment and leaves nonnumeric lengths alone 528ms
+     ✓ reconciles the displayed value with computed CSS after a drag finishes 310ms
+     ✓ restores original CSS units, absent properties, priorities, and shorthands on Escape without saving 670ms
+     ✓ saves a paused drag as one undo step and drops a paused cancellation 5229ms
+     ✓ keeps remote edits when a preview is cancelled 360ms
+     ✓ links dimensions for typing and dragging, persists the ratio, and restores both dimensions on cancel/undo 2068ms
+     ✓ recognizes authored aspect ratios and maintains them in Fill mode 744ms
+     ✓ keeps an existing width Fill proportional when linking 470ms
+     ✓ keeps an existing height Fill proportional when linking 496ms
+     ✓ adds up a fast run of nudges sent before any of them lands 596ms
+     ✓ nudges every picked element once, a picked child only with its parent, even one added by a script 184ms
+     ✓ nudges a picked child whose picked parent cannot move 148ms
+     ✓ undoes a nudge whose save is still pending 556ms
+     ✓ keeps the element picked when its panel is closed 55ms
+     ✓ leaves a standalone canvas element in place 404ms
+     ✓ preserves stylesheet-derived image dimensions when unlinking 355ms
+     ✓ uses a loaded image natural ratio instead of its auto fallback while editing 487ms
+     ✓ requires positive dimensions before linking and supports the keyboard toggle 565ms
+     ✓ creates a token from a field with that field's value, and binds the field 518ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > edits flex direction, alignment, spacing and padding without overwriting the other axes; saves and undoes
+TimeoutError: Waiting failed: 5000ms exceeded
+ ❯ new WaitTask node_modules/puppeteer-core/src/common/WaitTask.ts:77:28
+ ❯ IsolatedWorld.waitForFunction node_modules/puppeteer-core/src/api/Realm.ts:170:22
+ ❯ CdpFrame.waitForFunction node_modules/puppeteer-core/src/api/Frame.ts:813:36
+ ❯ CdpFrame.<anonymous> node_modules/puppeteer-core/src/util/decorators.ts:63:21
+ ❯ tests/elementPanelBrowser.test.ts:629:17
+    627|     )
+    628|     await page.click('[aria-label="Align children bottom right"]')
+    629|     await frame.waitForFunction(() => getComputedStyle(document.queryS…
+       |                 ^
+    630|     expect(await frame.$eval('#flex', (el) => getComputedStyle(el).jus…
+    631|     await number('Gap', 14)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row / ltr / horizontal-tb / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in column / ltr / horizontal-tb / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row-reverse / ltr / horizontal-tb / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in column-reverse / ltr / horizontal-tb / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row / rtl / horizontal-tb / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row / ltr / vertical-rl / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in column / ltr / vertical-lr / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row / ltr / sideways-lr / nowrap
+ FAIL   parallel  tests/elementPanelBrowser.test.ts > element design controls > aligns children to the physical bottom right in row / ltr / horizontal-tb / wrap-reverse
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/elementPanelBrowser.test.ts:671:5
+    669|     ['row', 'ltr', 'sideways-lr', 'nowrap'],
+    670|     ['row', 'ltr', 'horizontal-tb', 'wrap-reverse'],
+    671|   ])('aligns children to the physical bottom right in %s / %s / %s / %…
+       |     ^
+    672|     const frame = await seedPanel(
+    673|       `<!doctype html><html><head><style>
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  10 failed | 46 passed (56)
+   Start at  12:13:44
+   Duration  88.44s (tests 99%, import 1%)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents 2 Vite servers from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter
+error: script "test" exited with code 1

@@ -1,0 +1,8 @@
+B11 static checks, 2026-12-01T16:46:16Z, tree at base 51b379f3 plus the B11 changes
+$ cargo fmt --all -- --check
+exit 0
+$ git diff --check
+exit 0
+$ cargo clippy --offline --all-targets -- -D warnings  (run 2026-12-01 before the test (h) comment edit; comment-only change since)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.70s
+exit 0

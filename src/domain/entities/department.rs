@@ -44,6 +44,7 @@ pub struct Department {
     /// Standing work or a goal (Plan08 03A). Only a goal may carry a target date.
     pub kind: DepartmentKind,
     pub target_date: Option<NaiveDate>,
+    pub icon: DepartmentIcon,
     pub created_by: CreationProvenance,
     pub created_at: DateTime<Utc>,
 }
@@ -110,6 +111,79 @@ impl DepartmentKind {
         }
     }
 }
+
+/// The picture a department is shown with: a fixed choice the UI maps to its own icon, so a
+/// department's identity is never inferred from its name and no markup is stored. The schema's
+/// `departments_icon_known` checks the same set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DepartmentIcon {
+    /// The root's at creation.
+    Building,
+    /// Every other department's at creation.
+    #[default]
+    Team,
+    Chart,
+    Headset,
+    Coins,
+    Gear,
+}
+
+impl DepartmentIcon {
+    pub const ALL: [Self; 6] = [
+        Self::Building,
+        Self::Team,
+        Self::Chart,
+        Self::Headset,
+        Self::Coins,
+        Self::Gear,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Building => "building",
+            Self::Team => "team",
+            Self::Chart => "chart",
+            Self::Headset => "headset",
+            Self::Coins => "coins",
+            Self::Gear => "gear",
+        }
+    }
+
+    /// What a picker shows for the choice.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Building => "Building",
+            Self::Team => "Team",
+            Self::Chart => "Chart",
+            Self::Headset => "Headset",
+            Self::Coins => "Coins",
+            Self::Gear => "Gear",
+        }
+    }
+}
+
+impl FromStr for DepartmentIcon {
+    type Err = InvalidDepartmentIcon;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|icon| icon.as_str() == value)
+            .ok_or_else(|| InvalidDepartmentIcon(value.to_string()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidDepartmentIcon(String);
+
+impl fmt::Display for InvalidDepartmentIcon {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "unknown department icon '{}'", self.0)
+    }
+}
+
+impl std::error::Error for InvalidDepartmentIcon {}
 
 /// A role a principal holds in a department. Owner and admin are confined to the company root.
 /// Lead and owner have at most one holder; reviewer, sponsor and admin may have several. Sponsor
@@ -327,6 +401,8 @@ pub struct DepartmentPrincipal {
     pub kind: crate::entities::participant::PrincipalKind,
     pub name: String,
     pub detail: String,
+    /// The person's or agent's picture; `None` shows their initial.
+    pub avatar: Option<crate::entities::value_objects::AvatarUrl>,
 }
 
 /// A desk or room a department owns, at its primary address slug.

@@ -123,6 +123,7 @@ fn department(slug: &str) -> DepartmentWrite {
         charter: None,
         parent_id: None,
         escalation: None,
+        icon: None,
         created_by: None,
     }
 }

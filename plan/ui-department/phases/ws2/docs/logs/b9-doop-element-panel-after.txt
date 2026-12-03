@@ -1,0 +1,58 @@
+$ vitest run tests/elementPanelBrowser.test.ts
+
+ RUN  v5.0.3 /Users/mac02/.cache/ws2-check/doop-b9/managed-source
+
+12:15:54 PM [vite] ws proxy error:
+AggregateError: 
+    at internalConnectMultiple (node:net:1430:18)
+    at afterConnectMultiple (node:net:2099:7)
+ ✓  parallel  tests/elementPanelBrowser.test.ts (56 tests) 34698ms
+   ✓ element design controls (56)
+     ✓ edits fonts and alignment through the sandbox, persists them, and supports undo and RTL 1180ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: false) 318ms
+     ✓ opens image settings, shows upload for hover or touch, and dismisses with Escape (touch: true) 600ms
+     ✓ validates image URLs, replaces through Enter, and persists sizing with undo 1448ms
+     ✓ replaces responsive images from a local file, preserving their box and supporting undo/redo 534ms
+     ✓ replaces CSS image fills without changing their positioning or background color 577ms
+     ✓ preserves image sizing without Typed OM (#photo { width: 50%; height: auto; }) 319ms
+     ✓ keeps flex row distribution and intrinsic sizing across repeated replacements 791ms
+     ✓ keeps flex column distribution and intrinsic sizing across repeated replacements 800ms
+     ✓ keeps background color and opacity editable alongside an image fill 510ms
+     ✓ edits flex direction, alignment, spacing and padding without overwriting the other axes; saves and undoes 1496ms
+     ✓ positions and aligns transformed layers without disturbing siblings; saves and undoes geometry 1647ms
+     ✓ preserves fill RGB/alpha independently of element opacity, clips content, and reads nonstandard weights 736ms
+     ✓ reads stylesheet sizes and switches between flex fill, fixed, and content sizing 421ms
+     ✓ settles position and alignment before restoring stylesheet transitions 404ms
+     ✓ settles position and alignment before restoring inline transitions 453ms
+     ✓ fills the physical dimensions of a vertical-writing flex row 483ms
+     ✓ fills the physical dimensions of a vertical-writing flex column 463ms
+     ✓ fills to the parent edge with fractional borders and padding 435ms
+     ✓ scrubs negative geometry without probe animations and restores translations on cancel and undo 520ms
+     ✓ scrubs a fractional position onto whole values, zoomed in too 463ms
+     ✓ scrubs live in both directions, saves, and undoes/redoes the edit 801ms
+     ✓ covers numeric units, padding shorthand, CSS lengths, modifiers, and bounds 1394ms
+     ✓ cancels with Escape and cleans up capture when interrupted or selection changes 375ms
+     ✓ preserves typing and keyboard adjustment and leaves nonnumeric lengths alone 580ms
+     ✓ restores original CSS units, absent properties, priorities, and shorthands on Escape without saving 683ms
+     ✓ saves a paused drag as one undo step and drops a paused cancellation 5216ms
+     ✓ keeps remote edits when a preview is cancelled 354ms
+     ✓ links dimensions for typing and dragging, persists the ratio, and restores both dimensions on cancel/undo 2115ms
+     ✓ recognizes authored aspect ratios and maintains them in Fill mode 767ms
+     ✓ keeps an existing width Fill proportional when linking 454ms
+     ✓ keeps an existing height Fill proportional when linking 482ms
+     ✓ adds up a fast run of nudges sent before any of them lands 615ms
+     ✓ undoes a nudge whose save is still pending 579ms
+     ✓ leaves a standalone canvas element in place 403ms
+     ✓ preserves stylesheet-derived image dimensions when unlinking 374ms
+     ✓ uses a loaded image natural ratio instead of its auto fallback while editing 467ms
+     ✓ requires positive dimensions before linking and supports the keyboard toggle 543ms
+     ✓ creates a token from a field with that field's value, and binds the field 536ms
+
+ Test Files  1 passed (1)
+      Tests  56 passed (56)
+   Start at  12:15:51
+   Duration  40.83s (tests 98%, import 2%, transform 1%)
+
+close timed out after 10000ms
+Tests closed successfully but something prevents 2 Vite servers from exiting
+You can try to identify the cause by enabling "hanging-process" reporter. See https://vitest.dev/guide/reporters.html#hanging-process-reporter

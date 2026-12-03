@@ -806,6 +806,7 @@ fn blueprint_roundtrip_every_write_field_is_carried_or_excluded(
         escalation: _,
         created_by: _, // excluded: provenance is the apply's actor
         goal: _,       // carried as `kind` and `target_date`; sponsors are `roles.sponsors`
+        icon: _,       // excluded: not in the document; a new unit takes the default icon
     } = unit;
     let crate::use_cases::agent::AgentWrite {
         name: _,

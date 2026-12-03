@@ -1,0 +1,14 @@
+== HEAD d2152d1b2cec45cd75bc2454310a542432a1f606
+== python3 scripts/check-integration-docs.py
+integration docs: 3 link sets, 213 startup reset notices, configuration and CI inventory PASS
+exit 0
+== cargo fmt --all -- --check
+exit 0
+== git diff HEAD --check
+exit 0
+== SQLX_OFFLINE=true cargo check --locked --offline --all-targets
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.56s
+exit 0
+== SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.31s
+exit 0

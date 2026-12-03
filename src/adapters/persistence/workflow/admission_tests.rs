@@ -17,6 +17,8 @@ mod batch_tests;
 mod child_support;
 #[path = "decision_tests.rs"]
 mod decision_tests;
+#[path = "department_workspace_tests.rs"]
+mod department_workspace_tests;
 #[path = "goal_rollup_people_tests.rs"]
 mod goal_rollup_people_tests;
 #[path = "history_reader_tests.rs"]

@@ -1,0 +1,115 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 06s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 102 tests
+test adapters::http::pages::department_workspace::tests::department_workspace_counts_agree_with_their_nouns ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_owner_names_the_agents_on_it ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_read_links_escape_their_url ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_location_urls_are_canonical ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_rows_link_only_for_administrators ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_icons_are_distinct_per_choice ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ignored, exports browser fixtures; run by check_browser_fixtures before departments-browser.mjs
+test adapters::http::pages::attention::tests::department_views_attention_groups_and_keeps_the_department ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_attention_reads_only_the_departments_desks ... ok
+test adapters::http::routes::department::tests::department_workspace_icon_json_round_trip_and_unknown_choice ... ok
+test adapters::http::routes::attention::authorization_tests::attention_application_gating_refuses_team_work_and_hides_foreign_tenants ... ok
+test adapters::http::routes::attention::authorization_tests::department_views_attention_department_must_be_the_companys ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_escapes_names_charters_and_search ... ok
+test adapters::http::routes::attention::authorization_tests::delegated_admin_routes_attention_team_views_hide_from_unit_leads ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_desks_open_only_where_readable_and_configure_for_managers ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_icon_form_field_parses_known_choices_only ... ok
+test adapters::http::routes::ui::stream_tests::message_source_tests::security_email_identity_unverified_team_keeps_attention_and_internal_notes ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_indicators_open_the_list_they_count ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_settings_menu_links_the_departments_tab_anchors ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_settings_anchors_exist_on_the_departments_tab ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_member_sees_the_restricted_and_empty_states ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_map_is_the_default_view_with_the_root_selected ... ok
+test adapters::http::routes::ui_channels::tests::department_workspace_configure_opens_the_managed_desk_settings ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_member_restrictions_parents_spend_and_history ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_inspector_tabs_and_directory_paging ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_captions_and_menus_follow_each_reader ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_refuses_bad_urls_and_foreign_selections ... ok
+test adapters::persistence::department::tests::ui_reads::department_workspace_roster_names_agent_leads_avatars_and_shared_principals ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_tabs_load_directly_and_refuse_bad_urls ... ok
+test adapters::persistence::workflow::tests::admission_tests::attention_decision_tests::attention_lists_a_decision_for_its_reviewers_and_once_in_team_work ... ok
+test adapters::persistence::workflow::tests::admission_tests::attention_decision_tests::attention_lists_a_failed_run_for_its_actor_until_it_is_rerun ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::business_member_tests::workflow_reviewer_principal_visible_ordinary_member_parks_and_submits_business_decision ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::security_email_identity_unverified_reviewer_loses_restricted_decision_access ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_membership_delete_preserves_settled_history ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_nonmember_and_removed_membership_are_hidden ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_park_blocks_actual_removal_until_notice_commit ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_principal_conversion_before_submit_refuses ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_removal_before_park_settles_unavailable ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_submission_blocks_actual_removal_until_commit ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::boundary_tests::workflow_decision_data_configured_context_boundary ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_membership_revocation_serializes_in_both_orders ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::channel_reply_terminal_human_tests::channel_reply_terminal_human_continuation_preserves_notices ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::lifecycle_tests::workflow_decision_notices_are_atomic_private_and_never_settle ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_park_loses_to_inflight_member_removal ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_production_removal_preserves_open_and_settled_history ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::lifecycle_tests::workflow_decision_submission_crossing_deadline_rolls_back ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::lifecycle_tests::workflow_decision_two_runs_one_company_do_not_serialize ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::workflow_decision_visibility_revocation_serializes_in_both_orders ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::boundary_tests::workflow_decision_whole_output_cannot_activate_message_delivery ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_insert_derives_label_and_decision_ui_escapes_it ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_schema_person_guard_and_immutable_bounded_label ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::provenance_tests::notification_delivery_tenant_company_deletion_removes_parked_decision_notices ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::lifecycle_tests::workflow_decision_past_deadline_never_parks_and_unavailable_never_routes ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::provenance_tests::workflow_decision_cross_tenant_relationships_and_access ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::provenance_tests::workflow_decision_notice_cross_company_and_unique_link ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::provenance_tests::workflow_decision_notice_rejects_non_notification_independently ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::sql_tests::workflow_decision_comment_bounds_and_immutable_facts ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::memory_access_level_decision_choice_stays_exact_and_feedback_lowers ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::boundary_tests::workflow_decision_feedback_character_and_byte_boundaries ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::sql_tests::workflow_decision_reviewer_notice_provenance_rejects_foreign_delivery ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_invalid_stale_unlisted_and_comment_replay ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_retirement_cancels_pending_and_inflight_notices ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_opted_out_reviewer_gets_no_notice_and_still_reviews ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_park_composition_error_fails_run_unrouted ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_park_submit_restart_replay_and_notices ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_park_unprovable_notice_key_fails_run_unrouted ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_park_waits_for_a_preference_toggle_in_flight ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_park_with_sixteen_reviewers ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_revoked_reviewer_and_foreign_company_are_hidden ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_submit_competes_with_cancel ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_submit_competes_with_timeout ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_timeout_error_route_successor_receives_null ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_timeout_without_error_route_fails_run ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::workflow_decision_two_reviewers_compete_for_one_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_counts_match_items_and_follow_inspection ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_inspectable_desks_equal_per_desk_inspect ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_narrows_work_and_activity_to_readable_desks ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ignored, exports browser fixtures; run by check_browser_fixtures before departments-browser.mjs
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_restricted_states_and_hidden_parents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_count_query_plan ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_succeeded_lists_what_done_counts ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_icon_round_trips_and_the_schema_refuses_unknown_values ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_work_filters_activity_and_card_agreement ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_leave_out_an_archived_unit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_deepest_tree_lists_in_order_with_depths ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_listing_over_the_node_limit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_previews_cursors_and_desk_readability ... ok
+test application::department_workspace::tests::department_workspace_cursors_are_scoped_bounded_and_not_forgeable_into_other_lists ... ok
+test application::department_workspace::tests::department_workspace_request_values_accept_only_known_choices ... ok
+test application::department_workspace::tests::department_workspace_window_cutoffs_are_utc_midnight_and_rolling_days ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_work_preview_is_newest_above_the_board_column_cap ... ok
+test adapters::persistence::workflow::tests::admission_tests::direct_reads::direct_workflow_attention_summary_and_counts_never_treat_personal_work_as_company_scope ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_pages_show_work_attention_leads_and_members ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::commands::attention::workflow_escalation_attention_actual_retirement_hands_waiting_work_to_the_company_owner ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::attention_lists_a_dead_workflow_delivery_for_its_run_actor ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::commands::attention::workflow_escalation_attention_lists_only_current_assignments_and_removes_settled_work ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::department_workspace_attention_delivery_link_only_for_administrators ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_workspace_run_agents_name_the_agents_on_open_steps ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::attention_groups_a_bindings_refusals_into_one_team_work_row ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_views::knowledge_view_refusal_attention_and_native_constraints_keep_only_historical_levels ... ok
+
+test result: ok. 100 passed; 0 failed; 2 ignored; 0 measured; 5171 filtered out; finished in 48.01s
+

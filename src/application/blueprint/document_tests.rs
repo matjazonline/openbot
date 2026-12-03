@@ -860,6 +860,7 @@ fn blueprint_document_classifies_every_write_field() {
         escalation: _,  // UnitSpec.escalation
         created_by: _,  // excluded: provenance
         goal: _,        // UnitSpec.kind, target_date and roles.sponsors
+        icon: _,        // excluded: not in the document (the default icon on create)
     } = DepartmentWrite::default();
     let GoalWrite {
         target_date: _, // UnitSpec.target_date
@@ -874,6 +875,7 @@ fn blueprint_document_classifies_every_write_field() {
         escalation: _,  // UnitSpec.escalation (`inherit` clears)
         kind: _,        // UnitSpec.kind
         target_date: _, // UnitSpec.target_date (`none` clears)
+        icon: _,        // excluded: not in the document (an edit keeps the icon)
     } = DepartmentEdit::default();
 }
 

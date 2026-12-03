@@ -1,0 +1,28 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.35s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 2 tests
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_each_present_filter_once_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order stdout ----
+
+thread 'adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order' (67306289) panicked at src/adapters/persistence/workflow/reads_tests.rs:248:9:
+goal: cursor_created  AND (created_at, id) < ($2 in SELECT id, binding_id, workflow_id, version_id, channel_id, principal_id, thread_id, state, waiting_reason, revision, actor_id, parent_run_id, rerun_of_run_id, created_at, deadline, finished_at FROM workflow_runs WHERE company_id = $1 AND goal_unit_id = $2 AND (created_at, id) < ($3, $4) ORDER BY created_at DESC, id DESC LIMIT $5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 5272 filtered out; finished in 0.30s
+
+error: test failed, to rerun pass `--lib`
+exit 101

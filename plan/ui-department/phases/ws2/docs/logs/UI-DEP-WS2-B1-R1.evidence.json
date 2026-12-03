@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B1-R1",
+  "artifact": "a820db65fd585ab6f8ac2df75bc02646d77d81c0d85b301ba58a4ab8845c47d5",
+  "checks": [
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-workspace-try8.txt",
+          "sha256": "1669230be5d1303a4ebec762984bc7b9099763148d6fd84b5b6437b8af937d0e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5",
+        "AC6"
+      ],
+      "command": "cargo test --lib department_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-department-filter.txt",
+          "sha256": "f0c1ca36f68803c13b8813ed3fd83751e7ca13eab33192a4fe75faeeab6b1bcf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "cargo test --lib attention",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-attention.txt",
+          "sha256": "5e820f2ee624e8d549e79beb3cdaebf4a4d0fb8054591dceb975de6c89eb7331"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib delegated_admin_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-delegated_admin_.txt",
+          "sha256": "18aea1101fa76f8a300c16e1a12781b1caa6c565134f205f8cdacb6d2c1b5527"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib administration_audit_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-administration_audit_.txt",
+          "sha256": "db3bff27758d71735456c74ae750f63103773b301df06782a85d0947441ef589"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib unit_budget_usage_page_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-unit_budget_usage_page_.txt",
+          "sha256": "b2a0d451fc1ee79b0051f19e3f90a5da1b6c59c6909d7ea95d2cb32cc1d434c9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib unit_model_default_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-unit_model_default_.txt",
+          "sha256": "7520ececadbacf765d5cc0e3afcb3cd8d0aa4a0105be696681a5b287ee730889"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "cargo test --lib access_mode_ui_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-filter-access_mode_ui_.txt",
+          "sha256": "74c1c8bf540e121da280aa9e4f96a8724cfc7ba907dee4d5ebbc3c5645d0c474"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1"
+      ],
+      "command": "sqlx migrate info + cargo sqlx prepare --check -- --all-targets",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_schema (ws2-owned)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-sqlx-prepare.txt",
+          "sha256": "5ebf35ddb5bbf183a7428da1875548fac842631aeafc247bc1ed18d8486a2a8e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC9"
+      ],
+      "command": "cargo test --test source_modules",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-source-modules.txt",
+          "sha256": "a8fbe92e2c0e6df19cea92fcdddb372eccf2fee583c0a8dedeb50776f59643e0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "cargo test --lib department_workspace_metrics_ (initial forced failed->running retry)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-workspace-try4.txt",
+          "sha256": "1734d01f8562f5687ec5d4c04d254b6af885fdaf115d33653f881705505a96b3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3"
+      ],
+      "command": "desk-bound retried run through the workspace path",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "retryable_fixture builds only company-associated runs; stand-in main test run_finished_at_clears_on_retry_and_restamps_later"
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "EXPLAIN of ATTENTION_DESK_COUNTS_SQL at realistic volume",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "fixture plan only (120 failures, 5.2 ms, logs/b1-workspace-try6.txt)"
+    }
+  ]
+}

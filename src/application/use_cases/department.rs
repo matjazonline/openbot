@@ -154,6 +154,70 @@ impl DepartmentView {
     }
 }
 
+/// Which department controls a reader is offered, from the departments they manage
+/// ([`DepartmentUseCases::managed_units`]) and their company membership: the Administration table
+/// of `docs/departments.md`. It decides links only; every write still checks its own target.
+#[derive(Debug, Clone, Copy)]
+pub struct DepartmentCapabilities<'a> {
+    pub managed: &'a std::collections::HashSet<DepartmentId>,
+    pub membership: crate::entities::company_member::CompanyMembership,
+}
+
+impl DepartmentCapabilities<'_> {
+    /// Manages at least one department, so may create one under it.
+    pub fn administers(&self) -> bool {
+        !self.managed.is_empty()
+    }
+
+    pub fn manages(&self, department: DepartmentId) -> bool {
+        self.managed.contains(&department)
+    }
+
+    /// A company administrator, or whoever manages the root (`root` is the company's root).
+    pub fn manages_root(&self, root: Option<&Department>) -> bool {
+        self.membership.administers_company() || root.is_some_and(|root| self.manages(root.id))
+    }
+
+    /// Editing or moving a department needs its parent; the root needs root management. An
+    /// archived department takes no configuration (Plan08 02B.4), so offers no form.
+    pub fn manages_placement(&self, department: &Department) -> bool {
+        !department.is_archived()
+            && match department.parent_id {
+                Some(parent) => self.manages(parent),
+                None => self.manages(department.id),
+            }
+    }
+
+    /// Archiving, restoring and deleting a department needs its parent's manager; the root has
+    /// none of the three.
+    pub fn manages_lifecycle(&self, department: &Department) -> bool {
+        department
+            .parent_id
+            .is_some_and(|parent| self.manages(parent))
+    }
+
+    /// The lead of a department is assigned by its parent's manager; the root's roles by the owner.
+    pub fn assigns_roles(&self, department: &Department) -> bool {
+        !department.is_archived()
+            && match department.parent_id {
+                Some(parent) => self.manages(parent),
+                None => self.membership.is_owner(),
+            }
+    }
+
+    /// Members follow the department's own manager. The root's membership is the company's
+    /// team: only company administrators add or remove root agents (persons: the owner).
+    pub fn manages_members(&self, department: &Department) -> bool {
+        if department.is_archived() {
+            false
+        } else if department.is_root {
+            self.membership.administers_company()
+        } else {
+            self.manages(department.id)
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct DepartmentUseCases {
     companies: Arc<dyn CompanyPersistence>,

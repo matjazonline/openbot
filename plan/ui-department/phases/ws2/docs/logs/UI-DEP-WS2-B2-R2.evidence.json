@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "round": "UI-DEP-WS2-B2-R2",
+  "artifact": "d33f419ad1a809888caaa1c07ac97118f48a8b4930fe587efaeb56d84ed16435",
+  "checks": [
+    {
+      "criteria": [
+        "F1",
+        "F2",
+        "F4",
+        "AC7"
+      ],
+      "command": "cargo test --lib department_workspace_",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2r2-test-department_workspace_.txt",
+          "sha256": "82385fcbcb489bbcc919b7593a591e8d303134adee869d0b1a005cc417c81472"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F3",
+        "F4",
+        "AC7"
+      ],
+      "command": "scripts/tests/departments-browser.sh (+2 node repeats)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2r2-browser.txt",
+          "sha256": "aefc1cb7d9edbcc1e273d530280c48ee7c8d7d068c9a47fe3aedcc57ffc4f0e2"
+        },
+        {
+          "path": "logs/b2r2-browser-repeat-1.txt",
+          "sha256": "0fefa5407d3359d4469c0a10a4da61fa0d04e38062486ff144b7640d2e6584ce"
+        },
+        {
+          "path": "logs/b2r2-browser-repeat-2.txt",
+          "sha256": "6ba972dcbeeb79b4c3ddf1fc4e621b1b6b0a090ea806da5963d7b5ad4a2e260f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "node --test scripts/tests/sse-navigation.mjs",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2r2-sse-navigation.txt",
+          "sha256": "39f91be832fb138a9ca76aefa8cef2f4fb812f2155fe4ca730c5c4ca3136acfd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo check --all-targets",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2r2-check.txt",
+          "sha256": "0e9e8991cc515abb93149733cd18c7b9ff910e56859fba2e97569158fc95d3a0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2r2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC7",
+        "AC6"
+      ],
+      "command": "B2-R1 evidence reused for unchanged areas (ui_departments, department_ui, rail, source_modules, css)",
+      "fixture": "postgres localhost:5432 db ui_department_ws2_test (ws2-owned, disposable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-test-ui_departments.txt",
+          "sha256": "d364e2190759359a1868537bfe341e65b06dbfdfb4aa2749e8102c4f3f46f1cd"
+        },
+        {
+          "path": "logs/b2-test-department_ui.txt",
+          "sha256": "194ef8a2cca9bf77740ea4b096dbf85f1482454778dd560a075846020ff7e311"
+        },
+        {
+          "path": "logs/b2-test-rail.txt",
+          "sha256": "5ca1e0859e812d223e8eea10ae76a578dbd960db77a0c07b27bf57ea00ea55a6"
+        },
+        {
+          "path": "logs/b2-test-source_modules.txt",
+          "sha256": "57e395785f0e06e6865ea3a69afb8e6723019ea78a7086f413e23f88ca88675e"
+        },
+        {
+          "path": "logs/b2-css-check.txt",
+          "sha256": "57dc19a2c2b7a6f3e2c2762da95a389379cb9a52a9b8a53363e3618c7aa49467"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8"
+      ],
+      "command": "/ui/departments/{id} detail links",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B3 route",
+      "files": []
+    },
+    {
+      "criteria": [
+        "AC7"
+      ],
+      "command": "narrow-screen layout in a browser",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 browser pass",
+      "files": []
+    },
+    {
+      "criteria": [
+        "B4"
+      ],
+      "command": "clippy, full suite, stack budget, CI/check.sh hooks",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "B4 gate item",
+      "files": []
+    }
+  ]
+}

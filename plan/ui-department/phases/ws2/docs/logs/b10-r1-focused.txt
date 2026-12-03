@@ -1,0 +1,49 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/ui-departments-2)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 04s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 36 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_cancel_and_guard_failure_compete_for_one_terminal_run ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::compensation_tests::workflow_guard_error_io_compensation_guard_propagates_without_reentering_candidate ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_stops_at_the_page_budget_until_the_next_poll ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_io_completion_never_reexecutes_the_handler ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_two_workers_run_each_step_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_parent_failure_cancels_its_live_child_subtree ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_decision_timeout_fails_instead_of_deferring_to_itself ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::compensation_tests::workflow_guard_error_io_compensation_database_error_propagates_without_reentering_candidate ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_ordinary_connection_error_is_retried ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_runs_committed_io_successors_without_polling ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_failed_step_names_no_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::chain_tests::workflow_chain_a_resumed_wait_continues_on_its_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_pending_job_is_never_control_retry_safe ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_pure_step_fails_once_and_stops_polling ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_retirement_first_keeps_the_competing_owners_result ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_run_expiry_handles_processing_expired_lease ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::guard_tests::workflow_guard_error_transient_completion_confirmation_keeps_one_handler_execution ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::integration_tests::workflow_poll_complete_chain_and_competing_wait_consumption ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::integration_tests::workflow_poll_failed_batch_is_not_immediately_reclaimed ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::integration_tests::workflow_poll_unchanged_page_and_notification_storm_preserve_delay ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::integration_tests::workflow_poll_unsupported_expired_lease_retires_once_without_fresh_claim ... ok
+test application::workflow::worker::tests::worker_chain_a_pure_batch_continues_only_after_committing_a_step ... ok
+test application::workflow::worker::tests::worker_chain_budget_is_one_page_of_successors_and_one_interval ... ok
+test application::workflow::worker::tests::worker_chain_only_a_committed_step_names_its_successor ... ok
+test application::workflow::worker::tests::worker_chain_waits_continue_on_a_committed_successor_or_a_reopened_job ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::maintenance_worker_tests::workflow_maintenance_worker_drains_full_unsupported_pages_without_dispatch ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_competing_workers_share_one_actual_invocation ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::phase03_tests::workflow_phase03_admission_wait_retry_restart_combined ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_cursor_pages_wrap_and_revisit_newly_due_jobs ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_restart_without_notifications_executes_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_database_failure_and_spurious_wakeups_do_not_stop_periodic_progress ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_lost_claim_recovers_with_positive_backoff ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_timer_becomes_due_after_empty_scan ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_unsupported_full_page_stays_bounded_and_later_work_progresses ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_stored_events_before_park_and_during_downtime_resume ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::polling_tests::workflow_poll_shutdown_drops_actual_future_and_leaves_recoverable_lease ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 5247 filtered out; finished in 19.51s
+

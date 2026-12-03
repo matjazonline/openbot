@@ -1,0 +1,40 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-02d27053f1db6889)
+
+running 1 test
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5267 filtered out; finished in 13.75s
+
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1044.685083ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1216.1815ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (573.255208ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (553.61825ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (406.338291ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (201.6365ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (597.220791ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (350.638708ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (416.825292ms)
+✔ department_workspace_detail_walk_from_map_and_directory_through_every_tab_and_back (1478.029125ms)
+✔ department_workspace_detail_stacks_on_narrow_screens_keeps_focus_and_closes_on_revocation (345.093167ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7392.933375
+exit 0

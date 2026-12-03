@@ -1865,6 +1865,7 @@ mod tests {
             is_root: false,
             escalation: None,
             archived: None,
+            icon: crate::entities::department::DepartmentIcon::Team,
             id: DepartmentId::new(Uuid::new_v4()),
             company_id: Uuid::nil(),
             name: name.into(),
