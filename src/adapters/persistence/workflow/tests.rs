@@ -220,7 +220,9 @@ impl Fixture {
             .execute(&db.pool)
             .await
             .unwrap();
-        let persistence = PostgresPersistence::new(db.pool.clone());
+        // As production configures it (`infra/workflow.rs`): a root desk's roster names the agents
+        // homed at the root (plan 11 02A.1) by address.
+        let persistence = PostgresPersistence::new(db.pool.clone()).with_app_domain("agents.test");
         let email = format!("workflow{suffix}@example.test");
         persistence
             .create_user(&format!("workflow_owner{suffix}"), &email, "hash")

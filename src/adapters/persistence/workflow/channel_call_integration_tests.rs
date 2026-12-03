@@ -519,26 +519,19 @@ async fn channel_call_integration_competing_consumptions() {
     assert_eq!(levels(&s, scope.run).await, (2, false), "absorbed once");
 }
 
-/// G4 (scenario 4): launch races the agent's grant being revoked on a members-only desk, through
-/// the production port. Either the call launched with its whole record, or it was refused with
-/// no row at all.
+/// G4 (scenario 4): launch races the desk unit's request rule being removed by the production
+/// writer (plan 11 `request_competing_`), through the production port. Either the call launched
+/// with its whole record, or it was refused with no row at all.
 #[tokio::test]
 async fn channel_call_integration_launch_races_revocation() {
     use crate::application::workflow::agent::AgentToolObservation;
     use crate::application::workflow::channel_call::TARGET_UNAVAILABLE;
     for round in 0..3 {
         let s = CallSetup::new().await;
-        sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-            .bind(s.desk)
-            .execute(s.pool())
-            .await
-            .unwrap();
-        s.participate(true).await;
         let claim = s.claim(&format!("integration-g4-revoke-{round}")).await;
-        let arguments = s.arguments("Race the grant");
+        let arguments = s.arguments("Race the rule");
         let saved = s.tool.channel_call(&arguments, &claim).await;
-        let (launched, ()) =
-            tokio::join!(s.p().call_channel(claim.fence, saved), s.participate(false));
+        let (launched, ()) = tokio::join!(s.p().call_channel(claim.fence, saved), s.remove_rule());
         match launched.unwrap() {
             AgentToolObservation::Parked(_) => {
                 assert_eq!(s.records().await, 1, "round {round}");
@@ -714,11 +707,18 @@ async fn channel_call_integration_member_caller_and_unavailable_desks() {
     // Refusals first, so "no rows" is company-wide.
     let foreign = foreign_channel(&s).await;
     let private = new_channel(&s.tool.fixture, "private-desk").await;
-    sqlx::query("UPDATE channels SET enabled=true, access_mode='members' WHERE id=$1")
-        .bind(private)
-        .execute(s.pool())
-        .await
-        .unwrap();
+    // In a unit of its own: the calling agent is a root member (plan 11 02A.1), and a root desk's
+    // members hold a grant on it.
+    let private_unit = s.p().test_unit(s.company().as_uuid(), "private-unit").await;
+    sqlx::query(
+        "UPDATE channels SET enabled=true, access_mode='members', department_id=$2 WHERE id=$1",
+    )
+    .bind(private)
+    .bind(private_unit)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    rederive_desk(s.p(), s.company(), private).await;
     let mut answers = Vec::new();
     for (index, desk) in [foreign, Uuid::new_v4(), private].into_iter().enumerate() {
         let claim = s.claim(&format!("integration-g7-refused-{index}")).await;

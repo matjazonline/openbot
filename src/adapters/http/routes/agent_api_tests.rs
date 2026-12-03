@@ -191,9 +191,12 @@ async fn api_agents_carry_no_retired_runtime_fields() {
     }
     assert!(saved.get("sub_agent_ids").is_none());
     assert_eq!(edited["agent"]["description"], "Updated description");
-    // An agent in no department lists none (01-departments 04C.4).
-    assert_eq!(saved["departments"], json!([]));
-    assert_eq!(edited["departments"], json!([]));
+    // An agent placed in no unit lives at the root (plan 11 02A.1), with no role there.
+    let [home] = saved["departments"].as_array().unwrap().as_slice() else {
+        panic!("one home: {saved}")
+    };
+    assert_eq!(home["roles"], json!([]));
+    assert_eq!(edited["departments"], saved["departments"]);
     f.cleanup().await;
 }
 

@@ -113,6 +113,16 @@ pub struct DepartmentSection<'a> {
     pub budgets: Option<&'a [crate::application::ports::unit_resources::UnitBudgetState]>,
     /// The selected goal's status, for those who may see it (Plan08 03D.2).
     pub goal: Option<&'a crate::application::ports::department::GoalRollup>,
+    /// The selected unit's request rules, loaded only for its managers (plan 11 D1.8).
+    pub requests: Option<RequestRulesView<'a>>,
+}
+
+/// The "Requests from other units" card's data: the rules and the viewer's level bound.
+#[derive(Clone, Copy)]
+pub struct RequestRulesView<'a> {
+    pub rules: &'a [crate::application::ports::department::UnitRequestRule],
+    /// A rule's level is at most the viewer's own; the owner is unbounded (D1.2).
+    pub actor: crate::entities::access_level::LevelActor,
 }
 
 impl DepartmentSection<'_> {
@@ -636,6 +646,7 @@ fn department_detail(
             {knowledge}
             {models}
             {budgets}
+            {requests}
             {history}
             {blueprint}
             {edit}
@@ -672,6 +683,93 @@ fn department_detail(
         knowledge = knowledge_card(section, department),
         models = models_card(section, department),
         budgets = budgets_card(section, department),
+        requests = requests_card(section, department),
+    )
+}
+
+/// Plan 11 D1.8: the units whose agents may ask this one, and up to which level, for its
+/// managers. The form offers the other active units the viewer can see and levels up to the
+/// viewer's own; the writer rechecks both.
+fn requests_card(section: &DepartmentSection<'_>, department: &Department) -> String {
+    use crate::entities::access_level::AccessLevel;
+    let Some(view) = section.requests else {
+        return String::new();
+    };
+    let company = section.company.id;
+    let unit = department.id;
+    let editable = !department.is_archived();
+    let rows: String = view
+        .rules
+        .iter()
+        .map(|rule| {
+            let remove = if editable {
+                format!(
+                    r##"<form hx-post="/ui/companies/{company}/departments/{unit}/requests/remove" hx-target="#department-section" hx-swap="outerHTML"><input type="hidden" name="asking" value="{asking}"><button type="submit" class="btn btn-ghost btn-xs">Remove</button></form>"##,
+                    asking = rule.asking,
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "<tr><th scope=\"row\">{name}{archived}</th><td>{level}</td><td>{remove}</td></tr>",
+                name = escape_html_text(&rule.asking_name),
+                archived = if rule.asking_archived {
+                    " <span class=\"badge badge-ghost badge-sm\">archived</span>"
+                } else {
+                    ""
+                },
+                level = rule.max_level.label(),
+            )
+        })
+        .collect();
+    let table = if view.rules.is_empty() {
+        "<p class=\"text-sm opacity-70\">No other unit may ask this one yet.</p>".to_owned()
+    } else {
+        format!(
+            r#"<table class="table table-sm"><thead><tr><th scope="col">Unit</th><th scope="col">Up to</th><th scope="col"></th></tr></thead><tbody>{rows}</tbody></table>"#
+        )
+    };
+    let units: String = section
+        .departments
+        .iter()
+        .filter(|other| other.id != unit && !other.is_archived())
+        .map(|other| {
+            format!(
+                r#"<option value="{}">{}</option>"#,
+                other.id,
+                escape_html_text(&other.name)
+            )
+        })
+        .collect();
+    let levels: String = AccessLevel::ALL
+        .into_iter()
+        .filter(|level| view.actor.membership.is_owner() || *level <= view.actor.access_level)
+        .map(|level| {
+            format!(
+                r#"<option value="{}">{}</option>"#,
+                level.as_i16(),
+                level.label()
+            )
+        })
+        .collect();
+    let form = if editable && !units.is_empty() {
+        format!(
+            r##"<form class="flex flex-wrap gap-3 items-end" hx-post="/ui/companies/{company}/departments/{unit}/requests" hx-target="#department-section" hx-swap="outerHTML">
+                <label class="form-control"><span class="text-xs opacity-70">Unit that may ask</span><select name="asking" class="select select-sm">{units}</select></label>
+                <label class="form-control"><span class="text-xs opacity-70">Up to</span><select name="max_level" class="select select-sm">{levels}</select></label>
+                <button type="submit" class="btn btn-sm btn-primary">Save request rule</button>
+            </form>"##
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r##"<section id="department-requests" class="card bg-base-200 p-4 space-y-3">
+            <h3 class="font-semibold">Requests from other units</h3>
+            <p class="text-xs opacity-70">Agents of a unit listed here, or of any unit below it, may ask this unit's desks and agents, and the work they ask for reads content up to the level shown. Without a rule another unit's agents cannot call this unit's desks or write to its agents and members-only desks. This unit's own people and agents, and the heads of the unit above it and of the units directly below it, need no rule. Saving a rule for a unit already listed changes its level.</p>
+            {table}
+            {form}
+        </section>"##
     )
 }
 
@@ -976,7 +1074,12 @@ fn history_card(section: &DepartmentSection<'_>) -> String {
             let room = entry
                 .room
                 .as_deref()
+                .or(entry.request_unit.as_deref())
                 .map(|room| format!(" “{}”", escape_html_text(room)))
+                .unwrap_or_default();
+            let level = entry
+                .request_level
+                .map(|level| format!(" up to {}", level.label().to_lowercase()))
                 .unwrap_or_default();
             let acting = entry
                 .acting_role
@@ -990,7 +1093,7 @@ fn history_card(section: &DepartmentSection<'_>) -> String {
                 })
                 .unwrap_or_default();
             format!(
-                r#"<li class="py-1 text-sm"><span class="font-medium">{actor}</span> {action}{room}{subject}{role}{acting}
+                r#"<li class="py-1 text-sm"><span class="font-medium">{actor}</span> {action}{room}{level}{subject}{role}{acting}
                     <span class="block text-xs opacity-60">{at}</span></li>"#,
                 actor = escape_html_text(actor),
                 action = entry.action.label(),
@@ -1126,6 +1229,11 @@ fn removable_member(
     if !section.manages_members(&view.detail.department) {
         return false;
     }
+    // An agent leaves its one home only by moving to another unit (plan 11 02A.1).
+    let kind = view.principal(principal).map(|entry| entry.kind);
+    if kind == Some(PrincipalKind::Agent) {
+        return false;
+    }
     if !view.detail.department.is_root {
         return true;
     }
@@ -1137,11 +1245,7 @@ fn removable_member(
     {
         return false;
     }
-    match view.principal(principal).map(|entry| entry.kind) {
-        Some(PrincipalKind::Person) => section.membership.is_owner(),
-        Some(PrincipalKind::Agent) => true,
-        _ => false,
-    }
+    kind == Some(PrincipalKind::Person) && section.membership.is_owner()
 }
 
 fn root_authority_badge(

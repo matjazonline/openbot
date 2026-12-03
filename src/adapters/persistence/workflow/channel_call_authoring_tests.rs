@@ -47,7 +47,7 @@ async fn set(s: &CallSetup, sql: &str, desk: Uuid) {
     sqlx::query(sql).bind(desk).execute(s.pool()).await.unwrap();
 }
 
-/// A public, enabled desk in its own unit with no responder selected.
+/// A public, enabled desk in its own unit with no responder selected; the root may ask its unit.
 async fn bare_desk(s: &CallSetup, name: &str) -> Uuid {
     let desk = super::support::new_channel(&s.tool.fixture, name).await;
     let unit = s
@@ -62,11 +62,19 @@ async fn bare_desk(s: &CallSetup, name: &str) -> Uuid {
     .execute(s.pool())
     .await
     .unwrap();
+    request_rule(
+        s.p(),
+        s.company(),
+        unit,
+        Some(crate::entities::access_level::AccessLevel::PUBLIC),
+    )
+    .await;
     desk
 }
 
 /// C3: only public desks that launch would admit are listed, judged by the launch readers; a
-/// members-only desk the agent may call is still not listed (U8).
+/// members-only desk the agent may call is still not listed (U8). A members-only desk is callable
+/// through a request rule, a public desk also without one, at level 0 (plan 11 D1.5, gate r5).
 #[tokio::test]
 async fn channel_call_authoring_discovery_lists_callable_public_desks() {
     let s = CallSetup::new().await;
@@ -109,10 +117,19 @@ async fn channel_call_authoring_discovery_lists_callable_public_desks() {
         .await
         .unwrap();
     let silent = bare_desk(&s, "silent").await;
+    let (unruled, _) = s.add_desk("unruled", s.version, json!({})).await;
+    let unruled_unit: Uuid = sqlx::query_scalar("SELECT department_id FROM channels WHERE id=$1")
+        .bind(unruled)
+        .fetch_one(s.pool())
+        .await
+        .unwrap();
+    request_rule(s.p(), s.company(), unruled_unit, None).await;
     // The caller runs on its own desk, which its ancestry excludes.
     let claim = s.claim_from(home, "discover").await;
     let listed = listing(&s, &claim).await;
-    assert_eq!(listed_ids(&listed), vec![s.desk]);
+    // A public desk is callable without a rule, at level 0 (plan 11 gate r5), so `unruled` is
+    // listed; the archived unit's desk is not.
+    assert_eq!(listed_ids(&listed), vec![s.desk, unruled]);
     let agent_principal: Uuid =
         sqlx::query_scalar("SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2")
             .bind(s.company().as_uuid())
@@ -127,10 +144,12 @@ async fn channel_call_authoring_discovery_lists_callable_public_desks() {
     // Each launch takes a live claim of its own; cancelling each one keeps the company under its
     // dispatch cap.
     s.tool.cancel(claim.fence.scope, "discover-done").await;
-    // Listed equals launched, desk by desk, except the granted members desk (U8).
-    for (index, desk) in [s.desk, home, granted, members, disabled, shelved, silent]
-        .into_iter()
-        .enumerate()
+    // Listed equals launched, desk by desk, except the members-only desks (U8).
+    for (index, desk) in [
+        s.desk, home, granted, members, disabled, shelved, silent, unruled,
+    ]
+    .into_iter()
+    .enumerate()
     {
         let claim = s.claim_from(home, &format!("launch-{index}")).await;
         let arguments = json!({"channel_id": desk.to_string(), "content": {"body": "Hello"}});
@@ -139,7 +158,7 @@ async fn channel_call_authoring_discovery_lists_callable_public_desks() {
             CallStart::Started { .. }
         );
         let listed = listed_ids(&listed).contains(&desk);
-        if desk == granted {
+        if desk == granted || desk == members {
             assert!(launched && !listed, "callable by id, never listed (U8)");
         } else {
             assert_eq!(launched, listed, "desk {index}");

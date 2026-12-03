@@ -52,7 +52,8 @@ pub struct MemoryTenantView {
 }
 
 /// Which conversations a capture policy covers (E8): an agent's private sessions (into the
-/// session creator's own memory) or its channel threads (into the agent's memory).
+/// session creator's own memory) or its threads (where its default save goes: the desk's or
+/// room's department, its home outside them, or its personal memory when kept private).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryCaptureKind {
     PrivateSessions,
@@ -142,6 +143,36 @@ pub struct MemoryAgentCapture {
     pub name: String,
     /// Both kinds, in `MemoryCaptureKind::ALL` order.
     pub policies: Vec<MemoryCapturePolicy>,
+    pub privacy: MemoryAgentPrivacy,
+}
+
+/// Whether the agent's memory outside a desk or room stays in its own memory (plan 11 p02 gate
+/// D2): such runs then get no unit write, so the agent's default saves and thread captures go to
+/// its personal namespace. Unset means shared with its home department.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryAgentPrivacy {
+    pub private: bool,
+    /// 0 until first set.
+    pub revision: i64,
+    pub changed: Option<MemoryCaptureChangeRecord>,
+}
+
+impl MemoryAgentPrivacy {
+    pub const UNSET: Self = Self {
+        private: false,
+        revision: 0,
+        changed: None,
+    };
+}
+
+/// An owner's or admin's change of one agent's memory privacy; a stale `expected_revision` is a
+/// `Conflict`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryPrivacyChange {
+    pub agent: Uuid,
+    pub private: bool,
+    pub reason: String,
+    pub expected_revision: i64,
 }
 
 /// An owner's or admin's change of one capture policy. `expected_revision` is the policy
@@ -203,6 +234,14 @@ pub trait MemorySettingsStore: Send + Sync {
         company: CompanyId,
         actor: WorkflowActor,
         change: &MemoryCaptureChange,
+    ) -> AppResult<()>;
+    /// Records one agent's memory privacy (gate D2). Allowed while the tenant exists, in any
+    /// state: the setting writes nothing itself.
+    async fn set_memory_privacy(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        change: &MemoryPrivacyChange,
     ) -> AppResult<()>;
 }
 
@@ -275,13 +314,19 @@ impl<'a> MemorySettings<'a> {
             ));
         }
         change.limits = change.limits.validate()?;
-        change.reason = change.reason.trim().to_owned();
-        if change.reason.is_empty() || change.reason.chars().count() > MAX_CAPTURE_REASON_CHARS {
-            return Err(AppError::BadRequest(format!(
-                "Give a reason of 1 to {MAX_CAPTURE_REASON_CHARS} characters"
-            )));
-        }
+        change.reason = valid_reason(&change.reason)?;
         self.store.set_memory_capture(company, actor, &change).await
+    }
+
+    /// Allowed while unconfigured: the setting only shapes later runs' scopes.
+    pub async fn set_privacy(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        mut change: MemoryPrivacyChange,
+    ) -> AppResult<()> {
+        change.reason = valid_reason(&change.reason)?;
+        self.store.set_memory_privacy(company, actor, &change).await
     }
 
     /// Allowed while unconfigured: disabling only stops work and records the remote intent.
@@ -324,4 +369,15 @@ pub trait MemoryNamespaces: Send + Sync {
         company: CompanyId,
         owner: NamespaceOwner,
     ) -> AppResult<NamespaceReadiness>;
+}
+
+/// A settings change's reason, trimmed: 1 to [`MAX_CAPTURE_REASON_CHARS`] characters.
+fn valid_reason(reason: &str) -> AppResult<String> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > MAX_CAPTURE_REASON_CHARS {
+        return Err(AppError::BadRequest(format!(
+            "Give a reason of 1 to {MAX_CAPTURE_REASON_CHARS} characters"
+        )));
+    }
+    Ok(reason.to_owned())
 }

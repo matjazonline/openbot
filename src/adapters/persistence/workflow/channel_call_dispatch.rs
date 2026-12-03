@@ -11,7 +11,6 @@ use crate::application::workflow::{
     actions::ActionScope, agent::AgentToolObservation, lease::WorkflowFence, tools::*,
 };
 use crate::entities::access_level::AccessLevel;
-use crate::entities::channel::{ChannelAccessMode, participant_authorized};
 use channel_call_target::{CallDispatch, CallStart};
 use serde_json::Value;
 use std::time::Duration;
@@ -89,6 +88,8 @@ struct RecordRow {
     channel_id: Uuid,
     binding_id: Uuid,
     wait_state: String,
+    /// The child's frozen ceiling, which the allowance must still cover (plan 11 D1.5, F3).
+    child_ceiling: i16,
 }
 
 #[derive(sqlx::FromRow)]
@@ -121,10 +122,12 @@ async fn consume_on(
 ) -> AppResult<Value> {
     let scope = dispatch.fence.scope;
     let record = sqlx::query_as::<_, RecordRow>(
-        "SELECT call.channel_id, call.binding_id, wait.state AS wait_state \
+        "SELECT call.channel_id, call.binding_id, wait.state AS wait_state, \
+           child.knowledge_ceiling::smallint AS child_ceiling \
          FROM workflow_channel_calls AS call JOIN workflow_waits AS wait ON wait.company_id=call.company_id \
            AND wait.run_id=call.run_id AND wait.execution_id=call.execution_id \
            AND wait.child_tool_call_id=call.call_id AND wait.child_run_id=call.child_run_id \
+         JOIN workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id \
          WHERE call.company_id=$1 AND call.run_id=$2 AND call.execution_id=$3 AND call.call_id=$4",
     )
     .bind(scope.company.as_uuid())
@@ -311,15 +314,11 @@ async fn review_failure_on(
     }))
 }
 
-#[derive(sqlx::FromRow)]
-struct DeskNow {
-    access_mode: String,
-    enabled: bool,
-}
-
 /// p01 D1.5, re-read under the account and company locks this transaction holds: the calling
-/// agent's origin and execution authority, its write right on the desk, the desk enabled, and
-/// the destination binding still active. Writers of those rows conflict with these share locks.
+/// agent's origin and execution authority, its request allowance toward the desk's unit still
+/// covering the child's frozen ceiling (plan 11 D1.5, F3), the desk enabled, and the destination
+/// binding still active. Writers of those rows conflict with these locks; request-rule writers
+/// take the company row this transaction holds.
 async fn still_authorized_on(
     tx: &mut Transaction<'_, Postgres>,
     dispatch: &CallDispatch<'_>,
@@ -353,8 +352,8 @@ async fn still_authorized_on(
         Err(error) if lost_authority(&error) => return Ok(false),
         Err(error) => return Err(error),
     }
-    let desk: Option<DeskNow> = sqlx::query_as(
-        "SELECT desk.access_mode, desk.enabled FROM channels AS desk \
+    let enabled: Option<bool> = sqlx::query_scalar(
+        "SELECT desk.enabled FROM channels AS desk \
          JOIN departments AS unit ON unit.company_id=desk.company_id AND unit.id=desk.department_id \
          WHERE desk.company_id=$1 AND desk.id=$2 FOR SHARE OF desk FOR KEY SHARE OF unit",
     )
@@ -362,16 +361,18 @@ async fn still_authorized_on(
     .bind(record.channel_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(desk) = desk else { return Ok(false) };
-    let mode: ChannelAccessMode = desk.access_mode.parse().map_err(|_| invalid())?;
-    let listed = channel_call_target::agent_participates_on(
+    if enabled != Some(true) {
+        return Ok(false);
+    }
+    let allowance = channel_call_target::call_allowance_on(
         tx,
         scope.company,
         dispatch.origin.agent,
+        Some(scope.run),
         record.channel_id,
     )
     .await?;
-    if !desk.enabled || !participant_authorized(mode, listed, false) {
+    if allowance.is_none_or(|allowance| allowance.as_i16() < record.child_ceiling) {
         return Ok(false);
     }
     let active: Option<bool> = sqlx::query_scalar(

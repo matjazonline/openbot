@@ -11,8 +11,8 @@ use crate::adapters::persistence::workflow::channel_call_target::{
 };
 use crate::application::workflow::activation::ActivationRequest;
 use crate::application::workflow::channel_call::{
-    AUDIENCE_REFUSED, DESTINATION_UNAVAILABLE, INTAKE_INVALID, INTAKE_NOT_DECLARED, INVALID_INPUT,
-    NO_RESPONDER, TARGET_UNAVAILABLE,
+    DESTINATION_UNAVAILABLE, INTAKE_INVALID, INTAKE_NOT_DECLARED, INVALID_INPUT, NO_RESPONDER,
+    REQUEST_ABOVE_LEVEL, TARGET_UNAVAILABLE,
 };
 use crate::application::workflow::channel_reply::*;
 use chrono::Utc;
@@ -346,14 +346,12 @@ async fn channel_call_target_facts_decide_before_any_row() {
     // before the first dispatch runs the agent. An answered call keeps its job running, and a
     // company runs two jobs at once by default, so the desk states are the next test.
     let claims = [s.claim("call-v11-1").await, s.claim("call-v11-2").await];
-    // A members-only desk without the agent's grant is one error, naming nothing else.
-    sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-        .bind(s.desk)
-        .execute(s.pool())
-        .await
-        .unwrap();
+    // A desk the agent may not ask (members-only, no rule) is one error, naming nothing else
+    // (plan 11 D1.5).
+    s.public(false).await;
+    s.ask_rule(None).await;
     assert_eq!(
-        answered(s.start(&claims[0], &s.arguments("Members")).await.unwrap()),
+        answered(s.start(&claims[0], &s.arguments("No rule")).await.unwrap()),
         TARGET_UNAVAILABLE
     );
     // A foreign or missing desk is the same error.
@@ -394,29 +392,34 @@ async fn channel_call_target_facts_desk_states_decide_before_any_row() {
 }
 
 #[tokio::test]
-async fn channel_call_target_facts_participate_grant_opens_members_only_desk() {
+async fn channel_call_target_facts_request_rule_not_grant_opens_a_desk() {
     let s = CallSetup::new().await;
     sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
         .bind(s.desk)
         .execute(s.pool())
         .await
         .unwrap();
-    // The agent's grant is its write right on a members-only desk (U2).
+    // The fixture's rule lets the root ask the desk's unit: a members-only desk is callable too,
+    // since a call is a request to the unit (plan 11 D1.5).
+    let ruled = s.claim("call-ruled").await;
+    started(s.start(&ruled, &s.arguments("With rule")).await.unwrap());
+    // Without the rule, a `participate` grant no longer admits a call (AWC U2 ends, F6).
+    s.ask_rule(None).await;
     s.participate(true).await;
     let granted = s.claim("call-grant").await;
-    started(s.start(&granted, &s.arguments("With grant")).await.unwrap());
-    // Revoked, the same desk is unavailable and nothing more is written.
-    s.participate(false).await;
-    let revoked = s.claim("call-revoked").await;
     assert_eq!(
-        answered(s.start(&revoked, &s.arguments("Revoked")).await.unwrap()),
+        answered(s.start(&granted, &s.arguments("Grant only")).await.unwrap()),
         TARGET_UNAVAILABLE
     );
-    assert_eq!(s.records().await, 1);
+    // A public desk needs no rule: it is callable at level 0 (plan 11 gate r5).
+    s.public(true).await;
+    let public = s.claim("call-public").await;
+    started(s.start(&public, &s.arguments("Public only")).await.unwrap());
+    assert_eq!(s.records().await, 2);
 }
 
 #[tokio::test]
-async fn channel_call_target_facts_archived_unit_declines() {
+async fn channel_call_target_facts_archived_unit_is_unavailable() {
     let s = CallSetup::new().await;
     let claim = s.claim("call-archived").await;
     crate::adapters::persistence::test_support::department_use_cases(s.p())
@@ -428,9 +431,10 @@ async fn channel_call_target_facts_archived_unit_declines() {
         )
         .await
         .unwrap();
+    // An archived unit allows no request, so the caller learns nothing more (plan 11 F6).
     assert_eq!(
         answered(s.start(&claim, &s.arguments("Archived")).await.unwrap()),
-        AppError::UNIT_ARCHIVED
+        TARGET_UNAVAILABLE
     );
     assert_no_call_rows(&s).await;
 }
@@ -495,7 +499,7 @@ async fn channel_call_snapshot_intake_refused_before_write() {
 }
 
 #[tokio::test]
-async fn channel_call_snapshot_audience_refused_above_ceiling() {
+async fn channel_call_snapshot_request_above_level_refused() {
     let s = CallSetup::new().await;
     let claim = s.claim("call-v13").await;
     sqlx::query("UPDATE workflow_runs SET content_level=1 WHERE id=$1 AND knowledge_ceiling>=1")
@@ -505,7 +509,7 @@ async fn channel_call_snapshot_audience_refused_above_ceiling() {
         .unwrap();
     assert_eq!(
         answered(s.start(&claim, &s.arguments("Classified")).await.unwrap()),
-        AUDIENCE_REFUSED
+        REQUEST_ABOVE_LEVEL
     );
     assert_no_call_rows(&s).await;
 }

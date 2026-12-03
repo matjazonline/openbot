@@ -124,6 +124,13 @@ pub struct UnitSpec {
         skip_serializing_if = "Option::is_none"
     )]
     pub budgets: Option<Vec<BudgetSpec>>,
+    /// The units whose agents may ask this one (plan 11 D1.8): a set keyed by `from`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub requests: Option<Vec<RequestSpec>>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -172,6 +179,7 @@ impl UnitSpec {
             archived: None,
             escalation: None,
             budgets: None,
+            requests: None,
             roles: None,
             members: None,
             skills: Vec::new(),
@@ -312,6 +320,16 @@ impl BudgetPeriod {
 pub struct BudgetSpec {
     pub period: BudgetPeriod,
     pub cap_micros: u64,
+}
+
+/// A request rule (plan 11 D1.8): agents of the unit `from`, or of any unit below it, may ask
+/// this unit, reading up to `max_level`. `from` is a unit of the target company or one the same
+/// document creates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestSpec {
+    pub from: DepartmentSlug,
+    pub max_level: crate::entities::access_level::AccessLevel,
 }
 
 /// A single role holder, or `""` to state that there is none.

@@ -73,6 +73,7 @@ fn blueprint_plan_agent_rules_refuse_a_change_to_the_runs_own_agents() {
     let team = world.team;
     let scout = world.agent("scout", team);
     world.agent("other", team);
+    world.unit("lab", team);
     let inputs = world.inputs();
     let origin = run_at(team, &[(&world, scout)]);
     let renamed =
@@ -81,9 +82,10 @@ fn blueprint_plan_agent_rules_refuse_a_change_to_the_runs_own_agents() {
         refused_by(renamed, &inputs, &origin),
         [(RefusalCode::SelfChange, "operations[0]".to_owned())]
     );
-    let removed = "format_version: 1\nunit: {slug: team, members: [other]}\n";
+    // Moving it to a unit below (one home, plan 11 02A) changes it too.
+    let moved = "format_version: 1\nunit:\n  slug: team\n  members: [other]\n  units: [{slug: lab, members: [scout]}]\n";
     assert_eq!(
-        refused_by(removed, &inputs, &origin),
+        refused_by(moved, &inputs, &origin),
         [(RefusalCode::SelfChange, "operations[0]".to_owned())]
     );
     // An agent the run did not freeze may be changed.

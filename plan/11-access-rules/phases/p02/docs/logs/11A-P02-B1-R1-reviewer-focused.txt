@@ -1,0 +1,14 @@
+# reviewer B, Wed Dec  2 20:09:38 CET 2026, digest b5c6721c…; cargo +1.95.0 test --locked --offline --lib -- agent_home_ manages_unit_ delegated_admin_ run_scope memory_scope_ direct_binding_ unit_archive_ department_ blueprint_ provisioning_ administration_audit_ api_agents_ agent_default_desk_onboarding
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 588 tests
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::memory::live_tests::memory_integration_live_provisioning_save_recall_capture_and_disable ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+
+test result: ok. 582 passed; 0 failed; 6 ignored; 0 measured; 5023 filtered out; finished in 273.10s
+

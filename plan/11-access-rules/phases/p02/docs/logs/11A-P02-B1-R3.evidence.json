@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "round": "11A-P02-B1-R3",
+  "artifact": "ef7d0ba0f24f4cd74176cc701c2333fc4a825f37a48d52c50a472f777c78a7a8",
+  "checks": [
+    {
+      "criteria": [
+        "11A-P02-B1-R2-F1 page text and pinned assertion",
+        "capture/privacy forms",
+        "cross-origin write routes"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- memory_tests memory_capture memory_privacy THREAD_CAPTURE company_memory cross_origin",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-B1-R2-F1-focused.txt",
+          "sha256": "f152adb75da651f9b450bf6bd64cb2f977231d00db3f59172a027cf4c33f2a3d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "whitespace"
+      ],
+      "command": "git diff --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "clippy (pre-existing warnings only)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --all-targets",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-clippy.txt",
+          "sha256": "7141cd0535de31ea9799c56e6b6a37bdcd5e48894072fbc135e2a99871250f47"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unchanged behaviour since a7dd4948 (families, schema, mutations)"
+      ],
+      "command": "see logs/11A-P02-B1-R2.evidence.json",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test",
+      "status": "NOT EXERCISED",
+      "reason": "Not rerun: the correction changes only a page constant, its assertion, a doc and two comments; earlier evidence stands for unchanged code.",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "round": "11A-P02-B1-R2",
+  "artifact": "a7dd49487461e150542b331982043114a8e9ac4a8e2c61ea6cf1f1e8b7f430d4",
+  "checks": [
+    {
+      "criteria": [
+        "11A-P02-B1-R1-F1",
+        "F3",
+        "F4",
+        "F5",
+        "S1",
+        "D1 regression",
+        "D2.2",
+        "D2.3",
+        "D2.3a",
+        "D2.5 concurrency",
+        "D2.6"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- agent_home memory_ run_scope direct_binding channel_call department delegated provisioning blueprint room unit_archive role_snapshot agent_api memory",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/11A-P02-focused-2.txt",
+          "sha256": "24b71cb4df4ff319959cb4852e0a9d9ed67b1ebf900c95c213cd8568189178a2"
+        }
+      ],
+      "reason": "One failure, the_memory_provider_schema_is_gone (exact allowlist lacked memory_agent_privacy); fixed and passing in the next check."
+    },
+    {
+      "criteria": [
+        "schema allowlist fixed for memory_agent_privacy (only failure of the families run)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- the_memory_provider_schema_is_gone schema",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-schema-allowlist.txt",
+          "sha256": "c075148399524218d4001c2438bb5cd7e19264aba1d7eb7b1c35b97123fafcbb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F4 detects missing lead authority (M3)",
+        "D2 detects missing private clear (M4)",
+        "D1.3(a)/D1.4 (M1/M2, B1-R1)"
+      ],
+      "command": "M1-M4 source mutations; focused filters per log",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02(b)_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-mutation.txt",
+          "sha256": "ec70bbc31f2dca54a7b2c16e5d3914b46f75b6d1a9714b72717e100b7477621c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "whitespace"
+      ],
+      "command": "git diff --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "clippy (pre-existing warnings only)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --all-targets",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-clippy.txt",
+          "sha256": "246a3da61b50de10c76b46387b9e6a1db1d6899ab6bf541a5b00846165bb2377"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "full lib after corrections"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02b_mac02_test (fresh init migration incl. memory_agent_privacy)",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "Not rerun after the corrections; the affected families cover the changed behaviour and schema. The full suite runs at the plan's final gate (B1 run 2 predates the corrections)."
+    }
+  ]
+}

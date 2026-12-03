@@ -478,7 +478,7 @@ async fn memory_preparation_resumed_attempts_revalidate_recorded_tool_items() {
         let search = t
             .prepare(
                 MemoryTool::Search,
-                json!({"query":"escalation","scopes":["ancestors"]}),
+                json!({"query":"escalation","scopes":["unit"]}),
             )
             .await;
         assert_eq!(ids(&t.call(search).await), vec![note.to_string()]);

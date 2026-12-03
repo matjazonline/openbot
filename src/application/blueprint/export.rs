@@ -2,11 +2,10 @@
 //! deterministic, so one state gives one document and one byte string.
 //!
 //! The unit and its active descendants are written in full; an archived descendant is listed in
-//! `omitted`. An agent is written once, under the first unit in tree order (depth first, siblings
-//! by slug) it is a member of, and named in `members` elsewhere. A skill owned in the subtree is
-//! written in full under its unit; an agent names every skill by slug. People, outside agents,
-//! connections and models are names only. A root's document states no `members` (company
-//! membership is the invite path).
+//! `omitted`. An agent is written once, under its home, the one unit it is a member of (plan 11
+//! 02A). A skill owned in the subtree is written in full under its unit; an agent names every
+//! skill by slug. People, outside agents, connections and models are names only. A root's document
+//! states no `members` (company membership is the invite path).
 //!
 //! What export builds must re-import: it is checked by the parser's own validation and byte bound,
 //! and a state the format cannot hold is refused with `blueprint.too_large`, never truncated.
@@ -28,8 +27,8 @@ use super::canonical;
 use super::document::{
     AgentModel, AgentSpec, BindingOmission, BindingSpec, Blueprint, BudgetSpec, BuiltinName,
     DeskAccess, DeskSpec, EscalationSpec, FormatVersion, GrantSource, Holder, McpGrant, Omission,
-    PinnedModel, ProcedureBindingSpec, ResponderSpec, RolesSpec, RoomSpec, ScheduleSpec, SkillSpec,
-    SponsorsSpec, TargetDate, TemplateBindingSpec, ToolGrant, UnitSpec,
+    PinnedModel, ProcedureBindingSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
+    ScheduleSpec, SkillSpec, SponsorsSpec, TargetDate, TemplateBindingSpec, ToolGrant, UnitSpec,
 };
 use super::parse::{
     self, Encoding, MAX_AGENTS, MAX_CHANNELS, MAX_DOCUMENT_BYTES, MAX_PROCEDURES, MAX_SKILLS,
@@ -272,6 +271,19 @@ impl<'a> Context<'a> {
                     })
                     .collect(),
             );
+        }
+
+        if !record.requests.is_empty() {
+            let mut requests: Vec<RequestSpec> = record
+                .requests
+                .iter()
+                .map(|rule| RequestSpec {
+                    from: rule.from_slug.clone(),
+                    max_level: rule.max_level,
+                })
+                .collect();
+            requests.sort_by(|left, right| left.from.cmp(&right.from));
+            unit.requests = Some(requests);
         }
 
         let mut unaddressed = 0u64;

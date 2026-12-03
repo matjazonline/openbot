@@ -18,7 +18,7 @@ use crate::application::workflow::sample::{
 use crate::application::workflow::sample_capture::SampleDefinitionCapture;
 use crate::entities::address::AddressTarget;
 use crate::entities::agent_capability::AgentId;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -149,18 +149,14 @@ async fn call_targets_on(
         let state = channel_call_target::desk_state_on(tx, target.company, desk)
             .await?
             .ok_or_else(missing)?;
-        let mut writable_agents = BTreeSet::new();
+        // A sample has no run: each agent asks from its home unit (plan 11 D1.5).
+        let mut allowances = BTreeMap::new();
         for &agent in &callers {
-            if channel_call_target::agent_writes_on(
-                tx,
-                target.company,
-                agent,
-                desk,
-                state.access_mode,
-            )
-            .await?
+            if let Some(allowance) =
+                channel_call_target::call_allowance_on(tx, target.company, agent, None, desk)
+                    .await?
             {
-                writable_agents.insert(agent);
+                allowances.insert(agent, allowance);
             }
         }
         let selected = state
@@ -189,9 +185,8 @@ async fn call_targets_on(
         frozen.push(FrozenCallTarget {
             desk,
             enabled: state.enabled,
-            unit_archived: state.unit_archived,
             responder,
-            writable_agents,
+            allowances,
             review_required: state
                 .settings
                 .as_ref()

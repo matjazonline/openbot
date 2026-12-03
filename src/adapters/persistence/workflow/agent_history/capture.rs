@@ -1,6 +1,6 @@
 //! Capture at exchange acceptance (phase 05 E8, U3): which accepted windows may become a
 //! generation intent, and into which scope. Only a completed `agent.run` exchange qualifies:
-//! a thread conversation under the agent's `threads` switch (into the agent's memory), or a
+//! a thread conversation under the agent's `threads` switch (into the run's default write scope), or a
 //! private session under its `private_sessions` switch when the session is not attached to a
 //! channel or thread and the run is its creator's own manual root (E2/U4 user-scope
 //! eligibility, into that user's memory). Child branches and attached sessions are never

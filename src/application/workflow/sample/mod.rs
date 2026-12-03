@@ -12,7 +12,7 @@ use crate::domain::workflow::{
     TransitionTarget, WorkflowId,
 };
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use uuid::Uuid;
 

@@ -5,15 +5,17 @@ use axum::extract::{DefaultBodyLimit, Path};
 use serde::Deserialize;
 
 /// Enumerated by the cross-origin write test, like every workspace write.
-pub(super) const WRITE_ROUTES: [&str; 2] = [
+pub(super) const WRITE_ROUTES: [&str; 3] = [
     "/ui/companies/{company_id}/memory",
     "/ui/companies/{company_id}/memory/capture",
+    "/ui/companies/{company_id}/memory/privacy",
 ];
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route(WRITE_ROUTES[0], get(show).post(command))
         .route(WRITE_ROUTES[1], post(capture))
+        .route(WRITE_ROUTES[2], post(privacy))
         .layer(DefaultBodyLimit::max(4_096))
 }
 
@@ -68,6 +70,46 @@ pub(super) async fn capture(
     };
     let message = match result {
         Ok(message) => message,
+        Err(AppError::BadRequest(message) | AppError::Conflict(message)) => message,
+        Err(AppError::NotFound(_)) => return Ok(Html(pages::company_memory::denied())),
+        Err(error) => return Err(error),
+    };
+    match render(&ui, company, Some(&message)).await {
+        Err(AppError::NotFound(_)) => Ok(Html(pages::company_memory::denied())),
+        result => result,
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct PrivacyForm {
+    pub agent: Uuid,
+    pub private: bool,
+    pub reason: String,
+    pub expected_revision: i64,
+}
+
+/// One agent's memory privacy (plan 11 p02 gate D2).
+pub(super) async fn privacy(
+    ui: Ui,
+    Path(company): Path<Uuid>,
+    axum::Form(form): axum::Form<PrivacyForm>,
+) -> AppResult<Html<String>> {
+    let result = ui
+        .engine
+        .memory_settings()
+        .set_privacy(
+            super::super::company(company),
+            ui.actor()?,
+            crate::application::memory::MemoryPrivacyChange {
+                agent: form.agent,
+                private: form.private,
+                reason: form.reason,
+                expected_revision: form.expected_revision,
+            },
+        )
+        .await;
+    let message = match result {
+        Ok(()) => "Memory privacy saved.".to_owned(),
         Err(AppError::BadRequest(message) | AppError::Conflict(message)) => message,
         Err(AppError::NotFound(_)) => return Ok(Html(pages::company_memory::denied())),
         Err(error) => return Err(error),

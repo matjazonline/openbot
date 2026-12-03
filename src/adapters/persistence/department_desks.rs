@@ -12,7 +12,7 @@ use crate::adapters::persistence::channel_gate::{
 };
 use crate::app_error::{AppError, AppResult};
 use crate::domain::workflow::CompanyId;
-use crate::entities::department::{DepartmentId, DepartmentRole};
+use crate::entities::department::DepartmentId;
 use crate::entities::participant::{GrantProvenance, PrincipalCapability};
 use crate::use_cases::department::department_not_found;
 
@@ -136,18 +136,18 @@ const ELIGIBLE: &str = "
       FROM owner JOIN department_roles AS holder
         ON holder.company_id = $1 AND holder.department_id = owner.department_id
     UNION
-    SELECT owner.channel_id, parent_lead.principal_id
-      FROM owner JOIN department_roles AS parent_lead
-        ON parent_lead.company_id = $1 AND parent_lead.department_id = owner.parent_id
-       AND parent_lead.role = $4
+    SELECT owner.channel_id, parent_head.principal_id
+      FROM owner JOIN department_roles AS parent_head
+        ON parent_head.company_id = $1 AND parent_head.department_id = owner.parent_id
+       AND public.heads_unit(parent_head)
     UNION
-    SELECT owner.channel_id, child_lead.principal_id
+    SELECT owner.channel_id, child_head.principal_id
       FROM owner
       JOIN departments AS child
         ON child.company_id = $1 AND child.parent_id = owner.department_id
-      JOIN department_roles AS child_lead
-        ON child_lead.company_id = $1 AND child_lead.department_id = child.id
-       AND child_lead.role = $4
+      JOIN department_roles AS child_head
+        ON child_head.company_id = $1 AND child_head.department_id = child.id
+       AND public.heads_unit(child_head)
 ";
 
 async fn eligible_on(
@@ -161,7 +161,6 @@ async fn eligible_on(
         .bind(company.as_uuid())
         .bind(&channels)
         .bind(&departments)
-        .bind(DepartmentRole::Lead.as_str())
         .fetch_all(&mut **tx)
         .await?)
 }

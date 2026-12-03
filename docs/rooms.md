@@ -218,9 +218,10 @@ part by email.
 | Tool | In a room |
 | --- | --- |
 | The final reply | Posted as the agent member's conversation entry in the thread, addressing the members its result names. |
-| `message.send` to a room | Posts an in-app conversation entry on a new thread of that room. It addresses nobody, even if its text names a member, and opens no turns. |
+| `message.send` to a room | Only from an agent on the room's roster: posts an in-app conversation entry on a new thread of that room. It addresses nobody, even if its text names a member, and opens no turns. An agent not on the roster, and a workflow step's own send (no agent author), are refused before anything is written; a request rule never opens a room ([requests between departments](departments.md#requests-between-departments)). |
 | `message.send` to a person, from a room run | Refused with "A room's agents answer in the room; email follows the turn." The agent run ends `agent.rejected` and the turn fails. |
-| `channel.call` to a room | Denied `channel_call.room_target` ("A room is not a desk"). Only a caller allowed to write to the room learns that the target is a room. |
+| `channel.call` to a room | Denied `channel_call.room_target` ("A room is not a desk"). Only a caller whose department may ask the room's department learns that the target is a room. |
+| A relayed message into a room | Accepted only from an agent on the roster, whatever request rules allow. |
 | Questions (`message.ask`) | The thread shows "Waiting for an answer" while the turn waits. A member's message that answers the wait resumes the waiting turn; the turn that message would have opened is settled `room.wait_answered` with no run. |
 
 ## JSON API

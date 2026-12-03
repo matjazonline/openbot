@@ -141,7 +141,7 @@ unit:
       name: Crew
       charter: Crew things.
       desk: {{name: Crew desk}}
-      members: [scout]
+      members: [{member}]
 "#
     )
 }
@@ -842,4 +842,104 @@ fn blueprint_roundtrip_every_write_field_is_carried_or_excluded(
         required_tools: _,
         created_by: _, // excluded: provenance
     } = skill;
+}
+
+/// Plan 11 D1.8 (notice 11A-C001): a document's `requests` are applied through the unit page's
+/// writer after the units it creates, replan to nothing, and a stated empty set removes them. A
+/// lead at level 0 may set a level-0 rule on its unit but not a level-3 one: the preview marks it
+/// and the writer refuses it at apply.
+#[tokio::test]
+async fn blueprint_apply_requests_through_the_rule_writer() {
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let (root, team) = team(&f).await;
+    f.create("Sales", Some(root)).await;
+    let rules = |f: &Departments| {
+        let pool = f.pool().clone();
+        let company = f.company;
+        async move {
+            sqlx::query_as::<_, (String, i16)>(
+                "SELECT asking.slug::text, rule.max_level::smallint FROM unit_request_rules AS rule \
+                 JOIN departments AS asking ON asking.company_id=rule.company_id AND asking.id=rule.asking_unit_id \
+                 WHERE rule.company_id=$1 AND rule.asked_unit_id=$2 ORDER BY 1",
+            )
+            .bind(company)
+            .bind(team.as_uuid())
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let source = "format_version: 1\nunit:\n  slug: team\n  requests: [{from: sales, max_level: 3}, \
+                  {from: ops, max_level: 2}]\n  units: [{slug: ops, name: Ops}]\n";
+    let applied = planned_apply(&f, f.owner, team, source, "requests").await;
+    assert!(matches!(applied, Ok(Ok(_))), "{applied:?}");
+    assert_eq!(
+        rules(&f).await,
+        [("ops".to_owned(), 2), ("sales".to_owned(), 3)]
+    );
+    assert_eq!(operations(&f, team, source).await, 0, "replans to nothing");
+    let audited = count(
+        &f,
+        "SELECT count(*) FROM department_administration_events WHERE company_id=$1 \
+           AND transition_kind='request_rule_set'",
+    )
+    .await;
+    assert_eq!(
+        audited, 2,
+        "each rule write is the writer's, with its audit row"
+    );
+    // A missing `from` is a plan refusal.
+    let preview = blueprints(&f, SpamScanning::Available)
+        .preview(
+            f.owner,
+            f.company,
+            team,
+            b"format_version: 1\nunit: {slug: team, requests: [{from: nowhere, max_level: 1}]}\n",
+            Encoding::Yaml,
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.refusals.len(), 1, "{:?}", preview.refusals);
+    // The level bound: the lead (level 0) is marked and refused for a level-3 rule.
+    f.use_cases
+        .assign_role(
+            f.owner,
+            f.company,
+            team,
+            DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal: f.member_principal,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let raise = "format_version: 1\nunit:\n  slug: team\n  requests: [{from: sales, max_level: 4}, \
+                 {from: ops, max_level: 2}]\n";
+    let preview = blueprints(&f, SpamScanning::Available)
+        .preview(f.member, f.company, team, raise.as_bytes(), Encoding::Yaml)
+        .await
+        .unwrap();
+    assert_eq!(preview.operations.len(), 1);
+    assert_eq!(preview.operations[0]["permitted"], false);
+    let refused = planned_apply(&f, f.member, team, raise, "lead-raise")
+        .await
+        .unwrap();
+    assert!(
+        matches!(&refused, Err(ApplyRefusal::Operation { op, .. }) if op == "set_request_rule"),
+        "{refused:?}"
+    );
+    // A removal needs management only: the lead's empty set removes both.
+    let cleared = planned_apply(
+        &f,
+        f.member,
+        team,
+        "format_version: 1\nunit: {slug: team, requests: []}\n",
+        "lead-clear",
+    )
+    .await;
+    assert!(matches!(cleared, Ok(Ok(_))), "{cleared:?}");
+    assert_eq!(rules(&f).await, Vec::<(String, i16)>::new());
 }

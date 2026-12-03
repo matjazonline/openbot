@@ -32,7 +32,8 @@ pub const TARGET_UNAVAILABLE: &str = "channel_call.target_unavailable";
 pub const CYCLE: &str = "channel_call.cycle";
 pub const INTAKE_NOT_DECLARED: &str = "channel_call.intake_not_declared";
 pub const INTAKE_INVALID: &str = "channel_call.intake_invalid";
-pub const AUDIENCE_REFUSED: &str = "channel_call.audience_refused";
+/// The request carries content above what the asked unit allows this call (plan 11 D1.7).
+pub const REQUEST_ABOVE_LEVEL: &str = "request.above_level";
 pub const REVOKED: &str = "channel_call.revoked";
 pub const REVIEW_REJECTED: &str = "channel_call.review_rejected";
 pub const REVIEW_EXPIRED: &str = "channel_call.review_expired";
@@ -61,10 +62,6 @@ pub const MAX_REASON_BYTES: usize = MAX_SUBJECT_BYTES;
 pub const MAX_INTAKE_PATHS: usize = 16;
 const MAX_PATH_CHARS: usize = 256;
 const MAX_MESSAGE_CHARS: usize = 2000;
-
-/// Plan 11 03C supplies a per-rule allowance. Until request rules exist none allows anything
-/// above public data, so a call's child reads level 0 (user, 2026-11-22, gate U4).
-pub const ALLOWANCE_WITHOUT_REQUEST_RULES: AccessLevel = AccessLevel::PUBLIC;
 
 pub fn is_builtin_channel_call_tool(name: &str) -> bool {
     name == CHANNEL_CALL
@@ -281,7 +278,6 @@ pub struct CallReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeniedCode {
     Procedure,
-    UnitArchived,
     DeskDisabled,
     NoResponder,
     DestinationUnavailable,
@@ -296,7 +292,6 @@ impl DeniedCode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Procedure => DENIED,
-            Self::UnitArchived => AppError::UNIT_ARCHIVED,
             Self::DeskDisabled => DESK_DISABLED,
             Self::NoResponder => NO_RESPONDER,
             Self::DestinationUnavailable => DESTINATION_UNAVAILABLE,
@@ -310,7 +305,6 @@ impl DeniedCode {
     pub const fn admission_reason(self) -> &'static str {
         match self {
             Self::Procedure => "The desk declined this request",
-            Self::UnitArchived => "The desk's unit is archived",
             Self::DeskDisabled => "The desk is disabled",
             Self::NoResponder => "The desk has no responder for requests",
             Self::DestinationUnavailable => "The desk cannot take requests right now",
@@ -425,11 +419,11 @@ impl ChannelCallError {
 /// `None` for a desk that does not exist in the calling company.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeskFacts {
-    /// The calling agent's principal passes the desk's internal-relay participant rule (U2).
-    pub writable: bool,
+    /// The request allowance of the calling agent's asking unit toward the desk's unit (plan 11
+    /// D1.5); `None` when it may not ask at all, including an archived desk unit.
+    pub allowance: Option<AccessLevel>,
     /// The desk is already in the calling run's active channel-call ancestry.
     pub in_ancestry: bool,
-    pub unit_archived: bool,
     pub enabled: bool,
     /// A selected responder that is active, message-triggered and inbox-associated.
     pub responder: bool,
@@ -450,7 +444,7 @@ pub enum TargetDecision {
 
 /// D1.1 steps 3–5.
 pub fn decide_target(desk: Option<DeskFacts>) -> TargetDecision {
-    let Some(desk) = desk.filter(|desk| desk.writable) else {
+    let Some(desk) = desk.filter(|desk| desk.allowance.is_some()) else {
         return TargetDecision::Error(TARGET_UNAVAILABLE);
     };
     // Only a caller that may write learns the target is a room.
@@ -459,9 +453,6 @@ pub fn decide_target(desk: Option<DeskFacts>) -> TargetDecision {
     }
     if desk.in_ancestry {
         return TargetDecision::Error(CYCLE);
-    }
-    if desk.unit_archived {
-        return TargetDecision::Denied(DeniedCode::UnitArchived);
     }
     if !desk.enabled {
         return TargetDecision::Denied(DeniedCode::DeskDisabled);
@@ -680,8 +671,13 @@ pub fn child_ceiling(
 pub fn release_request(content: AccessLevel, ceiling: AccessLevel) -> Result<(), ChannelCallError> {
     if content > ceiling {
         return Err(ChannelCallError::new(
-            AUDIENCE_REFUSED,
-            "This run has read content the destination desk may not receive",
+            REQUEST_ABOVE_LEVEL,
+            &format!(
+                "This run has read content at level {}; the destination desk accepts this request \
+                 up to level {}",
+                content.as_i16(),
+                ceiling.as_i16()
+            ),
         ));
     }
     Ok(())

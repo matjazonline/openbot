@@ -1060,6 +1060,13 @@ async fn channel_call_response_reply_to_source() {
 async fn channel_call_response_independent_effect() {
     let s = CallSetup::new().await;
     let other = super::support::new_channel(&s.tool.fixture, "ops").await;
+    // A system-authored step writes another unit's members-only desk only through a request rule
+    // (plan 11 R3-F1); a public desk takes it.
+    sqlx::query("UPDATE channels SET access_mode='public' WHERE id=$1")
+        .bind(other)
+        .execute(s.pool())
+        .await
+        .unwrap();
     let version = s
         .tool
         .fixture

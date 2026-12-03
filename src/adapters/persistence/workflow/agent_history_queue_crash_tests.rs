@@ -106,10 +106,12 @@ async fn agent_history_e2e_process_crash_after_durable_enqueue_and_cancelled_mid
     );
     child.kill();
     finish_held(&f, &held).await;
+    // As production configures it (plan 11 02A.1: a root desk's roster names its agents).
     let reconstructed = PostgresPersistence::with_credential_cipher(
         f.f.s.pool().clone(),
         CredentialCipher::for_test(),
-    );
+    )
+    .with_app_domain("agents.test");
     drive_reconstructed(&reconstructed, target).await;
     let done = exchange(&reconstructed, target).await.unwrap();
     assert_eq!(done["id"], queued["id"]);
@@ -171,10 +173,12 @@ async fn agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_pol
         .find(|candidate| candidate.scope == successor && candidate.work == PollWork::Wait)
         .expect("durable ready wait before any wake consumer");
     child.kill();
+    // As production configures it (plan 11 02A.1: a root desk's roster names its agents).
     let reconstructed = PostgresPersistence::with_credential_cipher(
         f.f.s.pool().clone(),
         CredentialCipher::for_test(),
-    );
+    )
+    .with_app_domain("agents.test");
     work(&reconstructed, ready).await;
     assert_eq!(
         pointer(&reconstructed, successor).await,

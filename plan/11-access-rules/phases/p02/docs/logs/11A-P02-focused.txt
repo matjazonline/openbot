@@ -1,0 +1,15 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 46s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 7 tests
+test application::blueprint::plan::tests::agent_home_blueprint_one_home_moves_and_refusals ... ok
+test adapters::persistence::department::tests::delegated_administration::manages_unit_agent_home_decides_and_the_root_home_is_the_roots ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_takeover_is_refused_as_not_found ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_picker_offers_managed_agents_only ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_one_membership_from_creation_and_moves ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_management_reach_and_run_unit_follow_the_home ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_competing_moves_and_publish_agree ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 5604 filtered out; finished in 2.19s
+

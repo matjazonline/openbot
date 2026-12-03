@@ -138,6 +138,8 @@ pub enum IngressOrigin {
         company_id: uuid::Uuid,
         source_target: crate::entities::address::AddressTarget,
         agent_principal: Option<crate::entities::transport::PrincipalId>,
+        /// The sending run's asking unit (plan 11 03A.4), with `agent_principal`.
+        asking_unit: Option<uuid::Uuid>,
         /// The delivery part the hop is, which the commit proves before storing anything.
         proof: crate::transport::InternalRelayProof,
     },
@@ -159,6 +161,21 @@ impl IngressOrigin {
         match self {
             Self::Internal { company_id, .. } => Some(company_id),
             Self::ExternalTransport | Self::TrustedApplication => None,
+        }
+    }
+
+    /// The agent sender of an internal relay and the unit it asks from (plan 11 03B): the inputs of
+    /// the relay write rule. `None` for a system relay and every other origin.
+    pub const fn internal_request(
+        self,
+    ) -> Option<(crate::entities::transport::PrincipalId, Option<uuid::Uuid>)> {
+        match self {
+            Self::Internal {
+                agent_principal: Some(agent),
+                asking_unit,
+                ..
+            } => Some((agent, asking_unit)),
+            _ => None,
         }
     }
 
@@ -444,6 +461,7 @@ mod tests {
             company_id,
             source_target: crate::entities::address::AddressTarget::Desk(channel_id),
             agent_principal: None,
+            asking_unit: None,
             proof: relay_proof(company_id),
         };
 
@@ -486,6 +504,7 @@ mod tests {
             company_id,
             source_target: crate::entities::address::AddressTarget::Desk(Uuid::nil()),
             agent_principal: None,
+            asking_unit: None,
             proof: relay_proof(company_id),
         };
         assert!(guard_ingress(&relayed(MAX_INGRESS_HOPS - 1), origin).is_ok());

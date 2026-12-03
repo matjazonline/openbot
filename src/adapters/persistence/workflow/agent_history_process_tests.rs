@@ -135,10 +135,12 @@ async fn crash_case(point: CrashPoint) {
     if let Some(gate) = gate {
         gate.release().await;
     }
+    // As production configures it (plan 11 02A.1: a root desk's roster names its agents).
     let reconstructed = PostgresPersistence::with_credential_cipher(
         f.f.s.pool().clone(),
         CredentialCipher::for_test(),
-    );
+    )
+    .with_app_domain("agents.test");
     drive_reconstructed(&reconstructed, scope).await;
     assert!(
         !reconstructed

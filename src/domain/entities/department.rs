@@ -369,6 +369,9 @@ pub enum DepartmentAdministrationAction {
     RoomDeleted,
     RoomMemberAdded,
     RoomMemberRemoved,
+    /// Plan 11 D1.2: a request rule naming [`DepartmentAdministrationEntry::request_unit`].
+    RequestRuleSet,
+    RequestRuleRemoved,
 }
 
 impl DepartmentAdministrationAction {
@@ -391,6 +394,8 @@ impl DepartmentAdministrationAction {
             Self::RoomDeleted => "deleted a room",
             Self::RoomMemberAdded => "added a room member",
             Self::RoomMemberRemoved => "removed a room member",
+            Self::RequestRuleSet => "set a request rule for",
+            Self::RequestRuleRemoved => "removed the request rule for",
         }
     }
 }
@@ -417,6 +422,8 @@ impl FromStr for DepartmentAdministrationAction {
             "room_deleted" => Self::RoomDeleted,
             "room_member_added" => Self::RoomMemberAdded,
             "room_member_removed" => Self::RoomMemberRemoved,
+            "request_rule_set" => Self::RequestRuleSet,
+            "request_rule_removed" => Self::RequestRuleRemoved,
             other => return Err(format!("unknown department administration event '{other}'")),
         })
     }
@@ -435,6 +442,10 @@ pub struct DepartmentAdministrationEntry {
     pub role: Option<DepartmentRole>,
     /// The room a room entry is about, as named then (a long name ends in "…").
     pub room: Option<String>,
+    /// The asking unit a request rule entry is about, as named then (a long name ends in "…").
+    pub request_unit: Option<String>,
+    /// The level a set request rule allows.
+    pub request_level: Option<crate::entities::access_level::AccessLevel>,
     pub created_at: DateTime<Utc>,
 }
 

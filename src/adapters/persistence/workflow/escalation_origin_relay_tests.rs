@@ -511,6 +511,10 @@ async fn workflow_escalation_origin_actual_email_relay_proves_its_part_and_inher
     ));
     assert_eq!(department(&f).await, after_relay);
 
+    // While the producer still runs: a retired producer leaves no asking unit, so its proof no
+    // longer authenticates at all (gate 11A-P03-D1 D1.4) and these refusals would not be reached.
+    Box::pin(denied_destinations(&f, &threads, &email, real)).await;
+
     // The producer finishes and its whole tree retires through the real retention owner before
     // anything consumes the hop. The hop's origin is its own sealed fact, not a pointer into it.
     hold(&f, relayed.message_id).await;
@@ -575,7 +579,6 @@ async fn workflow_escalation_origin_actual_email_relay_proves_its_part_and_inher
         "ordinary work on the department channel still escalates"
     );
 
-    Box::pin(denied_destinations(&f, &threads, &email, real)).await;
     Box::pin(database_negatives(
         &f,
         delivery,

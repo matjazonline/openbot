@@ -145,12 +145,13 @@ async fn memory_scope_tools_preparation_freezes_host_scopes_before_provider_call
         prepared
             .prepared
             .preamble()
-            .contains("Memory write scope: personal")
+            .contains("Memory write scope: unit:workflow-tests"),
+        "an agent placed nowhere lives at the root, so its writes default there (plan 11 02A.1)"
     );
     let spec = prepared.prepared.spec(t.s.claim.fence).unwrap();
     assert_eq!(
         spec.prepared["scope_context"],
-        json!({"write_unit":null,"readable_units":["workflow-tests"]})
+        json!({"write_unit":"workflow-tests","readable_units":["workflow-tests"]})
     );
     let restored = t.p().prepare_agent(&t.s.claim, lease()).await.unwrap();
     let AgentPreparationResult::Ready(restored) = restored else {
@@ -341,4 +342,76 @@ async fn memory_scope_tools_subject_is_frozen_with_the_producer_and_never_select
         0,
         "delivery remains the only save effect path"
     );
+}
+
+/// Plan 11 p02 gate D2: an agent whose memory an owner keeps private has no unit write outside a
+/// desk. Preparation freezes no write unit while the home stays readable.
+#[tokio::test]
+async fn memory_privacy_private_agent_freezes_no_write_unit_outside_a_desk() {
+    use crate::application::workflow::agent::{AgentPreparation, AgentPreparationResult};
+
+    let t = Tools::private(AccessLevel::L5).await;
+    let prepared = t.p().prepare_agent(&t.s.claim, lease()).await.unwrap();
+    let AgentPreparationResult::Ready(prepared) = prepared else {
+        panic!("fresh own-session preparation must be ready")
+    };
+    let preamble = prepared.prepared.preamble();
+    assert!(
+        preamble.contains("Memory write scope: personal"),
+        "{preamble}"
+    );
+    let spec = prepared.prepared.spec(t.s.claim.fence).unwrap();
+    assert_eq!(
+        spec.prepared["scope_context"],
+        json!({"write_unit":null,"readable_units":["workflow-tests"]})
+    );
+    // Thread capture picks its target with the same rule over the same frozen rows.
+    use crate::application::workflow::memory_tools::{MemorySaveTarget, memory_write_scope};
+    let mut tx = t.p().pool().begin().await.unwrap();
+    let eligible = crate::adapters::persistence::workflow::checkpoints::memory_tools::eligible_on(
+        &mut tx,
+        t.company(),
+        t.s.claim.fence.scope.run,
+        t.s.agent,
+    )
+    .await
+    .unwrap();
+    let target = memory_write_scope(&eligible, MemorySaveTarget::Default).map(|s| s.owner);
+    // This fixture's run is the person's own private session, so the default falls to their
+    // private memory (gate D2 r3); without one it is the agent's personal scope.
+    assert_eq!(target, Some(t.person_owner(t.actor().await).await));
+}
+
+/// Plan 11 p02 gate D2: a private agent's default save goes to personal memory (here the person's
+/// private memory, as the run is their private session, r3), and an explicit unit save refuses
+/// before any intent is frozen.
+#[tokio::test]
+async fn memory_privacy_private_agent_saves_personally_and_refuses_a_unit_save() {
+    let t = Tools::private(AccessLevel::L5).await;
+    let person = t.person_owner(t.actor().await).await;
+    t.ready(person).await;
+    let refused = t
+        .prepare(
+            MemoryTool::Save,
+            json!({"scope":"unit","facts":["Not for the department"]}),
+        )
+        .await;
+    let result = t.call(refused).await;
+    assert_eq!(error_code(&result), "memory.scope_unavailable", "{result}");
+    assert!(t.committed().await.deliveries.is_empty());
+    let call = t
+        .prepare(MemoryTool::Save, json!({"facts":["Kept to myself"]}))
+        .await;
+    let result = t.call(call).await;
+    assert_eq!(result["status"], "accepted", "{result}");
+    let committed = t.committed().await;
+    let [delivery] = committed.deliveries.as_slice() else {
+        panic!("one save intent: {:?}", committed.deliveries)
+    };
+    assert_eq!(delivery["scope"], "principal");
+    assert_eq!(
+        delivery["principal"],
+        json!(crate::adapters::persistence::memory::namespace_columns(person).principal)
+    );
+    assert!(delivery["unit"].is_null());
 }

@@ -170,7 +170,11 @@ impl Rooms {
             .await?;
         let (choices, _) = self
             .department_use_cases
-            .principal_choices(self.user_id, company.id)
+            .principal_choices(
+                self.user_id,
+                company.id,
+                crate::application::ports::department::ChoiceAgents::All,
+            )
             .await?;
         let candidates: Vec<_> = choices
             .into_iter()
@@ -353,7 +357,11 @@ async fn create_form(
     }
     let (choices, cut) = rooms
         .department_use_cases
-        .principal_choices(rooms.user_id, company.id)
+        .principal_choices(
+            rooms.user_id,
+            company.id,
+            crate::application::ports::department::ChoiceAgents::All,
+        )
         .await?;
     Ok(Html(pages::room_create_page(&pages::RoomCreatePage {
         user: &user,

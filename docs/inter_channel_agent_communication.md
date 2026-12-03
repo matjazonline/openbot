@@ -14,11 +14,18 @@ accepts only a sender proven by the stored delivery: the run's source desk addre
 agent's own principal address. A run cannot borrow another agent's identity. The receiving message
 carries the authenticated agent principal, and current principal grants decide admission to a
 Members desk, including a root desk. Membership and role-derived grants apply to agent senders too.
-A desk-only or system relay cannot impersonate an agent or bypass a receiving Members desk's
-grants. Public intake follows its normal admission rule.
+An agent without a grant reaches another department's Members desk when the department it asks
+from may ask the desk's department
+([requests between departments](departments.md#requests-between-departments)). It asks from the
+department of the desk its sending run runs on, else from its home. A room is never reached that
+way: it takes only its roster. A desk-only or system relay cannot impersonate an agent or bypass a
+receiving Members desk's grants. Public intake follows its normal admission rule.
 
-Agent direct addresses accept company senders and authenticated internal agents. Outside senders
-need that agent's **Allow external messages** setting. This control is independent of a desk being
+Agent direct addresses accept company senders. An authenticated internal agent is accepted when the
+address allows external messages, or when its department may ask the addressed agent's home, as
+above. A sender of the same department, or one
+that is a member, role holder or head next to that home, needs no rule. Outside senders need that
+agent's **Allow external messages** setting. This control is independent of a desk being
 public: a private agent can staff a public desk without exposing its direct address. Direct
 submission grants no external read access. Person direct threads remain private to that person and
 the company owner.
@@ -26,7 +33,11 @@ the company owner.
 The relay carries canonical content directly into ingress. It preserves correlation and proves the
 exact delivery part, source target and sender principal again in the inbound commit. Source or
 target revocation after observation refuses the commit without storing a message; replay cannot
-bypass that check. A definite internal refusal is recorded as a delivery failure. It never falls
+bypass that check. The stored relay records the department it asked from, proved by the database
+guard. A request rule removed between the commit's checks and its end refuses the commit, and the
+relay is routed again under the new rule. A relay already stored to an agent's direct address
+starts no run once its rule is gone. A delivery whose sending run has since been retired can no
+longer prove its sender, and is refused. A definite internal refusal is recorded as a delivery failure. It never falls
 through to SMTP. A transient database failure remains retryable.
 
 ## Threads and workflow admission

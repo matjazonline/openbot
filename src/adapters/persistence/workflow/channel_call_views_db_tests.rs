@@ -346,12 +346,6 @@ async fn channel_call_views_review_vs_stalled() {
     // call in the same step. The first is closed, not awaiting the caller.
     let s = CallSetup::new().await;
     let (legal, _) = s.add_desk("legal", s.version, json!({})).await;
-    sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-        .bind(s.desk)
-        .execute(s.pool())
-        .await
-        .unwrap();
-    s.participate(true).await;
     let claim = s.claim("views-v3-revoked").await;
     let scope = claim.fence.scope;
     let llm = scripted_llm(vec![
@@ -370,7 +364,9 @@ async fn channel_call_views_review_vs_stalled() {
         panic!("the first call parks the agent");
     };
     s.tool.finish_child(scope).await;
-    s.participate(false).await;
+    // Members-only without a rule: the first call's answer is revoked when consumed.
+    s.public(false).await;
+    s.ask_rule(None).await;
     let resumed = continued(&s, scope).await;
     let WorkflowHandlerOutcome::Suspended(_) = Box::pin(runtime.execute(&kind(), &resumed)).await
     else {
@@ -639,17 +635,17 @@ async fn channel_call_sample_capture() {
         .await
         .unwrap();
     assert_ne!(changed, identity);
-    // Frozen refusals answer at launch, as live.
-    sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-        .bind(s.desk)
-        .execute(s.pool())
-        .await
-        .unwrap();
+    // Frozen refusals answer at launch, as live: a members-only desk with no rule from the agent's
+    // home unit (plan 11 D1.5, gate r5), then a disabled desk.
+    s.public(false).await;
+    s.ask_rule(None).await;
     let (output, _) = simulate(&s, sample(&s, vec![s.desk], s.desk, None))
         .await
         .unwrap();
     assert_eq!(code(&output), "channel_call.target_unavailable");
-    s.participate(true).await;
+    s.public(true).await;
+    s.ask_rule(Some(crate::entities::access_level::AccessLevel::PUBLIC))
+        .await;
     sqlx::query("UPDATE channels SET enabled=false WHERE id=$1")
         .bind(s.desk)
         .execute(s.pool())

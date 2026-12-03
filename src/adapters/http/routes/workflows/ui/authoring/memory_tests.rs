@@ -229,7 +229,7 @@ async fn memory_capture_settings_form_is_owner_admin_only_revision_checked_and_s
     .0;
     assert!(
         html.contains(r#"<p role="status" class="text-sm">Capture settings saved. Thread capture"#)
-            && html.contains("any reader cleared to that level, in any channel the agent")
+            && html.contains("default save would: the department of the channel or room")
             && html.contains("Threads: capture is on (revision 1)")
             && html.contains("Thread pilot"),
         "{html}"
@@ -293,4 +293,104 @@ async fn memory_capture_settings_form_is_owner_admin_only_revision_checked_and_s
     .await
     .unwrap();
     assert_eq!((enabled, by, reason.as_str()), (false, f.owner, "Stop"));
+}
+
+fn privacy_form(
+    agent: Uuid,
+    private: bool,
+    expected_revision: i64,
+    reason: &str,
+) -> axum::Form<memory::PrivacyForm> {
+    axum::Form(memory::PrivacyForm {
+        agent,
+        private,
+        reason: reason.into(),
+        expected_revision,
+    })
+}
+
+/// Plan 11 p02 gate D2: an agent's memory privacy is owner/admin only, needs the tenant, is
+/// revision-checked, needs a reason, records who and why, and the page states its reach.
+#[tokio::test]
+async fn memory_privacy_settings_form_is_owner_admin_only_revision_checked_and_states_its_reach() {
+    let mut f = Fixture::new().await.unwrap();
+    configured(&mut f);
+    let agent = f.agent("Private agent", "private-agent").await;
+    let privacy = |user, company, form| memory::privacy(f.ui(user), Path(company), form);
+    let html = privacy(f.admin, f.company, privacy_form(agent, true, 0, "Pilot"))
+        .await
+        .unwrap()
+        .0;
+    assert!(html.contains("Memory is not enabled"), "{html}");
+    let enabled = memory::command(f.ui(f.admin), Path(f.company), form("enable", 0))
+        .await
+        .unwrap()
+        .0;
+    assert!(enabled.contains("Memory outside a desk"), "{enabled}");
+    let html = memory::show(f.ui(f.owner), Path(f.company))
+        .await
+        .unwrap()
+        .0;
+    assert!(
+        html.contains("Memory outside a desk: shared with its home department (revision 0)")
+            && html.contains("Desks and rooms always write to their own department")
+            && html.contains("Changing this moves nothing already saved"),
+        "{html}"
+    );
+    for (user, company) in [
+        (f.member, f.company),
+        (f.stranger, f.company),
+        (f.owner, f.other),
+    ] {
+        let denied = privacy(user, company, privacy_form(agent, true, 0, "Pilot"))
+            .await
+            .unwrap()
+            .0;
+        assert!(denied.contains("require company owner or admin") && !denied.contains("<form"));
+    }
+    let html = privacy(
+        f.admin,
+        f.company,
+        privacy_form(agent, true, 0, "Private pilot"),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(
+        html.contains("Memory privacy saved.")
+            && html.contains("Memory outside a desk: kept in the agent's own memory (revision 1)")
+            && html.contains("Private pilot"),
+        "{html}"
+    );
+    let stale = privacy(f.owner, f.company, privacy_form(agent, false, 0, "Share"))
+        .await
+        .unwrap()
+        .0;
+    assert!(stale.contains("reload and retry"), "{stale}");
+    let blank = privacy(f.owner, f.company, privacy_form(agent, false, 1, "  "))
+        .await
+        .unwrap()
+        .0;
+    assert!(blank.contains("Give a reason"), "{blank}");
+    let shared = privacy(f.owner, f.company, privacy_form(agent, false, 1, "Share"))
+        .await
+        .unwrap()
+        .0;
+    assert!(
+        shared.contains("Memory outside a desk: shared with its home department (revision 2)"),
+        "{shared}"
+    );
+    let (private, revision, by, reason): (bool, i64, Uuid, String) = sqlx::query_as(
+        "SELECT private, revision, changed_by, reason FROM memory_agent_privacy \
+         WHERE company_id = $1 AND agent_id = $2",
+    )
+    .bind(f.company)
+    .bind(agent)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (private, revision, by, reason.as_str()),
+        (false, 2, f.owner, "Share")
+    );
 }

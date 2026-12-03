@@ -6,8 +6,8 @@ use crate::application::agent::{
     ResolvedAgentTool,
 };
 use crate::application::workflow::channel_call::{
-    AUDIENCE_REFUSED, DESK_DISABLED, INTAKE_INVALID, INTAKE_NOT_DECLARED, INVALID_INPUT,
-    NO_RESPONDER, REVIEW_REJECTED, TARGET_UNAVAILABLE, builtin_channel_call_snapshot,
+    DESK_DISABLED, INTAKE_INVALID, INTAKE_NOT_DECLARED, INVALID_INPUT, NO_RESPONDER,
+    REVIEW_REJECTED, TARGET_UNAVAILABLE, builtin_channel_call_snapshot,
 };
 use crate::entities::agent_capability::{
     AgentBindingId, AgentBindingSource, AgentBuiltinTool, AgentToolAlias, AgentToolBinding,
@@ -91,12 +91,15 @@ impl Case {
         let target = FrozenCallTarget {
             desk: DESK,
             enabled: true,
-            unit_archived: false,
             responder: Some(FrozenResponder {
                 binding: RESPONDER,
                 revision: 3,
             }),
-            writable_agents: [agent.agent_id].into(),
+            allowances: [(
+                agent.agent_id,
+                crate::entities::access_level::AccessLevel::PUBLIC,
+            )]
+            .into(),
             review_required: false,
             intake: Some(json!({"type":"object","additionalProperties":false,
                 "required":["order"],"properties":{"order":{"type":"string","maxLength":16}}})),
@@ -225,11 +228,9 @@ fn channel_call_sample_simulated_result() {
         assert_eq!(label, "Simulated call: answered at launch");
         output.clone()
     };
-    let output = launch(&|case| case.target.writable_agents.clear());
+    // No allowance from the agent's home unit (also an archived desk unit): unavailable.
+    let output = launch(&|case| case.target.allowances.clear());
     assert_eq!(error_code(&output), TARGET_UNAVAILABLE);
-    let output = launch(&|case| case.target.unit_archived = true);
-    assert_eq!(output["closure"], "denied");
-    assert_eq!(output["code"], crate::app_error::AppError::UNIT_ARCHIVED);
     let output = launch(&|case| case.target.enabled = false);
     assert_eq!(output["code"], DESK_DISABLED);
     let output = launch(&|case| case.target.responder = None);
@@ -241,7 +242,10 @@ fn channel_call_sample_simulated_result() {
     let output = launch(&|case| case.target.intake = None);
     assert_eq!(error_code(&output), INTAKE_NOT_DECLARED);
     // Not simulated: destination admission, level release, tree limit, unit spend.
-    assert_ne!(error_code(&output), AUDIENCE_REFUSED);
+    assert_ne!(
+        error_code(&output),
+        crate::application::workflow::channel_call::REQUEST_ABOVE_LEVEL
+    );
 }
 
 #[test]

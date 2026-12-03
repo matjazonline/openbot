@@ -36,10 +36,13 @@ pub const MAX_CALL_TARGETS: usize = 10;
 pub struct FrozenCallTarget {
     pub desk: Uuid,
     pub enabled: bool,
-    pub unit_archived: bool,
     pub responder: Option<FrozenResponder>,
-    /// The sample's agents that may write to the desk (check 3).
-    pub writable_agents: BTreeSet<crate::entities::agent_capability::AgentId>,
+    /// The sample's agents that may ask the desk, each with its request allowance from its home
+    /// unit (check 3; plan 11 D1.5). An archived desk unit allows none.
+    pub allowances: BTreeMap<
+        crate::entities::agent_capability::AgentId,
+        crate::entities::access_level::AccessLevel,
+    >,
     pub review_required: bool,
     pub intake: Option<Value>,
     pub result_fields: Option<Value>,

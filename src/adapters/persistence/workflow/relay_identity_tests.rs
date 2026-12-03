@@ -280,6 +280,8 @@ async fn relay_identity_nonmember_agent_is_refused_without_a_canonical_hop_or_sm
 mod authority_races;
 #[path = "relay_private_agent_tests.rs"]
 mod private_agent;
+#[path = "request_relay_tests.rs"]
+mod request_relay;
 
 #[tokio::test]
 async fn relay_identity_running_agent_cannot_send_as_another_agents_address() {
@@ -321,7 +323,7 @@ async fn relay_identity_root_members_accepts_a_real_agent_only_with_a_participat
     let company = f.case.people.role.company().as_uuid();
     let principal = f.case.created.principal_id.as_uuid();
     let target = f.target.desk_id().unwrap();
-    let before: bool = sqlx::query_scalar("SELECT relay_desk_can_participate($1,$2,$3)")
+    let before: bool = sqlx::query_scalar("SELECT relay_desk_can_participate($1,$2,$3,NULL)")
         .bind(company)
         .bind(target)
         .bind(principal)
@@ -352,7 +354,7 @@ async fn relay_identity_root_members_rejects_view_only_and_revoked_agent_grants_
     for (capability, allowed) in [("view", false), ("participate", true)] {
         sqlx::query("INSERT INTO channel_principal_grants(company_id,channel_id,principal_id,capability,provenance) VALUES($1,$2,$3,$4,'configured_allowlist')")
             .bind(company).bind(target).bind(principal).bind(capability).execute(f.case.people.role.p().pool()).await.unwrap();
-        let actual: bool = sqlx::query_scalar("SELECT relay_desk_can_participate($1,$2,$3)")
+        let actual: bool = sqlx::query_scalar("SELECT relay_desk_can_participate($1,$2,$3,NULL)")
             .bind(company)
             .bind(target)
             .bind(principal)

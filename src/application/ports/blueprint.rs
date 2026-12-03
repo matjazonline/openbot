@@ -94,6 +94,8 @@ pub const MAX_PLAN_AGENT_ROWS: usize = 1_000;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlanNames {
     pub units: Vec<UnitNeeds>,
+    /// The units request rules name as `from` (plan 11 D1.8), wherever they are.
+    pub request_units: Vec<crate::entities::value_objects::DepartmentSlug>,
     /// Address slugs: agents, people, desks, rooms, their aliases, own-desk addresses.
     pub addresses: Vec<String>,
     pub skills: Vec<SkillSlug>,
@@ -204,6 +206,10 @@ pub struct PlanInputs {
     pub managers: Vec<PersonManagement>,
     /// The planning person's principal in the company: a new binding's run-as when unstated.
     pub actor: Option<PrincipalId>,
+    /// The planning person's access level: a request rule's bound (plan 11 D1.2).
+    pub actor_level: crate::entities::access_level::AccessLevel,
+    /// The existing units `PlanNames::request_units` names.
+    pub request_units: Vec<RequestUnit>,
     /// `PlanNames::carried`, compiled, in the same order.
     pub carried: Vec<CarriedProcedure>,
     /// The schedules on the desks in `channels` (B2).
@@ -308,6 +314,8 @@ pub struct PersonManagement {
 pub struct PlanUnit {
     pub department: Department,
     pub budgets: Vec<BudgetRecord>,
+    /// Its request rules, always read (a small set, at most `MAX_REQUEST_RULES`).
+    pub requests: Vec<RequestRecord>,
     pub own_desk: Option<Uuid>,
     /// Read only when the document states `members`.
     pub members: Option<Vec<PrincipalId>>,
@@ -342,6 +350,16 @@ pub struct PlanAgent {
     pub placements: Vec<Placement>,
     /// The rows behind `record.skills`, in the same order.
     pub skills: Vec<AgentSkillRow>,
+}
+
+impl PlanAgent {
+    /// Its home: the one unit it is a member of (plan 11 02A).
+    pub fn home(&self) -> Option<DepartmentId> {
+        self.placements
+            .iter()
+            .find(|placement| placement.role.is_none())
+            .map(|placement| placement.unit)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +453,7 @@ pub struct UnitProcedure {
 pub struct UnitRecord {
     pub department: Department,
     pub budgets: Vec<BudgetRecord>,
+    pub requests: Vec<RequestRecord>,
     pub roles: Vec<RoleRecord>,
     pub members: Vec<PrincipalId>,
     /// The desk the unit's provisioning record names (`department:{id}`); the root has none.
@@ -450,6 +469,22 @@ pub struct UnitRecord {
 pub struct ArchivedUnit {
     pub parent: DepartmentId,
     pub slug: crate::entities::value_objects::DepartmentSlug,
+}
+
+/// A live request rule of a unit: the asking unit and its level (plan 11 D1.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestRecord {
+    pub from: DepartmentId,
+    pub from_slug: crate::entities::value_objects::DepartmentSlug,
+    pub max_level: crate::entities::access_level::AccessLevel,
+}
+
+/// An existing unit a request rule names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestUnit {
+    pub id: DepartmentId,
+    pub slug: crate::entities::value_objects::DepartmentSlug,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -476,6 +511,8 @@ pub struct ModelConnectionRecord {
 pub struct PrincipalRecord {
     pub id: PrincipalId,
     pub slug: Option<PrincipalSlug>,
+    /// An agent, which has one home (plan 11 02A); a person otherwise.
+    pub agent: bool,
 }
 
 /// An agent as its editor writes it: the agent row, its principal setting and its draft bindings

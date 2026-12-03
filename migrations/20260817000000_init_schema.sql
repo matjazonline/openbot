@@ -15933,8 +15933,12 @@ CREATE TABLE public.department_members (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     access_level public.access_level,
     root_user_id uuid REFERENCES public.users(id) ON DELETE CASCADE,
+    -- Plan 11 02A: the member's agent, derived by `guard_department_principal_kind`; an agent has
+    -- one membership, its home.
+    agent_id uuid,
     CONSTRAINT department_members_company_id_key UNIQUE (company_id, id),
     CONSTRAINT department_members_company_user_key UNIQUE (company_id, root_user_id),
+    CONSTRAINT department_members_agent_home UNIQUE (company_id, agent_id),
     CONSTRAINT department_members_pkey PRIMARY KEY (department_id, principal_id),
     CONSTRAINT department_members_department_fk FOREIGN KEY (company_id, department_id)
         REFERENCES public.departments(company_id, id) ON DELETE CASCADE,
@@ -15969,11 +15973,24 @@ CREATE INDEX department_roles_principal_idx ON public.department_roles USING btr
 CREATE UNIQUE INDEX department_roles_one_sponsor_decider ON public.department_roles(department_id)
     WHERE role='sponsor' AND decider;
 
+-- Whether a role holder heads its unit (plan 11 decision 5): the lead, whoever holds it, or the
+-- deciding sponsor when that sponsor is a person. Management, the one-step desk view and the
+-- default unit all ask this one rule; it reads the holder's kind itself, so no caller restates it.
+CREATE FUNCTION public.heads_unit(holder public.department_roles)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT holder.role = 'lead'
+        OR (holder.role = 'sponsor' AND holder.decider AND EXISTS (
+            SELECT 1 FROM public.principals AS principal
+             WHERE principal.company_id = holder.company_id
+               AND principal.id = holder.principal_id AND principal.kind = 'person'))
+$$;
+
 -- Management is a person authority over configuration, never a conversation grant.
 -- NULL selects the company's root; a missing/foreign explicit unit never falls back.
 -- Root counts as level one, matching department_shape_problem's eight-level bound.
--- The nearest lead, or deciding sponsor (Plan08 proposal 2), of the unit or an ancestor manages
--- it; `membership_of` yields the person principal, so an agent holder never matches. Roles held
+-- The nearest head (`heads_unit`: the lead, or a deciding sponsor who is a person) of the unit
+-- or an ancestor manages it; `membership_of` yields the person principal, so an agent holder
+-- never matches. Roles held
 -- on an archived unit manage nothing (02D.2): an archived unit is managed from above.
 CREATE FUNCTION public.unit_management_role(checked_user uuid, checked_company uuid, checked_unit uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
@@ -16000,7 +16017,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
             JOIN public.department_roles AS holder
               ON holder.company_id = checked_company AND holder.department_id = ancestor.id
              AND holder.principal_id = actor.principal_id
-             AND (holder.role = 'lead' OR (holder.role = 'sponsor' AND holder.decider))
+             AND public.heads_unit(holder)
             WHERE NOT ancestor.archived
             ORDER BY ancestor.depth, holder.role = 'sponsor' LIMIT 1
         )
@@ -16009,7 +16026,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
 $$;
 
 -- The strongest role with which a person manages at least one unit: the root, or a unit they
--- lead. Collection entry only; every object is still checked against its own unit.
+-- head. Collection entry only; every object is still checked against its own unit.
 CREATE FUNCTION public.any_unit_management_role(checked_user uuid, checked_company uuid)
 RETURNS text LANGUAGE sql STABLE AS $$
     WITH candidate AS (
@@ -16019,7 +16036,7 @@ RETURNS text LANGUAGE sql STABLE AS $$
         JOIN public.principals AS principal
           ON principal.company_id = holder.company_id AND principal.id = holder.principal_id
         WHERE holder.company_id = checked_company
-          AND (holder.role = 'lead' OR (holder.role = 'sponsor' AND holder.decider))
+          AND public.heads_unit(holder)
           AND principal.user_id = checked_user
     ), roles AS MATERIALIZED (
         SELECT public.unit_management_role(checked_user, checked_company, candidate.id) AS role
@@ -16075,25 +16092,25 @@ CREATE FUNCTION public.unit_reaches(checked_company uuid, start uuid, unit uuid)
     SELECT EXISTS (SELECT 1 FROM chain WHERE chain.id = unit)
 $$;
 
--- An agent's own reach (Plan07 decision d): any unit it is placed in (member or role) and their
--- ancestors; the root alone when it has no placement.
+-- An agent's own reach (Plan07 decision d; plan 11 02A.4): its home and each unit where it holds a
+-- role, each with its ancestors. An archived unit reaches nothing; an agent with no home row reaches
+-- only through its roles.
 CREATE FUNCTION public.agent_reaches(checked_company uuid, checked_agent uuid, unit uuid)
     RETURNS boolean LANGUAGE sql STABLE AS $$
-    WITH target AS (
-        SELECT id FROM public.principals
-        WHERE company_id = checked_company AND agent_id = checked_agent AND kind = 'agent'
-    ), placements AS (
+    WITH starts AS (
         SELECT member.department_id FROM public.department_members AS member
-        JOIN target ON target.id = member.principal_id WHERE member.company_id = checked_company
+        WHERE member.company_id = checked_company AND member.agent_id = checked_agent
         UNION SELECT holder.department_id FROM public.department_roles AS holder
-        JOIN target ON target.id = holder.principal_id WHERE holder.company_id = checked_company
-    ), starts AS (
-        SELECT department_id FROM placements
-        UNION ALL SELECT id FROM public.departments
-        WHERE company_id = checked_company AND is_root AND NOT EXISTS (SELECT 1 FROM placements)
+        JOIN public.principals AS principal ON principal.company_id = holder.company_id
+            AND principal.id = holder.principal_id
+        WHERE holder.company_id = checked_company AND principal.agent_id = checked_agent
+            AND principal.kind = 'agent'
     )
     SELECT EXISTS (
-        SELECT 1 FROM starts WHERE public.unit_reaches(checked_company, starts.department_id, unit)
+        SELECT 1 FROM starts JOIN public.departments AS start
+            ON start.company_id = checked_company AND start.id = starts.department_id
+        WHERE start.archived_at IS NULL
+            AND public.unit_reaches(checked_company, starts.department_id, unit)
     )
 $$;
 
@@ -16263,7 +16280,7 @@ CREATE FUNCTION public.resource_default_unit(checked_user uuid, checked_company 
         SELECT DISTINCT holder.department_id FROM public.principals AS principal
         JOIN public.department_roles AS holder
             ON holder.company_id=principal.company_id AND holder.principal_id=principal.id
-           AND (holder.role='lead' OR (holder.role='sponsor' AND holder.decider))
+           AND public.heads_unit(holder)
         JOIN public.departments AS unit
             ON unit.company_id=holder.company_id AND unit.id=holder.department_id
            AND unit.archived_at IS NULL
@@ -16362,6 +16379,81 @@ CREATE CONSTRAINT TRIGGER departments_archived_subtree
 -- 02B.5: the database refuses rows that point at an archived unit, whatever the application skips.
 -- Deletes pass, so principal retirement still removes its rows. The FOR KEY SHARE read conflicts
 -- with the archive's FOR UPDATE of the subtree rows.
+-- Plan 11 03A: a request rule names a unit that may ask the unit it belongs to, and the highest level
+-- a request may read. One per pair, at most 64 per asked unit, never the unit itself. Written only
+-- by the asked unit's manager, under the department write locks (gate 11A-P03-D1).
+CREATE TABLE public.unit_request_rules (
+    company_id uuid NOT NULL,
+    asked_unit_id uuid NOT NULL,
+    asking_unit_id uuid NOT NULL,
+    max_level public.access_level NOT NULL,
+    changed_by uuid NOT NULL,
+    changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id, asked_unit_id, asking_unit_id),
+    CONSTRAINT unit_request_rules_asked_fk FOREIGN KEY (company_id, asked_unit_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT unit_request_rules_asking_fk FOREIGN KEY (company_id, asking_unit_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT unit_request_rules_not_self CHECK (asked_unit_id <> asking_unit_id)
+);
+CREATE INDEX unit_request_rules_asking_idx ON public.unit_request_rules(company_id, asking_unit_id);
+CREATE FUNCTION public.guard_unit_request_rule_limit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (SELECT count(*) FROM public.unit_request_rules
+        WHERE company_id = NEW.company_id AND asked_unit_id = NEW.asked_unit_id) > 64 THEN
+        RAISE EXCEPTION 'a unit has at most 64 request rules' USING ERRCODE='23514',
+            CONSTRAINT='unit_request_rules_limit';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER unit_request_rules_limit AFTER INSERT ON public.unit_request_rules
+    FOR EACH ROW EXECUTE FUNCTION public.guard_unit_request_rule_limit();
+
+-- Plan 11 03A.3: the highest level a request from `sender`, asking from `asking`, may read in
+-- `asked`; NULL refuses. A missing, foreign or archived unit on either side allows nothing. The
+-- default arm is the one-step desk rule (`department_desks` ELIGIBLE): the same unit, a member or
+-- role holder of the asked unit, or a head of its parent or of a direct child, at the top level.
+-- A NULL sender (a system author) skips the principal arms. Otherwise the highest rule of the asked
+-- unit naming the asking unit or an ancestor.
+CREATE FUNCTION public.request_allowance(tenant uuid, sender uuid, asking uuid, asked uuid)
+RETURNS smallint LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN NOT EXISTS (SELECT 1 FROM public.departments AS unit
+                WHERE unit.company_id = tenant AND unit.id = asked AND unit.archived_at IS NULL)
+            OR NOT EXISTS (SELECT 1 FROM public.departments AS unit
+                WHERE unit.company_id = tenant AND unit.id = asking AND unit.archived_at IS NULL)
+            THEN NULL
+        WHEN asking = asked THEN 9::smallint
+        WHEN sender IS NOT NULL AND (
+            EXISTS (SELECT 1 FROM public.department_members AS member
+                WHERE member.company_id = tenant AND member.department_id = asked
+                    AND member.principal_id = sender)
+            OR EXISTS (SELECT 1 FROM public.department_roles AS holder
+                WHERE holder.company_id = tenant AND holder.department_id = asked
+                    AND holder.principal_id = sender)
+            OR EXISTS (SELECT 1 FROM public.department_roles AS holder
+                JOIN public.departments AS unit ON unit.company_id = holder.company_id
+                WHERE holder.company_id = tenant AND holder.principal_id = sender
+                    AND public.heads_unit(holder) AND unit.id = asked
+                    AND (holder.department_id = unit.parent_id OR EXISTS (
+                        SELECT 1 FROM public.departments AS child
+                        WHERE child.company_id = tenant AND child.id = holder.department_id
+                            AND child.parent_id = unit.id))))
+            THEN 9::smallint
+        ELSE (
+            WITH RECURSIVE chain(id, parent_id, depth) AS (
+                SELECT unit.id, unit.parent_id, 1 FROM public.departments AS unit
+                    WHERE unit.company_id = tenant AND unit.id = asking
+                UNION ALL
+                SELECT parent.id, parent.parent_id, chain.depth + 1 FROM public.departments AS parent
+                    JOIN chain ON parent.company_id = tenant AND parent.id = chain.parent_id
+                    WHERE chain.depth < 16)
+            SELECT max(rule.max_level)::smallint FROM public.unit_request_rules AS rule
+                JOIN chain ON chain.id = rule.asking_unit_id
+                WHERE rule.company_id = tenant AND rule.asked_unit_id = asked)
+    END
+$$;
+
 CREATE FUNCTION public.department_is_archived(checked_company uuid, checked_department uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT COALESCE((SELECT archived_at IS NOT NULL FROM public.departments
@@ -16438,9 +16530,10 @@ CREATE TRIGGER workflow_runs_active_unit BEFORE INSERT OR UPDATE OF state ON pub
 
 -- Departments hold people and agents. External and system principals have no place in one.
 CREATE FUNCTION public.guard_department_principal_kind() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE principal_kind text; principal_user uuid; root boolean; expected_user uuid;
+DECLARE principal_kind text; principal_user uuid; principal_agent uuid; root boolean; expected_user uuid;
 BEGIN
-    SELECT principal.kind, principal.user_id INTO principal_kind, principal_user
+    SELECT principal.kind, principal.user_id, principal.agent_id
+      INTO principal_kind, principal_user, principal_agent
     FROM public.principals AS principal
     WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id FOR KEY SHARE;
     IF principal_kind IS NOT NULL AND principal_kind NOT IN ('person', 'agent') THEN
@@ -16460,6 +16553,11 @@ BEGIN
                 USING ERRCODE='23514', CONSTRAINT='department_members_root_user';
         END IF;
         NEW.root_user_id := expected_user;
+        IF NEW.agent_id IS NOT NULL AND NEW.agent_id IS DISTINCT FROM principal_agent THEN
+            RAISE EXCEPTION 'membership agent must match its principal'
+                USING ERRCODE='23514', CONSTRAINT='department_members_agent';
+        END IF;
+        NEW.agent_id := principal_agent;
         IF root AND EXISTS (SELECT 1 FROM public.companies AS company
             WHERE company.id = NEW.company_id AND company.user_id = principal_user)
             AND NEW.access_level <> 9 THEN
@@ -16931,6 +17029,21 @@ CREATE TABLE public.memory_agent_capture (
     PRIMARY KEY (company_id, agent_id, kind),
     FOREIGN KEY (company_id, agent_id) REFERENCES public.agents(company_id, id) ON DELETE CASCADE
 );
+-- Plan 11 p02 gate D2: an owner or admin keeps an agent's memory outside a desk or room in the
+-- agent's own memory. A missing row means shared with its home department. Admission reads it
+-- for a desk-less run and then gives that agent no unit write. Locked after the tenant, like the
+-- capture policy.
+CREATE TABLE public.memory_agent_privacy (
+    company_id uuid NOT NULL REFERENCES public.memory_tenants(company_id) ON DELETE CASCADE,
+    agent_id uuid NOT NULL,
+    private boolean NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    changed_by uuid NOT NULL,
+    reason text NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500),
+    changed_at timestamptz NOT NULL,
+    PRIMARY KEY (company_id, agent_id),
+    FOREIGN KEY (company_id, agent_id) REFERENCES public.agents(company_id, id) ON DELETE CASCADE
+);
 -- Remote resource lifecycle. No FK to companies: it must outlive its owner so a deletion still
 -- reconciles (persistence AGENTS, remote resources).
 CREATE TABLE public.memory_lifecycles (
@@ -17378,11 +17491,18 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     ), false)
 $$;
 
-CREATE FUNCTION public.principal_direct_can_participate(tenant uuid, target uuid, writer uuid)
+-- Plan 11 03B.1: an agent writer reaches another agent's address only when the request allowance
+-- from its asking unit to the target's home is not NULL (or the target is open to the public);
+-- people are unchanged here. `asking` is NULL for every writer that is not an agent relay.
+CREATE FUNCTION public.principal_direct_can_participate(tenant uuid, target uuid, writer uuid, asking uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT COALESCE((
         SELECT CASE recipient.kind
-            WHEN 'agent' THEN recipient.open_to_public OR team.allowed
+            WHEN 'agent' THEN recipient.open_to_public OR actor.id = recipient.id OR CASE WHEN actor.kind = 'agent'
+                THEN public.request_allowance(tenant, actor.id, asking, (
+                    SELECT home.department_id FROM public.department_members AS home
+                    WHERE home.company_id = tenant AND home.agent_id = recipient.agent_id)) IS NOT NULL
+                ELSE team.allowed END
             WHEN 'person' THEN team.allowed
                 AND (actor.id = recipient.id OR actor.user_id = company.user_id)
             ELSE false END
@@ -17405,7 +17525,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         ELSE public.notification_principal_can_view(tenant,desk,viewer) END
 $$;
 
--- Current departments of a typed workflow target. Two rows prove ambiguity.
+-- Current departments of a typed workflow target. Two rows prove ambiguity. An agent target with no
+-- desk works in its home (plan 11 02A.5); a role it holds elsewhere does not place it.
 CREATE FUNCTION public.workflow_target_departments(tenant uuid, desk uuid, target uuid)
 RETURNS SETOF uuid LANGUAGE sql STABLE AS $$
     SELECT placement.department_id FROM (
@@ -17414,14 +17535,8 @@ RETURNS SETOF uuid LANGUAGE sql STABLE AS $$
         UNION
         -- Plan08 02C.4: a placement in an archived unit places nothing.
         SELECT member.department_id FROM public.department_members AS member
-            JOIN public.principals AS principal ON principal.company_id=member.company_id AND principal.id=member.principal_id AND principal.kind='agent'
             JOIN public.departments AS unit ON unit.company_id=member.company_id AND unit.id=member.department_id AND unit.archived_at IS NULL
-            WHERE member.company_id=tenant AND member.principal_id=target AND desk IS NULL
-        UNION
-        SELECT role.department_id FROM public.department_roles AS role
-            JOIN public.principals AS principal ON principal.company_id=role.company_id AND principal.id=role.principal_id AND principal.kind='agent'
-            JOIN public.departments AS unit ON unit.company_id=role.company_id AND unit.id=role.department_id AND unit.archived_at IS NULL
-            WHERE role.company_id=tenant AND role.principal_id=target AND desk IS NULL
+            WHERE member.company_id=tenant AND member.principal_id=target AND member.agent_id IS NOT NULL AND desk IS NULL
     ) AS placement ORDER BY placement.department_id LIMIT 2
 $$;
 
@@ -18116,7 +18231,12 @@ CREATE TABLE public.department_administration_events (
         'department_created','department_updated','department_moved','department_deleted',
         'department_archived','department_restored',
         'member_added','member_removed','role_assigned','role_cleared',
-        'room_created','room_updated','room_deleted','room_member_added','room_member_removed')),
+        'room_created','room_updated','room_deleted','room_member_added','room_member_removed',
+        'request_rule_set','request_rule_removed')),
+    -- Plan 11 03A.2: the unit a request rule names and its level, as labelled then.
+    request_unit_id uuid,
+    request_unit_label jsonb CHECK (octet_length(request_unit_label::text)<=1024),
+    request_level public.access_level,
     -- A room of the department the event names (plan 09), as labelled then. No reference: the
     -- history outlives the room.
     channel_id uuid,
@@ -18150,7 +18270,15 @@ CREATE TABLE public.department_administration_events (
         WHEN transition_kind IN ('room_member_added','room_member_removed') THEN
             principal_id IS NOT NULL AND principal_kind IS NOT NULL
             AND principal_label IS NOT NULL AND role IS NULL
+        WHEN transition_kind = 'request_rule_set' THEN
+            principal_id IS NULL AND principal_kind IS NULL AND principal_label IS NULL
+            AND role IS NULL AND request_level IS NOT NULL
+        WHEN transition_kind = 'request_rule_removed' THEN
+            principal_id IS NULL AND principal_kind IS NULL AND principal_label IS NULL
+            AND role IS NULL AND request_level IS NULL
         ELSE false END
+        AND (transition_kind LIKE 'request\_rule\_%') = (request_unit_id IS NOT NULL)
+        AND (request_unit_id IS NULL) = (request_unit_label IS NULL)
         AND (transition_kind LIKE 'room\_%') = (channel_id IS NOT NULL)
         AND (channel_id IS NULL) = (channel_label IS NULL)
         AND (actor_kind='system' OR (actor_principal_id IS NOT NULL AND actor_label IS NOT NULL
@@ -18177,7 +18305,12 @@ BEGIN
             SELECT 1 FROM public.channels AS room
             WHERE room.company_id=NEW.company_id AND room.id=NEW.channel_id AND room.kind='room'
               AND room.department_id=NEW.department_id
-              AND NEW.channel_label=public.department_audit_label(room.name))) THEN
+              AND NEW.channel_label=public.department_audit_label(room.name)))
+          OR (NEW.request_unit_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM public.departments AS asking
+            WHERE asking.company_id=NEW.company_id AND asking.id=NEW.request_unit_id
+              AND asking.id<>NEW.department_id
+              AND NEW.request_unit_label=public.department_audit_label(asking.name))) THEN
             RAISE EXCEPTION 'administration audit must snapshot its actual same-company actor, department and subject'
                 USING ERRCODE='23514',CONSTRAINT='department_administration_audit_source';
         END IF;
@@ -19811,7 +19944,12 @@ CREATE TABLE public.message_internal_relays (
     source_channel_id uuid,
     source_principal_id uuid,
     sender_principal_id uuid,
+    -- Plan 11 03A.4: the sending run's asking unit, proved by the guard; set exactly when the
+    -- sender is an agent. No foreign key: a deleted unit leaves an id that names no unit, and the
+    -- request allowance refuses a missing unit (gate 11A-P03-D1 r3).
+    asking_unit_id uuid,
     CHECK (num_nonnulls(source_channel_id,source_principal_id)=1),
+    CHECK ((sender_principal_id IS NULL) = (asking_unit_id IS NULL)),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(company_id,message_id),
     FOREIGN KEY(company_id,message_id) REFERENCES public.messages(company_id,id) ON DELETE CASCADE,
@@ -19823,27 +19961,44 @@ CREATE TABLE public.message_internal_relays (
 );
 CREATE INDEX message_internal_relays_delivery ON public.message_internal_relays(company_id,delivery_id);
 -- The relay actor is either its real live agent or an unprivileged system source.
-CREATE FUNCTION public.relay_desk_can_participate(tenant uuid, target uuid, writer uuid)
+-- Plan 11 03B.2: an agent reaches a members-only desk through its grant or, for a desk (never a
+-- room, whose roster is the only way in), a non-NULL request allowance from `asking`.
+CREATE FUNCTION public.relay_desk_can_participate(tenant uuid, target uuid, writer uuid, asking uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     -- An archived unit's desk is no relay target, as a disabled desk is not (Plan08 02B.3).
     SELECT COALESCE((SELECT desk.enabled AND NOT public.department_is_archived(tenant, desk.department_id)
         AND CASE desk.access_mode
         WHEN 'public' THEN true
-        WHEN 'members' THEN actor.kind='agent' AND EXISTS(
+        WHEN 'members' THEN actor.kind='agent' AND (EXISTS(
             SELECT 1 FROM public.channel_principal_grants AS permission
             WHERE permission.company_id=tenant AND permission.channel_id=desk.id
                 AND permission.principal_id=actor.id AND permission.capability='participate')
+            OR (desk.kind = 'desk'
+                AND public.request_allowance(tenant, actor.id, asking, desk.department_id) IS NOT NULL))
         ELSE false END
     FROM public.channels AS desk LEFT JOIN public.principals AS actor
         ON actor.company_id=desk.company_id AND actor.id=writer AND actor.kind='agent'
     WHERE desk.company_id=tenant AND desk.id=target),false)
 $$;
 
+-- Plan 11 03A.4: the unit a run asks from: its desk's or room's unit, else the acting agent's home.
+-- Read live, as desk grants are.
+CREATE FUNCTION public.run_asking_unit(tenant uuid, run uuid, agent uuid)
+RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(
+        (SELECT desk.department_id FROM public.workflow_runs AS r
+            JOIN public.channels AS desk ON desk.company_id = r.company_id AND desk.id = r.channel_id
+            WHERE r.company_id = tenant AND r.id = run),
+        (SELECT home.department_id FROM public.department_members AS home
+            WHERE home.company_id = tenant AND home.agent_id = agent))
+$$;
+
 CREATE FUNCTION public.internal_relay_source(tenant uuid, delivery_id uuid, part_index integer,
     source_channel uuid, source_principal uuid, claim_from text, claim_to text, claim_message text,
     claim_subject text, claim_body text, claim_parent text, claim_references jsonb)
-RETURNS TABLE(sender_principal_id uuid) LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN author.kind='agent' THEN author.id END
+RETURNS TABLE(sender_principal_id uuid, asking_unit_id uuid) LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN author.kind='agent' THEN author.id END,
+        CASE WHEN author.kind='agent' THEN public.run_asking_unit(tenant, producer.producer_run_id, author.agent_id) END
     FROM public.message_deliveries AS delivery
     JOIN public.message_delivery_parts AS part ON part.company_id=delivery.company_id
         AND part.delivery_id=delivery.id AND part.part_index=internal_relay_source.part_index
@@ -19867,7 +20022,11 @@ RETURNS TABLE(sender_principal_id uuid) LANGUAGE sql STABLE AS $$
         AND COALESCE(part.payload->'body'->'references','[]'::jsonb)=claim_references
         AND part.content_digest=encode(sha256(convert_to(claim_body,'UTF8')),'hex')
         AND ((author.kind='agent' AND message.role='agent' AND EXISTS(
-                SELECT 1 FROM public.agents AS agent WHERE agent.company_id=tenant AND agent.id=author.agent_id))
+                SELECT 1 FROM public.agents AS agent WHERE agent.company_id=tenant AND agent.id=author.agent_id)
+            -- The sending run must still exist and ask from a unit (gate 11A-P03-D1 D1.4).
+            AND EXISTS(SELECT 1 FROM public.workflow_runs AS run
+                WHERE run.company_id=tenant AND run.id=producer.producer_run_id)
+            AND public.run_asking_unit(tenant, producer.producer_run_id, author.agent_id) IS NOT NULL)
             OR (author.kind='system' AND message.role='system'))
         AND EXISTS(SELECT 1 FROM public.addresses AS address
             WHERE address.company_id=tenant AND address.is_primary
@@ -19908,6 +20067,7 @@ BEGIN
         WHERE message.company_id=NEW.company_id AND message.id=NEW.message_id AND message.direction='inbound'
             AND message.audience='internal_only'
             AND source.sender_principal_id IS NOT DISTINCT FROM NEW.sender_principal_id
+            AND source.asking_unit_id IS NOT DISTINCT FROM NEW.asking_unit_id
             AND ((source.sender_principal_id IS NOT NULL AND message.author_principal_id=source.sender_principal_id AND message.role='agent')
                 OR (source.sender_principal_id IS NULL AND author.kind='system' AND message.role='system')))
         THEN RETURN NEW; END IF;
@@ -19917,13 +20077,13 @@ END $$;
 CREATE TRIGGER message_internal_relay_guard BEFORE INSERT OR UPDATE OR DELETE ON public.message_internal_relays
     FOR EACH ROW EXECUTE FUNCTION public.guard_message_internal_relay();
 CREATE FUNCTION public.check_message_internal_relay_target() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE actor uuid;
+DECLARE actor uuid; asking uuid;
 BEGIN
-    SELECT sender_principal_id INTO actor FROM public.message_internal_relays
+    SELECT sender_principal_id, asking_unit_id INTO actor, asking FROM public.message_internal_relays
         WHERE company_id=NEW.company_id AND message_id=NEW.message_id;
     IF NOT FOUND THEN RETURN NULL; END IF;
-    IF NOT (CASE WHEN NEW.channel_id IS NOT NULL THEN public.relay_desk_can_participate(NEW.company_id,NEW.channel_id,actor)
-        ELSE public.principal_direct_can_participate(NEW.company_id,NEW.principal_id,actor) END) THEN
+    IF NOT (CASE WHEN NEW.channel_id IS NOT NULL THEN public.relay_desk_can_participate(NEW.company_id,NEW.channel_id,actor,asking)
+        ELSE public.principal_direct_can_participate(NEW.company_id,NEW.principal_id,actor,asking) END) THEN
         RAISE EXCEPTION 'internal relay target requires current sender permission' USING ERRCODE='23514',
             CONSTRAINT='message_internal_relay_target_guard';
     END IF;
@@ -21332,32 +21492,19 @@ CREATE FUNCTION public.workflow_creating_department(checked_user uuid, checked_c
     END
 $$;
 
--- One agent-placement projection serves both target checks and scoped configuration lists.
+-- Plan 11 02A.3: an agent is managed by the manager of its home unit, and by nobody through a role
+-- it holds elsewhere. An archived home, or none, leaves it to root management (Plan08 02D.4).
 CREATE FUNCTION public.agent_management_role(
     checked_user uuid, checked_company uuid, checked_agent uuid
 ) RETURNS text LANGUAGE sql STABLE AS $$
-    WITH target AS (
-        SELECT id FROM public.principals
-        WHERE company_id=checked_company AND agent_id=checked_agent AND kind='agent'
-    ), placements AS (
-        -- 02D.4: placements in archived units do not count, so an agent whose every department
-        -- is archived is managed by root managers, as an agent in no department is.
-        SELECT placed.department_id FROM (
-            SELECT member.department_id FROM public.department_members AS member
-            JOIN target ON target.id=member.principal_id WHERE member.company_id=checked_company
-            UNION SELECT holder.department_id FROM public.department_roles AS holder
-            JOIN target ON target.id=holder.principal_id WHERE holder.company_id=checked_company
-        ) AS placed JOIN public.departments AS unit
-            ON unit.company_id=checked_company AND unit.id=placed.department_id
-        WHERE unit.archived_at IS NULL
-    ), units AS (
-        SELECT department_id FROM placements
-        UNION ALL SELECT NULL::uuid WHERE EXISTS(SELECT 1 FROM target)
-            AND NOT EXISTS(SELECT 1 FROM placements)
-    )
-    SELECT management.role FROM units CROSS JOIN LATERAL (
-        SELECT public.unit_management_role(checked_user,checked_company,units.department_id) AS role
-    ) AS management WHERE management.role IS NOT NULL ORDER BY management.role LIMIT 1
+    SELECT public.unit_management_role(checked_user, checked_company, (
+        SELECT member.department_id FROM public.department_members AS member
+        JOIN public.departments AS home
+            ON home.company_id = member.company_id AND home.id = member.department_id
+        WHERE member.company_id = checked_company AND member.agent_id = checked_agent
+            AND home.archived_at IS NULL))
+    WHERE EXISTS (SELECT 1 FROM public.principals
+        WHERE company_id = checked_company AND agent_id = checked_agent AND kind = 'agent')
 $$;
 
 CREATE FUNCTION public.workflow_definition_management_role(

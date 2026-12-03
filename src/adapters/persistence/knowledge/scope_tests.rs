@@ -360,3 +360,33 @@ async fn knowledge_scope_move_competing_claimants_cannot_split_layers_or_use_the
     assert_eq!(units(&rows).len(), 1);
     assert!(rows.iter().all(|layer| layer.revision == 2));
 }
+
+/// 11A-P01-B1-R1-F1: a person who both leads and decides for a unit heads it through two role rows;
+/// each direct child still counts once against the read bound, so 130 children (260 if counted
+/// twice) stay within the 256-unit limit.
+#[tokio::test]
+async fn knowledge_scope_a_lead_who_also_decides_counts_each_child_once() {
+    let db = own_database().await.unwrap();
+    let f = Fixture::new(db.pool.clone()).await;
+    without_placement(&f).await;
+    let a = unit(&f, "A", None).await;
+    for index in 0..130 {
+        unit(&f, &format!("C{index}"), Some(a)).await;
+    }
+    grant(&f, a, DepartmentRole::Lead).await;
+    crate::adapters::persistence::test_support::department_use_cases(&f.store)
+        .assign_role(
+            f.owner.actor_id,
+            f.owner.company.as_uuid(),
+            a,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Sponsor,
+                principal: person(&f).await,
+                decider: true,
+            },
+        )
+        .await
+        .unwrap();
+    let listed = f.store.list(f.member, None).await.map(drop);
+    assert!(listed.is_ok(), "{listed:?}");
+}

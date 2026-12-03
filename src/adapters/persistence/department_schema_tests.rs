@@ -112,10 +112,15 @@ async fn department_schema_refuses_external_and_system_principals() {
             .await;
         assert_eq!(refused_by(member), "department_principal_kind");
     }
-    raw_member(f.company, department, f.agent_principal)
+    // A bare agent principal has no home yet: one membership, and no second (plan 11 02A.1).
+    let agent = agent_principal(f.pool(), f.company, "bare").await;
+    raw_member(f.company, department, agent)
         .execute(f.pool())
         .await
         .expect("an agent may be a member");
+    let other = f.insert_raw(f.company, "other", None).await.unwrap();
+    let second = raw_member(f.company, other, agent).execute(f.pool()).await;
+    assert_eq!(refused_by(second), "department_members_agent_home");
 }
 
 #[tokio::test]
@@ -183,7 +188,8 @@ async fn department_schema_tears_down_a_nested_tree_with_its_company() {
     };
     let root = f.insert_raw(f.company, "hq", None).await.unwrap();
     let child = f.insert_raw(f.company, "branch", Some(root)).await.unwrap();
-    raw_member(f.company, child, f.agent_principal)
+    let agent = agent_principal(f.pool(), f.company, "bare").await;
+    raw_member(f.company, child, agent)
         .execute(f.pool())
         .await
         .unwrap();
@@ -219,7 +225,8 @@ async fn department_schema_drops_a_demoted_principal_from_every_department() {
         .execute(f.pool())
         .await
         .unwrap();
-    raw_member(f.company, second, f.agent_principal)
+    let agent = agent_principal(f.pool(), f.company, "bare").await;
+    raw_member(f.company, second, agent)
         .execute(f.pool())
         .await
         .unwrap();
@@ -231,7 +238,7 @@ async fn department_schema_drops_a_demoted_principal_from_every_department() {
     assert!(f.members(DepartmentId::new(first)).await.is_empty());
     assert_eq!(
         f.members(DepartmentId::new(second)).await,
-        vec![f.agent_principal],
+        vec![agent],
         "only the demoted principal leaves"
     );
     assert!(f.roles(DepartmentId::new(first)).await.is_empty());

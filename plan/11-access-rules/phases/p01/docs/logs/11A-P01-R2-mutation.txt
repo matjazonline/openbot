@@ -1,0 +1,22 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 27s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 1 test
+test adapters::persistence::knowledge::tests::scopes::knowledge_scope_a_lead_who_also_decides_counts_each_child_once ... FAILED
+
+failures:
+
+---- adapters::persistence::knowledge::tests::scopes::knowledge_scope_a_lead_who_also_decides_counts_each_child_once stdout ----
+
+thread 'adapters::persistence::knowledge::tests::scopes::knowledge_scope_a_lead_who_also_decides_counts_each_child_once' (79752393) panicked at src/adapters/persistence/knowledge/scope_tests.rs:391:5:
+Err(BadRequest("knowledge.scope_limit_exceeded"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::knowledge::tests::scopes::knowledge_scope_a_lead_who_also_decides_counts_each_child_once
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5604 filtered out; finished in 12.36s
+
+error: test failed, to rerun pass `--lib`

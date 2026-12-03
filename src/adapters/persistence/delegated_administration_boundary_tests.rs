@@ -217,6 +217,11 @@ async fn delegated_admin_direct_nested_writers_hide_siblings_and_foreign_targets
     };
     let d = Delegated::on(pool.clone()).await;
     let f = &d.f;
+    // The lead's unit is the agent's home, so the lead manages it (plan 11 02A.2).
+    f.use_cases
+        .add_member(f.owner, f.company, d.unit.id, f.agent_principal)
+        .await
+        .unwrap();
     let unit = f
         .use_cases
         .create_department(

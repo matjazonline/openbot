@@ -63,7 +63,11 @@ pub(super) async fn capture_on(
             agent.agent_id.as_uuid(),
         )
         .await?;
-        capture_agent_on(db, company, run, principal, columns.channel_id, &root).await?;
+        let acting = ActingAgent {
+            agent: agent.agent_id.as_uuid(),
+            principal,
+        };
+        capture_agent_on(db, company, run, acting, columns.channel_id, &root).await?;
     }
     if let Some(user) =
         super::checkpoints::memory_tools::user_scope_owner_on(db, company, run).await?
@@ -119,14 +123,22 @@ async fn chain_on(
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
+/// An agent acting in the run: its agent row and its principal.
+#[derive(Clone, Copy)]
+struct ActingAgent {
+    agent: Uuid,
+    principal: PrincipalId,
+}
+
 async fn capture_agent_on(
     db: &mut PgConnection,
     company: CompanyId,
     run: RunId,
-    principal: PrincipalId,
+    acting: ActingAgent,
     desk: Option<Uuid>,
     root: &ScopeUnit,
 ) -> AppResult<()> {
+    let principal = acting.principal;
     let chain = chain_on(
         db,
         company,
@@ -140,13 +152,14 @@ async fn capture_agent_on(
     };
     if !chain.is_empty() {
         let rows: Vec<UnitRow> = sqlx::query_as(
-            "SELECT child.id,child.parent_id,child.slug::text AS slug
+            // DISTINCT: a principal heading a unit twice counts each child once (11A-P01-B1-R1-F1).
+            "SELECT DISTINCT child.id,child.parent_id,child.slug::text AS slug
              FROM departments AS child JOIN department_roles AS holder
                 ON holder.company_id=child.company_id AND holder.department_id=child.parent_id
              -- Plan08 02C.4: a lead role on an archived unit grants no reads.
              JOIN departments AS held ON held.company_id=holder.company_id
                 AND held.id=holder.department_id AND held.archived_at IS NULL
-             WHERE child.company_id=$1 AND holder.principal_id=$2 AND holder.role='lead'
+             WHERE child.company_id=$1 AND holder.principal_id=$2 AND public.heads_unit(holder)
              ORDER BY child.id LIMIT $3",
         )
         .bind(company.as_uuid())
@@ -166,7 +179,20 @@ async fn capture_agent_on(
             });
         }
     }
-    let scopes = run_scopes(&chain, principal, &facts)?;
+    let mut scopes = run_scopes(&chain, principal, &facts)?;
+    // Plan 11 p02 gate D2: outside a desk or room (the chain is the agent's home), a private agent
+    // gets no unit write, so its default saves and thread captures go to its personal namespace.
+    // The caller holds the company row, which orders this read against the setter.
+    if desk.is_none()
+        && crate::adapters::persistence::memory::privacy::agent_memory_private_on(
+            db,
+            company,
+            acting.agent,
+        )
+        .await?
+    {
+        scopes.write_unit = None;
+    }
     insert_units_on(db, company, run, Some(principal), &scopes).await?;
     insert_personal_on(db, company, run, Some(principal), principal).await
 }
@@ -339,7 +365,11 @@ pub(super) async fn native_on(
         },
     )?;
     insert_units_on(db, owner.company, run, None, &base).await?;
-    capture_agent_on(db, owner.company, run, principal, columns.channel_id, &root).await?;
+    let acting = ActingAgent {
+        agent: agent_id.as_uuid(),
+        principal,
+    };
+    capture_agent_on(db, owner.company, run, acting, columns.channel_id, &root).await?;
     seal_on(db, owner.company, run, SnapshotState::Available).await
 }
 

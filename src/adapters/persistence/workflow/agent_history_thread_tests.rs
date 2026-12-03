@@ -26,10 +26,13 @@ impl HistoryThread {
         mcp_error_policy: Option<crate::application::workflow::agent::McpErrorPolicy>,
     ) -> Self {
         let mut s = Intents::in_fixture(fixture).await;
+        // As production configures it: a root desk's roster names the agents homed at the root
+        // by address (plan 11 02A.1).
         s.fixture.persistence = PostgresPersistence::with_credential_cipher(
             s.pool().clone(),
             CredentialCipher::for_test(),
-        );
+        )
+        .with_app_domain("agents.test");
         let p = s.p();
         CompanyPersistence::replace_model_connections_for_user(
             p,

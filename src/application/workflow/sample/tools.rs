@@ -204,9 +204,8 @@ impl Session {
             })?;
             // 3. The frozen launch facts, judged as live judges them. A sample has no ancestry.
             match decide_target(Some(DeskFacts {
-                writable: target.writable_agents.contains(&agent),
+                allowance: target.allowances.get(&agent).copied(),
                 in_ancestry: false,
-                unit_archived: target.unit_archived,
                 enabled: target.enabled,
                 responder: target.responder.is_some(),
                 // A sample's call targets are desks.

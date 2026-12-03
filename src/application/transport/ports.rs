@@ -45,6 +45,15 @@ pub trait InboundMessageCommitter: Send + Sync {
         &self,
         mail: &InternalRelayMail<'_>,
     ) -> AppResult<Option<AuthenticatedRelaySource>>;
+    /// Whether an agent relay from `asking` may write to `target` now: the database's own write
+    /// rule for a relay (plan 11 03B), so routing and the commit answer alike.
+    async fn relay_target_admits(
+        &self,
+        company_id: Uuid,
+        writer: crate::entities::transport::PrincipalId,
+        asking_unit: Option<Uuid>,
+        target: crate::entities::address::AddressTarget,
+    ) -> AppResult<bool>;
     async fn commit_inbound(
         &self,
         request: InboundCommitRequest,
@@ -56,6 +65,8 @@ pub struct AuthenticatedRelaySource {
     pub company_id: Uuid,
     pub source_target: crate::entities::address::AddressTarget,
     pub agent_principal: Option<crate::entities::transport::PrincipalId>,
+    /// The sending run's asking unit (plan 11 03A.4); set exactly when the sender is an agent.
+    pub asking_unit: Option<Uuid>,
 }
 
 /// Read-only resolution of provider keys, for the decisions that must happen before the commit.

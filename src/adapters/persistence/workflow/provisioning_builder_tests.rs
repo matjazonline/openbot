@@ -216,7 +216,8 @@ async fn agent_address_create_builder_places_the_agent_in_a_department() {
         assert_eq!(refused["error"]["code"], PROVISIONING_INVALID, "{refused}");
     }
 
-    // In a second department, the requester has no single one, so the agent is placed nowhere.
+    // In a second department, the requester has no single one, so the agent is placed in no unit
+    // of theirs: it lives at the root (plan 11 02A.1).
     sqlx::query(
         "INSERT INTO department_members (company_id, department_id, principal_id) VALUES ($1, $2, $3)",
     )
@@ -228,7 +229,13 @@ async fn agent_address_create_builder_places_the_agent_in_a_department() {
     .unwrap();
     let request = call(&f, &claim, ProvisioningKind::CreateAgent, spec("unplaced")).await;
     committed(&dispatch(&f), &request).await;
-    assert!(placed("unplaced").await.is_empty());
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id = $1 AND is_root")
+            .bind(company_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(placed("unplaced").await, [(root, None)]);
 }
 
 #[tokio::test]
@@ -287,5 +294,12 @@ async fn root_membership_builder_infers_no_working_department_but_accepts_an_exp
          JOIN department_members AS member ON member.company_id=principal.company_id AND member.principal_id=principal.id \
          WHERE agent.company_id=$1 AND agent.slug IN ('implicit-root','explicit-root') ORDER BY agent.slug,member.department_id",
     ).bind(tenant).fetch_all(pool).await.unwrap();
-    assert_eq!(placed, [("explicit-root".to_owned(), root)]);
+    // Both live at the root: one named it, the other named no unit (plan 11 02A.1).
+    assert_eq!(
+        placed,
+        [
+            ("explicit-root".to_owned(), root),
+            ("implicit-root".to_owned(), root)
+        ]
+    );
 }

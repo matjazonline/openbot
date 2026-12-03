@@ -99,8 +99,9 @@ fn grew(before: &serde_json::Value, after: &serde_json::Value) -> serde_json::Va
     )
 }
 
+/// An agent created with no unit lives at the root: its one membership (plan 11 02A.1).
 const ONE_AGENT: &str = r#"{"agents": 1, "principals": 1, "revisions": 1,
-    "workflows": 1, "bindings": 1}"#;
+    "workflows": 1, "bindings": 1, "members": 1}"#;
 
 fn one_agent() -> serde_json::Value {
     serde_json::from_str(ONE_AGENT).unwrap()

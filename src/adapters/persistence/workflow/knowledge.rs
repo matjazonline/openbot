@@ -88,7 +88,7 @@ async fn thread_readers_on(
         .fetch_all(db).await?;
     human_readers(company, facts)
 }
-pub(super) async fn actor_level_on(
+pub(crate) async fn actor_level_on(
     db: &mut PgConnection,
     company: CompanyId,
     actor: Option<Uuid>,

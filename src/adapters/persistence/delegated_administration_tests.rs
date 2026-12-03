@@ -205,7 +205,7 @@ async fn manages_unit_reaches_the_eighth_level_and_rejects_a_ninth() {
 }
 
 #[tokio::test]
-async fn manages_unit_agent_placements_use_any_managed_unit_and_no_unit_uses_root() {
+async fn manages_unit_agent_home_decides_and_the_root_home_is_the_roots() {
     let Some(pool) = test_pool().await else {
         return;
     };
@@ -230,26 +230,29 @@ async fn manages_unit_agent_placements_use_any_managed_unit_and_no_unit_uses_roo
             .unwrap(),
         Some(ManagementRole::Admin)
     );
+    // Plan 11 02A.3: the home's manager, and only theirs; a move hands the agent over.
     d.f.use_cases
         .add_member(d.f.owner, d.f.company, d.child.id, d.f.agent_principal)
         .await
         .unwrap();
+    async fn role(d: &Delegated, user: Uuid, target: ManagementTarget) -> Option<ManagementRole> {
+        d.f.persistence
+            .management_role(user, d.company(), target)
+            .await
+            .unwrap()
+    }
+    assert_eq!(
+        role(&d, d.f.member, target).await,
+        Some(ManagementRole::Lead(d.unit.id))
+    );
+    assert_eq!(role(&d, d.sibling_lead, target).await, None);
     d.f.use_cases
         .add_member(d.f.owner, d.f.company, d.sibling.id, d.f.agent_principal)
         .await
         .unwrap();
+    assert_eq!(role(&d, d.f.member, target).await, None);
     assert_eq!(
-        d.f.persistence
-            .management_role(d.f.member, d.company(), target)
-            .await
-            .unwrap(),
-        Some(ManagementRole::Lead(d.unit.id))
-    );
-    assert_eq!(
-        d.f.persistence
-            .management_role(d.sibling_lead, d.company(), target)
-            .await
-            .unwrap(),
+        role(&d, d.sibling_lead, target).await,
         Some(ManagementRole::Lead(d.sibling.id))
     );
     let missing = ManagementTarget::Agent(crate::entities::agent_capability::AgentId::new(
@@ -582,7 +585,11 @@ async fn delegated_admin_lists_departments_visible_managed_and_picker_scopes() {
     );
     assert!(
         cases
-            .principal_choices(d.f.member, d.f.company)
+            .principal_choices(
+                d.f.member,
+                d.f.company,
+                crate::application::ports::department::ChoiceAgents::Managed
+            )
             .await
             .is_ok()
     );
@@ -595,7 +602,15 @@ async fn delegated_admin_lists_departments_visible_managed_and_picker_scopes() {
             )
             .await,
     );
-    hidden(cases.principal_choices(plain, d.f.company).await);
+    hidden(
+        cases
+            .principal_choices(
+                plain,
+                d.f.company,
+                crate::application::ports::department::ChoiceAgents::Managed,
+            )
+            .await,
+    );
     assert!(
         cases
             .managed_units(plain, d.f.company)
@@ -1138,9 +1153,10 @@ async fn administration_audit_replacing_a_lead_records_the_replaced_holder() {
     assert_eq!(last[0].4, last[1].4, "one operation");
 }
 
-/// B2-F2/F3: removing members from the root on the Departments pane is the root's history — an
-/// agent as a root admin, a person as the owner — and a person's departure records every
-/// department they leave, written before their principal is retired.
+/// B2-F2/F3: removing a person from the root on the Departments pane is the owner's and the root's
+/// history, and their departure records every department they leave, written before their
+/// principal is retired. An agent is never removed from its home (plan 11 02A.1): the root admin's
+/// attempt is refused and records nothing.
 #[tokio::test]
 async fn administration_audit_root_removal_records_every_department_left() {
     let Some(pool) = test_pool().await else {
@@ -1159,10 +1175,13 @@ async fn administration_audit_root_removal_records_every_department_left() {
         .add_member(d.f.owner, company, root, d.f.agent_principal)
         .await
         .unwrap();
-    cases
+    let refused = cases
         .remove_member(d.f.admin, company, root, d.f.agent_principal)
-        .await
-        .unwrap();
+        .await;
+    assert!(
+        matches!(refused, Err(AppError::BadRequest(_))),
+        "{refused:?}"
+    );
     cases
         .remove_member(d.f.owner, company, root, leaver_principal)
         .await
@@ -1175,11 +1194,12 @@ async fn administration_audit_root_removal_records_every_department_left() {
     .fetch_all(d.f.pool())
     .await
     .unwrap();
-    assert!(rows.contains(&(
-        root.as_uuid(),
-        Some(d.f.agent_principal.as_uuid()),
-        Some("admin".to_owned())
-    )));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.1 == Some(d.f.agent_principal.as_uuid())),
+        "{rows:?}"
+    );
     for department in [root.as_uuid(), d.child.id.as_uuid()] {
         assert!(
             rows.contains(&(

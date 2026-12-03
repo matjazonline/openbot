@@ -55,10 +55,18 @@ pub fn names(blueprint: &Blueprint) -> PlanNames {
     names.procedures.dedup();
     names.run_as.sort();
     names.run_as.dedup();
+    names.request_units.sort();
+    names.request_units.dedup();
     names
 }
 
 fn collect(unit: &UnitSpec, names: &mut PlanNames) {
+    names.request_units.extend(
+        unit.requests
+            .iter()
+            .flatten()
+            .map(|request| request.from.clone()),
+    );
     names.units.push(UnitNeeds {
         slug: unit.slug.clone(),
         members: unit.members.is_some(),
@@ -155,6 +163,7 @@ pub fn plan(
     let mut planner = Planner::new(target, inputs, blueprint, catalogue);
     planner.carry_procedures(&blueprint.unit, origin);
     planner.root(&blueprint.unit);
+    planner.check_homes();
     planner.resolve_agents();
     planner.check_roles();
     let Planner {
@@ -234,17 +243,20 @@ pub fn permitted(step: &Step, viewer: &Viewer, inputs: &PlanInputs) -> bool {
             .is_some_and(|root| managed.contains(&root.id)),
         Authority::Unit(UnitRef::Existing(unit)) => managed.contains(&DepartmentId::new(*unit)),
         Authority::Unit(UnitRef::New(_)) => true,
+        // Plan 11 02A.3: the manager of the agent's home; root management for none.
         Authority::Agent(agent) => inputs
             .agents
             .iter()
             .find(|candidate| candidate.record.id == *agent)
-            .is_some_and(|agent| {
-                agent
-                    .placements
-                    .iter()
-                    .any(|placement| managed.contains(&placement.unit))
+            .is_some_and(|agent| match agent.home() {
+                Some(home) => managed.contains(&home),
+                None => inputs
+                    .target
+                    .last()
+                    .is_some_and(|root| managed.contains(&root.id)),
             }),
         Authority::RunAs(principal) => viewer.owner || viewer.principal == Some(*principal),
+        Authority::Level(level) => viewer.owner || *level <= inputs.actor_level,
         Authority::Definition(definition) => inputs
             .procedures
             .iter()
@@ -304,6 +316,8 @@ struct Index<'a> {
     /// Principals a read list names that have no address: no document can state them, so no
     /// stated list removes them (refinement 2).
     unaddressed: HashSet<PrincipalId>,
+    /// The agents among the principals a read list names (plan 11 02A: one home each).
+    listed_agents: HashSet<PrincipalId>,
     mcp: HashMap<&'a str, &'a McpConnectionRecord>,
     mcp_by_id: HashMap<Uuid, &'a McpConnectionRecord>,
     models: &'a [ReadyModel],
@@ -313,6 +327,10 @@ struct Index<'a> {
     written: HashSet<&'a str>,
     /// Every address the document states: agents, desks, rooms and their aliases.
     claimed: HashSet<&'a str>,
+    /// Every unit the document states, by slug: a request rule may name one it creates.
+    stated_units: HashMap<&'a str, &'a UnitSpec>,
+    /// The existing units request rules name (plan 11 D1.8).
+    request_units: HashMap<&'a str, &'a crate::application::ports::blueprint::RequestUnit>,
 }
 
 impl<'a> Index<'a> {
@@ -320,6 +338,8 @@ impl<'a> Index<'a> {
         let mut written = HashSet::new();
         let mut claimed = HashSet::new();
         stated_addresses(&blueprint.unit, &mut written, &mut claimed);
+        let mut stated_units = HashMap::new();
+        stated_unit_specs(&blueprint.unit, &mut stated_units);
         Self {
             target,
             target_parent: inputs.target.get(1),
@@ -355,6 +375,12 @@ impl<'a> Index<'a> {
                 .filter(|principal| principal.slug.is_none())
                 .map(|principal| principal.id)
                 .collect(),
+            listed_agents: inputs
+                .principals
+                .iter()
+                .filter(|principal| principal.agent)
+                .map(|principal| principal.id)
+                .collect(),
             mcp: inputs
                 .mcp_connections
                 .iter()
@@ -384,6 +410,12 @@ impl<'a> Index<'a> {
                 .collect(),
             written,
             claimed,
+            stated_units,
+            request_units: inputs
+                .request_units
+                .iter()
+                .map(|unit| (unit.slug.as_str(), unit))
+                .collect(),
         }
     }
 
@@ -391,6 +423,14 @@ impl<'a> Index<'a> {
         self.chains
             .get(&unit)
             .is_some_and(|chain| chain.contains(&self.target.id))
+    }
+}
+
+/// Every unit the document states, by slug (parse has made them unique).
+fn stated_unit_specs<'a>(unit: &'a UnitSpec, units: &mut HashMap<&'a str, &'a UnitSpec>) {
+    units.insert(unit.slug.as_str(), unit);
+    for child in &unit.units {
+        stated_unit_specs(child, units);
     }
 }
 
@@ -444,6 +484,10 @@ struct Planner<'a> {
     skipped: Vec<Skipped>,
     jobs: Vec<AgentJob<'a>>,
     placements: HashMap<PrincipalRef, PlacementDelta>,
+    /// Plan 11 02A: where the document places each agent as a member (unit, path), and the live
+    /// agent members a stated list drops (agent, path), checked once the walk is done.
+    homes: HashMap<PrincipalRef, Vec<(UnitRef, String)>>,
+    left_homes: Vec<(PrincipalId, String)>,
     /// A created unit, then its ancestors: what an agent placed in it reaches.
     new_chains: HashMap<DepartmentSlug, Vec<UnitRef>>,
     /// Skills the document defines: owner and reference.
@@ -480,6 +524,8 @@ impl<'a> Planner<'a> {
             skipped: Vec::new(),
             jobs: Vec::new(),
             placements: HashMap::new(),
+            homes: HashMap::new(),
+            left_homes: Vec::new(),
             new_chains: HashMap::new(),
             doc_skills: HashMap::new(),
         }
@@ -531,6 +577,84 @@ impl<'a> Planner<'a> {
         !self.index.unaddressed.contains(&principal)
     }
 
+    /// A step that places `principal`: an existing agent also needs its manager (plan 11 02A.2,
+    /// gate D1.9), which the preview marks and apply rechecks.
+    fn placing(&self, principal: &PrincipalRef, authority: Authority) -> Authority {
+        match principal {
+            PrincipalRef::Existing(id) => match self.index.agents.get(id) {
+                Some(agent) => Authority::All(vec![authority, Authority::Agent(agent.record.id)]),
+                None => authority,
+            },
+            PrincipalRef::NewAgent(_) => authority,
+        }
+    }
+
+    /// Whether `principal` is an agent: one the document writes or names, or a listed one.
+    fn is_agent(&self, principal: &PrincipalRef) -> bool {
+        match principal {
+            PrincipalRef::NewAgent(_) => true,
+            PrincipalRef::Existing(id) => {
+                self.index.agents.contains_key(id) || self.index.listed_agents.contains(id)
+            }
+        }
+    }
+
+    /// Plan 11 02A.1 (gate D1.9): an agent has one home. The document places it as a member of one
+    /// unit at most, and a stated list drops a live agent only when the document homes it elsewhere.
+    fn check_homes(&mut self) {
+        let mut refusals = Vec::new();
+        for (principal, homes) in &self.homes {
+            if let [_, (_, path), ..] = homes.as_slice() {
+                refusals.push((
+                    RefusalCode::Conflict,
+                    path.clone(),
+                    format!(
+                        "{} is a member of one unit only; the document places it in {}",
+                        self.agent_name(principal),
+                        homes.len()
+                    ),
+                ));
+            }
+        }
+        for (agent, path) in &self.left_homes {
+            if !self.homes.contains_key(&PrincipalRef::Existing(*agent)) {
+                refusals.push((
+                    RefusalCode::Conflict,
+                    path.clone(),
+                    format!(
+                        "{} lives in this unit and an agent always belongs to one; write it under \
+                         the unit it moves to, or delete it",
+                        self.agent_name(&PrincipalRef::Existing(*agent))
+                    ),
+                ));
+            }
+        }
+        refusals.sort_by(|left, right| left.1.cmp(&right.1));
+        for (code, path, message) in refusals {
+            self.refuse(code, path, message);
+        }
+    }
+
+    fn agent_name(&self, principal: &PrincipalRef) -> String {
+        match principal {
+            PrincipalRef::NewAgent(slug) => format!("the agent `{slug}`"),
+            PrincipalRef::Existing(id) => self
+                .index
+                .agents
+                .get(id)
+                .map(|agent| format!("the agent `{}`", agent.record.slug))
+                .or_else(|| {
+                    self.inputs
+                        .principals
+                        .iter()
+                        .find(|record| record.id == *id)
+                        .and_then(|record| record.slug.as_ref())
+                        .map(|slug| format!("the agent `{slug}`"))
+                })
+                .unwrap_or_else(|| "an agent".into()),
+        }
+    }
+
     /// `unit`, then its ancestors.
     fn chain_of(&self, unit: &UnitRef) -> Vec<UnitRef> {
         match unit {
@@ -554,7 +678,7 @@ impl<'a> Planner<'a> {
     }
 
     /// The units a placement set reaches (`agent_reaches`): each and its ancestors, the root alone
-    /// when there is none.
+    /// when there is none (an agent about to be created in no unit lives at the root).
     fn reach<'k>(&self, units: impl Iterator<Item = &'k UnitRef>) -> HashSet<UnitRef> {
         let mut reach: HashSet<UnitRef> = units.flat_map(|unit| self.chain_of(unit)).collect();
         if reach.is_empty() {

@@ -133,10 +133,12 @@ async fn ordinary(
     .await
     .map_err(authority::database)?;
     let children: Vec<UnitRow> = sqlx::query_as(
-        "SELECT child.id,child.parent_id,child.slug::text AS slug FROM departments AS child
+        // DISTINCT: one person may head a unit twice (lead and deciding sponsor); each child counts
+        // once against the bound (11A-P01-B1-R1-F1).
+        "SELECT DISTINCT child.id,child.parent_id,child.slug::text AS slug FROM departments AS child
          JOIN department_roles AS holder ON holder.company_id=child.company_id AND holder.department_id=child.parent_id
          JOIN departments AS held ON held.company_id=holder.company_id AND held.id=holder.department_id AND held.archived_at IS NULL
-         WHERE child.company_id=$1 AND holder.principal_id=$2 AND holder.role='lead' ORDER BY child.id LIMIT $3",
+         WHERE child.company_id=$1 AND holder.principal_id=$2 AND public.heads_unit(holder) ORDER BY child.id LIMIT $3",
     ).bind(scope.company.as_uuid()).bind(principal).bind((MAX_RUN_READ_UNITS + 1) as i64)
         .fetch_all(&mut **tx).await.map_err(authority::database)?;
     if children.len() > MAX_RUN_READ_UNITS {

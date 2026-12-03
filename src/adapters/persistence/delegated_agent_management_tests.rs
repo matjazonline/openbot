@@ -252,7 +252,7 @@ async fn delegated_admin_agent_library_copy_uses_managed_placement_and_root_when
 }
 
 #[tokio::test]
-async fn delegated_admin_agent_managed_lists_and_any_placement_share_the_same_predicate() {
+async fn delegated_admin_agent_managed_lists_and_the_home_share_the_same_predicate() {
     let Some(m) = ManagedAgents::new().await else {
         return;
     };
@@ -309,6 +309,7 @@ async fn delegated_admin_agent_managed_lists_and_any_placement_share_the_same_pr
             .unwrap()
             .is_none()
     );
+    // Moved into the unit (one home, plan 11 02A): its lead manages it, the sibling's no longer.
     share_with_unit(&m, other.principal_id).await;
     assert!(
         m.p()
@@ -317,12 +318,11 @@ async fn delegated_admin_agent_managed_lists_and_any_placement_share_the_same_pr
             .map(drop)
             .is_ok()
     );
-    assert!(
+    hidden(
         m.p()
             .preview_agent(m.scope(m.d.scope(m.d.sibling_lead).actor, other.agent.id))
             .await
-            .map(drop)
-            .is_ok()
+            .map(drop),
     );
     assert!(
         m.cases
@@ -463,6 +463,7 @@ async fn assert_root_boundaries(m: &ManagedAgents, library: Uuid) {
     );
 }
 
+/// Move the agent into the unit, its new home.
 async fn share_with_unit(m: &ManagedAgents, principal: PrincipalId) {
     m.d.f
         .use_cases

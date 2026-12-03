@@ -137,6 +137,9 @@ pub(super) async fn read(
     for row in budgets(db, company, &ids).await? {
         records[at(row.0)?].budgets.push(row.1);
     }
+    for (unit, rule) in requests(db, company, &ids).await? {
+        records[at(unit)?].requests.push(rule);
+    }
     for (unit, role) in roles(db, company, &ids, MAX_UNIT_MEMBERS).await? {
         records[at(unit)?].roles.push(role);
     }
@@ -232,6 +235,7 @@ fn bare(department: Department) -> UnitRecord {
     UnitRecord {
         department,
         budgets: Vec::new(),
+        requests: Vec::new(),
         roles: Vec::new(),
         members: Vec::new(),
         own_desk: None,
@@ -292,6 +296,38 @@ async fn archived_children(
             slug: DepartmentSlug::from(slug),
         })
         .collect())
+}
+
+/// The request rules of `ids` (plan 11 D1.8), each with its asking unit's slug.
+pub(super) async fn requests(
+    db: &mut PgConnection,
+    company: Uuid,
+    ids: &[Uuid],
+) -> AppResult<Vec<(Uuid, crate::application::ports::blueprint::RequestRecord)>> {
+    let rows: Vec<(Uuid, Uuid, String, i16)> = sqlx::query_as(
+        "SELECT rule.asked_unit_id, rule.asking_unit_id, asking.slug::text, rule.max_level::smallint \
+         FROM unit_request_rules AS rule \
+         JOIN departments AS asking ON asking.company_id = rule.company_id AND asking.id = rule.asking_unit_id \
+         WHERE rule.company_id = $1 AND rule.asked_unit_id = ANY($2) \
+         ORDER BY rule.asked_unit_id, asking.slug",
+    )
+    .bind(company)
+    .bind(ids)
+    .fetch_all(&mut *db)
+    .await?;
+    rows.into_iter()
+        .map(|(unit, from, slug, level)| {
+            Ok((
+                unit,
+                crate::application::ports::blueprint::RequestRecord {
+                    from: DepartmentId::new(from),
+                    from_slug: slug.into(),
+                    max_level: crate::entities::access_level::AccessLevel::try_from(level)
+                        .map_err(|_| malformed("request rule"))?,
+                },
+            ))
+        })
+        .collect()
 }
 
 pub(super) async fn budgets(
@@ -833,20 +869,30 @@ pub(super) async fn addresses(
     company: Uuid,
     principals: &[Uuid],
 ) -> AppResult<Vec<PrincipalRecord>> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT principal_id, slug::text FROM addresses \
-         WHERE company_id = $1 AND target_kind = 'principal' AND principal_id = ANY($2)",
+    let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(
+        "SELECT principal.id, address.slug::text, principal.kind = 'agent' \
+         FROM principals AS principal \
+         LEFT JOIN addresses AS address ON address.company_id = principal.company_id \
+          AND address.target_kind = 'principal' AND address.principal_id = principal.id \
+         WHERE principal.company_id = $1 AND principal.id = ANY($2)",
     )
     .bind(company)
     .bind(principals)
     .fetch_all(&mut *db)
     .await?;
-    let mut slugs: HashMap<Uuid, String> = rows.into_iter().collect();
+    let mut found: HashMap<Uuid, (Option<String>, bool)> = rows
+        .into_iter()
+        .map(|(id, slug, agent)| (id, (slug, agent)))
+        .collect();
     Ok(principals
         .iter()
-        .map(|principal| PrincipalRecord {
-            id: PrincipalId::new(*principal),
-            slug: slugs.remove(principal).map(PrincipalSlug::from),
+        .map(|principal| {
+            let (slug, agent) = found.remove(principal).unwrap_or((None, false));
+            PrincipalRecord {
+                id: PrincipalId::new(*principal),
+                slug: slug.map(PrincipalSlug::from),
+                agent,
+            }
         })
         .collect())
 }

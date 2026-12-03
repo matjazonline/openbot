@@ -476,13 +476,13 @@ async fn workflow_message_thread_send_never_joins_the_customer_thread() {
     assert_eq!((channel, in_reply_to), (setup.channel, None));
 }
 
-/// `room_origin_workflow_writer_`: a workflow's send into a room is a conversation entry whose
-/// addressing header the writer records from the role it stored, addressing nobody (09R-P02-D1
-/// F1): the room has a person member and the body names their real handle, which a person's
-/// message would address; workflow prose mints no recipients. Notes are exempt by the trigger's
-/// `entry_kind` scope (`room_addressed_write_plain_message_and_internal_note`).
+/// `room_origin_workflow_writer_`: a workflow step's send (a system author) into a room is
+/// refused before any write: a room is entered through its roster only, and a system author has
+/// none (plan 11 gate 11A-P03-D1 r3, R3-F1; the user was told). Before plan 11 it was a
+/// conversation entry with a header addressing nobody; an agent author on the roster still
+/// writes one (`room_origin_relay_agent_member_relay_records_an_agent_header`).
 #[tokio::test]
-async fn room_origin_workflow_writer_send_into_a_room_records_a_header_addressing_nobody() {
+async fn room_origin_workflow_writer_system_send_into_a_room_is_refused() {
     let conversation = Box::pin(conversation_into(
         |_, _, _, room, user| {
             (
@@ -512,37 +512,19 @@ async fn room_origin_workflow_writer_send_into_a_room_records_a_header_addressin
     .await
     .unwrap();
     assert_eq!(handle, setup.user.simple().to_string());
-    let outcome = setup.runtime().execute(&setup.kind, &setup.claim).await;
-    assert!(
-        !matches!(outcome, WorkflowHandlerOutcome::Completed(Err(_))),
-        "{outcome:?}"
-    );
-    let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
-        "SELECT header.origin, header.mention_source, message.role, message.clean_text_body, \
-                (SELECT count(*) FROM room_message_addressees AS addressee \
-                  WHERE addressee.message_id = header.message_id) \
-           FROM workflow_message_destinations AS target \
-           JOIN room_message_addressing AS header ON header.message_id = target.message_id \
-           JOIN messages AS message ON message.id = target.message_id \
-          WHERE target.run_id = $1",
-    )
-    .bind(setup.scope().run.as_uuid())
-    .fetch_all(setup.pool())
-    .await
-    .unwrap();
-    assert_eq!(
-        rows.len(),
-        1,
-        "one room conversation entry, one header: {rows:?}"
-    );
-    // A workflow step (no agent tool call) is the system author; the header's origin is that
-    // stored role. The agent role takes the same statement's other branch (09R-C003 r3 item 5).
-    let (origin, source, role, body, addressees) = &rows[0];
-    assert!(body.contains(&format!("@{handle}")), "{body}");
-    assert_eq!(
-        (role.as_str(), origin.as_str(), source.as_str(), *addressees),
-        ("system", "system", "none", 0)
-    );
+    let WorkflowHandlerOutcome::Completed(Err(failure)) =
+        setup.runtime().execute(&setup.kind, &setup.claim).await
+    else {
+        panic!("a system author's send into a room is refused");
+    };
+    assert_eq!(failure.failure.code().as_str(), "message.rejected");
+    let written: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workflow_message_destinations WHERE run_id = $1")
+            .bind(setup.scope().run.as_uuid())
+            .fetch_one(setup.pool())
+            .await
+            .unwrap();
+    assert_eq!(written, 0, "nothing is written");
 }
 
 /// Foreign, outbound, Slack and missing sources are refused before any write.

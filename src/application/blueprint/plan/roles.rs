@@ -222,7 +222,7 @@ impl<'a> Planner<'a> {
                 decider,
                 replaces,
             },
-            scope.authority.clone(),
+            self.placing(principal, scope.authority.clone()),
         );
         self.place(principal, scope.unit, Some(role));
     }

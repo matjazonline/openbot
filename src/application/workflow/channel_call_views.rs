@@ -301,7 +301,7 @@ fn refusal(value: &serde_json::Value) -> bool {
     matches!(
         code,
         Some(code) if [INVALID_INPUT, DEADLINE_INVALID, TARGET_UNAVAILABLE, CYCLE,
-            INTAKE_NOT_DECLARED, INTAKE_INVALID, AUDIENCE_REFUSED].contains(&code)
+            INTAKE_NOT_DECLARED, INTAKE_INVALID, REQUEST_ABOVE_LEVEL].contains(&code)
     )
 }
 

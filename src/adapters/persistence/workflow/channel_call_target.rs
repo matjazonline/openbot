@@ -6,9 +6,9 @@
 //!    `users FOR SHARE`, then company ownership (`prelock_channel_call_on`);
 //! 2. the job fence (`lease::lock_fence`);
 //! 3. the replay lookup by primary key; a hit takes no destination lock;
-//! 4. `channels FOR SHARE`, the calling agent's principal and its desk grants `FOR SHARE`, and
-//!    the desk's settings read under that share lock, which blocks `configure_reply_on`'s
-//!    `channels FOR UPDATE` until commit;
+//! 4. `channels FOR SHARE` and the desk's settings read under that share lock, which blocks
+//!    `configure_reply_on`'s `channels FOR UPDATE` until commit; the request allowance is a point
+//!    read, serialized with request-rule writers by step 1's company lock (plan 11 D1.6);
 //! 5. the settings check against step 1's hint: no account is ever locked after step 1;
 //! 6. destination authority (`authorize_association_on`, which re-takes the company and
 //!    channel locks already held and takes `department_members`/`principals FOR SHARE`);
@@ -20,9 +20,9 @@ use super::*;
 use crate::app_error::ExecutionFailure;
 use crate::application::agent::AgentToolOrigin;
 use crate::application::workflow::channel_call::{
-    ALLOWANCE_WITHOUT_REQUEST_RULES, ChannelCallError, ChannelCallOutcome, ChannelCallRequest,
-    DeniedCode, DeskFacts, INVALID_INPUT, TargetDecision, arguments_digest, check_intake,
-    child_ceiling, decide_target, declared_fields, release_request,
+    ChannelCallError, ChannelCallOutcome, ChannelCallRequest, DeniedCode, DeskFacts, INVALID_INPUT,
+    TargetDecision, arguments_digest, check_intake, child_ceiling, decide_target, declared_fields,
+    release_request,
 };
 use crate::application::workflow::channel_reply::ChannelReplySettings;
 use crate::application::workflow::tools::TOOL_LIMIT;
@@ -35,7 +35,6 @@ use crate::domain::workflow::ToolCallId;
 use crate::entities::access_level::AccessLevel;
 use crate::entities::address::AddressTarget;
 use crate::entities::agent_capability::DependencyManifestId;
-use crate::entities::channel::{ChannelAccessMode, participant_authorized};
 use chrono::Utc;
 use serde_json::Value;
 use std::time::Duration;
@@ -226,6 +225,7 @@ pub(super) async fn start_on(
         TargetDecision::Denied(code) => return refused_on(tx, dispatch, desk, code).await,
     }
     let target = target.ok_or_else(invalid)?;
+    let allowance = target.facts.allowance.ok_or_else(invalid)?;
     let (Some(settings), Some(state)) = (target.settings, target.responder) else {
         return Err(invalid());
     };
@@ -257,7 +257,7 @@ pub(super) async fn start_on(
     let levels = caller_levels_on(tx, scope).await?;
     let ceiling = child_ceiling(
         levels.ceiling,
-        ALLOWANCE_WITHOUT_REQUEST_RULES,
+        allowance,
         super::knowledge::actor_level_on(tx, scope.company, Some(run_as.user_id())).await?,
     );
     if let Err(error) = release_request(levels.content, ceiling) {
@@ -408,9 +408,7 @@ struct Target {
 /// The desk's own launch facts under its share lock: no caller and no ancestry. Live dispatch
 /// and sample capture read a desk through this one reader.
 pub(super) struct DeskState {
-    pub access_mode: ChannelAccessMode,
     pub enabled: bool,
-    pub unit_archived: bool,
     pub room: bool,
     pub settings: Option<ChannelReplySettings>,
     /// The selected responder's pinned revision, when it is a usable responder.
@@ -419,9 +417,7 @@ pub(super) struct DeskState {
 
 #[derive(sqlx::FromRow)]
 struct DeskRow {
-    access_mode: String,
     enabled: bool,
-    archived: bool,
     room: bool,
 }
 
@@ -431,7 +427,7 @@ pub(super) async fn desk_state_on(
     desk: Uuid,
 ) -> AppResult<Option<DeskState>> {
     let row: Option<DeskRow> = sqlx::query_as(
-        "SELECT desk.access_mode, desk.enabled, unit.archived_at IS NOT NULL AS archived, desk.kind = 'room' AS room \
+        "SELECT desk.enabled, desk.kind = 'room' AS room \
          FROM channels AS desk JOIN departments AS unit ON unit.company_id=desk.company_id AND unit.id=desk.department_id \
          WHERE desk.company_id=$1 AND desk.id=$2 FOR SHARE OF desk FOR KEY SHARE OF unit",
     )
@@ -440,7 +436,6 @@ pub(super) async fn desk_state_on(
     .fetch_optional(&mut *db)
     .await?;
     let Some(row) = row else { return Ok(None) };
-    let access_mode: ChannelAccessMode = row.access_mode.parse().map_err(|_| invalid())?;
     let settings =
         super::channel_reply::settings_on(db, company, AddressTarget::Desk(desk)).await?;
     let responder = match settings.as_ref().and_then(|value| value.responder.as_ref()) {
@@ -459,26 +454,46 @@ pub(super) async fn desk_state_on(
         None => None,
     };
     Ok(Some(DeskState {
-        access_mode,
         enabled: row.enabled,
-        unit_archived: row.archived,
         room: row.room,
         settings,
         responder,
     }))
 }
 
-/// Whether `agent` passes the desk's internal-relay participant rule (U2). An agent principal
-/// is a company member and never the owner: nobody is exempt.
-pub(super) async fn agent_writes_on(
+/// The call allowance of `agent` (`$2`) from `run` (`$3`) toward `desk` in company `$1` (plan 11
+/// D1.5, gate r5): the request allowance from the run's asking unit (its channel's unit, else the
+/// agent's home; the agent's home when there is no run, as in sample capture), else level 0 for a
+/// public desk of a unit that is not archived. NULL: the agent may not call the desk. A room is
+/// never public, so the public arm never opens one.
+const CALL_ALLOWANCE: &str = "COALESCE(request_allowance($1, \
+       (SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND kind='agent'), \
+       run_asking_unit($1, $3, $2), desk.department_id), \
+     CASE WHEN desk.access_mode = 'public' \
+       AND NOT department_is_archived($1, desk.department_id) THEN 0 END)";
+
+/// The call allowance (`CALL_ALLOWANCE`) of `agent` toward `desk`. `None`: the agent may not
+/// call it, which an archived or missing unit also gives.
+pub(super) async fn call_allowance_on(
     db: &mut PgConnection,
     company: CompanyId,
     agent: crate::entities::agent_capability::AgentId,
+    run: Option<RunId>,
     desk: Uuid,
-    access_mode: ChannelAccessMode,
-) -> AppResult<bool> {
-    let listed = agent_participates_on(db, company, agent, desk).await?;
-    Ok(participant_authorized(access_mode, listed, false))
+) -> AppResult<Option<AccessLevel>> {
+    let allowance: Option<Option<i16>> = sqlx::query_scalar(&format!(
+        "SELECT {CALL_ALLOWANCE}::smallint FROM channels AS desk WHERE desk.company_id=$1 AND desk.id=$4"
+    ))
+    .bind(company.as_uuid())
+    .bind(agent.as_uuid())
+    .bind(run.map(|run| run.as_uuid()))
+    .bind(desk)
+    .fetch_optional(db)
+    .await?;
+    allowance
+        .flatten()
+        .map(|level| AccessLevel::try_from(level).map_err(|e| AppError::Internal(e.into())))
+        .transpose()
 }
 
 async fn target_on(
@@ -492,9 +507,8 @@ async fn target_on(
     };
     Ok(Some(Target {
         facts: DeskFacts {
-            writable: agent_writes_on(tx, scope.company, agent, desk, state.access_mode).await?,
+            allowance: call_allowance_on(tx, scope.company, agent, Some(scope.run), desk).await?,
             in_ancestry: in_ancestry_on(tx, scope, desk).await?,
-            unit_archived: state.unit_archived,
             enabled: state.enabled,
             responder: state.responder.is_some(),
             room: state.room,
@@ -502,35 +516,6 @@ async fn target_on(
         settings: state.settings,
         responder: state.responder,
     }))
-}
-
-/// The calling agent's `participate` grant on the desk, read as agent preparation reads it.
-pub(super) async fn agent_participates_on(
-    db: &mut PgConnection,
-    company: CompanyId,
-    agent: crate::entities::agent_capability::AgentId,
-    desk: Uuid,
-) -> AppResult<bool> {
-    let principal: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND kind='agent' FOR SHARE",
-    )
-    .bind(company.as_uuid())
-    .bind(agent.as_uuid())
-    .fetch_optional(&mut *db)
-    .await?;
-    let Some(principal) = principal else {
-        return Ok(false);
-    };
-    let grants: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT principal_id FROM channel_principal_grants WHERE company_id=$1 AND channel_id=$2 \
-         AND principal_id=$3 AND capability='participate' ORDER BY provenance FOR SHARE",
-    )
-    .bind(company.as_uuid())
-    .bind(desk)
-    .bind(principal)
-    .fetch_all(db)
-    .await?;
-    Ok(!grants.is_empty())
 }
 
 /// Whether `desk` is the desk of a run in the caller's chain, or of a call recorded for one.
@@ -659,7 +644,9 @@ pub(super) fn destination_refusal(error: &AppError) -> bool {
 
 /// The desks a calling agent's `channel.call` help lists (gate AWC-P05-D1 r2 D2; U6, U8): public
 /// desks that launch would admit now, judged by the launch readers (`target_on`,
-/// `decide_target`). Nothing is listed while the run answers an external correspondent.
+/// `decide_target`). Candidates are the public desks the agent may call (plan 11 D1.8, gate r5),
+/// selected in SQL by the same allowance. Nothing is listed while the run answers an external
+/// correspondent.
 pub(super) async fn desk_listing_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: ActivationRequest,
@@ -675,16 +662,23 @@ pub(super) async fn desk_listing_on(
     if !in_call && answers_external_on(tx, scope).await? {
         return Ok(DeskListing::External);
     }
-    let public: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM channels WHERE company_id=$1 AND access_mode='public'",
-    )
+    // Public desks the agent may call from this run, as `call_allowance_on` reads it.
+    let askable_from = format!(
+        "FROM channels AS desk WHERE desk.company_id=$1 AND desk.access_mode='public' \
+         AND {CALL_ALLOWANCE} IS NOT NULL"
+    );
+    let askable: i64 = sqlx::query_scalar(&format!("SELECT count(*) {askable_from}"))
+        .bind(scope.company.as_uuid())
+        .bind(agent.as_uuid())
+        .bind(scope.run.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
+    let candidates: Vec<(Uuid, String)> = sqlx::query_as(&format!(
+        "SELECT desk.id, desk.name {askable_from} ORDER BY desk.name, desk.id LIMIT $4"
+    ))
     .bind(scope.company.as_uuid())
-    .fetch_one(&mut **tx)
-    .await?;
-    let candidates: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM channels WHERE company_id=$1 AND access_mode='public' ORDER BY name, id LIMIT $2",
-    )
-    .bind(scope.company.as_uuid())
+    .bind(agent.as_uuid())
+    .bind(scope.run.as_uuid())
     .bind(MAX_DESK_CANDIDATES)
     .fetch_all(&mut **tx)
     .await?;
@@ -711,8 +705,8 @@ pub(super) async fn desk_listing_on(
         });
         desks.push(ListedDesk::new(*desk, name, intake_fields(intake.as_ref())));
     }
-    // Admitted desks, plus public desks past the candidate window (not judged here).
-    let unjudged = (public as usize).saturating_sub(candidates.len());
+    // Admitted desks, plus askable public desks past the candidate window (not judged here).
+    let unjudged = (askable as usize).saturating_sub(candidates.len());
     let callable = desks.len() + unjudged;
     Ok(DeskListing::listed(desks, callable))
 }

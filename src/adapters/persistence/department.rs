@@ -16,7 +16,9 @@
 //! The `_on` functions are steps 2–3 on a caller's transaction, for a caller that already holds
 //! the company write lock and must change a department inside its own commit.
 
-use crate::application::ports::department::{DepartmentRoleAssignment, DepartmentRoleRemoval};
+use crate::application::ports::department::{
+    ChoiceAgents, DepartmentRoleAssignment, DepartmentRoleRemoval,
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
@@ -57,6 +59,7 @@ pub(crate) use placement::{place_in_department_on, prepare_new_agent_placement_o
 mod archive;
 pub(crate) mod goal_rollup;
 mod lifecycle;
+pub(crate) mod request_rules;
 mod roles;
 mod root;
 #[cfg(test)]
@@ -444,11 +447,58 @@ pub(crate) struct Placed {
     role_assigned: bool,
     /// The holders a single-holder role was taken from to make room.
     replaced: Vec<PrincipalId>,
+    /// An agent's previous home, when the membership moved it (plan 11 02A).
+    moved_from: Option<DepartmentId>,
 }
+
+/// An agent principal's agent and current home (plan 11 02A); `None` for a person.
+async fn agent_home_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    principal: PrincipalId,
+) -> AppResult<Option<(Uuid, Option<DepartmentId>)>> {
+    let row: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT principal.agent_id, member.department_id FROM principals AS principal \
+         LEFT JOIN department_members AS member \
+           ON member.company_id = principal.company_id AND member.agent_id = principal.agent_id \
+         WHERE principal.company_id = $1 AND principal.id = $2 AND principal.kind = 'agent'",
+    )
+    .bind(company.as_uuid())
+    .bind(principal.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|(agent, home)| (agent, home.map(DepartmentId::new))))
+}
+
+/// Plan 11 02A.2: placing an agent, as member or role holder, needs a person who manages it, read
+/// under the caller's company lock from its current home. Anyone else is told the principal is not
+/// found, as for a principal of another company.
+async fn require_agent_manager_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    agent: Uuid,
+) -> AppResult<()> {
+    super::administration::management_role_on(
+        tx,
+        actor.user_id(),
+        company,
+        crate::application::ports::administration::ManagementTarget::Agent(
+            crate::entities::agent_capability::AgentId::new(agent),
+        ),
+    )
+    .await?
+    .map(drop)
+    .ok_or_else(|| AppError::NotFound("Principal not found in this company.".into()))
+}
+
+const AGENT_HAS_A_HOME: &str = "An agent always belongs to one unit. Add it to another unit to move \
+     it there, or delete the agent.";
 
 async fn write_placement_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    actor: WorkflowActor,
     department: DepartmentId,
     principal: PrincipalId,
     member: bool,
@@ -478,22 +528,49 @@ async fn write_placement_on(
     lock_principals_on(tx, company, &involved).await?;
     check_principal_on(tx, company, principal).await?;
     let mut placed = Placed::default();
+    let home = agent_home_on(tx, company, principal).await?;
+    if let Some((agent, _)) = home {
+        require_agent_manager_on(tx, company, actor, agent).await?;
+    }
     if member {
+        // An agent has one membership: joining another unit moves it out of its home.
+        if let Some((_, Some(old))) = home
+            && old != department
+        {
+            lock_department_on(tx, company, old).await?;
+            sqlx::query(
+                "DELETE FROM department_members \
+                  WHERE company_id = $1 AND department_id = $2 AND principal_id = $3",
+            )
+            .bind(company.as_uuid())
+            .bind(old.as_uuid())
+            .bind(principal.as_uuid())
+            .execute(&mut **tx)
+            .await?;
+            placed.moved_from = Some(old);
+        }
         placed.member_added = department_member_insert(company, department, principal)
             .execute(&mut **tx)
             .await?
             .rows_affected()
             == 1;
     }
+    let left: Vec<DepartmentId> = placed.moved_from.into_iter().collect();
     let Some(assignment) = role else {
         super::workflow::role_binding::check_principals_on(tx, company, &involved).await?;
-        sync_department_grants_on(tx, company, &[department]).await?;
+        let synced: Vec<DepartmentId> = std::iter::once(department).chain(left).collect();
+        sync_department_grants_on(tx, company, &synced).await?;
         return Ok(placed);
     };
     roles::write_role_on(tx, company, department, assignment, &mut placed).await?;
     super::workflow::role_binding::check_principals_on(tx, company, &involved).await?;
     // The reach contains the department itself, so one sync covers the membership too.
-    let reach = role_reach_on(tx, company, department).await?;
+    let mut reach = role_reach_on(tx, company, department).await?;
+    reach.extend(
+        left.into_iter()
+            .filter(|old| !reach.contains(old))
+            .collect::<Vec<_>>(),
+    );
     sync_department_grants_on(tx, company, &reach).await?;
     Ok(placed)
 }
@@ -503,10 +580,11 @@ async fn write_placement_on(
 pub(crate) async fn add_department_member_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    actor: WorkflowActor,
     department: DepartmentId,
     principal: PrincipalId,
 ) -> AppResult<Placed> {
-    write_placement_on(tx, company, department, principal, true, None).await
+    write_placement_on(tx, company, actor, department, principal, true, None).await
 }
 
 /// Remove `principal` from the department. The caller holds the company write lock.
@@ -518,6 +596,10 @@ pub(crate) async fn remove_department_member_on(
 ) -> AppResult<()> {
     active(lock_department_on(tx, company, department).await?)?;
     lock_principals_on(tx, company, &[principal.as_uuid()]).await?;
+    // Plan 11 02A.1: an agent leaves its home only by moving (D1.4).
+    if agent_home_on(tx, company, principal).await?.is_some() {
+        return Err(AppError::BadRequest(AGENT_HAS_A_HOME.into()));
+    }
     let removed = sqlx::query(
         "DELETE FROM department_members \
           WHERE company_id = $1 AND department_id = $2 AND principal_id = $3",
@@ -539,8 +621,8 @@ pub(crate) async fn remove_department_member_on(
 }
 
 /// The departments whose desks a role holder of `department` reaches: its own, its parent's
-/// (as a child lead) and its children's (as their parent's lead), one step both ways
-/// (01DEP-C002).
+/// (as a child's head) and its children's (as their parent's head), one step both ways
+/// (01DEP-C002; a head is `heads_unit`, plan 11 01B).
 async fn role_reach_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
@@ -675,17 +757,64 @@ pub(crate) async fn add_member_on(
     principal: PrincipalId,
 ) -> AppResult<()> {
     let acting = require_department_management_on(tx, scope, Some(department)).await?;
-    let placed = add_department_member_on(tx, scope.company, department, principal).await?;
+    let placed =
+        add_department_member_on(tx, scope.company, scope.actor, department, principal).await?;
+    record_member_added_on(
+        tx,
+        scope.company,
+        scope.actor,
+        acting,
+        department,
+        principal,
+        &placed,
+    )
+    .await
+}
+
+/// A membership write's history: the move out of the agent's old home first, then the addition;
+/// a move then refreshes the follow reviewers, as a removal does.
+pub(crate) async fn record_member_added_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    acting: ManagementRole,
+    department: DepartmentId,
+    principal: PrincipalId,
+    placed: &Placed,
+) -> AppResult<()> {
+    if let Some(old) = placed.moved_from {
+        // Moving the agent needed its manager, the manager of this unit (or the root's).
+        let left = super::administration::management_role_on(
+            tx,
+            actor.user_id(),
+            company,
+            crate::application::ports::administration::ManagementTarget::Unit(old),
+        )
+        .await?
+        .unwrap_or(acting);
+        audit::record_on(
+            tx,
+            company,
+            actor,
+            left,
+            old,
+            AdministrationEvent::MemberRemoved(principal),
+        )
+        .await?;
+    }
     if placed.member_added {
         audit::record_on(
             tx,
-            scope.company,
-            scope.actor,
+            company,
+            actor,
             acting,
             department,
             AdministrationEvent::MemberAdded(principal),
         )
         .await?;
+    }
+    if placed.moved_from.is_some() {
+        Box::pin(super::workflow::follow_reviewers::refresh_on(tx, company)).await?;
     }
     Ok(())
 }
@@ -735,6 +864,40 @@ impl DepartmentPersistence for PostgresDepartments {
         let department = update_unit_on(&mut tx, scope, department, &edit).await?;
         tx.commit().await?;
         Ok(department)
+    }
+
+    async fn set_request_rule(
+        &self,
+        scope: DepartmentScope,
+        asked: DepartmentId,
+        asking: DepartmentId,
+        level: crate::entities::access_level::AccessLevel,
+    ) -> AppResult<()> {
+        let mut tx = begin_department_write(&self.persistence, scope).await?;
+        request_rules::set_request_rule_on(&mut tx, scope, asked, asking, level).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn remove_request_rule(
+        &self,
+        scope: DepartmentScope,
+        asked: DepartmentId,
+        asking: DepartmentId,
+    ) -> AppResult<()> {
+        let mut tx = begin_department_write(&self.persistence, scope).await?;
+        request_rules::remove_request_rule_on(&mut tx, scope, asked, asking).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn request_rules(
+        &self,
+        company: CompanyId,
+        asked: DepartmentId,
+    ) -> AppResult<Vec<crate::application::ports::department::UnitRequestRule>> {
+        let mut db = self.persistence.pool().acquire().await?;
+        request_rules::request_rules_on(&mut db, company, asked).await
     }
 
     async fn archive(
@@ -1008,15 +1171,21 @@ impl DepartmentPersistence for PostgresDepartments {
 
     async fn principals(
         &self,
-        company: CompanyId,
+        scope: DepartmentScope,
+        agents: ChoiceAgents,
         limit: usize,
     ) -> AppResult<Vec<DepartmentPrincipal>> {
+        // Plan 11 02B: every person; for a placement only the agents the actor manages (02A.2
+        // places no other), for a room roster every agent.
         let rows = sqlx::query_as(&format!(
-            "{PRINCIPAL_CHOICE} AND principal.kind IN ('agent', 'person') \
+            "{PRINCIPAL_CHOICE} AND (principal.kind = 'person' OR (principal.kind = 'agent' \
+               AND ($4 OR agent_management_role($3, principal.company_id, principal.agent_id) IS NOT NULL))) \
              ORDER BY principal.kind, name, principal.id LIMIT $2"
         ))
-        .bind(company.as_uuid())
+        .bind(scope.company.as_uuid())
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .bind(scope.actor.user_id())
+        .bind(agents == ChoiceAgents::All)
         .fetch_all(&self.persistence.pool)
         .await?;
         principal_choices(rows)
@@ -1104,12 +1273,16 @@ impl DepartmentPersistence for PostgresDepartments {
             Option<String>,
             Option<String>,
             Option<String>,
+            Option<String>,
+            Option<i16>,
             DateTime<Utc>,
         );
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT transition_kind, actor_label, acting_role, principal_label, role, \
                     channel_label->>'prefix' || CASE WHEN (channel_label->>'truncated')::boolean \
-                        THEN '…' ELSE '' END, created_at \
+                        THEN '…' ELSE '' END, \
+                    request_unit_label->>'prefix' || CASE WHEN (request_unit_label->>'truncated')::boolean \
+                        THEN '…' ELSE '' END, request_level::smallint, created_at \
              FROM department_administration_events \
              WHERE company_id = $1 AND department_id = $2 \
              ORDER BY created_at DESC, id DESC LIMIT $3",
@@ -1121,7 +1294,17 @@ impl DepartmentPersistence for PostgresDepartments {
         .await?;
         rows.into_iter()
             .map(
-                |(kind, actor, acting_role, subject, role, room, created_at)| {
+                |(
+                    kind,
+                    actor,
+                    acting_role,
+                    subject,
+                    role,
+                    room,
+                    request_unit,
+                    request_level,
+                    created_at,
+                )| {
                     Ok(DepartmentAdministrationEntry {
                         action: DepartmentAdministrationAction::from_str(&kind)
                             .map_err(AppError::Internal)?,
@@ -1133,6 +1316,11 @@ impl DepartmentPersistence for PostgresDepartments {
                             .transpose()
                             .map_err(|error| AppError::Internal(error.to_string()))?,
                         room,
+                        request_unit,
+                        request_level: request_level
+                            .map(crate::entities::access_level::AccessLevel::try_from)
+                            .transpose()
+                            .map_err(|_| AppError::Internal("request level out of range".into()))?,
                         created_at,
                     })
                 },

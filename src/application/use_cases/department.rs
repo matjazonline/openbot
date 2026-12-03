@@ -3,7 +3,9 @@
 //! Configuration follows the unit hierarchy. A refusal is `NotFound`, so department ids
 //! cannot be probed and management never confers conversation visibility.
 //! Persistence re-checks that authority under the company write lock.
-use crate::application::ports::department::{DepartmentRoleAssignment, DepartmentRoleRemoval};
+use crate::application::ports::department::{
+    ChoiceAgents, DepartmentRoleAssignment, DepartmentRoleRemoval,
+};
 use std::sync::Arc;
 
 use tracing::{info, instrument};
@@ -282,6 +284,47 @@ impl DepartmentUseCases {
     }
 
     #[instrument(skip_all)]
+    /// Plan 11 03A.2: the asked unit's own manager adds or changes a request rule.
+    pub async fn set_request_rule(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        asked: DepartmentId,
+        asking: DepartmentId,
+        level: crate::entities::access_level::AccessLevel,
+    ) -> AppResult<()> {
+        let scope = self.managed(user_id, company_id, Some(asked)).await?;
+        info!(%company_id, %asked, %asking, level = level.as_i16(), "Setting a request rule");
+        self.departments
+            .set_request_rule(scope, asked, asking, level)
+            .await
+    }
+
+    pub async fn remove_request_rule(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        asked: DepartmentId,
+        asking: DepartmentId,
+    ) -> AppResult<()> {
+        let scope = self.managed(user_id, company_id, Some(asked)).await?;
+        info!(%company_id, %asked, %asking, "Removing a request rule");
+        self.departments
+            .remove_request_rule(scope, asked, asking)
+            .await
+    }
+
+    /// The asked unit's rules, for its managers.
+    pub async fn request_rules(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        asked: DepartmentId,
+    ) -> AppResult<Vec<crate::application::ports::department::UnitRequestRule>> {
+        let scope = self.managed(user_id, company_id, Some(asked)).await?;
+        self.departments.request_rules(scope.company, asked).await
+    }
+
     pub async fn update_department(
         &self,
         user_id: Uuid,
@@ -651,18 +694,20 @@ impl DepartmentUseCases {
             .await
     }
 
-    /// The people and agents a manager may add as members or make lead, agents first; at most
-    /// [`MAX_DEPARTMENT_PRINCIPAL_CHOICES`], and whether the company has more.
+    /// The people and agents a picker offers, agents first: every person, and the agents `agents`
+    /// selects (plan 11 02B: a placement offers the agents the caller manages, a room roster every
+    /// agent); at most [`MAX_DEPARTMENT_PRINCIPAL_CHOICES`], and whether the company has more.
     #[instrument(skip_all)]
     pub async fn principal_choices(
         &self,
         user_id: Uuid,
         company_id: Uuid,
+        agents: ChoiceAgents,
     ) -> AppResult<(Vec<DepartmentPrincipal>, bool)> {
         let scope = self.administering(user_id, company_id).await?;
         let mut choices = self
             .departments
-            .principals(scope.company, MAX_DEPARTMENT_PRINCIPAL_CHOICES + 1)
+            .principals(scope, agents, MAX_DEPARTMENT_PRINCIPAL_CHOICES + 1)
             .await?;
         let cut = choices.len() > MAX_DEPARTMENT_PRINCIPAL_CHOICES;
         choices.truncate(MAX_DEPARTMENT_PRINCIPAL_CHOICES);

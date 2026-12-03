@@ -1,0 +1,38 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 46s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 30 tests
+test adapters::http::pages::company_memory::browser_fixtures::dump_memory_settings_browser_fixtures ... ignored, browser fixture: the memory settings section and its capture forms
+test adapters::persistence::agent_authoring::catalog::memory_tests::channel_call_authoring_catalogue_offers_opt_in ... ok
+test adapters::persistence::agent_authoring::catalog::memory_tests::memory_scope_catalog_offers_memory_tools_only_while_enabled ... ok
+test adapters::http::routes::workflows::ui::runs::tests::every_runs_write_refuses_a_cross_origin_cookie_post ... ok
+test adapters::http::routes::ui_agents::authoring::security_tests::autonomous_agent_authoring_every_publication_write_refuses_cross_origin_cookie_posts ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::every_workspace_write_refuses_a_cross_origin_cookie_post ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_generation_disabled_is_terminal_and_an_expired_intent_is_never_sent ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_freezes_one_generation_intent_and_delivers_it_once ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::memory_tests::memory_scope_company_settings_form_is_owner_admin_only_and_revision_checked ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_agent_delete_during_an_in_flight_delivery_loses_its_completion ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::memory_tests::memory_privacy_settings_form_is_owner_admin_only_revision_checked_and_states_its_reach ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_competing_delivery_claimants_send_once ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_agent_delete_interleaved_with_a_freeze_does_not_deadlock ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_switch_cap_readiness_and_bounds_gate_the_freeze ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_a_retry_replays_the_frozen_request ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::memory_tests::memory_capture_settings_form_is_owner_admin_only_revision_checked_and_states_its_reach ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_agent_delete_races_the_freeze_in_both_orders ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::privacy::memory_privacy_admission_clears_only_a_private_agents_deskless_unit_write ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::privacy::memory_privacy_admission_competing_admission_first_freezes_the_shared_value ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::privacy::memory_privacy_admission_competing_setter_first_freezes_the_private_value ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::privacy::memory_privacy_admission_two_acting_agents_only_the_private_one_loses_its_unit_write ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::capture::memory_capture_a_switched_on_target_is_provisioned_at_preparation ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_integration::memory_capture_a_child_branch_is_never_captured ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::capture::memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::capture::memory_capture_an_agent_without_the_switch_captures_nothing ... ok
+test adapters::persistence::memory::delivery_tests::capture_intents::memory_capture_switch_off_races_the_freeze_in_both_orders ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::capture::memory_capture_nothing_is_captured_without_a_configured_service ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::scopes::memory_privacy_private_agent_freezes_no_write_unit_outside_a_desk ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::scopes::memory_privacy_private_agent_saves_personally_and_refuses_a_unit_save ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::history::memory_capture_a_thread_exchange_is_captured_into_the_unit_memory_at_the_thread_level ... ok
+
+test result: ok. 29 passed; 0 failed; 1 ignored; 0 measured; 5589 filtered out; finished in 26.95s
+

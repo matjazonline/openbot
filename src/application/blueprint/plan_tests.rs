@@ -48,6 +48,7 @@ impl World {
                 units: vec![PlanUnit {
                     department: root,
                     budgets: Vec::new(),
+                    requests: Vec::new(),
                     own_desk: None,
                     members: None,
                     roles: Some(Vec::new()),
@@ -71,6 +72,8 @@ impl World {
                 procedures: Vec::new(),
                 managers: Vec::new(),
                 actor: None,
+                actor_level: crate::entities::access_level::AccessLevel::MAX,
+                request_units: Vec::new(),
                 carried: Vec::new(),
                 schedules: Vec::new(),
                 now: chrono::Utc::now(),
@@ -118,6 +121,7 @@ impl World {
         self.inputs.units.push(PlanUnit {
             department: unit,
             budgets: Vec::new(),
+            requests: Vec::new(),
             own_desk: Some(desk.id),
             members: Some(Vec::new()),
             roles: Some(Vec::new()),
@@ -143,6 +147,7 @@ impl World {
         self.inputs.principals.push(PrincipalRecord {
             id,
             slug: Some(PrincipalSlug::from(slug)),
+            agent: false,
         });
         id
     }
@@ -150,9 +155,11 @@ impl World {
     /// A principal no document can name.
     fn ghost(&mut self) -> PrincipalId {
         let id = PrincipalId::new(Uuid::new_v4());
-        self.inputs
-            .principals
-            .push(PrincipalRecord { id, slug: None });
+        self.inputs.principals.push(PrincipalRecord {
+            id,
+            slug: None,
+            agent: false,
+        });
         id
     }
 
@@ -165,6 +172,7 @@ impl World {
         self.inputs.principals.push(PrincipalRecord {
             id: principal,
             slug: Some(PrincipalSlug::from(slug)),
+            agent: true,
         });
         self.inputs.agents.push(PlanAgent {
             record,
@@ -194,7 +202,23 @@ impl World {
         }
     }
 
+    /// A member of `unit`; an agent moves there from its one home (plan 11 02A).
     fn member(&mut self, unit: DepartmentId, principal: PrincipalId) {
+        if let Some(agent) = self
+            .inputs
+            .agents
+            .iter_mut()
+            .find(|agent| agent.record.principal == principal)
+        {
+            agent
+                .placements
+                .retain(|placement| placement.role.is_some());
+            for live in &mut self.inputs.units {
+                if let Some(members) = live.members.as_mut() {
+                    members.retain(|member| *member != principal);
+                }
+            }
+        }
         if let Some(members) = self.unit_mut(unit).members.as_mut() {
             members.push(principal);
         }
@@ -524,6 +548,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
             .map(|unit| PlanUnit {
                 department: unit.department.clone(),
                 budgets: unit.budgets.clone(),
+                requests: unit.requests.clone(),
                 own_desk: unit.own_desk,
                 members: (!unit.department.is_root).then(|| unit.members.clone()),
                 roles: Some(unit.roles.clone()),
@@ -556,6 +581,16 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
         procedures: Vec::new(),
         managers: Vec::new(),
         actor: None,
+        actor_level: crate::entities::access_level::AccessLevel::MAX,
+        // Every unit of the state is one a rule may name.
+        request_units: all
+            .iter()
+            .map(|unit| crate::application::ports::blueprint::RequestUnit {
+                id: unit.id,
+                slug: unit.slug.clone(),
+                archived: unit.is_archived(),
+            })
+            .collect(),
         carried: Vec::new(),
         schedules: Vec::new(),
         now: chrono::Utc::now(),
@@ -585,6 +620,7 @@ fn blueprint_plan_roundtrip_of_an_export_is_empty_at_the_unit_and_at_its_parent(
     at_parent.units.push(PlanUnit {
         department: root.clone(),
         budgets: Vec::new(),
+        requests: Vec::new(),
         own_desk: None,
         members: None,
         roles: None,
@@ -1470,19 +1506,35 @@ fn blueprint_plan_reach_follows_the_placements_the_plan_adds_and_removes() {
     let lab_skill = world.skill("lab-skill", lab);
     world.give_skill(helper, lab_skill);
     let inputs = world.inputs();
-    // The skill of `sibling` is reached once the plan makes the agent a member there.
-    let added = r#"
+    // The skill of `sibling` is reached once the plan moves the agent there (one home, plan 11
+    // 02A); the lab's skill is then out of its reach.
+    let moved = r#"
 format_version: 1
 unit:
   slug: team
   units:
-    - slug: lab
-      agents: [{slug: helper, skills: [lab-skill, sibling-skill]}]
-    - {slug: sibling, members: [helper]}
+    - slug: sibling
+      agents: [{slug: helper, skills: [sibling-skill]}]
 "#;
-    let operations = operations(added, &inputs);
+    let operations = operations(moved, &inputs);
     assert!(matches!(operations[0], Operation::AddMember { .. }));
     assert!(matches!(operations[1], Operation::UpdateAgent { .. }));
+    assert_eq!(
+        operations.len(),
+        2,
+        "no removal from the old home: {operations:?}"
+    );
+    let left = moved.replace(
+        "skills: [sibling-skill]",
+        "skills: [lab-skill, sibling-skill]",
+    );
+    assert_eq!(
+        refusals(&left, &inputs),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.units[sibling].agents[helper].skills[0]".into()
+        )]
+    );
     // Not reached without it.
     let unreached = "format_version: 1\nunit:\n  slug: lab\n  agents: [{slug: helper, skills: [lab-skill, sibling-skill]}]\n";
     assert_eq!(
@@ -1492,8 +1544,7 @@ unit:
             "unit.agents[helper].skills[1]".into()
         )]
     );
-    // Removing the only placement that reached its unstated skill is refused.
-    world.member(sibling, helper);
+    // Moving it away from the only placement that reached its unstated skill is refused.
     let removed = r#"
 format_version: 1
 unit:
@@ -1741,6 +1792,7 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
     let team = world.team;
     let lab = world.unit("lab", team);
     let sibling = world.unit("sibling", team);
+    // Homed in `sibling`, whose model and HTTP connection it uses; the documents move it to `lab`.
     let helper = world.agent("helper", lab);
     world.member(sibling, helper);
     world.inputs.models.push(ReadyModel {
@@ -1789,9 +1841,9 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
             "unit.units[lab].agents[helper].tools[0]".into()
         )]
     );
-    // Without the removal both are reached, and nothing changes.
-    let stays = "format_version: 1\nunit:\n  slug: lab\n  agents: [{slug: helper, tools: [{existing: weather}, {existing: summarize}]}]\n";
-    assert_eq!(operations(stays, &world.against(lab)), Vec::new());
+    // Without the move both are reached, and nothing changes.
+    let stays = "format_version: 1\nunit:\n  slug: sibling\n  agents: [{slug: helper, tools: [{existing: weather}, {existing: summarize}]}]\n";
+    assert_eq!(operations(stays, &world.against(sibling)), Vec::new());
     // A disabled HTTP connection cannot be kept.
     let Some(BindingRecord::Http {
         connection_unit, ..
@@ -1801,7 +1853,7 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
     };
     *connection_unit = None;
     assert_eq!(
-        refusals(stays, &world.against(lab)),
+        refusals(stays, &world.against(sibling)),
         [(
             RefusalCode::UnknownReference,
             "unit.agents[helper].tools[0]".into()
@@ -1999,3 +2051,346 @@ mod procedures;
 
 #[path = "plan_agent_rules_tests.rs"]
 mod agent_rules;
+
+/// Plan 11 02A.1 (gate D1.9): a document places an agent in one unit; a move into another unit
+/// carries the agent's own authority and removes nothing from the old home; dropping an agent
+/// from a stated list without placing it elsewhere is refused.
+#[test]
+fn agent_home_blueprint_one_home_moves_and_refusals() {
+    let mut world = World::new();
+    let team = world.team;
+    let lab = world.unit("lab", team);
+    let sibling = world.unit("sibling", team);
+    let helper = world.agent("helper", lab);
+    let agent = world.agent_mut(helper).record.id;
+    let inputs = world.inputs();
+
+    // Two homes in one document.
+    let twice = "format_version: 1\nunit:\n  slug: team\n  units:\n    - {slug: lab, agents: [{slug: helper}]}\n    - {slug: sibling, members: [helper]}\n";
+    assert_eq!(
+        refusals(twice, &inputs),
+        [(RefusalCode::Conflict, "unit.units[sibling].members".into())]
+    );
+
+    // A move: one AddMember, needing the destination's and the agent's manager.
+    let moved = "format_version: 1\nunit:\n  slug: team\n  units:\n    - {slug: lab, members: []}\n    - {slug: sibling, members: [helper]}\n";
+    let planned = steps(moved, &inputs);
+    assert_eq!(planned.len(), 1, "{planned:?}");
+    assert_eq!(
+        planned[0].operation,
+        Operation::AddMember {
+            unit: UnitRef::Existing(sibling.as_uuid()),
+            principal: PrincipalRef::Existing(helper),
+        }
+    );
+    assert_eq!(
+        planned[0].authority,
+        Authority::All(vec![
+            Authority::Unit(UnitRef::Existing(sibling.as_uuid())),
+            Authority::Agent(agent),
+        ])
+    );
+    let viewer = |managed: &[DepartmentId]| super::Viewer {
+        managed: managed.iter().copied().collect(),
+        owner: false,
+        principal: None,
+    };
+    assert!(
+        !super::permitted(&planned[0], &viewer(&[sibling]), &inputs),
+        "not the agent's manager"
+    );
+    assert!(super::permitted(
+        &planned[0],
+        &viewer(&[sibling, lab]),
+        &inputs
+    ));
+
+    // Dropped from its home's stated list and placed nowhere else.
+    let dropped = "format_version: 1\nunit:\n  slug: team\n  units: [{slug: lab, members: []}]\n";
+    assert_eq!(
+        refusals(dropped, &inputs),
+        [(RefusalCode::Conflict, "unit.units[lab].members".into())]
+    );
+}
+
+/// Gate D1.9 (11A-P02-B1-R1-F4): a role step and a unit created with a lead, naming an existing
+/// agent, carry that agent's own authority; an agent homed outside the target is no exception.
+#[test]
+fn agent_home_blueprint_role_and_created_lead_carry_the_agents_authority() {
+    let mut world = World::new();
+    let team = world.team;
+    let lab = world.unit("lab", team);
+    let sibling = world.unit("sibling", team);
+    let helper = world.agent("helper", lab);
+    let helper_id = world.agent_mut(helper).record.id;
+    let scout = world.agent("scout", world.root);
+    let scout_id = world.agent_mut(scout).record.id;
+    let inputs = world.inputs();
+    let viewer = |managed: &[DepartmentId]| super::Viewer {
+        managed: managed.iter().copied().collect(),
+        owner: false,
+        principal: None,
+    };
+
+    // A reviewer homed at the root, outside the target `team`.
+    let reviewer = "format_version: 1\nunit:\n  slug: team\n  units: [{slug: sibling, roles: {reviewers: [scout]}}]\n";
+    let planned = steps(reviewer, &inputs);
+    let [assign] = planned
+        .iter()
+        .filter(|step| matches!(step.operation, Operation::AssignRole { .. }))
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one role step: {planned:?}")
+    };
+    // A role in `sibling` is written by its parent's manager (plan 10), and here also the agent's.
+    assert_eq!(
+        assign.authority,
+        Authority::All(vec![
+            Authority::Unit(UnitRef::Existing(team.as_uuid())),
+            Authority::Agent(scout_id),
+        ])
+    );
+    assert!(!super::permitted(
+        assign,
+        &viewer(&[team, sibling]),
+        &inputs
+    ));
+    assert!(super::permitted(
+        assign,
+        &viewer(&[team, world.root]),
+        &inputs
+    ));
+
+    // A new unit led by an agent homed in `lab`.
+    let created = "format_version: 1\nunit:\n  slug: team\n  units: [{slug: goal, name: Goal, roles: {lead: helper}}]\n";
+    let planned = steps(created, &inputs);
+    let [create] = planned
+        .iter()
+        .filter(|step| matches!(step.operation, Operation::CreateUnit(_)))
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one create: {planned:?}")
+    };
+    assert_eq!(
+        create.authority,
+        Authority::All(vec![
+            Authority::Unit(UnitRef::Existing(team.as_uuid())),
+            Authority::Agent(helper_id),
+        ])
+    );
+    assert!(!super::permitted(create, &viewer(&[team]), &inputs));
+    assert!(super::permitted(create, &viewer(&[team, lab]), &inputs));
+    assert!(
+        !planned
+            .iter()
+            .any(|step| matches!(step.operation, Operation::AssignRole { .. })),
+        "the create carries the lead"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request rules (plan 11 D1.8, notice 11A-C001)
+
+impl World {
+    /// `unit` as a unit a request rule may name.
+    fn askable(&mut self, unit: DepartmentId) {
+        let department = self.department(unit).clone();
+        self.inputs.request_units.push(RequestUnit {
+            id: unit,
+            slug: department.slug.clone(),
+            archived: department.is_archived(),
+        });
+    }
+}
+
+fn request_steps(steps: Vec<Step>) -> Vec<(String, Option<i16>, Option<i16>, Authority)> {
+    let mut rules: Vec<_> = steps
+        .into_iter()
+        .filter_map(|step| match step.operation {
+            Operation::SetRequestRule {
+                asking_slug,
+                from,
+                to,
+                ..
+            } => Some((
+                asking_slug.to_string(),
+                from.map(|level| level.as_i16()),
+                to.map(|level| level.as_i16()),
+                step.authority,
+            )),
+            _ => None,
+        })
+        .collect();
+    rules.sort_by(|left, right| left.0.cmp(&right.0));
+    rules
+}
+
+/// A stated `requests` set replaces the live one rule by rule: a new rule from an existing unit
+/// and from one the document creates, an unchanged one untouched, one left out removed. A set
+/// rule needs the unit's management and the level; a removal the management only.
+#[test]
+fn blueprint_plan_requests_replace_the_live_rules() {
+    use crate::entities::access_level::AccessLevel as L;
+    let mut world = World::new();
+    let team = world.team;
+    let root = world.root;
+    let [sales, legal, old] = ["sales", "legal", "old"].map(|slug| world.unit(slug, root));
+    for unit in [sales, legal, old] {
+        world.askable(unit);
+    }
+    world.unit_mut(team).requests = vec![
+        RequestRecord {
+            from: legal,
+            from_slug: "legal".into(),
+            max_level: L::L2,
+        },
+        RequestRecord {
+            from: old,
+            from_slug: "old".into(),
+            max_level: L::L1,
+        },
+    ];
+    let inputs = world.inputs();
+    let yaml = "format_version: 1\nunit:\n  slug: team\n  requests: [{from: sales, max_level: 3}, \
+                {from: legal, max_level: 2}, {from: ops, max_level: 1}]\n  units: [{slug: ops, name: Ops}]\n";
+    let team_unit = Authority::Unit(existing(team));
+    let set = |level: L| Authority::All(vec![team_unit.clone(), Authority::Level(level)]);
+    assert_eq!(
+        request_steps(steps(yaml, &inputs)),
+        [
+            ("old".to_owned(), Some(1), None, team_unit.clone()),
+            ("ops".to_owned(), None, Some(1), set(L::L1)),
+            ("sales".to_owned(), None, Some(3), set(L::L3)),
+        ]
+    );
+    // The new unit's rule follows its creation.
+    let all = steps(yaml, &inputs);
+    let created = all
+        .iter()
+        .position(|step| matches!(step.operation, Operation::CreateUnit(_)))
+        .unwrap();
+    let ruled = all
+        .iter()
+        .position(|step| {
+            matches!(&step.operation, Operation::SetRequestRule { asking: UnitRef::New(slug), .. } if slug.as_str() == "ops")
+        })
+        .unwrap();
+    assert!(created < ruled);
+    // An unstated `requests` leaves the live rules alone.
+    assert!(request_steps(steps("format_version: 1\nunit: {slug: team}\n", &inputs)).is_empty());
+}
+
+/// A rule naming no existing unit and none the document creates is refused; an archived unit
+/// takes no new or changed rule but keeps an unchanged one; parse refuses a rule naming the unit
+/// itself and a second rule for one unit.
+#[test]
+fn blueprint_plan_requests_refuse_missing_and_archived_units() {
+    use crate::entities::access_level::AccessLevel as L;
+    let mut world = World::new();
+    let team = world.team;
+    let root = world.root;
+    let shelved = world.unit("shelved", root);
+    world.unit_mut(shelved).department.archived = Some(crate::entities::department::UnitArchive {
+        at: chrono::Utc::now(),
+        by: crate::entities::creation::CreationProvenance::system(),
+    });
+    world.askable(shelved);
+    world.unit_mut(team).requests = vec![RequestRecord {
+        from: shelved,
+        from_slug: "shelved".into(),
+        max_level: L::L2,
+    }];
+    let inputs = world.inputs();
+    assert_eq!(
+        refusals(
+            "format_version: 1\nunit: {slug: team, requests: [{from: nowhere, max_level: 1}]}\n",
+            &inputs
+        ),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.requests[0].from".to_owned()
+        )]
+    );
+    assert_eq!(
+        refusals(
+            "format_version: 1\nunit: {slug: team, requests: [{from: shelved, max_level: 4}]}\n",
+            &inputs
+        ),
+        [(
+            RefusalCode::UnitArchived,
+            "unit.requests[0].from".to_owned()
+        )]
+    );
+    assert!(
+        request_steps(steps(
+            "format_version: 1\nunit: {slug: team, requests: [{from: shelved, max_level: 2}]}\n",
+            &inputs
+        ))
+        .is_empty()
+    );
+    for refused in [
+        "format_version: 1\nunit: {slug: team, requests: [{from: team, max_level: 1}]}\n",
+        "format_version: 1\nunit: {slug: team, requests: [{from: a, max_level: 1}, {from: a, max_level: 2}]}\n",
+        "format_version: 1\nunit: {slug: team, requests: [{from: a, max_level: 10}]}\n",
+    ] {
+        assert!(
+            parse(refused.as_bytes(), Encoding::Yaml).is_err(),
+            "{refused}"
+        );
+    }
+}
+
+/// A set rule is permitted to the unit's manager whose level reaches it, or to the owner; a
+/// removal to the manager whatever their level.
+#[test]
+fn blueprint_plan_requests_permitted_up_to_the_viewers_level() {
+    use crate::entities::access_level::AccessLevel as L;
+    let mut world = World::new();
+    let team = world.team;
+    let sales = world.unit("sales", world.root);
+    world.askable(sales);
+    let mut inputs = world.inputs();
+    inputs.actor_level = L::L2;
+    let plan = planned(
+        "format_version: 1\nunit: {slug: team, requests: [{from: sales, max_level: 3}]}\n",
+        &inputs,
+    )
+    .unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|step| matches!(step.operation, Operation::SetRequestRule { .. }))
+        .unwrap();
+    let viewer = |managed: &[DepartmentId], owner: bool| super::Viewer {
+        managed: managed.iter().copied().collect(),
+        owner,
+        principal: None,
+    };
+    assert!(!super::permitted(step, &viewer(&[team], false), &inputs));
+    assert!(super::permitted(step, &viewer(&[team], true), &inputs));
+    inputs.actor_level = L::L3;
+    assert!(super::permitted(step, &viewer(&[team], false), &inputs));
+    assert!(!super::permitted(step, &viewer(&[], false), &inputs));
+}
+
+/// An export carries a unit's rules, and planning it back changes nothing.
+#[test]
+fn blueprint_plan_roundtrip_carries_request_rules() {
+    let mut state = built().state;
+    let root = department("company", None);
+    state.units[0].department.parent_id = Some(root.id);
+    let asking = state.units[1].department.clone();
+    state.units[0].requests = vec![RequestRecord {
+        from: asking.id,
+        from_slug: asking.slug.clone(),
+        max_level: crate::entities::access_level::AccessLevel::L4,
+    }];
+    let yaml = exported_yaml(&state);
+    assert!(
+        yaml.contains(&format!("from: {}", asking.slug)) && yaml.contains("max_level: 4"),
+        "{yaml}"
+    );
+    let team = state.units[0].department.id;
+    let inputs = state_inputs(&state, std::slice::from_ref(&root), team);
+    assert_eq!(steps(&yaml, &inputs), Vec::new());
+}

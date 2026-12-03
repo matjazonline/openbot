@@ -117,6 +117,17 @@ async fn assert_managed_results(d: &Deployment, builder: Uuid, lead: Uuid, sales
     let results = receipts(d, builder).await;
     assert_eq!(results.len(), 4, "{results:?}");
     assert_eq!(results[0]["agent"]["slug"], "unit-helper", "{results:?}");
+    // Plan 11 02A.1: the lead's creation lives in the lead's unit, and only there.
+    let homes: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT member.department_id FROM department_members AS member \
+         JOIN agents AS agent ON agent.id = member.agent_id \
+         WHERE member.company_id = $1 AND agent.slug = 'unit-helper'",
+    )
+    .bind(d.fixture.target.company.as_uuid())
+    .fetch_all(d.p().pool())
+    .await
+    .unwrap();
+    assert_eq!(homes, [sales.as_uuid()]);
     let listed: Vec<&str> = results[1]["agents"]
         .as_array()
         .unwrap()

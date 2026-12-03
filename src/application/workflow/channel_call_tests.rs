@@ -31,9 +31,8 @@ fn reply(body: &str) -> CallReply {
 }
 fn writable() -> DeskFacts {
     DeskFacts {
-        writable: true,
+        allowance: Some(AccessLevel::PUBLIC),
         in_ancestry: false,
-        unit_archived: false,
         enabled: true,
         responder: true,
         room: false,
@@ -192,7 +191,7 @@ fn channel_call_contract_every_result_matches_the_trusted_output_schema() {
             reason: "Out of scope".into(),
             launched: Some((child, reply("Out of scope"))),
         },
-        ChannelCallOutcome::refused(DeniedCode::UnitArchived),
+        ChannelCallOutcome::refused(DeniedCode::DeskDisabled),
         ChannelCallOutcome::refused(DeniedCode::UnitBudgetExhausted),
         ChannelCallOutcome::NoReply { child },
     ];
@@ -207,7 +206,7 @@ fn channel_call_contract_every_result_matches_the_trusted_output_schema() {
     let refused = outcomes[3].to_value().unwrap();
     assert_eq!(
         refused,
-        json!({"closure":"denied","code":"unit.archived","reason":"The desk's unit is archived"})
+        json!({"closure":"denied","code":"channel_call.desk_disabled","reason":"The desk is disabled"})
     );
     assert_eq!(
         outcomes[4].to_value().unwrap()["code"],
@@ -222,7 +221,7 @@ fn channel_call_contract_every_result_matches_the_trusted_output_schema() {
         TARGET_UNAVAILABLE,
         CYCLE,
         INTAKE_NOT_DECLARED,
-        AUDIENCE_REFUSED,
+        REQUEST_ABOVE_LEVEL,
         REVOKED,
         REVIEW_REJECTED,
         REVIEW_EXPIRED,
@@ -292,28 +291,25 @@ fn channel_call_contract_built_in_snapshot_is_exact_and_its_name_reserved() {
 fn channel_call_authority_target_checks_run_in_order_behind_the_write_rule() {
     use TargetDecision::*;
     assert_eq!(decide_target(None), Error(TARGET_UNAVAILABLE));
-    // An unwritable desk hides every later fact, whatever they are (I2).
+    // A desk the caller may not ask (no allowance, which an archived unit also gives) hides
+    // every later fact, whatever they are (I2; plan 11 D1.5).
     for in_ancestry in [false, true] {
-        for unit_archived in [false, true] {
-            for enabled in [false, true] {
-                for responder in [false, true] {
-                    let desk = DeskFacts {
-                        writable: false,
-                        in_ancestry,
-                        unit_archived,
-                        enabled,
-                        responder,
-                        room: true,
-                    };
-                    assert_eq!(decide_target(Some(desk)), Error(TARGET_UNAVAILABLE));
-                }
+        for enabled in [false, true] {
+            for responder in [false, true] {
+                let desk = DeskFacts {
+                    allowance: None,
+                    in_ancestry,
+                    enabled,
+                    responder,
+                    room: true,
+                };
+                assert_eq!(decide_target(Some(desk)), Error(TARGET_UNAVAILABLE));
             }
         }
     }
     let all_bad = DeskFacts {
-        writable: true,
+        allowance: Some(AccessLevel::PUBLIC),
         in_ancestry: true,
-        unit_archived: true,
         enabled: false,
         responder: false,
         room: false,
@@ -327,17 +323,9 @@ fn channel_call_authority_target_checks_run_in_order_behind_the_write_rule() {
         })),
         Denied(DeniedCode::Room)
     );
-    let archived = DeskFacts {
+    let disabled = DeskFacts {
         in_ancestry: false,
         ..all_bad
-    };
-    assert_eq!(
-        decide_target(Some(archived)),
-        Denied(DeniedCode::UnitArchived)
-    );
-    let disabled = DeskFacts {
-        unit_archived: false,
-        ..archived
     };
     assert_eq!(
         decide_target(Some(disabled)),
@@ -368,13 +356,10 @@ fn channel_call_authority_child_ceiling_is_the_lowest_of_three() {
             }
         }
     }
-    // Until request rules exist, no caller and no run_as lift a call above public data (U4).
-    assert_eq!(ALLOWANCE_WITHOUT_REQUEST_RULES, L::PUBLIC);
-    assert_eq!(
-        child_ceiling(L::MAX, ALLOWANCE_WITHOUT_REQUEST_RULES, L::MAX),
-        L::PUBLIC
-    );
-    // A raised allowance (plan 11 03C) lets the caller or run_as decide.
+    // A level-0 allowance holds the child at public data whatever the caller and run_as read.
+    assert_eq!(child_ceiling(L::MAX, L::PUBLIC, L::MAX), L::PUBLIC);
+    assert_eq!(child_ceiling(L::MAX, L::L5, L::MAX), L::L5);
+    // A raised allowance lets the caller or run_as decide.
     assert_eq!(child_ceiling(L::L5, L::MAX, L::MAX), L::L5);
     assert_eq!(child_ceiling(L::MAX, L::MAX, L::L5), L::L5);
 }
@@ -384,13 +369,17 @@ fn channel_call_authority_request_above_the_ceiling_is_refused() {
     use AccessLevel as L;
     assert!(release_request(L::PUBLIC, L::PUBLIC).is_ok());
     assert!(release_request(L::L5, L::L5).is_ok());
-    assert_eq!(
-        release_request(L::L5, L::PUBLIC).unwrap_err().code,
-        AUDIENCE_REFUSED
+    let refused = release_request(L::L5, L::PUBLIC).unwrap_err();
+    assert_eq!(refused.code, REQUEST_ABOVE_LEVEL);
+    // The message names both levels (plan 11 D1.7).
+    assert!(
+        refused.message.contains("level 5") && refused.message.contains("level 0"),
+        "{}",
+        refused.message
     );
     assert_eq!(
         release_request(L::MAX, L::L5).unwrap_err().code,
-        AUDIENCE_REFUSED
+        REQUEST_ABOVE_LEVEL
     );
 }
 

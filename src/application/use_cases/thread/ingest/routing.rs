@@ -196,6 +196,7 @@ impl ThreadUseCases {
                         company.id,
                         &slug,
                         recipient,
+                        origin,
                         context,
                         directory,
                         &mut undeliverable,
@@ -257,11 +258,30 @@ impl ThreadUseCases {
         }))
     }
 
+    /// The relay write rule for an agent sender (plan 11 03B), asked of the database so routing
+    /// and the commit agree; `None` for every sender that is not an agent relay.
+    async fn agent_relay_admits(
+        &self,
+        company_id: Uuid,
+        origin: IngressOrigin,
+        target: AddressTarget,
+    ) -> AppResult<Option<bool>> {
+        let Some((writer, asking)) = origin.internal_request() else {
+            return Ok(None);
+        };
+        self.committer
+            .relay_target_admits(company_id, writer, asking, target)
+            .await
+            .map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn addressed_inbox(
         &self,
         company_id: Uuid,
         slug: &ChannelSlug,
         recipient: &AddressedRecipient,
+        origin: IngressOrigin,
         context: PrincipalAccessContext,
         directory: &mut DirectoryCache<'_>,
         undeliverable: &mut UndeliverableSlugs,
@@ -272,9 +292,17 @@ impl ThreadUseCases {
                 .participant_persistence
                 .principal_by_id(company_id, id)
                 .await?;
-            let Some(principal) =
-                principal.filter(|principal| principal.direct_access(context).authorized)
-            else {
+            let authorized = match &principal {
+                Some(principal) => match self
+                    .agent_relay_admits(company_id, origin, AddressTarget::Principal(id))
+                    .await?
+                {
+                    Some(admits) => admits,
+                    None => principal.direct_access(context).authorized,
+                },
+                None => false,
+            };
+            let Some(principal) = principal.filter(|_| authorized) else {
                 let available = directory.channels(company_id).await?;
                 undeliverable.unknown(slug.clone(), find_similar_channel_slugs(slug, &available));
                 return Ok(None);
@@ -391,7 +419,14 @@ impl ThreadUseCases {
             return Ok(ChannelVerdict::Reject(IngestRejection::LoopCycle));
         }
 
-        let access = inbox.participant_access(context);
+        let mut access = inbox.participant_access(context);
+        // An agent relay is judged by the request rule's write predicate (plan 11 03B).
+        if let Some(admits) = self
+            .agent_relay_admits(inbox.company_id(), origin, inbox.target())
+            .await?
+        {
+            access.authorized = admits;
+        }
 
         // Someone who isn't on a desk's ACL may still be a party to an existing thread. A room
         // has no such fallback: its roster is the only way in (plan 09 01B.1), so a removed

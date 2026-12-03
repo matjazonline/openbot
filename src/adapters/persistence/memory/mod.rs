@@ -6,6 +6,7 @@ pub(crate) mod inventory;
 mod lifecycle;
 mod namespaces;
 mod owners;
+pub(crate) mod privacy;
 mod retention;
 mod tenants;
 

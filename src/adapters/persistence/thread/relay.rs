@@ -66,6 +66,7 @@ impl<'a> RelayClaim<'a> {
 #[derive(sqlx::FromRow)]
 struct SourceRow {
     sender_principal_id: Option<Uuid>,
+    asking_unit_id: Option<Uuid>,
 }
 
 pub(super) async fn authenticate_on(
@@ -78,7 +79,7 @@ pub(super) async fn authenticate_on(
         .map(|value| value.as_str())
         .collect();
     let row = sqlx::query_as::<_, SourceRow>(
-        "SELECT sender_principal_id FROM internal_relay_source($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+        "SELECT sender_principal_id, asking_unit_id FROM internal_relay_source($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
     ).bind(claim.proof.company_id()).bind(claim.proof.delivery_id().as_uuid())
         .bind(i32::from(claim.proof.part_index().get())).bind(claim.target.desk_id())
         .bind(claim.target.principal_id().map(PrincipalId::as_uuid))
@@ -89,6 +90,7 @@ pub(super) async fn authenticate_on(
         company_id: claim.proof.company_id(),
         source_target: claim.target,
         agent_principal: row.sender_principal_id.map(PrincipalId::new),
+        asking_unit: row.asking_unit_id,
     }))
 }
 
@@ -96,10 +98,32 @@ pub(super) fn refused() -> AppError {
     AppError::Forbidden("Internal relay source is unavailable or its proof does not match".into())
 }
 
+/// The relay write rule for one target (plan 11 03B), as routing asks it before the commit.
+pub(super) async fn target_admits_on(
+    db: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    writer: PrincipalId,
+    asking_unit: Option<Uuid>,
+    target: crate::entities::address::AddressTarget,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT CASE WHEN $2::uuid IS NOT NULL THEN relay_desk_can_participate($1,$2,$4,$5) \
+             ELSE principal_direct_can_participate($1,$3,$4,$5) END",
+    )
+    .bind(company_id)
+    .bind(target.desk_id())
+    .bind(target.principal_id().map(PrincipalId::as_uuid))
+    .bind(writer.as_uuid())
+    .bind(asking_unit)
+    .fetch_one(db)
+    .await?)
+}
+
 pub(super) async fn validate_targets_on(
     db: &mut sqlx::PgConnection,
     request: &crate::transport::InboundCommitRequest,
     actor: Option<PrincipalId>,
+    asking_unit: Option<Uuid>,
 ) -> AppResult<()> {
     let channels: Vec<_> = request
         .intents
@@ -113,9 +137,9 @@ pub(super) async fn validate_targets_on(
         .collect();
     let allowed: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS(SELECT 1 FROM unnest($2::uuid[],$3::uuid[]) AS target(channel_id,principal_id) \
-         WHERE CASE WHEN target.channel_id IS NOT NULL THEN relay_desk_can_participate($1,target.channel_id,$4) \
-             ELSE principal_direct_can_participate($1,target.principal_id,$4) END IS NOT TRUE)",
-    ).bind(request.company_id).bind(channels).bind(principals).bind(actor.map(PrincipalId::as_uuid))
+         WHERE CASE WHEN target.channel_id IS NOT NULL THEN relay_desk_can_participate($1,target.channel_id,$4,$5) \
+             ELSE principal_direct_can_participate($1,target.principal_id,$4,$5) END IS NOT TRUE)",
+    ).bind(request.company_id).bind(channels).bind(principals).bind(actor.map(PrincipalId::as_uuid)).bind(asking_unit)
         .fetch_one(db).await?;
     if allowed { Ok(()) } else { Err(refused()) }
 }

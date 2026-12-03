@@ -120,6 +120,16 @@ async fn department_directory_lists_departments_roles_and_desks() {
     .await
     .unwrap()
     .id;
+    // Its one home moves to `sales` (plan 11 02A).
+    sqlx::query(
+        "DELETE FROM department_members WHERE company_id = $1 \
+           AND principal_id = (SELECT id FROM principals WHERE company_id = $1 AND agent_id = $2)",
+    )
+    .bind(company(&f).as_uuid())
+    .bind(drifter)
+    .execute(f.persistence().pool())
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO department_members (company_id, department_id, principal_id) \
          SELECT company_id, $2, id FROM principals WHERE company_id = $1 AND agent_id = $3",
@@ -163,8 +173,8 @@ async fn department_directory_lists_departments_roles_and_desks() {
     );
     assert_eq!(
         entry("loner")["departments"],
-        json!([]),
-        "an agent in no department lists none"
+        json!([{"slug": "workflow-tests", "name": "Workflow tests", "roles": []}]),
+        "an agent placed in no unit lives at the root (plan 11 02A.1)"
     );
     assert_eq!(
         entry("loner")["address"],

@@ -1,7 +1,8 @@
 //! Per-company opt-in (U1, E2) and the company-delete hook (E9).
 //!
 //! Lock order, shared by every memory path: users → company → membership/principal → agent →
-//! `memory_tenants` → `memory_namespaces` → `memory_agent_capture` → `memory_lifecycles`. Enable and disable take the
+//! `memory_tenants` → `memory_namespaces` → `memory_agent_capture` / `memory_agent_privacy` →
+//! `memory_lifecycles`. Enable and disable take the
 //! tenant row `FOR UPDATE` after the owner/admin authority locks; only disable bumps
 //! `disable_epoch`.
 use super::*;
@@ -283,7 +284,8 @@ async fn tenant_view_on(
     .collect();
     let more_problems = problems.len() as i64 > MAX_REPORTED_PROBLEMS;
     problems.truncate(MAX_REPORTED_PROBLEMS as usize);
-    let (capture, more_agents) = super::capture::capture_view_on(db, company).await?;
+    let (mut capture, more_agents) = super::capture::capture_view_on(db, company).await?;
+    super::privacy::privacy_view_on(db, company, &mut capture).await?;
     Ok(Some(MemoryTenantView {
         state: tenant_state(&row.state)?,
         revision: row.revision,
@@ -469,6 +471,18 @@ impl MemorySettingsStore for PostgresPersistence {
     ) -> AppResult<()> {
         let mut tx = self.pool().begin().await?;
         super::capture::set_capture_on(&mut tx, company, actor, change).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn set_memory_privacy(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        change: &crate::application::memory::MemoryPrivacyChange,
+    ) -> AppResult<()> {
+        let mut tx = self.pool().begin().await?;
+        super::privacy::set_privacy_on(&mut tx, company, actor, change).await?;
         tx.commit().await?;
         Ok(())
     }

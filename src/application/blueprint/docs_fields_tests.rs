@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 
 use super::document::{
     AgentSpec, BindingSpec, Blueprint, BudgetSpec, DeskSpec, McpGrant, Omission, PinnedModel,
-    ProcedureBindingSpec, ProcedureSpec, ResponderSpec, RolesSpec, RoomSpec, ScheduleSpec,
-    SkillSpec, SponsorsSpec, TemplateBindingSpec, ToolGrant, UnitSpec,
+    ProcedureBindingSpec, ProcedureSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
+    ScheduleSpec, SkillSpec, SponsorsSpec, TemplateBindingSpec, ToolGrant, UnitSpec,
 };
 use crate::entities::workflow_escalation::EscalationPolicy;
 
@@ -64,6 +64,7 @@ fn tables() -> Vec<(&'static str, BTreeSet<String>)> {
         ("unit", accepted::<UnitSpec>()),
         ("escalation", accepted::<EscalationPolicy>()),
         ("budget", accepted::<BudgetSpec>()),
+        ("request", accepted::<RequestSpec>()),
         ("roles", accepted::<RolesSpec>()),
         ("sponsors", accepted::<SponsorsSpec>()),
         ("agent", accepted::<AgentSpec>()),

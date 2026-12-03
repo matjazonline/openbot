@@ -24,6 +24,13 @@ impl Inbox {
         }
     }
 
+    pub fn company_id(&self) -> uuid::Uuid {
+        match self {
+            Self::Desk(desk) => desk.company_id,
+            Self::Direct { principal, .. } => principal.company_id,
+        }
+    }
+
     pub fn slug(&self) -> &ChannelSlug {
         match self {
             Self::Desk(desk) => &desk.slug,

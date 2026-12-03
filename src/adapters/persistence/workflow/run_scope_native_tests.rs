@@ -305,21 +305,19 @@ async fn assert_fresh_placement_matrix(source: &NativeScopeSource, unit: Departm
         lead.iter()
             .any(|row| row["unit_id"] == json!(report.as_uuid()) && row["report"] == true)
     );
-    place(f, source.principal, "ambiguous-placement").await;
-    let ambiguous = actor_rows(&fresh(source, "fresh-ambiguous-placement").await);
-    let root = crate::adapters::persistence::company::root_on(
-        &mut f.persistence.pool().acquire().await.unwrap(),
-        f.target.company,
-    )
-    .await
-    .unwrap();
-    let reads: Vec<_> = ambiguous
-        .iter()
-        .filter(|row| row["access"] == "read")
-        .collect();
-    assert_eq!(reads.len(), 1, "ambiguous no-desk scope is root only");
-    assert_eq!(reads[0]["unit_id"], json!(root.as_uuid()));
-    assert!(ambiguous.iter().all(|row| row["access"] != "write"));
+    // Leading a second unit does not move it: a desk-less run works in its home (plan 11 02A.5),
+    // where the two placements once made the scope ambiguous.
+    let led = place(f, source.principal, "second-lead").await;
+    let home = actor_rows(&fresh(source, "fresh-second-lead").await);
+    let writes: Vec<_> = home.iter().filter(|row| row["access"] == "write").collect();
+    assert_eq!(writes.len(), 1, "{home:?}");
+    assert_eq!(writes[0]["unit_id"], json!(unit.as_uuid()));
+    assert!(
+        !home
+            .iter()
+            .any(|row| row["unit_id"] == json!(led.as_uuid())),
+        "the led unit is not its scope"
+    );
 }
 
 #[tokio::test]

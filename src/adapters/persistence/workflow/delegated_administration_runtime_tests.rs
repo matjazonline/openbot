@@ -59,6 +59,11 @@ async fn delegated_desk(d: &Deployment, lead: Uuid) -> Uuid {
         .unwrap();
     let agent: Uuid = sqlx::query_scalar("SELECT principal.id FROM principals AS principal JOIN agents AS agent ON agent.company_id=principal.company_id AND agent.id=principal.agent_id WHERE agent.company_id=$1 AND agent.slug='assistant'")
         .bind(company.as_uuid()).fetch_one(d.p().pool()).await.unwrap();
+    // The lead's unit is the agent's home, so the lead manages it (plan 11 02A.2).
+    cases
+        .add_member(owner, company.as_uuid(), sales.id, PrincipalId::new(agent))
+        .await
+        .unwrap();
     let remote = cases
         .create_department(
             lead,

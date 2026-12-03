@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "round": "11A-P01-B1-R2",
+  "artifact": "0edf5d38930f37beac3fa0371a6a50b55ca1b8733db46f1899dd3a435e6bb31c",
+  "checks": [
+    {
+      "criteria": [
+        "F1 fix and unit_head_ unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- knowledge_scope_a_lead_who_also_decides unit_head_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-R2-focused.txt",
+          "sha256": "fa41b6ca606aa6f23b4e39f0ef887cabdff5f16039f91e47294a852dce6cc661"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F1 test detects missing DISTINCT (expected failure)"
+      ],
+      "command": "permissions.rs DISTINCT removed; cargo +1.95.0 test --locked --offline --lib -- knowledge_scope_a_lead_who_also_decides",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-R2-mutation.txt",
+          "sha256": "e8d15087046d98f924ae8bec3a8ec7c2403dffc483ce00d37fdfb4c3b33ea6d2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "affected families"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- knowledge_ run_scopes_ unit_head_ access_mode_grants_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-R2-families.txt",
+          "sha256": "8fc35dc3e85bda19e05d2e54560326e99ccfbe3e3233bef581b8382ae9d2d763"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-R2-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    }
+  ]
+}

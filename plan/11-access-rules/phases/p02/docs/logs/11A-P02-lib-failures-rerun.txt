@@ -1,0 +1,134 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 17s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 27 tests
+test adapters::persistence::department::tests::delegated_administration::manages_unit_agent_home_decides_and_the_root_home_is_the_roots ... ok
+test adapters::persistence::department::tests::archive_tests::unit_archive_listing_leaves_archived_units_out_unless_asked ... FAILED
+test adapters::http::routes::agent::api_tests::api_agents_carry_no_retired_runtime_fields ... FAILED
+test adapters::persistence::department::tests::agent_home::agent_home_takeover_is_refused_as_not_found ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_picker_offers_managed_agents_only ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_one_membership_from_creation_and_moves ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_agents_and_models ... FAILED
+test adapters::persistence::department::tests::agent_home::agent_home_management_reach_and_run_unit_follow_the_home ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::direct_workflow::direct_binding_association_codec_preserves_every_scope_and_refuses_invalid_null_shapes ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_competing_moves_and_publish_agree ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_losing_an_address_race_is_a_conflict_refusal ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::direct::direct_binding_role_admission_and_competing_roster_write_capture_one_current_department ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_returns_direct_binding_without_a_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_member_caller_and_unavailable_desks ... FAILED
+test adapters::persistence::workflow::tests::message_tests::channel_call_launch_tests::channel_call_launch_continuation_limit ... FAILED
+test application::blueprint::plan::tests::agent_home_blueprint_one_home_moves_and_refusals ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row ... FAILED
+test adapters::persistence::workflow::tests::message_tests::channel_call_authoring_tests::channel_call_authoring_discovery_lists_callable_public_desks ... FAILED
+test adapters::persistence::workflow::tests::message_tests::channel_call_views_db_tests::channel_call_sample_capture ... FAILED
+test adapters::persistence::workflow::tests::message_tests::intent_tests::direct_workflow::direct_binding_person_is_refused_by_application_and_native_guard_and_receives_no_run ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::direct_workflow::direct_binding_real_ingress_admits_one_agent_run_with_exact_target_and_history_pins ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::direct_workflow::policy::direct_binding_admission_rechecks_external_source_after_public_policy_revocation ... ok
+test adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_competing_activation_and_roster_write_preserve_unambiguous_context ... FAILED
+test adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_role_activation_and_roster_mutations_require_exactly_one_department ... FAILED
+test adapters::persistence::workflow::tests::role_binding_tests::direct::unit_archive_rechecks_direct_role_bindings_on_archive_and_restore ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn ... ok
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::archive_tests::unit_archive_listing_leaves_archived_units_out_unless_asked stdout ----
+
+thread 'adapters::persistence::department::tests::archive_tests::unit_archive_listing_leaves_archived_units_out_unless_asked' (80499757) panicked at src/adapters/persistence/department_archive_tests.rs:1007:24:
+no entry found for key
+
+---- adapters::http::routes::agent::api_tests::api_agents_carry_no_retired_runtime_fields stdout ----
+
+thread 'adapters::http::routes::agent::api_tests::api_agents_carry_no_retired_runtime_fields' (80499751) panicked at src/adapters/http/routes/agent_api_tests.rs:195:5:
+assertion `left == right` failed
+  left: Array [Object {"id": String("39364665-c7f7-46c8-870d-e9daf8c69955"), "name": String("Runtime API"), "roles": Array [], "slug": String("e4c1ee7282524dee99f7d93fa937d634")}]
+ right: Array []
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_agents_and_models stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_agents_and_models' (80499760) panicked at src/adapters/persistence/workflow/provisioning_dispatch_tests.rs:540:5:
+assertion `left == right` failed
+  left: Array [Object {"address": Null, "departments": Array [Object {"name": String("Workflow tests"), "roles": Array [], "slug": String("workflow-tests")}], "description": String("Answers customers."), "model": String("gpt-4o-mini"), "name": String("Support"), "provider": String("openai"), "slug": String("support")}]
+ right: Array [Object {"address": Null, "departments": Array [], "description": String("Answers customers."), "model": String("gpt-4o-mini"), "name": String("Support"), "provider": String("openai"), "slug": String("support")}]
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_losing_an_address_race_is_a_conflict_refusal stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_losing_an_address_race_is_a_conflict_refusal' (80499761) panicked at src/adapters/persistence/workflow/provisioning_dispatch_tests.rs:490:5:
+the actual address INSERT must have competed after pre-check
+
+---- adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::direct::direct_binding_role_admission_and_competing_roster_write_capture_one_current_department stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::direct::direct_binding_role_admission_and_competing_roster_write_capture_one_current_department' (80499762) panicked at src/adapters/persistence/workflow/direct_role_admission_tests.rs:112:51:
+called `Result::unwrap()` on an `Err` value: WorkflowRole(RoleAdmissionRefusal { format: V1, step: StepId("start"), role: Lead, kind: NoHolder })
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_member_caller_and_unavailable_desks stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_member_caller_and_unavailable_desks' (80499898) panicked at src/adapters/persistence/workflow/channel_call_integration_tests.rs:728:9:
+assertion `left == right` failed: 2: {"closure":"denied","code":"channel_call.no_responder","reason":"The desk has no responder for requests"}
+  left: "channel_call.no_responder"
+ right: "channel_call.target_unavailable"
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_launch_tests::channel_call_launch_continuation_limit stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_launch_tests::channel_call_launch_continuation_limit' (80499917) panicked at src/adapters/persistence/workflow/channel_call_launch_tests.rs:291:5:
+assertion `left == right` failed
+  left: "workflow.tool_limit"
+ right: "channel_call.target_unavailable"
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row' (80499921) panicked at src/adapters/persistence/workflow/channel_call_support.rs:516:9:
+expected an answered call, got Started { child: RunId(874e1578-ee4f-4e03-8b4f-fb8e83db7626), parked: ParkedWorkflow { wait: WaitId(cbaf6033-e09b-423e-bed6-2903c9370ed9), deadline: 2026-12-03T09:58:47.948272Z } }
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_authoring_tests::channel_call_authoring_discovery_lists_callable_public_desks stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_authoring_tests::channel_call_authoring_discovery_lists_callable_public_desks' (80499895) panicked at src/adapters/persistence/workflow/channel_call_authoring_tests.rs:145:13:
+assertion `left == right` failed: desk 3
+  left: true
+ right: false
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_views_db_tests::channel_call_sample_capture stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_views_db_tests::channel_call_sample_capture' (80499927) panicked at src/adapters/persistence/workflow/channel_call_views_db_tests.rs:567:5:
+assertion `left == right` failed: SampleReport { response: None, content_hash: ContentHash("d5264a4aa2bb92c523672ebb351b29f594c2c63120c91d4335bfe3a2af262df7"), configuration_hash: SampleConfigurationHash("42b8b1fe8274c820cf639cec5a2667b4425273602d61def9f905174392505b72"), agent_selections: [SampleAgentSelection { agent_id: AgentId(d6a1a3cc-cb0c-43ca-a8a0-44cd8106090d), sample_hash: SampleConfigurationHash("50a1fe54d5027ad8d8e2442a30e63b3918fde80e0ff942ffa6d8a868ab302b8b") }], workflow_selections: [SampleWorkflowSelection { workflow_id: WorkflowId(00000000-0000-0000-0000-000000000001), version_id: VersionId(00000000-0000-0000-0000-000000000000), content_hash: ContentHash("d5264a4aa2bb92c523672ebb351b29f594c2c63120c91d4335bfe3a2af262df7") }, SampleWorkflowSelection { workflow_id: WorkflowId(00000000-0000-0000-0000-000000000901), version_id: VersionId(fbd58ae3-b042-40da-aa4e-31e23a0306be), content_hash: ContentHash("3f0bb6f82206c5effa74d889cd4ff2bb6be1c38226f589d93a109f64060bde64") }], status: Stopped, output: None, steps: [], effects: [], usage: SampleUsage { activations: 1, model_calls: 1, repetitions: 0, scripted_tokens: 0, direct_tool_calls: 1 }, unused_responses: 0, diagnostic: Some("Bad request: sample/start:1 (agent.run): Bad request: channel_call.sample_result_undeclared: script the desk's answer as this call's output") }
+  left: Stopped
+ right: Completed
+
+---- adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_competing_activation_and_roster_write_preserve_unambiguous_context stdout ----
+
+thread 'adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_competing_activation_and_roster_write_preserve_unambiguous_context' (80500030) panicked at src/adapters/persistence/workflow/direct_role_binding_tests.rs:205:5:
+assertion `left != right` failed: exactly one incompatible edit may commit
+  left: true
+ right: true
+
+---- adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_role_activation_and_roster_mutations_require_exactly_one_department stdout ----
+
+thread 'adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_role_activation_and_roster_mutations_require_exactly_one_department' (80500041) panicked at src/adapters/persistence/workflow/direct_role_binding_tests.rs:92:62:
+called `Option::unwrap()` on a `None` value
+
+---- adapters::persistence::workflow::tests::role_binding_tests::direct::unit_archive_rechecks_direct_role_bindings_on_archive_and_restore stdout ----
+
+thread 'adapters::persistence::workflow::tests::role_binding_tests::direct::unit_archive_rechecks_direct_role_bindings_on_archive_and_restore' (80500217) panicked at src/adapters/persistence/workflow/direct_role_binding_tests.rs:287:10:
+called `Option::unwrap()` on a `None` value
+
+
+failures:
+    adapters::http::routes::agent::api_tests::api_agents_carry_no_retired_runtime_fields
+    adapters::persistence::department::tests::archive_tests::unit_archive_listing_leaves_archived_units_out_unless_asked
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_agents_and_models
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_losing_an_address_race_is_a_conflict_refusal
+    adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::direct::direct_binding_role_admission_and_competing_roster_write_capture_one_current_department
+    adapters::persistence::workflow::tests::message_tests::channel_call_authoring_tests::channel_call_authoring_discovery_lists_callable_public_desks
+    adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_member_caller_and_unavailable_desks
+    adapters::persistence::workflow::tests::message_tests::channel_call_launch_tests::channel_call_launch_continuation_limit
+    adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row
+    adapters::persistence::workflow::tests::message_tests::channel_call_views_db_tests::channel_call_sample_capture
+    adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_competing_activation_and_roster_write_preserve_unambiguous_context
+    adapters::persistence::workflow::tests::role_binding_tests::direct::direct_binding_role_activation_and_roster_mutations_require_exactly_one_department
+    adapters::persistence::workflow::tests::role_binding_tests::direct::unit_archive_rechecks_direct_role_bindings_on_archive_and_restore
+
+test result: FAILED. 14 passed; 13 failed; 0 ignored; 0 measured; 5584 filtered out; finished in 59.81s
+
+error: test failed, to rerun pass `--lib`

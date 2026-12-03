@@ -457,14 +457,29 @@ async fn provisioning_losing_an_address_race_is_a_conflict_refusal() {
     let request = call(&f, &claim, ProvisioningKind::CreateAgent, spec("raced")).await;
     let before = written(&f).await;
     let pool = f.persistence().pool();
+    // The rival's desk sits in a unit of its own: the unplaced agent is homed at the root
+    // (plan 11 02A.1), whose row lock would otherwise wait on the rival's reference to it before
+    // the address pre-check is reached.
+    let rival_unit = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO departments (id, company_id, parent_id, name, slug, created_by) \
+         VALUES ($1, $2, (SELECT id FROM departments WHERE company_id = $2 AND is_root), \
+           'Rival', 'rival', '{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Test\"}')",
+    )
+    .bind(rival_unit)
+    .bind(company(&f).as_uuid())
+    .execute(pool)
+    .await
+    .unwrap();
     let mut rival = pool.begin().await.unwrap();
     let rival_channel = Uuid::new_v4();
     // The production creator now takes the company lock. Deliberate direct SQL models
     // a namespace competitor outside that protocol, so this still reaches the unique
     // constraint after the service's pre-check instead of merely waiting before it.
-    sqlx::query("INSERT INTO channels(id,company_id,name,enabled,created_by,department_id) VALUES($1,$2,'Rival',false,$3,(SELECT id FROM departments WHERE company_id=$2 AND is_root))")
+    sqlx::query("INSERT INTO channels(id,company_id,name,enabled,created_by,department_id) VALUES($1,$2,'Rival',false,$3,$4)")
         .bind(rival_channel).bind(company(&f).as_uuid())
         .bind(serde_json::to_value(crate::entities::creation::CreationProvenance::system()).unwrap())
+        .bind(rival_unit)
         .execute(&mut *rival).await.unwrap();
     insert_desk_addresses(
         &mut rival,
@@ -540,7 +555,10 @@ async fn provisioning_lists_agents_and_models() {
     assert_eq!(
         listed["agents"],
         json!([{"slug": "support", "name": "Support", "description": "Answers customers.",
-            "provider": "openai", "model": "gpt-4o-mini", "departments": [], "address": null}])
+            "provider": "openai", "model": "gpt-4o-mini",
+            // Placed in no unit, so it lives at the root (plan 11 02A.1).
+            "departments": [{"slug": "workflow-tests", "name": "Workflow tests", "roles": []}],
+            "address": null}])
     );
     let root_name: String =
         sqlx::query_scalar("SELECT name FROM departments WHERE company_id = $1 AND is_root")

@@ -845,7 +845,7 @@ async fn unit_archive_refuses_relay_to_an_archived_units_desk() {
         .unwrap();
     let desk = f.desk_of(unit.id).await;
     let participates = || async {
-        sqlx::query_scalar::<_, bool>("SELECT relay_desk_can_participate($1, $2, $3)")
+        sqlx::query_scalar::<_, bool>("SELECT relay_desk_can_participate($1, $2, $3, NULL)")
             .bind(f.company)
             .bind(desk)
             .bind(f.agent_principal.as_uuid())
@@ -911,14 +911,24 @@ async fn unit_archive_listing_leaves_archived_units_out_unless_asked() {
     let dormant = f.create("Dormant", None).await;
     for unit in [active.id, dormant.id] {
         f.use_cases
-            .add_member(f.owner, f.company, unit, f.agent_principal)
-            .await
-            .unwrap();
-        f.use_cases
             .add_member(f.owner, f.company, unit, f.member_principal)
             .await
             .unwrap();
     }
+    // An agent has one home (plan 11 02A): it lives in `active` and holds a role in `dormant`.
+    f.use_cases
+        .add_member(f.owner, f.company, active.id, f.agent_principal)
+        .await
+        .unwrap();
+    f.use_cases
+        .assign_role(
+            f.owner,
+            f.company,
+            dormant.id,
+            role(DepartmentRole::Lead, f.agent_principal, false),
+        )
+        .await
+        .unwrap();
     archive(&f, dormant.id).await.unwrap();
     let company = CompanyId::new(f.company);
     let ids = |units: &[Department]| units.iter().map(|unit| unit.id).collect::<Vec<_>>();

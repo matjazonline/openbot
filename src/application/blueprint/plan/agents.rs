@@ -35,7 +35,8 @@ struct Resolved {
 struct Reach {
     point: HashSet<UnitRef>,
     end: HashSet<UnitRef>,
-    /// The plan removes one of the agent's placements, so its unstated resources are checked too.
+    /// The plan removes one of the agent's placements, or moves it from its home, so its unstated
+    /// resources are checked too.
     narrowed: bool,
 }
 
@@ -171,21 +172,32 @@ impl<'a> Planner<'a> {
             .map_or((&[][..], &[][..]), |delta| {
                 (delta.added.as_slice(), delta.removed.as_slice())
             });
+        // A membership the plan adds moves the agent: its old home no longer counts (02A.1).
+        let moves = added.iter().any(|key| key.role.is_none());
+        let kept: Vec<&PlacementKey> = live
+            .iter()
+            .filter(|key| !(moves && key.role.is_none()))
+            .chain(added)
+            .collect();
         let point = if existing.is_some() {
-            self.reach(live.iter().chain(added).map(|key| &key.unit))
+            self.reach(kept.iter().map(|key| &key.unit))
         } else {
             self.reach(std::iter::once(unit))
         };
         let end = self.reach(
-            live.iter()
-                .chain(added)
+            kept.iter()
                 .filter(|key| !removed.contains(key))
                 .map(|key| &key.unit),
         );
+        // A move away from the old home narrows as a removal does.
+        let left_home = moves
+            && live
+                .iter()
+                .any(|key| key.role.is_none() && !added.contains(key));
         Reach {
             point,
             end,
-            narrowed: !removed.is_empty(),
+            narrowed: !removed.is_empty() || left_home,
         }
     }
 

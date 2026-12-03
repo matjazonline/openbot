@@ -96,13 +96,18 @@ async fn message(
     if let AddressTarget::Principal(principal) = target {
         // Association authorization holds the target SHARE gate and company serialization.
         // The original source stays on its exact target after address/policy edits.
-        let ordinary: bool =
-            sqlx::query_scalar("SELECT principal_direct_can_participate($1,$2,$3)")
-                .bind(command.company_id().as_uuid())
-                .bind(principal.as_uuid())
-                .bind(author)
-                .fetch_one(&mut **tx)
-                .await?;
+        // A relayed message carries its sending run's asking unit (plan 11 03B.1); a message
+        // that was not relayed has none, so only the open and own-address arms admit it.
+        let ordinary: bool = sqlx::query_scalar(
+            "SELECT principal_direct_can_participate($1,$2,$3,(SELECT relay.asking_unit_id \
+               FROM message_internal_relays AS relay WHERE relay.company_id = $1 AND relay.message_id = $4))",
+        )
+        .bind(command.company_id().as_uuid())
+        .bind(principal.as_uuid())
+        .bind(author)
+        .bind(message)
+        .fetch_one(&mut **tx)
+        .await?;
         if !ordinary && !notice_participation(tx, command, principal).await? {
             return Err(missing());
         }

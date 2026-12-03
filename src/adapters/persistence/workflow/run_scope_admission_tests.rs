@@ -147,24 +147,36 @@ async fn own_direct_binding(f: &RoleFixture) -> BindingFixture {
     binding
 }
 
+/// Plan 11 02A: an agent has exactly one home, so an `own` binding on its inbox can no longer
+/// become ambiguous. Adding it to another unit moves it there and the run unit follows; clearing a
+/// role it holds elsewhere leaves the home, and so the run unit, unchanged.
 #[tokio::test]
-async fn memory_scope_admission_active_own_binding_refuses_zero_or_ambiguous_placement() {
+async fn memory_scope_admission_active_own_binding_follows_the_agent_home() {
     let f = RoleFixture::new().await;
     let _binding = own_direct_binding(&f).await;
     let other = report(&f).await;
     let departments = crate::adapters::persistence::test_support::department_use_cases(f.p());
     let actor = f.admission.binding.target.actor.user_id();
-    let error = departments
+    let units = || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT department FROM workflow_target_departments($1,NULL,$2) AS department",
+        )
+        .bind(f.company().as_uuid())
+        .bind(f.principal.as_uuid())
+        .fetch_all(f.p().pool())
+        .await
+        .unwrap()
+    };
+    departments
         .add_member(actor, f.company().as_uuid(), other, f.principal)
         .await
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("binding.memory_scope_needs_desk"),
-        "{error}"
+        .unwrap();
+    assert_eq!(
+        units().await,
+        vec![other.as_uuid()],
+        "the move is the run unit"
     );
-    let error = departments
+    departments
         .clear_role(
             actor,
             f.company().as_uuid(),
@@ -176,25 +188,11 @@ async fn memory_scope_admission_active_own_binding_refuses_zero_or_ambiguous_pla
             },
         )
         .await
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("binding.memory_scope_needs_desk"),
-        "{error}"
-    );
-    let units: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT department FROM workflow_target_departments($1,NULL,$2) AS department",
-    )
-    .bind(f.company().as_uuid())
-    .bind(f.principal.as_uuid())
-    .fetch_all(f.p().pool())
-    .await
-    .unwrap();
+        .unwrap();
     assert_eq!(
-        units,
-        vec![f.department.as_uuid()],
-        "both mutations roll back atomically"
+        units().await,
+        vec![other.as_uuid()],
+        "a role held elsewhere never decides the run unit"
     );
 }
 

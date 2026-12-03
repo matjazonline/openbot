@@ -1327,3 +1327,123 @@ async fn goal_rollup_goal_card_renders() {
     assert!(refused.contains("Spend caps not saved:"), "{refused}");
     assert!(refused.contains("budget.total_goal_only"), "{refused}");
 }
+
+/// Plan 11 D1.8: the unit's manager adds, changes and removes a request rule from the unit page;
+/// a refusal (the unit itself) comes back on the pane; a plain member gets no card and a
+/// not-found for both writes.
+#[tokio::test]
+async fn request_rule_unit_page_routes_set_change_and_remove() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let sales = create(&f, "Sales", "sales").await;
+    let finance = create(&f, "Finance", "finance").await;
+    let member = person(&f, &f.member).await;
+    f.departments()
+        .add_member(f.owner.id, f.company.id, finance, PrincipalId::new(member))
+        .await
+        .unwrap();
+    let shown = show_department(
+        workspace(&f, &f.owner),
+        Path((f.company.id, finance.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(shown.contains("id=\"department-requests\""), "{shown}");
+    let rule = |asking: DepartmentId, level: Option<i16>| RequestRuleForm {
+        asking: asking.as_uuid(),
+        max_level: level,
+    };
+    let stored = || async {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT max_level::smallint FROM unit_request_rules WHERE company_id=$1 \
+               AND asked_unit_id=$2 AND asking_unit_id=$3",
+        )
+        .bind(f.company.id)
+        .bind(finance.as_uuid())
+        .bind(sales.as_uuid())
+        .fetch_optional(f.persistence.pool())
+        .await
+        .unwrap()
+    };
+    let (status, _, html) = body(
+        save_request_rule(
+            workspace(&f, &f.owner),
+            Path((f.company.id, finance.as_uuid())),
+            Form(rule(sales, Some(3))),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Saved request rule."), "{html}");
+    assert_eq!(stored().await, Some(3));
+    save_request_rule(
+        workspace(&f, &f.owner),
+        Path((f.company.id, finance.as_uuid())),
+        Form(rule(sales, Some(5))),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored().await, Some(5), "saving again changes the level");
+    for refused in [
+        rule(finance, Some(1)),
+        rule(sales, None),
+        rule(sales, Some(10)),
+    ] {
+        let (_, _, html) = body(
+            save_request_rule(
+                workspace(&f, &f.owner),
+                Path((f.company.id, finance.as_uuid())),
+                Form(refused),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert!(html.contains("Request rule not saved:"), "{html}");
+    }
+    assert_eq!(stored().await, Some(5));
+    for user in [&f.member, &f.stranger] {
+        assert!(matches!(
+            save_request_rule(
+                workspace(&f, user),
+                Path((f.company.id, finance.as_uuid())),
+                Form(rule(sales, Some(0))),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            remove_request_rule(
+                workspace(&f, user),
+                Path((f.company.id, finance.as_uuid())),
+                Form(rule(sales, None)),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+    let member_view = show_department(
+        workspace(&f, &f.member),
+        Path((f.company.id, finance.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(!member_view.contains("department-requests"));
+    let (_, _, html) = body(
+        remove_request_rule(
+            workspace(&f, &f.owner),
+            Path((f.company.id, finance.as_uuid())),
+            Form(rule(sales, None)),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert!(html.contains("Removed request rule."), "{html}");
+    assert_eq!(stored().await, None);
+}

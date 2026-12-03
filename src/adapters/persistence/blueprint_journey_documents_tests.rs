@@ -257,7 +257,7 @@ unit:
       rooms:
         - {{slug: launch-room, name: Launch room, roster: [{member}, helper]}}
       units:
-        - {{slug: research, name: Research, members: [helper]}}
+        - {{slug: research, name: Research, members: [{member}]}}
 "#,
         source = indented(&schedulable(procedure, "Received."), 12),
     )

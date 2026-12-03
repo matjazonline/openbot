@@ -284,26 +284,31 @@ review applies.
 **Which desks.** The call names a desk by `channel_id`, and the desk's selected responder handles
 it with its own configuration. Launch admits a call only when all of these hold:
 
-- the calling agent may write to the desk: the desk is public, or the agent holds a `participate`
-  grant on a members-only desk;
+- the desk is public, or the calling run's department may ask the desk's department: the same
+  department, a calling agent that is a member, role holder or neighbouring head of the desk's
+  department, or a request rule on the desk's department for the run's department or one above it
+  (see [requests between departments](departments.md#requests-between-departments)). On a
+  members-only desk a `participate` grant or the owner's own run is not enough without that. A
+  public desk without a rule answers at level 0;
 - the desk is enabled and its unit is not archived;
 - the desk has a selected, active, message-triggered responder;
 - the desk is not one the calling run's chain already answers (`channel_call.cycle`).
 
 Otherwise the call answers a typed error (`channel_call.target_unavailable`, `channel_call.cycle`,
-the intake errors) or a `denied` closure (`channel_call.desk_disabled`, `channel_call.no_responder`,
+`request.above_level`, the intake errors) or a `denied` closure (`channel_call.desk_disabled`, `channel_call.no_responder`,
 `channel_call.destination_unavailable`, `budget.unit_exhausted` for the destination's department
 and `budget.goal_exhausted` for the calling run's goal). Each `denied` refusal before launch is
 recorded, so a goal's status counts it. A principal's direct inbox is never a call target, and
 neither is a room: a call to a room is denied `channel_call.room_target` ("A room is not a desk"),
-and rooms are never listed. A caller who may not write to the room gets
-`channel_call.target_unavailable` instead, so it learns nothing about the room.
+and rooms are never listed. A caller whose department may not ask the room's
+department gets `channel_call.target_unavailable` instead, so it learns nothing about the room.
 
 **What the agent sees.** The tool's description lists the public desks launch would admit when the
 agent step is prepared: id, name and declared intake fields, at most 20 desks and 6 KiB. The list
 is frozen with the prepared step, so a resume or retry sees the same list, and launch still re-checks
 everything. A desk changed later is refused with the usual error. Members-only desks are never
-listed; agents call them by an id from their instructions. Nothing is listed while the run can
+listed; agents call them by an id from their instructions, when the run's department may ask the
+desk's department. Nothing is listed while the run can
 answer an external correspondent: a customer's trigger message, a customer message on its thread,
 or a customer `source_message` in its input. A run inside a call subtree answers the calling agent,
 so it is internal. Sample runs list no desks. The desk's **Calls from agents** block, on its
@@ -319,8 +324,9 @@ errors: `workflow.child_failed`, `workflow.child_cancelled`, `channel_call.revie
 child cannot ask a human (`message.ask` answers `channel_call.interactive_unsupported`), because
 its requester is an agent.
 
-**Revocation.** Authority is judged again when the result is consumed. If the grant was removed,
-the desk was disabled, the responder binding was deactivated, or the agent was republished without
+**Revocation.** Authority is judged again when the result is consumed. If the request rule was
+removed, or lowered below the level the child reads at (a public desk keeps level 0), the desk
+was made members-only without a rule, the desk was disabled, the responder binding was deactivated, or the agent was republished without
 `channel.call` meanwhile, the call answers `channel_call.revoked` with no content, and the caller's
 level is not raised.
 
@@ -342,7 +348,11 @@ limit, the call answers `workflow.tool_limit`. An optional `deadline` must be ea
 caller's deadline (`channel_call.deadline_invalid`). The child runs to the call's deadline, or else
 the caller's; expiry fails the child, and the caller sees `workflow.child_failed`. Call fields are
 bounded at 16 KiB, and a result larger than the tool-result bound answers `workflow.tool_result_too_large`.
-The child's content level joins the caller's when the result is consumed.
+**Levels.** The child reads no higher than the lowest of the calling run's ceiling, the request
+rule's level (0 on a public desk without a rule) and the level of the desk's run-as person. A request whose content is above that is
+refused before the child exists with `request.above_level`: "This run has read content at level N;
+the destination desk accepts this request up to level M". The child's content level joins the
+caller's when the result is consumed.
 
 **Retention.** The call record and its stored result belong to the calling run's execution and are
 deleted with it. A tree retires whole under the ordinary run retention. The messages a call leaves
@@ -418,14 +428,24 @@ agent's accepted answer, never tool arguments or results, recalled memory or int
 Private-session capture covers a person's own manual runs in a private session that is not
 attached to a desk or thread and lands in that person's private memory; scheduled,
 message-triggered and child runs never reach private memory. Thread capture covers every
-completed exchange of the agent in a desk thread, whatever started the run (customer messages
-included), and lands in the agent's memory, labelled at the thread's lowest-reader level, so any
-reader cleared to that level in any desk the agent serves can recall it, and a thread with a
-public or external reader is captured at level 0. Child branches, failed or cancelled runs and
+completed exchange of the agent in a thread (a desk's, a room's or a direct one), whatever started
+the run (customer messages included), and lands where the agent's default save would: the desk's
+or room's department, the agent's home outside them, or personal memory for a private agent
+(below). It is labelled
+at the thread's lowest-reader level, so a reader of that memory cleared to that level can recall
+it, and a thread with a public or external reader is captured at level 0. Child branches, failed or cancelled runs and
 samples are never captured. Capture stays idle while the operator's generation cap for
 the company is 0 and while the deployment has no memory service configured; the first exchange after turning it on can be missed while the target memory
 is still being created. Captures are delivered in the background with the same request on every
 retry until their expiry; switching capture off stops new windows, not ones already queued.
+
+An owner or admin can also keep an agent's memory private in the same settings ("Memory outside a
+desk"), with a reason that is recorded with who changed it. The manager of the agent's home
+department cannot change it. A run of a private agent outside a desk or room then saves and
+captures to personal memory instead of its home department: the agent's own memory, or in a
+person's own private session that person's private memory. It still reads its home, and desks and
+rooms always write to their own department. The setting is read when a run is admitted, so runs
+already started keep the value they began with, and changing it moves nothing already saved.
 
 Private memory is reachable only from a person's own manual start in a private session (not in a
 desk or thread), and from children of that run run as the same person. Scheduled and

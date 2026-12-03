@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 1 test
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 1.774971875s, 4.622322ms per unit, 1.774971648s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 234.446625ms, 4.884304ms per unit, 1.875572736s at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 203.818791ms, 3.396979ms per unit, 1.304439936s at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 1.034243792s, 12.02609ms per unit, 4.61801856s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 208.769166ms, 5.219229ms per unit, 2.004183936s at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 469.766292ms, 5.462398ms per unit, 2.097560832s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 424.172791ms, 5.302159ms per unit, 2.036029056s at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 198.635458ms, 9.458831ms per unit, 3.632191104s at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 239.73075ms, 6.146942ms per unit, 2.360425728s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 312.498292ms, 4.96029ms per unit, 1.90475136s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 158.537417ms, 13.211451ms per unit, 5.073197184s at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 169.37025ms, 14.114187ms per unit, 5.419847808s at the 384 budget
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5603 filtered out; finished in 27.93s
+

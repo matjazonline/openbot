@@ -103,6 +103,31 @@ another plan and blocks the cross-unit part of [03](03-requests-between-units.md
 8. **An agent's direct threads are read by their participants and the owner**, as a person's
    are, and a person writes to an agent's address under the same request rule as an agent.
 
+**Rulings on proposals 2–8 (user, 2026-12-02), recorded before implementation.** Proposals 2, 3, 4, 5, 6 and 8
+confirmed as written. Proposal 7 confirmed for desks only: the desk picker lists the desks of the units the actor
+manages; people pickers stay company-wide, so a manager can still pick a person from elsewhere to add (04E item 2
+is settled as "unchanged"). Every batch of 02 and 04 therefore proceeds; 04E implements item 1 only.
+
+**Rulings on the agent home's consequences (user, 2026-12-02, from review `11A-P02-B1-R1-F2`).** An agent created
+without a unit lives at the root, and the root is its home like any other: outside a desk, its runs save and capture
+memory to the root's memory by default. Owners and admins can set an agent's memory outside a desk to stay in its
+own memory instead (company memory settings; p02 gate `11A-P02-D2`). For the Agent Builder the user chose
+(2026-12-03) the recommended option: a Builder homed at the root works on every unit its person manages.
+
+**Ruling on relayed message levels (user, 2026-12-03, from review `11A-P03-D1-R1-F1`).** The code caps a plain
+message between agents at level 0 at send, stamps the relayed copy level 0, and keeps the asked run at level 0;
+only a `channel.call` child reads higher. The user chose that relayed messages carry their level (up to the lowest
+of the sender's ceiling and the allowance) and that this is its own plan:
+[12-relay-levels](../12-relay-levels/README.md). Plan 11 p03 therefore applies the request rules to who may relay
+to whom and to `channel.call` (gate, levels, refusal); the relay half of 03C.1 and 03C.2 moves to plan 12, and
+relays stay level 0 until it lands.
+
+**Ruling on calls to public desks (user, 2026-12-03, during review `11A-P03-B1-R1`; gate `11A-P03-D1` r5).** This
+narrows proposal 1's "the request rule is the only way in". A public desk is callable by `channel.call` without a
+request rule, at level 0: a public desk answers anyone who mails it, so a rule protects no content there, and
+`message.send` already works this way. A rule raises the level, and a members-only desk still needs one; there a
+`participate` grant or the owner's own run is not enough.
+
 Left open and not planned: a role falls back to the nearest ancestor's holder, while acting on a
 desk needs the one-step desk view. Which refusal a distant holder meets was not traced. Trace it
 before proposing a rule.

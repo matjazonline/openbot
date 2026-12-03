@@ -1568,7 +1568,19 @@ impl InboundMessageCommitter for InMemoryIngress {
             company_id: mail.proof.company_id(),
             source_target: mail.source_target,
             agent_principal: mail.source_target.principal_id(),
+            asking_unit: mail.source_target.principal_id().map(|_| uuid::Uuid::nil()),
         }))
+    }
+
+    async fn relay_target_admits(
+        &self,
+        _company_id: uuid::Uuid,
+        _writer: crate::entities::transport::PrincipalId,
+        _asking_unit: Option<uuid::Uuid>,
+        _target: crate::entities::address::AddressTarget,
+    ) -> AppResult<bool> {
+        // This fixture stands in for the database's relay write rule; production uses PostgreSQL.
+        Ok(true)
     }
 
     async fn commit_inbound(

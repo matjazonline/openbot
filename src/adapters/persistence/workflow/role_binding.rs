@@ -138,8 +138,8 @@ fn escalation_needs_department() -> AppError {
     )
 }
 
-/// Company serialization protects both the desk owner and the agent's current placements.
-/// Two distinct departments are enough to prove ambiguity; role assignments also place an agent.
+/// Company serialization protects both the desk owner and the agent's current home. An agent's
+/// context is its one active home (plan 11 02A); roles it holds elsewhere do not place it.
 pub(super) async fn context_on(
     tx: &mut PgConnection,
     company: CompanyId,

@@ -233,6 +233,7 @@ async fn knowledge_run_level_race_verified_address_change_cannot_authorize_a_fro
         let routes = crate::adapters::persistence::workflow::message::writer::recheck_routes_on(
             &mut evaluation,
             setup.scope().company,
+            setup.scope().run.as_uuid(),
             &prepared.plan,
         );
         tokio::pin!(routes);

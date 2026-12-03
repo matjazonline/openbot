@@ -14,8 +14,8 @@ that boundary and cannot be deleted or re-parented.
 
 Departments are managed on the company's **Departments** tab
 (`/ui/companies?company_id={company}&tab=departments`) or through the JSON API below by the
-owner, a root admin, or a department lead, each within the part of the tree they manage: a lead
-looks after what is inside their department, while the department's own name, deletion and roles
+owner, a root admin, or a department's head (see [Administration](#administration)), each within
+the part of the tree they manage: a head looks after what is inside their department, while the department's own name, deletion and roles
 belong to whoever manages its parent (see [Administration](#administration)). A plain member
 sees, read-only, the departments they belong to or lead; a write from them is answered `404`, as
 for someone outside the company.
@@ -30,8 +30,12 @@ for someone outside the company.
 | `charter` | What the department is for, at most 4096 bytes. Agents answering on its desks read it (see "Leads"). |
 | `parent_id` | The parent department; only the root has none. Omitting it for a new department selects the root. Departments nest at most 8 levels; a change that would form a cycle is refused. |
 
-**Members** are principals: the company's people and agents. A principal may be in several
-departments. Membership materializes access to the owning department's desks according to the one-step rule below; root membership alone does not give membership of every child department.
+**Members** are principals: the company's people and agents. A person may be in several
+departments. An agent is a member of exactly one, its **home**: an agent created with no department
+chosen lives at the root, adding it to another department moves it there, and it cannot be removed
+from its home, only moved (`BadRequest` otherwise; delete the agent instead). Deleting a department
+moves the agents homed there to its parent. Roles in other departments stay possible: a planning
+agent homed in the goals office can lead a goal. Membership materializes access to the owning department's desks according to the one-step rule below; root membership alone does not give membership of every child department.
 
 **Roles** are held by principals. On ordinary departments, `lead` has at most one holder: assigning a new
 lead replaces the old one, and clearing it leaves none. An agent lead must be a company agent that
@@ -73,8 +77,12 @@ Every desk carries department-derived `participate` and `view` grants for (a roo
 only its roster grants access):
 
 - the department's members and all its role holders;
-- the holder of its parent department's `lead` role; and
-- the `lead` of each direct child department.
+- the heads of its parent department; and
+- the heads of each direct child department.
+
+A **head** is defined under [Administration](#administration): an agent that is deciding sponsor
+and a sponsor who is only informed head nothing, so they get no grants beyond their own
+department's desks.
 
 Nothing further up or down is granted: one step of the hierarchy each way. Membership, role,
 tree and ownership changes update these grants in the same transaction, including on root and
@@ -93,7 +101,9 @@ Members desks additionally require a view grant, with the company owner exempted
 
 Internal relays obey the receiving Members desk's grants, including on root desks. The actual
 authenticated sending agent must hold a receiving `participate` grant through membership, a
-qualifying role or explicit permission. A desk's address alone is not agent proof. Tenant,
+qualifying role or explicit permission, or its department must be allowed to ask the desk's
+department (see [Requests between departments](#requests-between-departments)). A desk's address
+alone is not agent proof. Tenant,
 source-identity, incarnation, hop-budget and loop checks remain enforced (see
 [internal communication](inter_channel_agent_communication.md)). This admission does not itself
 grant access to the desk's history.
@@ -109,7 +119,10 @@ when copied into a company.
 
 The agent's direct address has its own **Allow external messages** setting. A private agent can
 answer a public department desk without making its direct address public. Department membership
-and role-derived desk grants apply to an authenticated agent's relay identity.
+and role-derived desk grants apply to an authenticated agent's relay identity. Another agent may
+write to the direct address when the address allows external messages, or when its department may
+ask the addressed agent's home (see [Requests between departments](#requests-between-departments));
+people of the company may write as before.
 
 ### The department's desk
 
@@ -124,6 +137,59 @@ whose responder someone chose on its settings is left as they set it. The change
 nothing moves, when the desk asks reviewers to approve replies, when that person cannot see the desk,
 or when its workflow uses resources, has edits the desk does not run, or has no agent reply step to
 hand over. Reassign the desk, or fix its workflow, first.
+
+## Requests between departments
+
+A request is an agent asking another department for something: a `channel.call` to one of its
+desks, a relayed message to one of its agents' direct addresses or to one of its members-only
+desks, or a workflow `message.send` to one of its members-only desks. Unless the target is open
+to anyone (a public desk, or a direct address that allows external messages), each is admitted
+only when the **asking department** may ask the **asked department**.
+
+- **The asking department** is the department of the desk or room the sending run runs on. A run
+  with no desk asks from the acting agent's home. A workflow step's own send asks from the run's
+  desk alone, so a run with no desk sends such a step only to public desks.
+- **Without a rule.** A department may always ask itself. So may an agent that is a member or role
+  holder of the asked department, or heads its parent or one of its direct children.
+- **Request rules.** Otherwise the asked department's request rules decide. A rule names a
+  department that may ask and the highest level its requests may read. A rule for a department
+  also covers every department below it; when several rules apply, the highest level wins.
+- **Otherwise refused.** An archived department on either side allows nothing, and neither does an
+  asking department that no longer exists. A refused request returns a reason code, never the
+  name of a person, an agent or a department the caller could not already see.
+
+What a rule does not change:
+
+- A relay, a send or a `channel.call` to a **public** desk needs no rule; a call without one
+  reads at level 0, and a rule raises that level. On a members-only desk a call needs a rule:
+  a `participate` grant or the company owner's own run is not enough on its own.
+- A **room** takes only its roster, with or without a rule. A workflow step's own send (a system
+  author) never enters a room.
+- A rule grants no desk access: it adds no grant and no view, and the asking side reads nothing on
+  the asked desk beyond its own request's thread. An agent's `channel.call` help lists public
+  desks; members-only desks are called by id.
+
+**Levels.** A `channel.call` child reads no higher than the lowest of the calling run's ceiling,
+the rule's level (0 for a public desk without a rule) and the level of the desk's run-as person. A request whose content is above that
+is refused before anything is stored, with `request.above_level` naming both levels: raise the
+rule, or ask from a run that has read less. The answer raises the caller's content level, as any
+child result does. Relayed messages and sends carry no level: a run started by a relay between
+agents, with no person on its thread, reads public data only.
+
+**Removing or lowering a rule** refuses new requests at once.
+- A relay stored earlier to an agent's direct address starts no run afterwards. A relay already
+  stored on a members-only desk starts its run, because the request was judged when it was made.
+- A planned send is checked again when it is published.
+- A waiting `channel.call` answers `channel_call.revoked` when its rule is removed, or lowered
+  below the level its child reads at. A rule lowered but still at or above that level leaves the
+  call alone, and so does a removed rule on a public desk whose child reads at level 0. Making the
+  desk members-only revokes a waiting call that has no rule.
+
+**Managing rules.** The department page's **Requests from other units** card, shown to the
+department's managers, lists its rules. It adds or changes one for a department other than this
+one, at a level up to the manager's own (the owner's is unbounded), and removes one. An archived
+department's card is read-only. A department has at most 64 rules. Each change appears under
+**Recent administration**, and a [blueprint](blueprints.md) carries the rules as `requests`.
 
 ## Leads
 
@@ -263,14 +329,14 @@ filter selects a department; a department's Knowledge card links to that filtere
 Only layers within the viewer's current level are shown.
 
 Manual library reads and search use the person's current memberships and roles, their ancestor
-units, and every unit they manage (the departments they lead and everything below them). Owners
+units, and every unit they manage (the departments they head and everything below them). Owners
 and admins can read every unit, still within their own level. A run's knowledge search uses its captured agent unit set instead.
 Both unit and level filtering happen before search ranking. A resolved knowledge read set is
 bounded to 256 units; exceeding it makes that knowledge scope unavailable rather than searching
 a partial set. The department's separately authorized roster and desks remain available.
 
 Choose a department when uploading. Upload authority requires membership or a role in that unit,
-managing it (the `lead` role there or in any ancestor), or company owner/admin authority, and each
+managing it (heading it or any ancestor), or company owner/admin authority, and each
 file's level must fit the uploader's level. Moving and deleting follow the same unit authority. Level-prefixed names such as `3_handbook.md` keep their existing meaning.
 The native form supplies its selected department. A multipart API upload must put the required
 `unit_id` field before the file fields; omitting it does not implicitly select the root.
@@ -301,10 +367,13 @@ the answering agent comes from; a room owns no namespace of its own
 
 ## Administration
 
-A person **manages** a department when they are the company owner, hold `admin` on the root, or
-hold `lead` on that department or any of its ancestors. Managing a department includes everything
-below it. An agent holding `lead` coordinates work but administers nothing: configuration is done
-by people. Managing a department grants no conversation access: a manager reads a members-only
+A department's **head** is the holder of its `lead` role, or its deciding sponsor when that
+sponsor is a person. A person **manages** a department when they are the company owner, hold
+`admin` on the root, or head that department or any of its ancestors (a head's role on an archived
+department manages nothing). Managing a department includes everything below it. An agent holding
+`lead` heads its department for the desk grants above and coordinates work, but administers
+nothing: configuration is done by people. Who answers a department's desk, the second escalation
+hop and the lead shown in rosters stay with the `lead` alone. Managing a department grants no conversation access: a manager reads a members-only
 desk only through its own desk grants.
 
 | What | Who may change it |
@@ -312,11 +381,13 @@ desk only through its own desk grants.
 | A department's name, slug, description, charter, deletion | Whoever manages its parent. The root's name, description and charter: the owner, a root admin or a root lead; its slug and parent never change and it cannot be deleted. |
 | Moving a department | Whoever manages both its current and its new parent. |
 | A child department | Whoever manages the department it is created under. |
-| Members of a department | Whoever manages the department. Removing a person from the root removes them from the company and is the owner's; removing an agent from the root takes the owner or a root admin. |
+| Members of a department | Whoever manages the department. Removing a person from the root removes them from the company and is the owner's. An agent moves into a department only by a person who manages both the agent and the department, and is never removed from its home. The member picker offers every person and only the agents you manage. |
+| Roles held by an agent | The rule for the role below, and managing the agent. Anyone else is told the agent is not found. |
 | Roles (`lead`, `reviewer`) | Whoever manages the department's parent. The root's roles are the owner's. |
 | A desk, its settings, bindings and schedules | Whoever manages the desk's department (both departments when moving it). |
+| Request rules (which departments may ask it) | Whoever manages the department being asked, up to their own level; the owner without bound. See [Requests between departments](#requests-between-departments). |
 | A room, its settings and roster | Whoever manages the room's department. A room never moves. Managing it grants no reading: only the roster (and the owner) reads a room. |
-| An agent: authoring, publication, tools, skills, deletion | Whoever manages any department the agent belongs to; an agent in none is the root's. |
+| An agent: authoring, publication, tools, skills, deletion | Whoever manages the agent's home. A role it holds elsewhere gives that department's manager nothing; an agent whose home is archived is the root's. |
 | A workflow definition | Whoever manages a department of one of its active bindings; an unbound definition, its creating department (chosen at creation, the root by default). |
 | Knowledge documents | See "The knowledge library". |
 | Skills, MCP and HTTP connections, model connections and spend caps of a department | Whoever manages that department; the root's belong to the owner, root admins and root leads. Moving one takes managing both departments. See [Resources](#resources). |
@@ -330,7 +401,8 @@ not manage is `404`, as for a stranger; a refusal inside their authority (an acc
 their own, an admin-role invitation) is `403` with a reason.
 
 Each department's **Recent administration** card, shown to its managers, lists its last ten
-events: who created, edited or moved it, added or removed members, and assigned or cleared roles,
+events: who created, edited or moved it, added or removed members, assigned or cleared roles, and
+set or removed request rules,
 each with the role that allowed it (`owner`, `admin` or the lead of a department), beside the
 system's own removals of role holders who lost their standing. The history is append-only and is
 written in the same transaction as the change it records; a deletion is recorded too, though a
@@ -348,8 +420,8 @@ creator leading several must choose). Library skills and agents have no departme
 A resource is usable at its department and everything below it; a sibling never shares it, and
 sharing means moving it up:
 
-- **Agents.** An agent's tools, skills and model must belong to one of its departments or an
-  ancestor (the root when it is in none). This is checked when the agent is published and when a
+- **Agents.** An agent's tools, skills and model must belong to its home, to a department where it
+  holds a role, or to an ancestor of either. This is checked when the agent is published and when a
   run that uses it is admitted; a native session also checks its tools and skills whenever it
   selects its bundle. Moving a resource out of reach refuses the next publication or run
   (`publication.resource_outside_unit`, `admission.resource_outside_unit`) until it moves back up
@@ -508,9 +580,9 @@ archives and restores; a department's own lead does not. While it is archived:
 - Its threads, runs, decisions and escalations stay readable under the desk grants that existed,
   and membership and roles in it grant that reading and nothing else. Its knowledge and memory are
   kept and read from above: the parent's lead and the root's managers read them, and an agent's
-  results mark such hits `"archived": true`. Its own members and leads no longer read them, and
-  no longer place an agent there. Its caps and counted spend are kept. An agent placed only in
-  archived departments is managed by the root's managers.
+  results mark such hits `"archived": true`. Its own members and leads no longer read them. Its caps and counted spend are kept. An
+  agent whose home is archived is managed by the root's managers and reaches only through roles it
+  holds in active departments; move it to an active department to give it a working home.
 
 Its rooms take no new turns (`unit.archived`), and their threads can be neither paused nor resumed.
 
@@ -518,9 +590,9 @@ A department with unfinished runs or open room discussions here or below cannot 
 refusal says how many, and the department page offers to cancel them and archive ("Cancel open
 work and archive"); each cancellation is recorded with who asked for it. Cancelling also ends the
 rooms' queued and running turns and open discussions (`unit.archived`). More than 64 open runs must finish or be cancelled first.
-An archive is also refused while an active binding addressed to an agent placed only there has
-roles to resolve, since the agent would be left in no department; a restore is refused when it
-would place such an agent in two. Deactivate the binding first, as for removing the agent.
+An archive is also refused while an active binding addressed to an agent whose home is there has
+roles to resolve, since the agent would be left with no active home. Deactivate the binding first,
+or move the agent to another department.
 
 Restoring brings back that one department, and only when its parent is active. Departments below
 it stay archived until each is restored. The department list keeps archived departments under

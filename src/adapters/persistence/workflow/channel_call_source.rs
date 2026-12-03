@@ -68,7 +68,11 @@ pub(super) async fn store_on(
         delivery: None,
         principal_id: None,
         recipient: None,
-        check: RouteCheck::Channel { channel: desk },
+        // Written in the call's transaction under its allowance check; never rechecked.
+        check: RouteCheck::Channel {
+            channel: desk,
+            writer: Some(author),
+        },
     };
     let receipt =
         super::message::writer::write_destination_on(tx, caller, &destination, None).await?;

@@ -17,6 +17,8 @@ use crate::{
 enum Placement {
     Company,
     LeadDesk,
+    /// A company run whose agent's memory an owner keeps private (plan 11 p02 gate D2).
+    PrivateCompany,
 }
 
 pub(super) struct SearchFixture {
@@ -52,6 +54,14 @@ impl SearchFixture {
         Self::with_placement(level, budget, tools, Placement::Company)
     }
 
+    /// As [`Self::with_tools`], the agent's memory kept private before the run is admitted.
+    pub(super) fn with_private_tools(
+        level: AccessLevel,
+        tools: &[AgentBuiltinTool],
+    ) -> impl std::future::Future<Output = Self> + '_ {
+        Self::with_placement(level, None, tools, Placement::PrivateCompany)
+    }
+
     pub(super) fn with_lead_desk_tools(
         level: AccessLevel,
         tools: &[AgentBuiltinTool],
@@ -71,7 +81,7 @@ impl SearchFixture {
             CredentialCipher::for_test(),
         );
         fixture.persistence = match &placement {
-            Placement::Company => persistence,
+            Placement::Company | Placement::PrivateCompany => persistence,
             Placement::LeadDesk => persistence.with_app_domain("agents.test"),
         };
         sqlx::query("ALTER TABLE workflow_runs ENABLE TRIGGER workflow_run_snapshot_immutable")
@@ -100,8 +110,25 @@ impl SearchFixture {
                 .unwrap();
         }
         let agent = configure_agent(&fixture, tools).await;
+        if matches!(placement, Placement::PrivateCompany) {
+            use crate::application::memory::{MemoryPrivacyChange, MemorySettingsStore};
+            fixture
+                .persistence
+                .set_memory_privacy(
+                    fixture.target.company,
+                    fixture.target.actor,
+                    &MemoryPrivacyChange {
+                        agent,
+                        private: true,
+                        reason: "Keep this agent's memory private".into(),
+                        expected_revision: 0,
+                    },
+                )
+                .await
+                .unwrap();
+        }
         let association = match placement {
-            Placement::Company => RelatedAssociation::Company,
+            Placement::Company | Placement::PrivateCompany => RelatedAssociation::Company,
             Placement::LeadDesk => Box::pin(lead_desk(&fixture, agent, actor)).await,
         };
         let version = publish(&fixture, budget).await;

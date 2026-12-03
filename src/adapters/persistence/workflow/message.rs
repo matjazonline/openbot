@@ -265,7 +265,8 @@ impl MessageActionPreparation for PostgresPersistence {
                 let mut targets = Vec::with_capacity(destinations.len());
                 for destination in destinations {
                     targets.push(
-                        send_target_on(&mut tx, request.scope.company, &run, destination).await?,
+                        send_target_on(&mut tx, request.scope.company, &run, author, destination)
+                            .await?,
                     );
                 }
                 targets
@@ -522,18 +523,16 @@ async fn send_target_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     run: &RunRoute,
+    author: crate::application::workflow::message::WorkflowMessageAuthor,
     destination: &MessageDestinationInput,
 ) -> AppResult<RouteTarget> {
     match destination.kind {
         DestinationKind::Channel => {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM channels WHERE company_id=$1 AND id=$2)",
-            )
-            .bind(company.as_uuid())
-            .bind(destination.id)
-            .fetch_one(&mut **tx)
-            .await?;
-            if !exists {
+            // A channel the writer may not write answers as a missing one (plan 11 R3-F1).
+            let admitted =
+                writer::send_admits_on(tx, company, destination.id, author.agent(), run.run)
+                    .await?;
+            if !admitted {
                 return Err(refused(
                     "the destination channel does not exist in this company",
                 ));

@@ -244,8 +244,8 @@ pub(crate) async fn update_department_on(
     .await
     .map_err(|error| slug_conflict(error, &slug))?;
     let updated = Department::try_from(updated)?;
-    // The moved department's desks gain a new parent lead; the old and the new parent's desks
-    // lose and gain it as a child lead (01DEP-C002).
+    // The moved department's desks gain a new parent head; the old and the new parent's desks
+    // lose and gain its heads as a child's (01DEP-C002; `heads_unit`, plan 11 01B).
     if updated.parent_id != current.parent_id {
         let mut reach = vec![department];
         reach.extend(current.parent_id);
@@ -369,6 +369,7 @@ pub(crate) async fn delete_department_on(
     // Its member and role rows cascade with it: lock their principals first, as row deletes do.
     let placed = super::archive::placed_principals_on(tx, company, &[department.as_uuid()]).await?;
     lock_principals_on(tx, company, &placed).await?;
+    rehome_agents_on(tx, company, &current).await?;
     super::super::memory::retire_namespaces_on(
         tx,
         company.as_uuid(),
@@ -382,7 +383,7 @@ pub(crate) async fn delete_department_on(
         .await
         .map_err(delete_error)?;
     super::super::workflow::role_binding::check_principals_on(tx, company, &placed).await?;
-    // Its lead was a child lead of the parent's desks.
+    // Its heads were a child's heads on the parent's desks.
     if let Some(parent) = current.parent_id {
         sync_department_grants_on(tx, company, &[parent]).await?;
     }
@@ -394,6 +395,40 @@ pub(crate) async fn delete_department_on(
     .bind(department_desk_key(department))
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Plan 11 02A.1 (gate D1.4): an agent always has one home, so the agents homed in a unit being
+/// deleted move to its parent, whose manager is the one deleting. The parent's grants are synced
+/// after the delete. An archived parent takes no members: the deletion is refused until they move.
+async fn rehome_agents_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    current: &Department,
+) -> AppResult<()> {
+    let agents: Vec<Uuid> = sqlx::query_scalar(
+        "DELETE FROM department_members \
+          WHERE company_id = $1 AND department_id = $2 AND agent_id IS NOT NULL \
+         RETURNING principal_id",
+    )
+    .bind(company.as_uuid())
+    .bind(current.id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await?;
+    let Some(parent) = current.parent_id.filter(|_| !agents.is_empty()) else {
+        return Ok(());
+    };
+    if lock_department_on(tx, company, parent).await?.is_archived() {
+        return Err(AppError::Conflict(format!(
+            "Department '{}' is home to agents and its parent is archived. Move the agents first.",
+            current.name
+        )));
+    }
+    for agent in agents {
+        department_member_insert(company, parent, PrincipalId::new(agent))
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
 }
 

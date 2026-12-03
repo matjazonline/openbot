@@ -119,6 +119,7 @@ fn section<'a>(
         models: None,
         budgets: None,
         goal: None,
+        requests: None,
     })
 }
 
@@ -386,6 +387,7 @@ fn department_ui_refusal_renders_on_the_form_that_made_it() {
         models: None,
         budgets: None,
         goal: None,
+        requests: None,
     });
     assert!(cut.contains("Only the first 500 people and agents are listed."));
 
@@ -945,6 +947,7 @@ fn led_section(
         models: None,
         budgets: None,
         goal: None,
+        requests: None,
     })
 }
 
@@ -1057,6 +1060,8 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
             role: None,
             created_at: Utc::now(),
             room: None,
+            request_unit: None,
+            request_level: None,
         },
         DepartmentAdministrationEntry {
             action: DepartmentAdministrationAction::Demoted,
@@ -1066,6 +1071,19 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
             role: Some(DepartmentRole::Lead),
             created_at: Utc::now(),
             room: None,
+            request_unit: None,
+            request_level: None,
+        },
+        DepartmentAdministrationEntry {
+            action: DepartmentAdministrationAction::RequestRuleSet,
+            actor: Some("Dana <lead>".into()),
+            acting_role: None,
+            subject: None,
+            role: None,
+            created_at: Utc::now(),
+            room: None,
+            request_unit: Some("Support <ops>".into()),
+            request_level: Some(crate::entities::access_level::AccessLevel::L3),
         },
     ];
     let view = plain_view(&tree.inside, &[]);
@@ -1089,6 +1107,7 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
             models: None,
             budgets: None,
             goal: None,
+            requests: None,
         })
     };
     let managing: std::collections::HashSet<DepartmentId> =
@@ -1100,6 +1119,11 @@ fn administration_audit_pane_shows_recent_history_to_managers_only() {
     assert!(html.contains("as lead of Sales &lt;team&gt;"), "{html}");
     assert!(html.contains("System") && html.contains("(lead)"));
     assert!(html.contains(&format!(r#"data-acting-role="lead:{}""#, tree.sales.id)));
+    // Plan 11 D1.2: a request rule entry names the asking unit, escaped, and the level.
+    assert!(
+        html.contains("set a request rule for “Support &lt;ops&gt;” up to level 3"),
+        "{html}"
+    );
     let outsider = render(&Default::default());
     assert!(!outsider.contains(r#"id="department-history""#));
 }
@@ -1295,4 +1319,106 @@ fn between_markers<'h>(html: &'h str, start: &str, end: &str) -> &'h str {
     let from = html.find(start).unwrap_or_else(|| panic!("{start}"));
     let rest = &html[from..];
     &rest[..rest.find(end).map_or(rest.len(), |to| to + end.len())]
+}
+
+/// Plan 11 D1.8: the "Requests from other units" card, for the unit's managers. It lists each
+/// rule with its level and a remove control, and its form offers the other active units and
+/// levels up to the viewer's own; an archived unit lists its rules with no controls.
+#[test]
+fn request_rule_unit_page_card_lists_rules_and_bounds_the_form() {
+    use crate::application::ports::department::UnitRequestRule;
+    use crate::entities::access_level::{AccessLevel, LevelActor};
+    use crate::entities::company_member::CompanyMembership;
+    let tree = tree();
+    let all = tree.all();
+    let managed: std::collections::HashSet<DepartmentId> = [tree.sales.id].into_iter().collect();
+    let rules = [UnitRequestRule {
+        asking: tree.support.id,
+        asking_name: "Support <ops>".into(),
+        asking_slug: "support".into(),
+        asking_archived: false,
+        max_level: AccessLevel::L3,
+    }];
+    let render = |unit: &Department, requests: Option<RequestRulesView<'_>>| {
+        let view = plain_view(unit, &[]);
+        company_departments_section(&DepartmentSection {
+            company: &tree.company,
+            app_domain_name: "example.com",
+            departments: &all,
+            detail: DepartmentDetailPane::Department {
+                view: &view,
+                draft: None,
+            },
+            choices: &[],
+            choices_cut: false,
+            membership: CompanyMembership::Member,
+            managed: &managed,
+            history: &[],
+            error: None,
+            notice: None,
+            knowledge: DepartmentKnowledge::Documents(&[]),
+            models: None,
+            budgets: None,
+            goal: None,
+            requests,
+        })
+    };
+    let level5 = LevelActor {
+        membership: CompanyMembership::Member,
+        access_level: AccessLevel::L5,
+    };
+    let html = render(
+        &tree.sales,
+        Some(RequestRulesView {
+            rules: &rules,
+            actor: level5,
+        }),
+    );
+    assert!(html.contains(r#"id="department-requests""#), "{html}");
+    assert!(html.contains("Requests from other units"));
+    // The asking unit's name is escaped, with its level and a remove control.
+    assert!(html.contains("Support &lt;ops&gt;") && html.contains("Level 3"));
+    let base = format!(
+        "/ui/companies/{}/departments/{}",
+        tree.company.id, tree.sales.id
+    );
+    assert!(html.contains(&format!("{base}/requests/remove")));
+    assert!(html.contains(&format!(r#"name="asking" value="{}""#, tree.support.id)));
+    // The form: every other active unit, never this one; levels up to the viewer's 5.
+    assert!(html.contains(&format!("{base}/requests\"")));
+    for other in [&tree.revenue, &tree.inside, &tree.support] {
+        assert!(html.contains(&format!(r#"<option value="{}">"#, other.id)));
+    }
+    assert!(!html.contains(&format!(r#"<option value="{}">"#, tree.sales.id)));
+    assert!(html.contains(r#"<option value="5">Level 5</option>"#));
+    assert!(!html.contains(r#"<option value="6">"#));
+    // The owner may choose any level.
+    let owner = render(
+        &tree.sales,
+        Some(RequestRulesView {
+            rules: &rules,
+            actor: LevelActor {
+                membership: CompanyMembership::Owner,
+                access_level: AccessLevel::L0,
+            },
+        }),
+    );
+    assert!(owner.contains(r#"<option value="9">Level 9</option>"#));
+    // An archived unit keeps its rules for reading, without controls.
+    let mut archived = tree.sales.clone();
+    archived.archived = Some(crate::entities::department::UnitArchive {
+        at: Utc::now(),
+        by: CreationProvenance::system(),
+    });
+    let read_only = render(
+        &archived,
+        Some(RequestRulesView {
+            rules: &rules,
+            actor: level5,
+        }),
+    );
+    assert!(read_only.contains("Support &lt;ops&gt;"));
+    assert!(!read_only.contains("/requests/remove") && !read_only.contains("Save request rule"));
+    // Not a manager: no card.
+    assert!(!render(&tree.sales, None).contains("department-requests"));
 }

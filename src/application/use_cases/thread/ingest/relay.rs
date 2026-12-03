@@ -133,6 +133,7 @@ impl ThreadUseCases {
                 company_id: source.company_id,
                 source_target: source.source_target,
                 agent_principal: source.agent_principal,
+                asking_unit: source.asking_unit,
                 proof: mail.proof,
             },
         ))

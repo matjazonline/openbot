@@ -5,7 +5,7 @@
 //! authority rows, so a switch change and a capture serialize on the policy row only.
 use super::*;
 use crate::application::memory::{
-    CaptureLimits, MAX_CAPTURE_AGENTS, MemoryAgentCapture, MemoryCaptureChange,
+    CaptureLimits, MAX_CAPTURE_AGENTS, MemoryAgentCapture, MemoryAgentPrivacy, MemoryCaptureChange,
     MemoryCaptureChangeRecord, MemoryCaptureKind, MemoryCapturePolicy,
 };
 use crate::application::workflow::{CompanyId, WorkflowActor};
@@ -66,6 +66,7 @@ pub(super) async fn capture_view_on(
                         changed: None,
                     })
                     .collect(),
+                privacy: MemoryAgentPrivacy::UNSET,
             });
         }
         let Some(kind) = row.kind.as_deref() else {

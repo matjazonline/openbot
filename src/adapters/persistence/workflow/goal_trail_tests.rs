@@ -31,6 +31,14 @@ pub(super) async fn goal_with_desk(s: &CallSetup, name: &str) -> (Uuid, Uuid) {
     .execute(s.pool())
     .await
     .unwrap();
+    // The root, and so every unit under it, may ask the goal (plan 11 D1.5).
+    request_rule(
+        s.p(),
+        s.company(),
+        goal,
+        Some(crate::entities::access_level::AccessLevel::PUBLIC),
+    )
+    .await;
     (goal, desk)
 }
 

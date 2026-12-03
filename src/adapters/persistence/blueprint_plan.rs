@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::blueprint::{
     AgentScope, ChannelScope, SkillScope, agents, budgets, channels, malformed, members, own_desks,
-    past, roles, skills,
+    past, requests, roles, skills,
 };
 use super::department::{DEPARTMENT_COLUMNS, DepartmentDb};
 use crate::app_error::AppResult;
@@ -84,6 +84,13 @@ pub(super) async fn read(
     defaults_for.push(target.as_uuid());
     let default_models = default_models(db, company, &defaults_for).await?;
     let workflows = workflows(db, scope, names, &channels, &chains_read).await?;
+    let request_units = request_units(db, company, &names.request_units).await?;
+    let actor_level = super::workflow::knowledge::actor_level_on(
+        db,
+        crate::domain::workflow::CompanyId::new(company),
+        Some(scope.actor),
+    )
+    .await?;
 
     units.sort_by(|a, b| a.department.slug.cmp(&b.department.slug));
     Ok(PlanInputs {
@@ -103,6 +110,8 @@ pub(super) async fn read(
         procedures: workflows.procedures,
         managers: workflows.managers,
         actor: workflows.actor,
+        actor_level,
+        request_units,
         carried: workflows.carried,
         schedules: workflows.schedules,
         now: workflows.now,
@@ -407,6 +416,33 @@ async fn departments_by_slug(
     rows.into_iter().map(Department::try_from).collect()
 }
 
+/// The existing units request rules name, wherever they are in the company (plan 11 D1.8).
+async fn request_units(
+    db: &mut PgConnection,
+    company: Uuid,
+    slugs: &[crate::entities::value_objects::DepartmentSlug],
+) -> AppResult<Vec<crate::application::ports::blueprint::RequestUnit>> {
+    let slugs: Vec<String> = slugs.iter().map(ToString::to_string).collect();
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, slug::text, archived_at IS NOT NULL FROM departments \
+         WHERE company_id = $1 AND slug::text = ANY($2) ORDER BY slug",
+    )
+    .bind(company)
+    .bind(slugs)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, slug, archived)| crate::application::ports::blueprint::RequestUnit {
+                id: DepartmentId::new(id),
+                slug: slug.into(),
+                archived,
+            },
+        )
+        .collect())
+}
+
 /// The named units with budgets and own desk always, members and roles only where stated.
 async fn unit_rows(
     db: &mut PgConnection,
@@ -453,6 +489,7 @@ async fn unit_rows(
                 roles: roles.then(Vec::new),
                 department,
                 budgets: Vec::new(),
+                requests: Vec::new(),
                 own_desk: None,
                 contents: None,
             }
@@ -471,6 +508,9 @@ async fn unit_rows(
     };
     for (unit, budget) in budgets(db, company, &ids).await? {
         units[at(unit)?].budgets.push(budget);
+    }
+    for (unit, rule) in requests(db, company, &ids).await? {
+        units[at(unit)?].requests.push(rule);
     }
     for (unit, desk) in own_desks(db, company, &ids).await? {
         units[at(unit)?].own_desk = Some(desk);

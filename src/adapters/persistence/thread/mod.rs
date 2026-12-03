@@ -8,6 +8,8 @@
 mod email_metadata;
 mod external;
 mod inbound;
+#[cfg(test)]
+pub(crate) use inbound::commit_error as inbound_commit_error;
 mod relay;
 pub(in crate::adapters::persistence) use inbound::{AgentNoticeAuthority, commit_agent_notice_on};
 mod internal_note;

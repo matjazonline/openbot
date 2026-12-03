@@ -337,7 +337,10 @@ fn plan_channel(
         delivery: None,
         principal_id: None,
         recipient: None,
-        check: RouteCheck::Channel { channel },
+        check: RouteCheck::Channel {
+            channel,
+            writer: routes.author.agent(),
+        },
     }
 }
 

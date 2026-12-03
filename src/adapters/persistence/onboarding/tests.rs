@@ -782,7 +782,7 @@ async fn agent_default_desk_onboarding_creates_and_replays_the_first_department(
              FROM departments AS department \
              JOIN department_members AS member ON member.department_id = department.id \
              JOIN principals AS principal ON principal.id = member.principal_id \
-             WHERE department.company_id = $1 AND principal.kind='agent'",
+             WHERE department.company_id = $1 AND principal.kind='agent' AND NOT department.is_root",
         )
         .bind(f.company)
         .fetch_all(&f.db.pool)
@@ -795,6 +795,18 @@ async fn agent_default_desk_onboarding_creates_and_replays_the_first_department(
         created[0].agent.id,
     )];
     assert_eq!(placements().await, placed);
+    // The second agent, placed nowhere, lives at the root (plan 11 02A.1).
+    let rooted: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT principal.agent_id FROM department_members AS member \
+         JOIN departments AS department ON department.id = member.department_id \
+         JOIN principals AS principal ON principal.id = member.principal_id \
+         WHERE member.company_id = $1 AND department.is_root AND principal.kind = 'agent'",
+    )
+    .bind(f.company)
+    .fetch_all(&f.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(rooted, [created[1].agent.id]);
     assert_eq!(f.totals().await, (2, 1, 2));
     for name in ["Customer Care", "Renamed Care"] {
         let replayed = completed(

@@ -249,7 +249,16 @@ async fn agent_setup_tools(
                 .await
                 .unwrap();
             if let RunAssociation::AgentIn(slug) = association {
-                // Placed in a child unit of the root, which becomes the run's own unit.
+                // Moved to a child unit of the root, which becomes the run's own unit (one home,
+                // plan 11 02A).
+                sqlx::query(
+                    "DELETE FROM department_members WHERE company_id=$1 AND principal_id=$2",
+                )
+                .bind(fixture.target.company.as_uuid())
+                .bind(principal)
+                .execute(fixture.persistence.pool())
+                .await
+                .unwrap();
                 sqlx::query(
                     "WITH unit AS (INSERT INTO departments (id, company_id, parent_id, slug, name, created_by) \
                        SELECT gen_random_uuid(), company_id, id, $3, $3, $4 FROM departments \

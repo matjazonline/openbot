@@ -9,7 +9,12 @@ Assign capabilities on the agent:
 
 - Built-ins provide message send/reply, knowledge search and, while company memory is enabled,
   memory tools. Message authority still comes from
-  the workflow's actual desk or principal target and source message. Ordinary edits cannot add Builder provisioning
+  the workflow's actual desk or principal target and source message. A send goes to a public desk,
+  a desk the agent holds a `participate` grant on, or a members-only desk of a department the run's
+  department may ask ([requests between departments](departments.md#requests-between-departments));
+  a room only when the agent is on its roster. A workflow step's own send, with no agent author,
+  reaches a public desk or a members-only desk its run's department may ask, and never a room.
+  The rule is checked when the send is planned and again when it is published. Ordinary edits cannot add Builder provisioning
   privileges; a trusted Builder copy may retain or drop its existing provisioning bindings.
 - HTTP choices identify a company connection and approved operation.
 - MCP choices identify a company connection, operation, reviewed version and remote tool name.
@@ -68,7 +73,9 @@ company connection. Library definitions get their address and binding when copie
 
 **Allow external messages to this agent's direct address** controls `open_to_public`, initially
 false. It is independent of every shared desk the agent staffs. A private agent may answer a
-public desk, using the desk's thread, reply scope and access rules. When spam scanning is unavailable,
+public desk, using the desk's thread, reply scope and access rules. Another agent writes to the
+direct address when it allows external messages, or when the other agent's department may ask
+this agent's home ([requests between departments](departments.md#requests-between-departments)). When spam scanning is unavailable,
 opening direct access requires the explicit form confirmation. Opening access does not configure
 DNS, inbound provider routing or outbound sender-domain authorization; an already routed company
 domain requires no extra per-agent mailbox or DNS record.
@@ -113,9 +120,15 @@ room's department in place of a desk's, whichever department the agent belongs t
 that unit set; memory can also read the acting agent's personal namespace. A person's personal
 memory is available only through the existing authenticated own-session rule.
 
-A deskless run uses the agent's single unambiguous department placement when there is one.
-Otherwise it reads only the root, gains no lead direct-child reads, and its default write is
-personal. Retries and children keep captured placement; a workflow-origin native continuation
+A deskless run uses the agent's home: every agent has exactly one home department, the root when
+it was placed nowhere ([departments](departments.md)). Its unit set is that home, its ancestors to
+root and the direct children of departments it leads, and its default write is the home. An owner
+or admin can keep an agent's memory private (company Settings → Memory): a deskless run of that
+agent then has no unit write, so its default saves and thread captures go to personal memory,
+while it still reads its home. Desks and rooms always write to their own department. The setting
+is read when the run is admitted; changing it moves nothing already saved. The agent's personal
+namespace is in every run of the agent, desks and rooms in other departments included.
+Retries and children keep captured placement; a workflow-origin native continuation
 reuses its source's captured scope and cannot replace missing historical context with freshly
 widened unit access. Current account, incarnation, audience, credential, source and lease
 checks continue to apply.
@@ -136,8 +149,10 @@ to details: `{"items":[{"namespace":"NAMESPACE_UUID","id":"OBSERVATION_UUID"}]}`
 Use the actual returned identifiers. `company` and `user` are no longer accepted selectors.
 
 Save accepts `facts`, optional `scope` (`unit` or `personal`), and optional `subject`. An omitted
-scope writes to the local unit, falling back to personal only when no local unit is resolved.
-An explicit `unit` save without a local unit is refused. Read permission on an ancestor or report
+scope writes to the local unit, or to personal memory when the run has no unit write (a private
+agent outside a desk or room). In a person's own private session, personal means that person's
+private memory. An explicit `unit` save without a unit write is refused with
+`memory.scope_unavailable`. Read permission on an ancestor or report
 unit gives no write permission there. For example,
 `{"facts":["Prefers email follow-up."],"scope":"unit","subject":"PRINCIPAL_UUID"}` tags a fact
 about a principal the run is authorized to see; `subject` does not change its owner or level.

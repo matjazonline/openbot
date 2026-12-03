@@ -361,8 +361,13 @@ impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
                 stored_on(tx, request, &action, Reader::Observe).await?,
             ));
         }
-        if let Err(error) =
-            super::writer::recheck_routes_on(tx, request.scope().company, plan).await
+        if let Err(error) = super::writer::recheck_routes_on(
+            tx,
+            request.scope().company,
+            request.scope().run.as_uuid(),
+            plan,
+        )
+        .await
         {
             return Self::rejected_on(tx, request, error)
                 .await

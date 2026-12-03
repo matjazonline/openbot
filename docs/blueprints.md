@@ -81,6 +81,15 @@ except a carried workflow's `id` (see `procedures`).
 it, `archived: false` restores it; a member or role holder is removed by leaving them out of a
 stated set; a binding or schedule is switched off with `active: false` or `enabled: false`.
 
+**Agents have one home.** An agent is a member of exactly one department, so a document writes it
+once, under its home, and an export never names it in another department's `members`. Listing it
+under another department, or naming it in that department's `members`, moves it there; the plan
+then removes it from its old home without a removal step. Placing one agent in two departments, or
+leaving a live agent out of a stated `members` set without placing it elsewhere, is refused with
+`blueprint.conflict`: an agent leaves its home only by moving. Moving an agent or giving it a role
+also takes managing the agent (its home's manager), which the preview marks; an agent run without a
+desk works in its home, not in a department it leads elsewhere.
+
 ### Field reference
 
 Each table lists every field the parser accepts for that object, and nothing else; a test compares
@@ -107,10 +116,11 @@ the two both ways.
 | `archived` | `true` archives the department and everything under it; `false` restores it. |
 | `escalation` | `inherit`, or `{notify, hops}` (below). |
 | `budgets` | A set of `{period, cap_micros}` (below), one per period. |
+| `requests` | A set of `{from, max_level}` (below), one per asking department: which other departments' agents may ask this one, and up to which level. |
 | `roles` | `{lead, reviewers, sponsors}` (below). |
 | `members` | A set of addresses. |
 | `skills` | Skills the department owns (below). |
-| `agents` | Agents placed in the department (below). |
+| `agents` | Agents whose home is the department (below). |
 | `desk` | The department's own desk (below), whose `slug` may be left out. Not stated on the root. |
 | `desks` | The department's other desks, each with its `slug`. |
 | `rooms` | Rooms (below). |
@@ -131,6 +141,18 @@ the two both ways.
 | `period` | **Required.** `day`, `month`, or `total` (a goal's lifetime cap). |
 | `cap_micros` | **Required.** The cap in millionths of a US dollar (`5000000` is $5). |
 
+#### Request rule <!-- blueprint-fields: request -->
+
+A department's request rules say which other departments' agents may call its desks, write to its
+agents and to its members-only desks, and the highest level of content such a request may carry
+(see [Departments](departments.md)). A stated `requests` set replaces the department's rules:
+a rule it leaves out is removed, as with `budgets`.
+
+| Field | Value |
+| --- | --- |
+| `from` | **Required.** The slug of the department that may ask: any department of the company, or one the same document creates. Not the department itself. A rule also covers every department below `from`. |
+| `max_level` | **Required.** `0` to `9`. Applying it needs management of the department being asked, and a level at most your own (the owner may set any). |
+
 #### Roles <!-- blueprint-fields: roles -->
 
 | Field | Value |
@@ -150,7 +172,7 @@ the two both ways.
 
 | Field | Value |
 | --- | --- |
-| `slug` | The agent's address in the company. **Required.** An agent the document creates is placed in the department that lists it. |
+| `slug` | The agent's address in the company. **Required.** An agent the document creates lives in the department that lists it; an existing agent listed under another department than its home moves there. |
 | `name` | Text. |
 | `description` | Text. |
 | `prompt` | The agent's system prompt. |
@@ -336,8 +358,8 @@ setup recreated from it lacks exactly these. Each entry has a `kind`: <!-- bluep
 Import shows the plan of the document against the department, computed in one read of the
 company, and changes nothing. Its operations are grouped by the department each belongs to, in the
 order apply runs them. A replaced long text (a prompt, a charter, a skill's instructions) is shown
-as a line diff; every tool grant, budget, public or desk access change, archive and run-as identity
-is called out. An operation you could not perform yourself is marked, and applying the plan is
+as a line diff; every tool grant, budget, request rule, public or desk access change, archive and
+run-as identity is called out. An operation you could not perform yourself is marked, and applying the plan is
 then refused at it. If the document cannot be applied, the preview lists every refusal with its
 code and its path in the document (`units[0].agents[1].skills[0]`), and offers no Apply.
 
@@ -386,10 +408,10 @@ The Agent Builder is a library agent that designs a setup with you and proposes 
 blueprint. It holds six tools: `list_company_agents`, `create_agent` and `create_desk_for_agent`,
 and the blueprint tools `read_unit_blueprint`, `plan_blueprint` and `apply_blueprint`.
 
-- **Reach.** It works on the department it is placed in and the departments below it, and only
-  where the person it works for manages the department. A Builder copy that is not placed in a
-  department (copied from the library without one, or made at onboarding) can read and plan
-  nothing until it is placed.
+- **Reach.** It works on its home department and the departments below it, and only where the
+  person it works for manages the department. A Builder copy made without a department (copied
+  from the library without one, or made at onboarding) lives at the root, so it works on every
+  department its person manages; move it into a department to narrow it.
 - **It proposes; a person approves.** `apply_blueprint` checks the proposal first (refusals, format
   errors, a digest that moved) and only then asks for approval. The proposal waits on a decision
   page for the Builder's approvers; any of them who is a current company member may approve. The

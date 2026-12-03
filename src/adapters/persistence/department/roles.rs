@@ -16,8 +16,16 @@ pub(crate) async fn assign_department_role_on(
         role, principal, ..
     } = assignment;
     let acting = root_role_authority_on(tx, company, actor, department, role).await?;
-    let placed =
-        write_placement_on(tx, company, department, principal, false, Some(assignment)).await?;
+    let placed = write_placement_on(
+        tx,
+        company,
+        actor,
+        department,
+        principal,
+        false,
+        Some(assignment),
+    )
+    .await?;
     audit::record_role_placement_on(
         tx, company, actor, acting, department, role, principal, &placed,
     )

@@ -78,6 +78,8 @@ pub enum Authority {
     All(Vec<Authority>),
     /// An existing definition: a manager of a unit in its live management set (r2.3).
     Definition(Uuid),
+    /// A level the actor may grant: their own at most, any for the owner (plan 11 D1.2).
+    Level(crate::entities::access_level::AccessLevel),
 }
 
 /// One replaced value and its replacement.
@@ -312,6 +314,7 @@ impl Operation {
             | Self::RemoveRoomMember { .. }
             | Self::UpdateUnit { .. }
             | Self::SetBudget { .. }
+            | Self::SetRequestRule { .. }
             | Self::SetBindingActive { .. }
             | Self::UpdateSchedule { .. }
             | Self::SetScheduleEnabled { .. } => 1,
@@ -404,6 +407,15 @@ pub enum Operation {
         period: BudgetPeriod,
         from: Option<u64>,
         to: Option<u64>,
+    },
+    /// Set (`to`) or remove (`None`) the rule letting `asking` ask `unit` (plan 11 D1.8),
+    /// through the unit page's writer.
+    SetRequestRule {
+        unit: UnitRef,
+        asking: UnitRef,
+        asking_slug: crate::entities::value_objects::DepartmentSlug,
+        from: Option<crate::entities::access_level::AccessLevel>,
+        to: Option<crate::entities::access_level::AccessLevel>,
     },
     ArchiveUnit {
         unit: Uuid,

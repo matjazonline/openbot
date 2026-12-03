@@ -106,7 +106,8 @@ impl PostgresPersistence {
         if !channel_reply_publish_plan::matches(&artifact, plan) {
             return refuse(tx, claim, ReplyPublicationFailure::InvalidProposal).await;
         }
-        message::writer::recheck_routes_on(&mut tx, claim.company, plan).await?;
+        message::writer::recheck_routes_on(&mut tx, claim.company, claim.run.as_uuid(), plan)
+            .await?;
         // The artifact validator requires exactly one destination before any write.
         let destination = &plan.destinations[0];
         let room = match super::room_reply::fence_on(

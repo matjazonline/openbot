@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "round": "11A-P01-B1-R1",
+  "artifact": "2b872d49f963eb15dcebe3d82914ae7c3610b1a0ecff77a24ab7fcc6534b5ca1",
+  "checks": [
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "patch whitespace"
+      ],
+      "command": "git diff --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unit_head_ matrix, desk, competing"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- unit_head_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-unit-head.txt",
+          "sha256": "fcf9ff8eaa6307b04c61ac7ce6455e22deca95bb872e7ec84ea6bbe7f2725070"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "desk tests detect a lead-only ELIGIBLE (expected failures)"
+      ],
+      "command": "ELIGIBLE arms reverted to 'lead'; cargo +1.95.0 test --locked --offline --lib -- unit_head_desk",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-mutation.txt",
+          "sha256": "5e49fd80ae092d5f00e00dc3b9ebcf594d3855e4a1930d8cad7cde33c1f2b441"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "existing families unchanged"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- unit_head_ manages_unit_ delegated_admin_ access_mode_grants_ department_ knowledge_scope_ run_scopes_ goal_ workflow_role_ blueprint_ unit_resources_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p01_mac02_test; load ~4",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P01-focused.txt",
+          "sha256": "53340d4c9aa7723d4700282aa8c3f45bda0f7234a33efaa3a4ce1d968cea570c"
+        }
+      ]
+    }
+  ]
+}

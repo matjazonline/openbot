@@ -1385,6 +1385,14 @@ async fn blueprint_review_names_the_agents_an_archive_affects() {
     let setup = builder_setup().await;
     let (root, slug) = root(&setup).await;
     let old = child(&setup, "old").await;
+    // Its one home moves to `old` (plan 11 02A).
+    sqlx::query(
+        "DELETE FROM department_members WHERE principal_id = (SELECT id FROM principals WHERE agent_id=$1)",
+    )
+    .bind(setup.agent)
+    .execute(setup.fixture.persistence.pool())
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO department_members (company_id, department_id, principal_id) \
          SELECT company_id, $2, id FROM principals WHERE agent_id=$1",

@@ -3,7 +3,7 @@
 //! new work for it at admission and at a `channel.call` child, and the goal's rollup counts its
 //! runs, calls and spend from the same rows.
 use super::channel_call_support::*;
-use super::goal_trail_tests::{archive_raw, goal_with_desk, on_thread, try_admit};
+use super::goal_trail_tests::{goal_with_desk, on_thread, try_admit};
 use super::workflow_tool_support::kind;
 use super::*;
 use crate::adapters::persistence::department::goal_rollup::goal_rollup_on;
@@ -178,6 +178,14 @@ async fn unit_with_desk(s: &CallSetup, parent: Uuid, name: &str) -> (Uuid, Uuid)
     .execute(s.pool())
     .await
     .unwrap();
+    // The root, and so every unit under it, may ask the new unit (plan 11 D1.5).
+    request_rule(
+        s.p(),
+        s.company(),
+        unit,
+        Some(crate::entities::access_level::AccessLevel::PUBLIC),
+    )
+    .await;
     (unit, desk)
 }
 
@@ -591,7 +599,8 @@ async fn goal_competing_concurrent_goal_settlements() {
 
 /// 03D.1: the rollup of a goal with work in three departments equals counts taken from the rows:
 /// runs by working unit and state, calls by closure (open, done, and two refusals before launch —
-/// the goal's cap and an archived destination — as `denied`), spend per unit against the cap,
+/// the goal's cap and a disabled destination — as `denied`; an archived destination allows no
+/// request and so answers before any row, plan 11 F6), spend per unit against the cap,
 /// and the first run and last activity times. A refusal by a run serving no goal is not counted.
 #[tokio::test]
 async fn goal_rollup_counts_waits_calls_and_spend_match_the_rows() {
@@ -638,7 +647,7 @@ async fn goal_rollup_counts_waits_calls_and_spend_match_the_rows() {
     charge(&s, open_caller.fence.scope.run.as_uuid(), 60).await;
     charge(&s, open_child, 40).await;
     let capped_caller = s.claim_from(front, "rollup-capped").await;
-    let archived_caller = s.claim_from(front, "rollup-archived").await;
+    let disabled_caller = s.claim_from(front, "rollup-disabled").await;
     cap(&s, goal, "total", 100).await.unwrap();
     let capped = result(s.call(&capped_caller, &to(s.desk, "Capped")).await.unwrap());
     assert_eq!(code(&capped), "budget.goal_exhausted");
@@ -646,19 +655,18 @@ async fn goal_rollup_counts_waits_calls_and_spend_match_the_rows() {
     s.tool
         .cancel(capped_caller.fence.scope, "rollup-capped-cancel")
         .await;
-    let closed_unit: Uuid = sqlx::query_scalar("SELECT department_id FROM channels WHERE id=$1")
+    sqlx::query("UPDATE channels SET enabled=false WHERE id=$1")
         .bind(closed_desk)
-        .fetch_one(s.pool())
+        .execute(s.pool())
         .await
         .unwrap();
-    archive_raw(&s, closed_unit).await;
-    let archived = result(
-        s.call(&archived_caller, &to(closed_desk, "Closed"))
+    let disabled = result(
+        s.call(&disabled_caller, &to(closed_desk, "Closed"))
             .await
             .unwrap(),
     );
-    assert_eq!(archived["closure"], "denied");
-    // Not the goal's: a plain run refused by the same archived desk.
+    assert_eq!(disabled["closure"], "denied");
+    // Not the goal's: a plain run refused by the same disabled desk.
     let plain = s.claim("rollup-plain").await;
     let refused = result(s.call(&plain, &to(closed_desk, "Plain")).await.unwrap());
     assert_eq!(refused["closure"], "denied");

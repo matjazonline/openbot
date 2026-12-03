@@ -407,12 +407,21 @@ impl AgentPersistence for PostgresPersistence {
         let id = Uuid::new_v4();
         let mut transaction = self.pool.begin().await?;
         insert_agent_on(&mut transaction, id, Some(company_id), &write).await?;
-        super::participant::create_agent_principal_on(
+        let principal = super::participant::create_agent_principal_on(
             &mut transaction,
             company_id,
             id,
             &write.name,
         )
+        .await?;
+        // A company agent lives at the root unless placed (plan 11 02A.1), as creation writes it.
+        sqlx::query(
+            "INSERT INTO department_members (company_id, department_id, principal_id, access_level) \
+             SELECT $1, id, $2, 0 FROM departments WHERE company_id = $1 AND is_root",
+        )
+        .bind(company_id)
+        .bind(principal.as_uuid())
+        .execute(&mut *transaction)
         .await?;
         write_direct_settings_on(&mut transaction, Some(company_id), id, &write).await?;
         let db = sqlx::query_as::<_, AgentDb>(&format!(

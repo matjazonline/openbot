@@ -78,90 +78,67 @@ impl DirectRole {
     }
 }
 
+/// Plan 11 02A: an agent always has one home, so a direct role binding activates in it, follows a
+/// move, and the agent cannot be removed out of it.
 #[tokio::test]
-async fn direct_binding_role_activation_and_roster_mutations_require_exactly_one_department() {
+async fn direct_binding_role_activation_follows_the_agent_home() {
     let direct = DirectRole::new().await;
     let f = &direct.f;
     let p = &f.fixture.persistence;
     let use_cases = crate::adapters::persistence::test_support::department_use_cases(p);
     let configured = direct.configure().await;
-    let activity = || SetBindingActivity {
-        target: f.target,
-        expected: configured.revision,
-    };
-    let error = f.service().activate(activity()).await.err().unwrap();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
-    use_cases
-        .add_member(
-            f.target.actor.user_id(),
-            f.target.company.as_uuid(),
-            direct.departments[0],
-            direct.principal,
-        )
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+            .bind(f.target.company.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    f.service()
+        .activate(SetBindingActivity {
+            target: f.target,
+            expected: configured.revision,
+        })
         .await
         .unwrap();
-    let active = f.service().activate(activity()).await.unwrap();
-    let error = use_cases
-        .add_member(
-            f.target.actor.user_id(),
-            f.target.company.as_uuid(),
-            direct.departments[1],
-            direct.principal,
-        )
-        .await
-        .err()
-        .unwrap();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
     assert_eq!(
         direct.contexts().await,
-        vec![direct.departments[0].as_uuid()]
+        vec![root],
+        "placed nowhere: the root"
     );
+    for unit in [direct.departments[0], direct.departments[1]] {
+        use_cases
+            .add_member(
+                f.target.actor.user_id(),
+                f.target.company.as_uuid(),
+                unit,
+                direct.principal,
+            )
+            .await
+            .unwrap();
+        assert_eq!(direct.contexts().await, vec![unit.as_uuid()], "a move");
+    }
     let error = use_cases
         .remove_member(
             f.target.actor.user_id(),
             f.target.company.as_uuid(),
-            direct.departments[0],
-            direct.principal,
-        )
-        .await
-        .err()
-        .unwrap();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
-    assert_eq!(
-        direct.contexts().await,
-        vec![direct.departments[0].as_uuid()]
-    );
-    f.service()
-        .deactivate(SetBindingActivity {
-            target: f.target,
-            expected: active.revision,
-        })
-        .await
-        .unwrap();
-    use_cases
-        .add_member(
-            f.target.actor.user_id(),
-            f.target.company.as_uuid(),
             direct.departments[1],
             direct.principal,
         )
         .await
-        .unwrap();
-    assert_eq!(direct.contexts().await.len(), 2);
-    let error = f
-        .service()
-        .activate(SetBindingActivity {
-            target: f.target,
-            expected: f.state().await.revision,
-        })
-        .await
         .err()
         .unwrap();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
+    assert!(matches!(error, AppError::BadRequest(_)), "{error:?}");
+    assert_eq!(
+        direct.contexts().await,
+        vec![direct.departments[1].as_uuid()]
+    );
+    assert!(f.state().await.active);
 }
 
+/// A move racing the activation behind the company lock: both commit, in either order, and the
+/// active binding ends with the one new home.
 #[tokio::test]
-async fn direct_binding_competing_activation_and_roster_write_preserve_unambiguous_context() {
+async fn direct_binding_competing_activation_and_move_keep_one_context() {
     let direct = DirectRole::new().await;
     let f = &direct.f;
     let p = &f.fixture.persistence;
@@ -202,19 +179,13 @@ async fn direct_binding_competing_activation_and_roster_write_preserve_unambiguo
     })
     .await
     .expect("both production writers complete without a deadlock/timeout refusal");
-    assert_ne!(
-        activation.is_ok(),
-        placement.is_ok(),
-        "exactly one incompatible edit may commit"
-    );
-    let state = f.state().await;
-    assert_eq!(state.active, activation.is_ok());
+    activation.unwrap();
+    placement.unwrap();
+    assert!(f.state().await.active);
     assert_eq!(
-        direct.contexts().await.len(),
-        if state.active { 1 } else { 2 }
+        direct.contexts().await,
+        vec![direct.departments[1].as_uuid()]
     );
-    let error = activation.err().or_else(|| placement.err()).unwrap();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
 }
 
 /// Plan08 02C.4 (08G-P02-B2-R2-F1): a placement in an archived unit places nothing, so archive
@@ -267,8 +238,8 @@ async fn unit_archive_rechecks_direct_role_bindings_on_archive_and_restore() {
         .unwrap();
     assert!(direct.contexts().await.is_empty());
 
-    // Placed in Support and active again while Sales is archived, a restore of Sales would make
-    // the context ambiguous.
+    // Moved to Support and active again while Sales is archived: the move left Sales, so its
+    // restore brings back no second unit (plan 11 02A: one home).
     use_cases
         .add_member(user, company, support, direct.principal)
         .await
@@ -280,11 +251,9 @@ async fn unit_archive_rechecks_direct_role_bindings_on_archive_and_restore() {
         })
         .await
         .unwrap();
-    let error = use_cases
+    use_cases
         .restore_department(user, company, sales)
         .await
-        .err()
         .unwrap();
-    assert!(refused(error));
     assert_eq!(direct.contexts().await, vec![support.as_uuid()]);
 }

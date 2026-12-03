@@ -56,7 +56,9 @@ the asked run reads no higher than the rule allows. Implements decisions 1 to 4 
 2. **An agent writes to a members-only desk.** Accepted when the sender holds a grant, as today,
    or when the allowance for the desk's unit is not nothing. Public desks are unchanged.
 3. **`channel.call`**, when agent-workflow-call is implemented. This step needs proposal 1.
-   The call is admitted only when the allowance for the destination desk's unit is not nothing,
+   The call is admitted only when the allowance for the destination desk's unit is not nothing
+   (amended by the user's ruling on calls to public desks, README: a public desk is also callable
+   without a rule, at level 0),
    with the calling agent as sender and the calling run's unit as the asking unit. The child then
    runs the destination's selected binding as it is configured, with its own `run_as`, agent and
    resources. The caller's actor is recorded as the requester and gains no access to the
@@ -70,6 +72,10 @@ A request is stored on the asked desk in a thread of its own. The asking side re
 on that desk, and a request rule creates no desk grant.
 
 ## Batch 03C Levels
+
+> **Moved (user, 2026-12-03).** The relay half of items 1 and 2 (the relay's recorded ceiling and allowance, an
+> agent-only thread above level 0, the refusal of a relayed request above the ceiling) is
+> [12-relay-levels](../12-relay-levels/README.md). Here it covers `channel.call`; relays stay level 0.
 
 1. The asked run's ceiling is the lowest of the calling run's ceiling, the allowance, and the
    level of the asked binding's run-as person.
@@ -104,10 +110,11 @@ on that desk, and a request rule creates no desk grant.
   an archived unit on each side, and the highest of several rules.
 - `request_relay_`: an agent writing to another unit's agent address is refused with no rule and
   admitted with one; the same for a members-only desk; person senders behave as before.
-- `request_level_`: the ceiling is the lowest of the three; an agent-only thread reads above
-  level 0 when the relay carries a ceiling; a request above the ceiling is refused with
-  `request.above_level`; the answer raises the caller's content level.
+- `request_level_` (for `channel.call`; the relay parts are in
+  [12-relay-levels](../12-relay-levels/README.md)): the ceiling is the lowest of the three; a request above the
+  ceiling is refused with `request.above_level`; the answer raises the caller's content level.
 - `request_competing_`: a rule removal racing an admission leaves the request refused, or
   admitted with the old rule's ceiling, in both orders.
 - `channel_call_authority_` in agent-workflow-call gains the request-rule cases and a control
-  showing that an owner's run gets no exemption.
+  showing that an owner's run gets no exemption on a members-only desk; a public desk without a
+  rule is callable at level 0 (README ruling on calls to public desks).

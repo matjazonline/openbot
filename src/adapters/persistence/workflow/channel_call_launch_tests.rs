@@ -280,20 +280,15 @@ async fn channel_call_launch_continuation_limit() {
         .await
         .unwrap()
         .unwrap();
-    // The write right is judged first: an unwritable desk is unavailable, not a limit.
-    sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-        .bind(s.desk)
-        .execute(s.pool())
-        .await
-        .unwrap();
+    // The request allowance is judged first: a desk the agent may not ask (members-only, no rule)
+    // is unavailable, not a limit.
+    s.public(false).await;
+    s.ask_rule(None).await;
     let arguments = s.arguments("Limited");
     let answer = result(s.call(&claim, &arguments).await.unwrap());
     assert_eq!(code(&answer), TARGET_UNAVAILABLE);
-    sqlx::query("UPDATE channels SET access_mode='public' WHERE id=$1")
-        .bind(s.desk)
-        .execute(s.pool())
-        .await
-        .unwrap();
+    s.ask_rule(Some(crate::entities::access_level::AccessLevel::PUBLIC))
+        .await;
     // Then destination admission: the tree limit, before any row.
     let answer = result(s.call(&claim, &arguments).await.unwrap());
     assert_eq!(code(&answer), TOOL_LIMIT);

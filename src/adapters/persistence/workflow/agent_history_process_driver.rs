@@ -87,8 +87,11 @@ async fn history_crash_child_entry() {
         .connect_with(options)
         .await
         .unwrap();
+    // As the parent fixture and production configure it (plan 11 02A.1: root-homed agents are
+    // named by address in a root desk's roster).
     let persistence =
-        PostgresPersistence::with_credential_cipher(pool, CredentialCipher::for_test());
+        PostgresPersistence::with_credential_cipher(pool, CredentialCipher::for_test())
+            .with_app_domain("agents.test");
     spec.listener.register_agent(spec.agent).await.unwrap();
     let scope = spec.scope();
     let handler = CrashHandler {

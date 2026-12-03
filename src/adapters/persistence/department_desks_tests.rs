@@ -917,3 +917,6 @@ async fn access_mode_grants_sql_and_domain_keep_membership_but_withhold_unverifi
         "the child department grant also comes from the current principal, not email proof"
     );
 }
+
+#[path = "department_unit_head_tests.rs"]
+mod unit_head;

@@ -23,6 +23,9 @@ pub(crate) enum AdministrationEvent {
     RoomDeleted(Uuid),
     RoomMemberAdded(Uuid, PrincipalId),
     RoomMemberRemoved(Uuid, PrincipalId),
+    /// Plan 11 03A.2: a request rule of the department naming the asking unit, with its level.
+    RequestRuleSet(DepartmentId, crate::entities::access_level::AccessLevel),
+    RequestRuleRemoved(DepartmentId),
 }
 
 impl AdministrationEvent {
@@ -43,6 +46,8 @@ impl AdministrationEvent {
             Self::RoomDeleted(_) => "room_deleted",
             Self::RoomMemberAdded(..) => "room_member_added",
             Self::RoomMemberRemoved(..) => "room_member_removed",
+            Self::RequestRuleSet(..) => "request_rule_set",
+            Self::RequestRuleRemoved(_) => "request_rule_removed",
         }
     }
 
@@ -62,7 +67,9 @@ impl AdministrationEvent {
             | Self::Restored
             | Self::RoomCreated(_)
             | Self::RoomUpdated(_)
-            | Self::RoomDeleted(_) => None,
+            | Self::RoomDeleted(_)
+            | Self::RequestRuleSet(..)
+            | Self::RequestRuleRemoved(_) => None,
         }
     }
 
@@ -73,6 +80,20 @@ impl AdministrationEvent {
             | Self::RoomDeleted(room)
             | Self::RoomMemberAdded(room, _)
             | Self::RoomMemberRemoved(room, _) => Some(room),
+            _ => None,
+        }
+    }
+
+    fn request_unit(self) -> Option<DepartmentId> {
+        match self {
+            Self::RequestRuleSet(unit, _) | Self::RequestRuleRemoved(unit) => Some(unit),
+            _ => None,
+        }
+    }
+
+    fn request_level(self) -> Option<i16> {
+        match self {
+            Self::RequestRuleSet(_, level) => Some(level.as_i16()),
             _ => None,
         }
     }
@@ -99,21 +120,24 @@ pub(crate) async fn record_on(
         "INSERT INTO department_administration_events (company_id, operation_id, principal_id, \
            principal_kind, principal_label, department_id, department_label, role, \
            transition_kind, actor_kind, actor_principal_id, actor_label, acting_role, \
-           channel_id, channel_label) \
+           channel_id, channel_label, request_unit_id, request_unit_label, request_level) \
          SELECT $1, COALESCE(NULLIF(current_setting('openbot.administration_operation', true), ''), \
              set_config('openbot.administration_operation', gen_random_uuid()::text, true))::uuid, \
            subject.id, subject.kind, subject.display_label, department.id, \
            department_audit_label(department.name), $4, $5, 'person', actor.id, \
-           actor.display_label, $6, room.id, department_audit_label(room.name) \
+           actor.display_label, $6, room.id, department_audit_label(room.name), \
+           asking.id, department_audit_label(asking.name), $10 \
          FROM departments AS department \
          JOIN principals AS actor \
            ON actor.company_id = $1 AND actor.user_id = $7 AND actor.kind = 'person' \
          LEFT JOIN principals AS subject ON subject.company_id = $1 AND subject.id = $3 \
          LEFT JOIN channels AS room ON room.company_id = $1 AND room.id = $8 \
            AND room.kind = 'room' AND room.department_id = department.id \
+         LEFT JOIN departments AS asking ON asking.company_id = $1 AND asking.id = $9 \
          WHERE department.company_id = $1 AND department.id = $2 \
            AND ($3::uuid IS NULL OR subject.id IS NOT NULL) \
-           AND ($8::uuid IS NULL OR room.id IS NOT NULL)",
+           AND ($8::uuid IS NULL OR room.id IS NOT NULL) \
+           AND ($9::uuid IS NULL OR asking.id IS NOT NULL)",
     )
     .bind(company.as_uuid())
     .bind(department.as_uuid())
@@ -123,6 +147,8 @@ pub(crate) async fn record_on(
     .bind(role.to_string())
     .bind(actor.user_id())
     .bind(event.room())
+    .bind(event.request_unit().map(DepartmentId::as_uuid))
+    .bind(event.request_level())
     .execute(&mut **tx)
     .await?
     .rows_affected();

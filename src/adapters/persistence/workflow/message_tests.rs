@@ -55,6 +55,10 @@ mod race_tests;
 mod reconcile_tests;
 #[path = "message_recovery_tests.rs"]
 mod recovery_tests;
+#[path = "request_level_tests.rs"]
+mod request_level_tests;
+#[path = "request_send_tests.rs"]
+mod request_send_tests;
 #[path = "workflow_message_sender_tests.rs"]
 mod sender_tests;
 #[path = "message_sql_tests.rs"]

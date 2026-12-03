@@ -24,7 +24,8 @@ pub(crate) async fn place_in_department_on(
         principal,
         decider: false,
     });
-    let placed = write_placement_on(tx, company, department, principal, true, assignment).await?;
+    let placed =
+        write_placement_on(tx, company, actor, department, principal, true, assignment).await?;
     if placed.member_added {
         // The caller authorized this placement; the history names the role the actor manages
         // the department with, read under the same company lock.
@@ -36,15 +37,7 @@ pub(crate) async fn place_in_department_on(
         )
         .await?
         .ok_or_else(department_not_found)?;
-        audit::record_on(
-            tx,
-            company,
-            actor,
-            acting,
-            department,
-            AdministrationEvent::MemberAdded(principal),
-        )
-        .await?;
+        record_member_added_on(tx, company, actor, acting, department, principal, &placed).await?;
     }
     if let (Some(role), Some(acting)) = (role, role_authority) {
         audit::record_role_placement_on(
@@ -68,14 +61,20 @@ pub(crate) async fn place_in_department_on(
         .await
 }
 
-/// A new agent's actual owning membership must precede its first publication. Grant gates
+/// A new agent's actual owning membership must precede its first publication: its home (plan 11
+/// 02A.1), the chosen unit, or the root when none was chosen. Grant gates
 /// and role/reviewer effects are finalized once construction is complete, in this transaction.
 pub(crate) async fn prepare_new_agent_placement_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: DepartmentScope,
     principal: PrincipalId,
-    placement: crate::use_cases::agent::AgentPlacement,
+    placement: Option<crate::use_cases::agent::AgentPlacement>,
 ) -> AppResult<()> {
+    let Some(placement) = placement else {
+        let root = super::super::company::root_on(tx, scope.company).await?;
+        let acting = require_department_management_on(tx, scope, Some(root)).await?;
+        return home_new_agent_on(tx, scope, acting, root, principal).await;
+    };
     let acting = require_department_management_on(tx, scope, Some(placement.department)).await?;
     if let Some(role) = placement.role {
         root_role_authority_on(tx, scope.company, scope.actor, placement.department, role).await?;
@@ -94,6 +93,37 @@ pub(crate) async fn prepare_new_agent_placement_on(
             scope.actor,
             acting,
             placement.department,
+            AdministrationEvent::MemberAdded(principal),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// An agent created with no unit chosen lives at the root (plan 11 02A.1, gate D1.2): a root
+/// member, whose desk grants creation syncs last, as for a chosen unit. Only a root manager
+/// creates one.
+async fn home_new_agent_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DepartmentScope,
+    acting: crate::application::ports::administration::ManagementRole,
+    root: DepartmentId,
+    principal: PrincipalId,
+) -> AppResult<()> {
+    lock_department_on(tx, scope.company, root).await?;
+    check_principal_on(tx, scope.company, principal).await?;
+    let added = department_member_insert(scope.company, root, principal)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected()
+        == 1;
+    if added {
+        audit::record_on(
+            tx,
+            scope.company,
+            scope.actor,
+            acting,
+            root,
             AdministrationEvent::MemberAdded(principal),
         )
         .await?;

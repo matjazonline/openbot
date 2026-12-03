@@ -188,8 +188,9 @@ async fn memory_scope_lifecycle_units_create_reparent_membership_retire_and_recr
         .add_member(f.owner, f.company, unit.id, f.agent_principal)
         .await
         .unwrap();
+    // An agent has one home (plan 11 02A), so it leaves by moving on rather than by removal.
     departments
-        .remove_member(f.owner, f.company, unit.id, f.agent_principal)
+        .add_member(f.owner, f.company, parent.id, f.agent_principal)
         .await
         .unwrap();
     assert_eq!(

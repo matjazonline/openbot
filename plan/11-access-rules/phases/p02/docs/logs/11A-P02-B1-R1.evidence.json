@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "round": "11A-P02-B1-R1",
+  "artifact": "b5c6721caf5798316aabf2f1fa9244643a6c68607e77dc647c67d206c47ff76f",
+  "checks": [
+    {
+      "criteria": [
+        "D1.1",
+        "D1.2",
+        "D1.3",
+        "D1.4",
+        "D1.5",
+        "D1.6",
+        "D1.7",
+        "D1.8",
+        "D1.9",
+        "competing claimants"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- agent_home_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-focused.txt",
+          "sha256": "5112d40ef965aa8f52e1c734fb61ddea9028cf342b5261a5b722eee0bc440224"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1.3(a) detects missing manager check",
+        "D1.4 detects missing removal refusal (expected failures)"
+      ],
+      "command": "M1/M2 source mutations; cargo +1.95.0 test --locked --offline --lib -- agent_home_",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-mutation.txt",
+          "sha256": "fb47d7d151cdf3ec95ec83030c59fc5925b3a2a782347dba977c4b37494155b1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "affected callers and fixtures (full lib, run 2)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/11A-P02-lib-full-2.txt",
+          "sha256": "97564cb672709b7a6aa1972d36e611382f60abd5afedb476d0a4dc9896a1c4bc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "run-2 failures pass in isolation (load-sensitive)"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib -- cloudroom_e2e_cut_points doop_agent_observe_policy_keeps_error agent_history_e2e_process_crash_before_successor_wakeup (twice)",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-lib-full-2-rerun.txt",
+          "sha256": "777827f94b7a8ca3a62531cffeb96ad383531bf999426a6def4b6a8d8dd7011f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "run-1 fallout triage"
+      ],
+      "command": "cargo +1.95.0 test --locked --offline --lib (run 1) and rerun of its failures",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/11A-P02-lib-full.txt",
+          "sha256": "90cf1e1812e6a5cd57091030c3c5c6c3c5644849401495edacd14136a1e4239f"
+        },
+        {
+          "path": "logs/11A-P02-lib-failures-rerun.txt",
+          "sha256": "e1794dc023f623c39c74dc541d27fe6e2758aa8ade5812213d00f587ab7d99f1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo +1.95.0 fmt --all -- --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "whitespace"
+      ],
+      "command": "git diff --check",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lints (no new warning on changed lines)"
+      ],
+      "command": "cargo +1.95.0 clippy --locked --offline --all-targets",
+      "fixture": "toolchain 1.95.0; debug target scratchpad/target-b3; tests DB openbot_p11p02_mac02_test (fresh init migration)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P02-clippy.txt",
+          "sha256": "ad1531af80cea3735c04fa95427326b49e280115ee3427aa9ea09a2f20fdec84"
+        }
+      ]
+    }
+  ]
+}

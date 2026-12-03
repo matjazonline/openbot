@@ -47,6 +47,7 @@ pub(super) fn record(department: Department) -> UnitRecord {
     UnitRecord {
         department,
         budgets: Vec::new(),
+        requests: Vec::new(),
         roles: Vec::new(),
         members: Vec::new(),
         own_desk: None,
@@ -100,7 +101,7 @@ pub(super) fn agent(slug: &str) -> AgentRecord {
 }
 
 /// A non-root target `team` with children `b-child` and `a-child` (so tree order is a, b), an
-/// agent in both children and the target, people, roles, a skill, desks and a room.
+/// agent homed in the target (its one membership, plan 11 02A), people, roles, a skill, desks and a room.
 pub(super) struct Built {
     pub(super) state: UnitState,
 }
@@ -177,10 +178,9 @@ pub(super) fn built() -> Built {
     }];
     team_record.knowledge_documents = 3;
 
-    let mut a_record = record(a.clone());
-    a_record.members = vec![helper_principal];
+    let a_record = record(a.clone());
     let mut b_record = record(b.clone());
-    b_record.members = vec![helper_principal, ana];
+    b_record.members = vec![ana];
 
     let mut public = channel("team-intake", team.id, ChannelKind::Desk);
     public.access_mode = ChannelAccessMode::Public;
@@ -203,14 +203,17 @@ pub(super) fn built() -> Built {
                 PrincipalRecord {
                     id: ana,
                     slug: Some(PrincipalSlug::from("ana")),
+                    agent: false,
                 },
                 PrincipalRecord {
                     id: helper_principal,
                     slug: Some(PrincipalSlug::from("helper")),
+                    agent: true,
                 },
                 PrincipalRecord {
                     id: ghost,
                     slug: None,
+                    agent: false,
                 },
             ],
             agents: vec![helper],
@@ -273,7 +276,7 @@ fn blueprint_export_writes_each_stated_field_and_places_agents_once() {
         unit.members.as_ref().unwrap(),
         &vec![PrincipalSlug::from("ana"), PrincipalSlug::from("helper")]
     );
-    // The agent is in the target and both children: written once, under the target.
+    // The agent's home is the target: written once, under it, and named nowhere else.
     assert_eq!(unit.agents.len(), 1);
     assert!(unit.units.iter().all(|child| child.agents.is_empty()));
     assert_eq!(
@@ -283,7 +286,10 @@ fn blueprint_export_writes_each_stated_field_and_places_agents_once() {
             .collect::<Vec<_>>(),
         ["a-child", "b-child"]
     );
-    assert_eq!(unit.units[1].members.as_ref().unwrap().len(), 2);
+    assert_eq!(
+        unit.units[1].members.as_ref().unwrap(),
+        &vec![PrincipalSlug::from("ana")]
+    );
     // Own desk under `desk`; the other desk with its access and allowlist; the room in its unit.
     assert_eq!(
         unit.desk.as_ref().unwrap().slug.as_ref().unwrap().as_str(),
@@ -430,6 +436,7 @@ fn blueprint_export_of_a_root_states_no_members() {
         principals: vec![PrincipalRecord {
             id: helper.principal,
             slug: Some("helper".into()),
+            agent: true,
         }],
         agents: vec![helper],
         skills: Vec::new(),
@@ -617,6 +624,7 @@ fn blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_sta
     let addressed = |id, slug: Option<&str>| PrincipalRecord {
         id,
         slug: slug.map(PrincipalSlug::from),
+        agent: false,
     };
     let state = UnitState {
         units: vec![record(root)],

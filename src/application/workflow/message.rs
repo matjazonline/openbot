@@ -273,6 +273,14 @@ pub enum WorkflowMessageAuthor {
 }
 
 impl WorkflowMessageAuthor {
+    /// The writing agent's principal; `None` for a system author.
+    pub fn agent(self) -> Option<crate::entities::transport::PrincipalId> {
+        match self {
+            Self::System => None,
+            Self::Agent(principal) => Some(principal),
+        }
+    }
+
     pub(crate) fn matches_write(
         self,
         author: &crate::application::ports::thread::MessageAuthorWrite,
@@ -359,8 +367,11 @@ pub struct SourceRelay {
 /// What publication must find unchanged under its locks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouteCheck {
+    /// The channel exists and still admits the message's writer: its agent author, or `None`
+    /// for a system author (plan 11 gate r3, R3-F1).
     Channel {
         channel: Uuid,
+        writer: Option<crate::entities::transport::PrincipalId>,
     },
     Member {
         user: Uuid,

@@ -113,7 +113,7 @@ async fn direct_thread_policy_sql_matches_domain_for_live_and_archived_targets()
                 *viewer
             };
             let (can_view, can_write): (bool, bool) = sqlx::query_as(
-                "SELECT principal_direct_can_view($1,$2,$3), principal_direct_can_participate($1,$2,$3)",
+                "SELECT principal_direct_can_view($1,$2,$3), principal_direct_can_participate($1,$2,$3,NULL)",
             ).bind(f.company.id).bind(target.id.as_uuid())
                 .bind(current.principal_id.map(PrincipalId::as_uuid))
                 .fetch_one(f.pool()).await.unwrap();

@@ -10,9 +10,17 @@ async fn department_ui_reads_name_people_and_agents_and_list_owned_desks() {
         return;
     };
     let company = CompanyId::new(f.company);
+    let scope = DepartmentScope {
+        actor: WorkflowActor::authenticated(f.owner).unwrap(),
+        company,
+    };
     let choices = f
         .departments
-        .principals(company, MAX_DEPARTMENT_PRINCIPAL_CHOICES)
+        .principals(
+            scope,
+            ChoiceAgents::Managed,
+            MAX_DEPARTMENT_PRINCIPAL_CHOICES,
+        )
         .await
         .unwrap();
     // People and agents only, agents first; external and system principals are never offered.
@@ -61,7 +69,14 @@ async fn department_ui_reads_name_people_and_agents_and_list_owned_desks() {
         (username.as_str(), email.as_str())
     );
     // The bound holds.
-    assert_eq!(f.departments.principals(company, 1).await.unwrap().len(), 1);
+    assert_eq!(
+        f.departments
+            .principals(scope, ChoiceAgents::Managed, 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 
     // By id: only this company's, under the agent's current name.
     let named = f
@@ -141,12 +156,22 @@ async fn department_ui_reads_name_people_and_agents_and_list_owned_desks() {
     assert_eq!(view.desks.len(), 2);
     assert!(view.desks[0].own);
     assert!(matches!(
-        f.use_cases.principal_choices(f.member, f.company).await,
+        f.use_cases
+            .principal_choices(
+                f.member,
+                f.company,
+                crate::application::ports::department::ChoiceAgents::Managed
+            )
+            .await,
         Err(AppError::NotFound(_))
     ));
     let (offered, cut) = f
         .use_cases
-        .principal_choices(f.admin, f.company)
+        .principal_choices(
+            f.admin,
+            f.company,
+            crate::application::ports::department::ChoiceAgents::Managed,
+        )
         .await
         .unwrap();
     assert!(!cut && offered.len() == choices.len());

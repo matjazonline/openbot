@@ -225,7 +225,7 @@ async fn room_origin_structured_spans_on_email_and_relay_ingress_are_refused() {
         &f,
         "forged",
         f.root_id().await,
-        &[f.member_principal, f.owner_principal],
+        &[f.member_principal, f.owner_principal, f.agent_principal],
     )
     .await;
     let owner = handle(&f, f.owner_principal).await;
@@ -238,14 +238,17 @@ async fn room_origin_structured_spans_on_email_and_relay_ingress_are_refused() {
         inbound.draft.directives.mentions =
             vec![span(&body, &format!("@{owner}"), f.owner_principal)];
         if relay {
-            let source = crate::entities::address::AddressTarget::Principal(f.member_principal);
+            let source = crate::entities::address::AddressTarget::Principal(f.agent_principal);
             inbound.draft.directives.source_target = Some(source);
             inbound.origin = IngressOrigin::Internal {
                 company_id: f.company,
                 source_target: source,
-                // A room member's identity, so the relay passes the room's access check and
-                // reaches addressing.
-                agent_principal: Some(f.member_principal),
+                // An agent on the roster, so the relay passes the room's access check and
+                // reaches addressing. A relay's writer is always an agent: routing and the commit
+                // admit a room by `relay_desk_can_participate`, which counts agents only.
+                agent_principal: Some(f.agent_principal),
+                // A room admits by roster only; no asking unit is needed (plan 11 03B.2).
+                asking_unit: None,
                 proof: crate::transport::test_support::relay_proof(f.company),
             };
         }

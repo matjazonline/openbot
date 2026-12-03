@@ -25,6 +25,9 @@ mod direct;
 #[path = "run_scope_admission_tests.rs"]
 mod scopes;
 
+#[path = "memory_privacy_admission_tests.rs"]
+mod privacy;
+
 struct RoleFixture {
     admission: AdmissionFixture,
     department: DepartmentId,
@@ -76,6 +79,16 @@ impl RoleFixture {
             .await
             .unwrap()
             .id;
+        // The agent lives in the unit it leads, so its direct runs work there (plan 11 02A).
+        departments
+            .add_member(
+                binding.target.actor.user_id(),
+                binding.target.company.as_uuid(),
+                department,
+                principal,
+            )
+            .await
+            .unwrap();
         departments
             .assign_role(
                 binding.target.actor.user_id(),

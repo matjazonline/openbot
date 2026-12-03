@@ -1,0 +1,12 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 29s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 4 tests
+test adapters::persistence::department::tests::desks::unit_head::unit_head_desk_follows_the_deciding_sponsor ... ok
+test adapters::persistence::department::tests::desks::unit_head::unit_head_matrix_over_holders_and_archived_units ... ok
+test adapters::persistence::department::tests::desks::unit_head::unit_head_desk_competing_decider_move_and_desk_edit_agree ... ok
+test adapters::persistence::knowledge::tests::scopes::knowledge_scope_a_lead_who_also_decides_counts_each_child_once ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5601 filtered out; finished in 11.98s
+

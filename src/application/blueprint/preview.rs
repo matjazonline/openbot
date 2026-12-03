@@ -203,6 +203,16 @@ pub fn callouts(
             from.map_or_else(|| "none".to_owned(), |value| value.to_string()),
             to.map_or_else(|| "none".to_owned(), |value| value.to_string()),
         )),
+        Operation::SetRequestRule {
+            asking_slug,
+            from,
+            to,
+            ..
+        } => notes.push(format!(
+            "Requests from `{asking_slug}`: {} → {}",
+            from.map_or_else(|| "none".to_owned(), |level| level.label().to_owned()),
+            to.map_or_else(|| "none".to_owned(), |level| level.label().to_owned()),
+        )),
         Operation::ArchiveUnit { unit } => notes.push(match archived.map(|read| read.get(unit)) {
             None => "Archives the unit and everything under it".into(),
             Some(Some(agents)) if !agents.is_empty() => {
@@ -274,6 +284,7 @@ pub fn unit_label(step: &Step, inputs: &PlanInputs) -> String {
         | Operation::CreateDesk { unit, .. }
         | Operation::CreateRoom { unit, .. }
         | Operation::SetBudget { unit, .. }
+        | Operation::SetRequestRule { unit, .. }
         | Operation::CreateProcedure { unit, .. } => Some(unit.clone()),
         _ => None,
     };
@@ -287,8 +298,8 @@ pub fn unit_label(step: &Step, inputs: &PlanInputs) -> String {
             .agents
             .iter()
             .find(|candidate| candidate.record.id == *agent)
-            .and_then(|agent| agent.placements.first())
-            .map(|placement| UnitRef::Existing(placement.unit.as_uuid())),
+            .and_then(|agent| agent.home())
+            .map(|home| UnitRef::Existing(home.as_uuid())),
         _ => None,
     });
     match unit {

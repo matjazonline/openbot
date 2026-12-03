@@ -26,7 +26,7 @@ use crate::{
         pages::{self, DepartmentDetailPane, DepartmentDraft, DepartmentForm},
     },
     app_error::{AppError, AppResult},
-    application::ports::department::{DepartmentEdit, DepartmentWrite},
+    application::ports::department::{ChoiceAgents, DepartmentEdit, DepartmentWrite},
     entities::{
         company::CompanyAccess,
         department::{DepartmentId, DepartmentRole},
@@ -81,6 +81,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/ui/companies/{company_id}/departments/{department_id}/budgets",
             post(save_budgets),
+        )
+        .route(
+            "/ui/companies/{company_id}/departments/{department_id}/requests",
+            post(save_request_rule),
+        )
+        .route(
+            "/ui/companies/{company_id}/departments/{department_id}/requests/remove",
+            post(remove_request_rule),
         )
         .route(
             "/ui/companies/{company_id}/departments/{department_id}/lead/{principal_id}",
@@ -151,7 +159,9 @@ pub(super) async fn department_section(
         )
         .await?;
     let (choices, choices_cut) = if editable {
-        departments.principal_choices(user_id, company_id).await?
+        departments
+            .principal_choices(user_id, company_id, ChoiceAgents::Managed)
+            .await?
     } else {
         (Vec::new(), false)
     };
@@ -185,6 +195,15 @@ pub(super) async fn department_section(
         Some(view) if managed.contains(&view.detail.department.id) => Some(
             companies
                 .unit_budget_states(user_id, company_id, view.detail.department.id.as_uuid())
+                .await?,
+        ),
+        _ => None,
+    };
+    // Plan 11 D1.8: the unit's request rules, for its managers.
+    let request_rules = match &view {
+        Some(view) if managed.contains(&view.detail.department.id) => Some(
+            departments
+                .request_rules(user_id, company_id, view.detail.department.id)
                 .await?,
         ),
         _ => None,
@@ -259,6 +278,15 @@ pub(super) async fn department_section(
             models: models.as_deref(),
             budgets: budgets.as_deref(),
             goal: goal.as_ref(),
+            requests: request_rules
+                .as_deref()
+                .map(|rules| pages::RequestRulesView {
+                    rules,
+                    actor: crate::entities::access_level::LevelActor {
+                        membership: access.membership,
+                        access_level: access.access_level,
+                    },
+                }),
         },
     ))
 }
@@ -1156,6 +1184,108 @@ async fn save_models(
                     },
                     None,
                     Some(&format!("Model connections not saved: {message}")),
+                )
+                .await?,
+        )
+        .into_response()),
+        Err(error) => Err(error),
+    }
+}
+
+/// A request rule: the unit that may ask, and the highest level it may ask for.
+#[derive(Debug, Deserialize)]
+struct RequestRuleForm {
+    asking: Uuid,
+    #[serde(default)]
+    max_level: Option<i16>,
+}
+
+/// POST /ui/companies/{company_id}/departments/{department_id}/requests - Add or change the rule
+/// letting another unit ask this one (plan 11 D1.8): the unit's managers, up to their own level.
+#[instrument(skip_all)]
+async fn save_request_rule(
+    workspace: Workspace,
+    Path((company_id, department_id)): Path<(Uuid, Uuid)>,
+    Form(form): Form<RequestRuleForm>,
+) -> AppResult<Response> {
+    let access = workspace.readable(company_id).await?;
+    let department = DepartmentId::new(department_id);
+    let saved = async {
+        let level = form
+            .max_level
+            .and_then(|level| crate::entities::access_level::AccessLevel::try_from(level).ok())
+            .ok_or_else(|| AppError::BadRequest("Choose a level from 0 to 9.".into()))?;
+        workspace
+            .department_use_cases
+            .set_request_rule(
+                workspace.user_id,
+                company_id,
+                department,
+                DepartmentId::new(form.asking),
+                level,
+            )
+            .await
+    }
+    .await;
+    request_rule_outcome(
+        &workspace,
+        &access,
+        department,
+        saved,
+        "Saved request rule.",
+    )
+    .await
+}
+
+/// POST /ui/companies/{company_id}/departments/{department_id}/requests/remove - Remove a request
+/// rule (plan 11 D1.8): the unit's managers.
+#[instrument(skip_all)]
+async fn remove_request_rule(
+    workspace: Workspace,
+    Path((company_id, department_id)): Path<(Uuid, Uuid)>,
+    Form(form): Form<RequestRuleForm>,
+) -> AppResult<Response> {
+    let access = workspace.readable(company_id).await?;
+    let department = DepartmentId::new(department_id);
+    let removed = workspace
+        .department_use_cases
+        .remove_request_rule(
+            workspace.user_id,
+            company_id,
+            department,
+            DepartmentId::new(form.asking),
+        )
+        .await;
+    request_rule_outcome(
+        &workspace,
+        &access,
+        department,
+        removed,
+        "Removed request rule.",
+    )
+    .await
+}
+
+/// A request rule write's page: the section with a notice, or the refusal on the unit's pane.
+async fn request_rule_outcome(
+    workspace: &Workspace,
+    access: &CompanyAccess,
+    department: DepartmentId,
+    result: AppResult<()>,
+    notice: &str,
+) -> AppResult<Response> {
+    match result {
+        Ok(()) => workspace.saved(access, Some(department), notice).await,
+        Err(AppError::BadRequest(message)) => Ok(Html(
+            workspace
+                .section(
+                    access,
+                    DepartmentSelection::Department {
+                        id: department,
+                        draft: None,
+                    },
+                    None,
+                    Some(&format!("Request rule not saved: {message}")),
                 )
                 .await?,
         )

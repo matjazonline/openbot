@@ -195,17 +195,20 @@ async fn memory_scope_tools_default_and_explicit_unit_saves_freeze_only_the_loca
     assert_eq!(t.committed().await.deliveries.len(), 3);
 }
 
+/// Plan 11 02A.1: an agent placed nowhere lives at the root, so a run always has a local unit
+/// (the "no local unit" refusal stays as a guard; `run_scopes_*` in `scopes_tests.rs` covers it).
+/// An explicit unit save to a home whose memory is not ready yet refuses and freezes no intent.
 #[tokio::test]
-async fn memory_scope_tools_explicit_unit_save_without_a_local_unit_creates_no_intent() {
+async fn memory_scope_tools_explicit_unit_save_on_an_unready_home_creates_no_intent() {
     let t = Tools::new(AccessLevel::L5).await;
     let call = t
         .prepare(
             MemoryTool::Save,
-            json!({"scope":"unit","facts":["There is no local unit"]}),
+            json!({"scope":"unit","facts":["The home is not ready"]}),
         )
         .await;
     let result = t.call(call).await;
-    assert_eq!(error_code(&result), "memory.scope_unavailable", "{result}");
+    assert_eq!(error_code(&result), "memory.not_ready", "{result}");
     assert!(t.committed().await.deliveries.is_empty());
 }
 

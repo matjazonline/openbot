@@ -48,6 +48,12 @@ impl Tools {
         Box::pin(Self::with_tools(level, &MEMORY)).await
     }
 
+    /// The memory tools for an agent whose memory an owner keeps private (plan 11 p02 gate D2).
+    async fn private(level: AccessLevel) -> Self {
+        let s = Box::pin(SearchFixture::with_private_tools(level, &MEMORY)).await;
+        Box::pin(Self::from_search(s)).await
+    }
+
     async fn with_tools(level: AccessLevel, tools: &[AgentBuiltinTool]) -> Self {
         let s = Box::pin(SearchFixture::with_tools(level, None, tools)).await;
         // Keep the shared fixture and fake-server setup behind separate boxed seams.
@@ -322,7 +328,7 @@ async fn memory_integration_agent_memory_tools_search_and_save_through_the_produ
         ),
         LlmTurn::tool_call(
             MemoryTool::Save.name(),
-            json!({"facts":["The customer wants short answers."]}),
+            json!({"facts":["The customer wants short answers."],"scope":"personal"}),
         ),
         LlmTurn::text("\"noted\""),
     ])
@@ -461,7 +467,7 @@ async fn memory_access_level_agent_memory_search_is_ceilinged_recorded_once_and_
     let call = t
         .prepare(
             MemoryTool::Search,
-            json!({"query":"discount floor","scopes":["ancestors"],"limit":10}),
+            json!({"query":"discount floor","scopes":["unit"],"limit":10}),
         )
         .await;
     let result = t.call(copy(&call)).await;
@@ -530,7 +536,7 @@ async fn memory_integration_agent_memory_details_and_timeline_stay_within_the_ce
     let timeline = t
         .prepare(
             MemoryTool::Timeline,
-            json!({"scopes":["ancestors"],"id":first,"before":0,"after":5}),
+            json!({"scopes":["unit"],"id":first,"before":0,"after":5}),
         )
         .await;
     let result = t.call(timeline).await;
@@ -538,10 +544,7 @@ async fn memory_integration_agent_memory_details_and_timeline_stay_within_the_ce
     assert_eq!(t.committed().await.consumptions.len(), 2);
     // An anchor the reader may not see is not found, and a refusal raises nothing.
     let hidden = t
-        .prepare(
-            MemoryTool::Timeline,
-            json!({"scopes":["ancestors"],"id":secret}),
-        )
+        .prepare(MemoryTool::Timeline, json!({"scopes":["unit"],"id":secret}))
         .await;
     let result = t.call(copy(&hidden)).await;
     assert_eq!(error_code(&result), "memory.not_found");
@@ -791,7 +794,10 @@ async fn memory_access_level_competing_rise_and_tool_save_freeze_the_committed_l
                 .await
                 .unwrap();
             let call = t
-                .prepare(MemoryTool::Save, json!({"facts":["Prefers mornings."]}))
+                .prepare(
+                    MemoryTool::Save,
+                    json!({"facts":["Prefers mornings."],"scope":"personal"}),
+                )
                 .await;
             let p = t.p().clone();
             let fence = t.s.claim.fence;
@@ -873,7 +879,7 @@ async fn memory_access_level_tool_read_commits_its_rise_before_the_model_sees_it
     let search = t
         .prepare(
             MemoryTool::Search,
-            json!({"query":"escalation","scopes":["ancestors"]}),
+            json!({"query":"escalation","scopes":["unit"]}),
         )
         .await;
     t.fake
@@ -1064,7 +1070,10 @@ async fn memory_integration_a_replacement_claim_fences_the_stale_saver_and_repla
     let t = Tools::new(AccessLevel::L5).await;
     t.ready(t.person_owner(t.actor().await).await).await;
     let call = t
-        .prepare(MemoryTool::Save, json!({"facts":["Prefers mornings."]}))
+        .prepare(
+            MemoryTool::Save,
+            json!({"facts":["Prefers mornings."],"scope":"personal"}),
+        )
         .await;
     let stale = t.s.claim.fence;
     let first = t.call(copy(&call)).await;
@@ -1150,7 +1159,7 @@ async fn memory_integration_service_auth_refusals_are_controlled_and_raise_nothi
         let call = t
             .prepare(
                 MemoryTool::Search,
-                json!({"query":"concise replies","scopes":["ancestors"]}),
+                json!({"query":"concise replies","scopes":["unit"]}),
             )
             .await;
         let result = t.call(copy(&call)).await;

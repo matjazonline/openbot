@@ -629,14 +629,20 @@ async fn department_write_adds_and_removes_members() {
         .await;
     assert!(matches!(foreign, Err(AppError::NotFound(_))), "{foreign:?}");
 
-    f.use_cases
-        .remove_member(f.owner, f.company, department.id, f.agent_principal)
-        .await
-        .unwrap();
-    assert_eq!(f.members(department.id).await, vec![f.member_principal]);
-    let again = f
+    // An agent leaves its one home only by moving (plan 11 02A.1); a person is removed.
+    let agent = f
         .use_cases
         .remove_member(f.owner, f.company, department.id, f.agent_principal)
+        .await;
+    assert!(matches!(agent, Err(AppError::BadRequest(_))), "{agent:?}");
+    f.use_cases
+        .remove_member(f.owner, f.company, department.id, f.member_principal)
+        .await
+        .unwrap();
+    assert_eq!(f.members(department.id).await, vec![f.agent_principal]);
+    let again = f
+        .use_cases
+        .remove_member(f.owner, f.company, department.id, f.member_principal)
         .await;
     assert!(matches!(again, Err(AppError::NotFound(_))), "{again:?}");
 }
@@ -1114,6 +1120,9 @@ mod roster;
 #[path = "department_ui_reads_tests.rs"]
 mod ui_reads;
 
+#[path = "department_agent_home_tests.rs"]
+mod agent_home;
+
 #[path = "department_archive_tests.rs"]
 mod archive_tests;
 #[path = "blueprint_apply_tests.rs"]
@@ -1140,6 +1149,8 @@ mod blueprint_samples;
 mod delegated_administration;
 #[path = "department_goal_tests.rs"]
 mod goal_units;
+#[path = "request_rule_tests.rs"]
+mod request_rules;
 #[path = "room_tests.rs"]
 mod rooms;
 #[path = "department_sponsor_tests.rs"]

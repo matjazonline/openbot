@@ -109,20 +109,63 @@ async fn create_thread_on(
     Ok(())
 }
 
+/// Whether a workflow message by `writer` (an agent principal, or `None` for a system author)
+/// in `run` may be written to `channel` (plan 11 gate r3, R3-F1), the same rule for every origin:
+/// - an agent author writes as a relay from it would: a public desk; a members-only one through
+///   its `participate` grant or, for a desk (`kind = 'desk'`), a request allowance from the run's
+///   asking unit; a room through its roster (the grant) only;
+/// - a system author: a public desk, or a members-only desk with an allowance for no sender from
+///   the run's unit (no agent home); never a room.
+///
+/// A missing or foreign channel is `false`.
+pub(in crate::adapters::persistence::workflow) async fn send_admits_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    channel: Uuid,
+    writer: Option<crate::entities::transport::PrincipalId>,
+    run: Uuid,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE((SELECT CASE \
+           WHEN $3::uuid IS NULL THEN desk.kind <> 'room' AND (desk.access_mode = 'public' \
+             OR (desk.kind = 'desk' AND request_allowance($1, NULL, run_asking_unit($1, $4, NULL), \
+               desk.department_id) IS NOT NULL)) \
+           ELSE desk.access_mode = 'public' OR EXISTS(SELECT 1 FROM channel_principal_grants AS permission \
+               WHERE permission.company_id=$1 AND permission.channel_id=desk.id \
+                 AND permission.principal_id=$3 AND permission.capability='participate') \
+             OR (desk.kind = 'desk' AND request_allowance($1, $3, run_asking_unit($1, $4, agent.agent_id), \
+               desk.department_id) IS NOT NULL) \
+           END \
+         FROM channels AS desk \
+         LEFT JOIN principals AS agent ON agent.company_id=desk.company_id AND agent.id=$3 \
+         WHERE desk.company_id=$1 AND desk.id=$2), false)",
+    )
+    .bind(company.as_uuid())
+    .bind(channel)
+    .bind(writer.map(|writer| writer.as_uuid()))
+    .bind(run)
+    .fetch_one(&mut *db)
+    .await?)
+}
+
 pub(in crate::adapters::persistence::workflow) async fn recheck_routes_on(
     tx: &mut PgConnection,
     company: CompanyId,
+    run: Uuid,
     plan: &MessagePlan,
 ) -> AppResult<()> {
     let mut checks: Vec<&RouteCheck> = plan.destinations.iter().map(|d| &d.check).collect();
     checks.sort_by_key(|check| match check {
-        RouteCheck::Channel { channel } => (0, *channel),
+        RouteCheck::Channel { channel, .. } => (0, *channel),
         RouteCheck::Member { user, .. } => (1, *user),
         RouteCheck::Source { source, .. } => (2, source.as_uuid()),
     });
     for check in checks {
         let current = match check {
-            RouteCheck::Channel { channel } => channel_exists_on(tx, company, *channel).await?,
+            RouteCheck::Channel { channel, writer } => {
+                channel_exists_on(tx, company, *channel).await?
+                    && send_admits_on(tx, company, *channel, *writer, run).await?
+            }
             RouteCheck::Member {
                 user,
                 principal,

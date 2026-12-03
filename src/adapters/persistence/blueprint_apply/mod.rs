@@ -412,6 +412,11 @@ fn apply_step<'a>(
         Operation::SetBudget {
             unit, period, to, ..
         } => Box::pin(units::set_budget(tx, context, bound, unit, period, *to)),
+        Operation::SetRequestRule {
+            unit, asking, to, ..
+        } => Box::pin(units::set_request_rule(
+            tx, context, bound, unit, asking, *to,
+        )),
         Operation::CreateSkill(skill) => Box::pin(skills::create(tx, context, bound, skill)),
         Operation::UpdateSkill { skill, changes } => {
             Box::pin(skills::update(tx, context, *skill, changes))

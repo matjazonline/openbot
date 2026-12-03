@@ -58,6 +58,11 @@ async fn delegated_admin_agent_lead_transitions_configure_without_conversation_a
     };
     let d = Delegated::on(pool).await;
     let f = &d.f;
+    // The lead's unit is the agent's home, so the lead manages it (plan 11 02A.2).
+    f.use_cases
+        .add_member(f.owner, f.company, d.unit.id, f.agent_principal)
+        .await
+        .unwrap();
     let unit = f
         .use_cases
         .create_department(
@@ -76,6 +81,11 @@ async fn delegated_admin_agent_lead_transitions_configure_without_conversation_a
     let unpublished = agent_principal(f.pool(), f.company, "unpublished").await;
     sqlx::query("UPDATE agents SET provider='openai',model='gpt-4o-mini' WHERE company_id=$1 AND id=(SELECT agent_id FROM principals WHERE id=$2)")
         .bind(f.company).bind(unpublished.as_uuid()).execute(f.pool()).await.unwrap();
+    // Homed in the lead's unit, so the lead manages it (plan 11 02A.2).
+    f.use_cases
+        .add_member(f.owner, f.company, d.unit.id, unpublished)
+        .await
+        .unwrap();
     f.use_cases
         .assign_role(
             f.member,

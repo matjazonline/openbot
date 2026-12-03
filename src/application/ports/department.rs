@@ -96,6 +96,29 @@ pub struct DepartmentScope {
     pub company: CompanyId,
 }
 
+/// The most request rules one asked unit may hold (03A.1); the database refuses the next one too.
+pub const MAX_REQUEST_RULES: usize = 64;
+
+/// A request rule of a unit (plan 11 03A): `asking` may ask it, reading up to `max_level`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitRequestRule {
+    pub asking: DepartmentId,
+    pub asking_name: String,
+    pub asking_slug: String,
+    pub asking_archived: bool,
+    pub max_level: crate::entities::access_level::AccessLevel,
+}
+
+/// Which agents a principal picker offers beside every person (plan 11 02B).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChoiceAgents {
+    /// A unit member or role holder: only the agents the actor manages, since placing an agent
+    /// moves its home (02A.2).
+    Managed,
+    /// A room roster: any company agent (rooms are unchanged by plan 11).
+    All,
+}
+
 #[async_trait]
 pub trait DepartmentPersistence:
     crate::application::ports::administration::AdministrationPersistence
@@ -113,6 +136,26 @@ pub trait DepartmentPersistence:
         edit: DepartmentEdit,
     ) -> AppResult<Department>;
     async fn delete(&self, scope: DepartmentScope, department: DepartmentId) -> AppResult<()>;
+    /// Set the rule letting `asking` ask `asked` up to `level` (plan 11 03A.2): the asked unit's
+    /// own manager, within their own level (the owner without bound).
+    async fn set_request_rule(
+        &self,
+        scope: DepartmentScope,
+        asked: DepartmentId,
+        asking: DepartmentId,
+        level: crate::entities::access_level::AccessLevel,
+    ) -> AppResult<()>;
+    async fn remove_request_rule(
+        &self,
+        scope: DepartmentScope,
+        asked: DepartmentId,
+        asking: DepartmentId,
+    ) -> AppResult<()>;
+    async fn request_rules(
+        &self,
+        company: CompanyId,
+        asked: DepartmentId,
+    ) -> AppResult<Vec<UnitRequestRule>>;
     /// Archive the unit and its subtree (Plan08 02A.3). Refuses with
     /// `AppError::UnitArchiveOpenWork` while runs on its desks are unfinished, unless `open`
     /// asks to cancel them in the same write.
@@ -192,10 +235,12 @@ pub trait DepartmentPersistence:
         company: CompanyId,
         principal: PrincipalId,
     ) -> AppResult<Vec<HeldDepartmentRole>>;
-    /// The company's people and agents, agents first, each by name; at most `limit`.
+    /// The company's people and the agents `agents` selects, agents first, each by name; at most
+    /// `limit`.
     async fn principals(
         &self,
-        company: CompanyId,
+        scope: DepartmentScope,
+        agents: ChoiceAgents,
         limit: usize,
     ) -> AppResult<Vec<DepartmentPrincipal>>;
     /// These principals of the company, by name; an id not in the company is left out.

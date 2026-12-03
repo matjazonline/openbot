@@ -29,6 +29,9 @@ fn sort<T: Ord>(values: &mut Option<Vec<T>>) {
 }
 
 fn normalize_unit(unit: &mut UnitSpec) {
+    if let Some(requests) = unit.requests.as_mut() {
+        requests.sort_by(|left, right| left.from.cmp(&right.from));
+    }
     if let Some(budgets) = unit.budgets.as_mut() {
         budgets.sort_by_key(|budget| budget.period);
     }

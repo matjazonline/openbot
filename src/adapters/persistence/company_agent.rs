@@ -102,17 +102,16 @@ pub(crate) async fn create_company_agent_on(
     ))
     .await?
     .map_err(refusal_error)?;
-    if let AgentCreationPlacement::Complete(placement) = placement {
-        place_in_department_on(
-            tx,
-            templates,
-            company,
-            actor,
-            placement.department,
-            principal,
-            placement.role,
-        )
-        .await?;
+    // The grant sync and role effects come last; a deferred placement's caller places it itself.
+    let placed = match placement {
+        AgentCreationPlacement::Complete(placement) => Some((placement.department, placement.role)),
+        AgentCreationPlacement::Unplaced => {
+            Some((super::company::root_on(tx, company).await?, None))
+        }
+        AgentCreationPlacement::Deferred(_) => None,
+    };
+    if let Some((department, role)) = placed {
+        place_in_department_on(tx, templates, company, actor, department, principal, role).await?;
     }
     Ok(CreatedCompanyAgent {
         principal,
@@ -158,15 +157,13 @@ async fn insert_company_agent_identity_on(
     .await?;
     insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
     let principal = create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await?;
-    if let Some(placement) = placement.requested() {
-        super::department::prepare_new_agent_placement_on(
-            tx,
-            crate::application::ports::department::DepartmentScope { company, actor },
-            principal,
-            placement,
-        )
-        .await?;
-    }
+    super::department::prepare_new_agent_placement_on(
+        tx,
+        crate::application::ports::department::DepartmentScope { company, actor },
+        principal,
+        placement.requested(),
+    )
+    .await?;
     super::agent::write_direct_settings_on(tx, Some(company.as_uuid()), id, write).await?;
     register_agent_address_on(tx, company, principal, &write.slug).await?;
     publish_initial_on(

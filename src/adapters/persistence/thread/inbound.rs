@@ -91,13 +91,29 @@ impl InboundMessageCommitter for PostgresPersistence {
         let mut db = self.pool.acquire().await?;
         super::relay::authenticate_on(&mut db, &super::relay::RelayClaim::from_mail(mail)).await
     }
+    async fn relay_target_admits(
+        &self,
+        company_id: Uuid,
+        writer: crate::entities::transport::PrincipalId,
+        asking_unit: Option<Uuid>,
+        target: crate::entities::address::AddressTarget,
+    ) -> AppResult<bool> {
+        super::relay::target_admits_on(
+            &mut *self.pool.acquire().await?,
+            company_id,
+            writer,
+            asking_unit,
+            target,
+        )
+        .await
+    }
     async fn commit_inbound(
         &self,
         request: InboundCommitRequest,
     ) -> AppResult<InboundCommitOutcome> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
         let outcome = commit_on(&mut tx, &request).await?;
-        tx.commit().await.map_err(AppError::from)?;
+        tx.commit().await.map_err(commit_error)?;
         Ok(outcome)
     }
 }
@@ -113,7 +129,7 @@ pub(super) async fn commit_on(
             let source = super::relay::authenticate_on(tx, &claim)
                 .await?
                 .ok_or_else(relay_refused)?;
-            InboundAuthor::Relay(source.agent_principal)
+            InboundAuthor::Relay(source.agent_principal, source.asking_unit)
         }
         None => InboundAuthor::Observed,
     };
@@ -124,7 +140,8 @@ pub(super) async fn commit_on(
 pub(super) enum InboundAuthor {
     Observed,
     AgentNotice,
-    Relay(Option<PrincipalId>),
+    /// The agent sender (none for a system relay) and the unit it asks from (plan 11 03A.4).
+    Relay(Option<PrincipalId>, Option<Uuid>),
 }
 
 async fn commit_as_on(
@@ -151,7 +168,7 @@ async fn commit_as_on(
         .await?
         .ok_or_else(|| AppError::NotFound("Inbound company was not found".into()))?;
     hold_channel_settings(tx, request, author).await?;
-    if let InboundAuthor::Relay(principal) = author {
+    if let InboundAuthor::Relay(principal, asking) = author {
         let claim = super::relay::RelayClaim::from_request(request)?.ok_or_else(relay_refused)?;
         let current = super::relay::authenticate_on(tx, &claim)
             .await?
@@ -159,7 +176,13 @@ async fn commit_as_on(
         if current.agent_principal != principal {
             return Err(relay_refused());
         }
-        super::relay::validate_targets_on(tx, request, principal).await?;
+        if current.asking_unit != asking {
+            // The sending run's desk or the agent's home moved since routing.
+            return Err(AppError::Superseded(
+                "The relay's asking unit changed; route the message again".into(),
+            ));
+        }
+        super::relay::validate_targets_on(tx, request, principal, asking).await?;
     }
     let binding_ids = verify_association_bindings(tx, request).await?;
     lock_provider_keys(tx, request, &binding_ids).await?;
@@ -350,6 +373,21 @@ fn relay_refused() -> AppError {
     )
 }
 
+/// The inbound commit's `COMMIT` error. A request rule removed after this commit's checks fails
+/// the deferred target guard there; the relay is routed again under the new rule (gate
+/// 11A-P03-D1 r3, R2-F1).
+pub(crate) fn commit_error(error: sqlx::Error) -> AppError {
+    match error
+        .as_database_error()
+        .and_then(|database| database.constraint())
+    {
+        Some("message_internal_relay_target_guard") => {
+            AppError::Superseded("Relay write permission changed; route the message again".into())
+        }
+        _ => AppError::from(error),
+    }
+}
+
 /// Record which delivery part an internal hop is (D4.3), proved where the claim is written.
 ///
 /// The guard on `message_internal_relays` checks the claim against the stored delivery, its frozen
@@ -376,7 +414,8 @@ async fn prove_internal_relay(
         .ok_or_else(relay_refused)?;
     sqlx::query(
         "INSERT INTO message_internal_relays (company_id, message_id, delivery_id, part_index, \
-         source_channel_id,source_principal_id,sender_principal_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         source_channel_id,source_principal_id,sender_principal_id,asking_unit_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(request.company_id)
     .bind(message_id.as_uuid())
@@ -385,6 +424,7 @@ async fn prove_internal_relay(
     .bind(source_target.desk_id())
     .bind(source_target.principal_id().map(PrincipalId::as_uuid))
     .bind(source.agent_principal.map(PrincipalId::as_uuid))
+    .bind(source.asking_unit)
     .execute(&mut **tx)
     .await
     .map_err(|error| {
@@ -827,8 +867,8 @@ async fn record_room_addressing(
         return Ok(());
     }
     let origin = match author {
-        InboundAuthor::Relay(Some(_)) => AddressingOrigin::Agent,
-        InboundAuthor::Relay(None) | InboundAuthor::AgentNotice => AddressingOrigin::System,
+        InboundAuthor::Relay(Some(_), _) => AddressingOrigin::Agent,
+        InboundAuthor::Relay(None, _) | InboundAuthor::AgentNotice => AddressingOrigin::System,
         InboundAuthor::Observed => {
             let kind: Option<String> = sqlx::query_scalar(
                 "SELECT author.kind FROM messages AS message \
@@ -1092,7 +1132,7 @@ fn message_write(
         // Platform notices resolve no observed identities or member accounts.
         write.participants.clear();
     }
-    if let InboundAuthor::Relay(principal) = source {
+    if let InboundAuthor::Relay(principal, _) = source {
         write.author =
             principal.map_or(MessageAuthorWrite::Platform, MessageAuthorWrite::Principal);
         write.role = if principal.is_some() {

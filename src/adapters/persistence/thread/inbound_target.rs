@@ -79,7 +79,7 @@ pub(super) async fn hold_principal_settings(
         .filter_map(|intent| intent.target.principal_id())
         .map(PrincipalId::as_uuid)
         .collect();
-    if let super::InboundAuthor::Relay(principal) = author {
+    if let super::InboundAuthor::Relay(principal, _) = author {
         ids.extend(principal.map(PrincipalId::as_uuid));
         ids.extend(
             request
@@ -142,13 +142,15 @@ pub(super) async fn hold_principal_settings(
              AND ($9 OR principal_direct_can_participate($1,target.id,CASE WHEN $4::text='relay' THEN $5::uuid ELSE \
                  (SELECT identity.principal_id FROM participant_identities AS identity \
                   WHERE identity.company_id=$1 AND identity.transport=$6 \
-                  AND identity.namespace=$7 AND identity.subject=$8 AND identity.status='verified') END)))",
+                  AND identity.namespace=$7 AND identity.subject=$8 AND identity.status='verified') END,$10)))",
         ).bind(request.company_id).bind(principal.as_uuid()).bind(intent.settings_revision)
-            .bind(if matches!(author,super::InboundAuthor::Relay(_)) { "relay" } else { "observed" })
-            .bind(match author { super::InboundAuthor::Relay(principal) => principal.map(PrincipalId::as_uuid), _ => None })
+            .bind(if matches!(author,super::InboundAuthor::Relay(..)) { "relay" } else { "observed" })
+            .bind(match author { super::InboundAuthor::Relay(principal, _) => principal.map(PrincipalId::as_uuid), _ => None })
             .bind(request.envelope.author.transport().as_str()).bind(request.envelope.author.namespace().as_str())
             .bind(request.envelope.author.subject().as_str())
-            .bind(matches!(author, super::InboundAuthor::AgentNotice)).fetch_one(&mut **tx).await?;
+            .bind(matches!(author, super::InboundAuthor::AgentNotice))
+            .bind(match author { super::InboundAuthor::Relay(_, asking) => asking, _ => None })
+            .fetch_one(&mut **tx).await?;
         if !current {
             return Err(AppError::Superseded(
                 "Direct routing authority changed; route the message again".into(),

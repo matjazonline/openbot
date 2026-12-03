@@ -2,7 +2,7 @@
 use super::*;
 use std::time::Duration;
 
-async fn direct_binding(f: &mut RoleFixture) {
+pub(super) async fn direct_binding(f: &mut RoleFixture) {
     let binding = &mut f.admission.binding;
     // Each binding keeps its original association; principal scope gets its own head.
     binding.target.binding = WorkflowBindingId::new(Uuid::new_v4());
@@ -109,11 +109,32 @@ async fn direct_binding_role_admission_and_competing_roster_write_capture_one_cu
     })
     .await
     .expect("ordinary admission and roster outcomes, never a deadlock/timeout refusal");
-    let AdmissionResult::Created(run) = admission.unwrap() else {
-        panic!("one current direct role admission");
+    // A move keeps exactly one home (plan 11 02A), so it always commits. The admission either
+    // went first and captured the old home's lead, or ran in the new home, which has no lead.
+    placement.unwrap();
+    let context: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT department FROM workflow_target_departments($1,NULL,$2) AS department",
+    )
+    .bind(f.company().as_uuid())
+    .bind(f.principal.as_uuid())
+    .fetch_all(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(context, vec![other.as_uuid()]);
+    let run = match admission {
+        Ok(AdmissionResult::Created(run)) => run,
+        Err(AppError::WorkflowRole(refusal)) => {
+            assert_eq!(
+                refusal.kind,
+                crate::entities::department::RoleRefusalKind::NoHolder,
+                "{refusal:?}"
+            );
+            return;
+        }
+        other => {
+            panic!("one current direct role admission or a refusal in the new home: {other:?}")
+        }
     };
-    let error = placement.unwrap_err();
-    assert!(format!("{error:?}").contains("binding.role_needs_department"));
     let manifest = f.manifest(run).await;
     assert_eq!(manifest.roles.len(), 1);
     assert_eq!(manifest.roles[0].department_id, f.department);
@@ -127,13 +148,4 @@ async fn direct_binding_role_admission_and_competing_roster_write_capture_one_cu
         summary.association,
         RelatedAssociation::Principal(f.principal)
     );
-    let context: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT department FROM workflow_target_departments($1,NULL,$2) AS department",
-    )
-    .bind(f.company().as_uuid())
-    .bind(f.principal.as_uuid())
-    .fetch_all(p.pool())
-    .await
-    .unwrap();
-    assert_eq!(context, vec![f.department.as_uuid()]);
 }

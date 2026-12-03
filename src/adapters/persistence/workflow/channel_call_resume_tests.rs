@@ -276,7 +276,10 @@ async fn channel_call_resume_outcomes() {
 /// What a waiting call loses before its replay.
 #[derive(Debug, Clone, Copy)]
 enum Revocation {
-    Grant,
+    /// The desk unit's rule for the caller's unit removed (plan 11 D1.5).
+    Rule,
+    /// The rule lowered below the child's frozen ceiling (plan 11 F3).
+    Lowered,
     Desk,
     Binding,
     Capability,
@@ -284,7 +287,27 @@ enum Revocation {
 
 async fn revoke(s: &CallSetup, revocation: Revocation) {
     match revocation {
-        Revocation::Grant => s.participate(false).await,
+        Revocation::Rule => s.remove_rule().await,
+        Revocation::Lowered => {
+            crate::adapters::persistence::test_support::department_use_cases(s.p())
+                .set_request_rule(
+                    s.owner().user_id(),
+                    s.company().as_uuid(),
+                    crate::entities::department::DepartmentId::new(s.desk_unit().await),
+                    crate::entities::department::DepartmentId::new(
+                        sqlx::query_scalar(
+                            "SELECT id FROM departments WHERE company_id=$1 AND is_root",
+                        )
+                        .bind(s.company().as_uuid())
+                        .fetch_one(s.pool())
+                        .await
+                        .unwrap(),
+                    ),
+                    crate::entities::access_level::AccessLevel::try_from(1).unwrap(),
+                )
+                .await
+                .unwrap();
+        }
         Revocation::Desk => {
             sqlx::query("UPDATE channels SET enabled=false WHERE id=$1")
                 .bind(s.desk)
@@ -340,20 +363,13 @@ async fn revoke(s: &CallSetup, revocation: Revocation) {
 #[tokio::test]
 async fn channel_call_resume_revoked() {
     for revocation in [
-        Revocation::Grant,
+        Revocation::Rule,
+        Revocation::Lowered,
         Revocation::Desk,
         Revocation::Binding,
         Revocation::Capability,
     ] {
         let s = CallSetup::new().await;
-        if let Revocation::Grant = revocation {
-            sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-                .bind(s.desk)
-                .execute(s.pool())
-                .await
-                .unwrap();
-            s.participate(true).await;
-        }
         let arguments = s.arguments("Still allowed?");
         // Revoked while the call waits: nothing is disclosed or absorbed.
         let (scope, child) = finished(&s, "resume-r4", &arguments).await;
@@ -376,20 +392,12 @@ async fn channel_call_resume_revoked() {
 #[tokio::test]
 async fn channel_call_resume_revocation_races_consumption() {
     for revocation in [
-        Revocation::Grant,
+        Revocation::Rule,
         Revocation::Desk,
         Revocation::Binding,
         Revocation::Capability,
     ] {
         let s = CallSetup::new().await;
-        if let Revocation::Grant = revocation {
-            sqlx::query("UPDATE channels SET access_mode='members' WHERE id=$1")
-                .bind(s.desk)
-                .execute(s.pool())
-                .await
-                .unwrap();
-            s.participate(true).await;
-        }
         let arguments = s.arguments("Race");
         let (scope, child) = finished(&s, "resume-r4-race", &arguments).await;
         let resumed = continued(&s, scope).await;
@@ -523,9 +531,11 @@ async fn channel_call_resume_archive_cancels_call_child() {
         .unwrap();
     assert_eq!(run_state(s.p(), child.run).await, "cancelled");
     let resumed = continued(&s, scope).await;
+    // An archived unit allows no request, so consumption discloses nothing: revoked, before
+    // the cancelled child is read (plan 11 D1.5, F6).
     assert_eq!(
         code(&result(s.call(&resumed, &arguments).await.unwrap())),
-        CHILD_CANCELLED
+        REVOKED
     );
 }
 

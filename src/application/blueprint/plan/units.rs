@@ -7,7 +7,7 @@ use crate::application::blueprint::document::{BudgetPeriod, EscalationSpec, Targ
 use crate::application::blueprint::operation::{
     Authority, Change, NewUnit, Operation, PrincipalRef, RefusalCode, Skipped, UnitChanges, UnitRef,
 };
-use crate::application::ports::blueprint::{AddressTarget, BudgetRecord, PlanUnit};
+use crate::application::ports::blueprint::{AddressTarget, BudgetRecord, PlanUnit, RequestRecord};
 use crate::entities::department::Department;
 
 /// The unit a document unit sits under, as the plan leaves it.
@@ -133,6 +133,7 @@ impl<'a> Planner<'a> {
             );
         }
         self.budgets(spec, &unit, &live.budgets);
+        self.requests(spec, &unit, &live.requests, path);
         let roles = if department.is_root {
             Authority::Owner
         } else {
@@ -228,9 +229,17 @@ impl<'a> Planner<'a> {
                 },
                 lead,
             }),
-            Authority::Unit(parent.unit.clone()),
+            // An existing agent as lead also needs its manager (gate D1.9, 11A-P02-B1-R1-F4).
+            match lead {
+                Some(lead) => self.placing(
+                    &PrincipalRef::Existing(lead),
+                    Authority::Unit(parent.unit.clone()),
+                ),
+                None => Authority::Unit(parent.unit.clone()),
+            },
         );
         self.budgets(spec, &unit, &[]);
+        self.requests(spec, &unit, &[], path);
         self.contents(spec, &unit, None, Authority::Unit(parent.unit), path);
     }
 
@@ -329,15 +338,15 @@ impl<'a> Planner<'a> {
                     );
                     return None;
                 };
-                let inside = agent
-                    .placements
-                    .iter()
-                    .any(|placement| self.index.inside_target(placement.unit));
-                if !inside {
+                // Its spec edits it, so its home is in the target (plan 11 02A.3).
+                if !agent
+                    .home()
+                    .is_some_and(|home| self.index.inside_target(home))
+                {
                     self.refuse(
                         RefusalCode::OutsideTarget,
                         format!("{path}.slug"),
-                        format!("the agent `{}` belongs to no unit of the target", spec.slug),
+                        format!("the agent `{}` lives outside the target", spec.slug),
                     );
                     return None;
                 }
@@ -381,7 +390,7 @@ impl<'a> Planner<'a> {
             Some(_) if is_root => {
                 self.refuse(
                     RefusalCode::RootMembership,
-                    at,
+                    at.clone(),
                     "the root's members are the company's people; state agents under it instead",
                 );
                 None
@@ -403,14 +412,22 @@ impl<'a> Planner<'a> {
         }
         let read = stated.is_some().then_some(&live_members);
         for principal in &desired {
+            if self.is_agent(principal) {
+                self.homes
+                    .entry(principal.clone())
+                    .or_default()
+                    .push((unit.clone(), at.clone()));
+            }
             if !self.already_member(principal, unit, written, read) {
+                // An agent homed elsewhere moves here (plan 11 02A.1).
+                let authority = self.placing(principal, Authority::Unit(unit.clone()));
                 self.push(
                     Phase::Place,
                     Operation::AddMember {
                         unit: unit.clone(),
                         principal: principal.clone(),
                     },
-                    Authority::Unit(unit.clone()),
+                    authority,
                 );
                 self.place(principal, unit, None);
             }
@@ -423,6 +440,12 @@ impl<'a> Planner<'a> {
                 })
                 .collect();
             removed.sort();
+            // An agent leaves its home only by a move, which the unit it moves to states.
+            let (agents, removed): (Vec<_>, Vec<_>) = removed
+                .into_iter()
+                .partition(|member| self.is_agent(&PrincipalRef::Existing(*member)));
+            self.left_homes
+                .extend(agents.into_iter().map(|agent| (agent, at.clone())));
             for principal in removed {
                 self.push(
                     Phase::Unplace,
@@ -480,6 +503,93 @@ impl<'a> Planner<'a> {
                         period,
                         from,
                         to,
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+            }
+        }
+    }
+}
+
+impl<'a> Planner<'a> {
+    /// A stated request list replaces the live one, rule by rule, after every unit is created
+    /// (plan 11 D1.8). `from` is an existing unit or one the document creates; a rule is bounded
+    /// by the planning person's level, the owner excepted.
+    fn requests(&mut self, spec: &UnitSpec, unit: &UnitRef, live: &[RequestRecord], path: &str) {
+        let Some(stated) = &spec.requests else {
+            return;
+        };
+        let mut kept = Vec::new();
+        for (index, request) in stated.iter().enumerate() {
+            let at = format!("{path}.requests[{index}].from");
+            let slug = request.from.as_str();
+            // An archived unit takes no new or changed rule unless the document restores it; an
+            // unchanged one stays as it is.
+            let (asking, archived) = match self.index.request_units.get(slug) {
+                Some(existing) => {
+                    let restored = self
+                        .index
+                        .stated_units
+                        .get(slug)
+                        .is_some_and(|spec| spec.archived == Some(false));
+                    (
+                        UnitRef::Existing(existing.id.as_uuid()),
+                        existing.archived && !restored,
+                    )
+                }
+                None if self.index.stated_units.contains_key(slug) => {
+                    (UnitRef::New(request.from.clone()), false)
+                }
+                None => {
+                    self.refuse(
+                        RefusalCode::UnknownReference,
+                        at,
+                        format!("no unit `{slug}` exists or is created by this document"),
+                    );
+                    continue;
+                }
+            };
+            kept.push(asking.clone());
+            let from = live
+                .iter()
+                .find(|rule| UnitRef::Existing(rule.from.as_uuid()) == asking)
+                .map(|rule| rule.max_level);
+            if from != Some(request.max_level) {
+                if archived {
+                    self.refuse(
+                        RefusalCode::UnitArchived,
+                        at,
+                        format!("the unit `{slug}` is archived: restore it first"),
+                    );
+                    continue;
+                }
+                self.push(
+                    Phase::UnitSettings,
+                    Operation::SetRequestRule {
+                        unit: unit.clone(),
+                        asking,
+                        asking_slug: request.from.clone(),
+                        from,
+                        to: Some(request.max_level),
+                    },
+                    Authority::All(vec![
+                        Authority::Unit(unit.clone()),
+                        Authority::Level(request.max_level),
+                    ]),
+                );
+            }
+        }
+        for rule in live {
+            let asking = UnitRef::Existing(rule.from.as_uuid());
+            if !kept.contains(&asking) {
+                self.push(
+                    Phase::UnitSettings,
+                    Operation::SetRequestRule {
+                        unit: unit.clone(),
+                        asking,
+                        asking_slug: rule.from_slug.clone(),
+                        from: Some(rule.max_level),
+                        to: None,
                     },
                     Authority::Unit(unit.clone()),
                 );

@@ -11,6 +11,7 @@ use crate::application::workflow::channel_call::ChannelCallDispatch;
 use crate::application::workflow::channel_reply::*;
 use crate::application::workflow::lease::ClaimedWorkflow;
 use crate::domain::workflow::MessageTrigger;
+use crate::entities::access_level::AccessLevel;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -105,6 +106,16 @@ impl CallSetup {
         .execute(tool.persistence().pool())
         .await
         .unwrap();
+        rederive_desk(tool.persistence(), tool.fixture.target.company, desk).await;
+        // The caller asks from the root (its home); the desk's unit lets it ask at level 0, the
+        // allowance every call had before request rules (plan 11 D1.5).
+        request_rule(
+            tool.persistence(),
+            tool.fixture.target.company,
+            unit,
+            Some(AccessLevel::PUBLIC),
+        )
+        .await;
         let run_as = member(&tool.fixture, "admin").await;
         let version = tool
             .fixture
@@ -322,6 +333,8 @@ impl CallSetup {
         .execute(self.pool())
         .await
         .unwrap();
+        rederive_desk(self.p(), self.company(), desk).await;
+        request_rule(self.p(), self.company(), unit, Some(AccessLevel::PUBLIC)).await;
         let binding = self.responder_on(desk, version, self.run_as, params).await;
         self.select_on(desk, binding, None, None).await.unwrap();
         (desk, binding)
@@ -486,6 +499,42 @@ impl CallSetup {
             .unwrap();
     }
 
+    /// Make the desk public or members-only. Without a rule a public desk is callable at level 0
+    /// (plan 11 gate r5), so a test that needs "no allowance" makes it members-only too.
+    pub(super) async fn public(&self, public: bool) {
+        sqlx::query("UPDATE channels SET access_mode=$2 WHERE id=$1")
+            .bind(self.desk)
+            .bind(if public { "public" } else { "members" })
+            .execute(self.pool())
+            .await
+            .unwrap();
+    }
+
+    /// Set (`Some`) or remove the rule letting the root unit ask the desk's unit.
+    pub(super) async fn ask_rule(&self, level: Option<AccessLevel>) {
+        request_rule(self.p(), self.company(), self.desk_unit().await, level).await;
+    }
+
+    /// Remove the root's rule on the desk's unit through the production writer, which takes the
+    /// company row as a call does (plan 11 D1.6): for races with calls.
+    pub(super) async fn remove_rule(&self) {
+        let root: Uuid =
+            sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+                .bind(self.company().as_uuid())
+                .fetch_one(self.pool())
+                .await
+                .unwrap();
+        crate::adapters::persistence::test_support::department_use_cases(self.p())
+            .remove_request_rule(
+                self.owner().user_id(),
+                self.company().as_uuid(),
+                crate::entities::department::DepartmentId::new(self.desk_unit().await),
+                crate::entities::department::DepartmentId::new(root),
+            )
+            .await
+            .unwrap();
+    }
+
     pub(super) async fn desk_unit(&self) -> Uuid {
         sqlx::query_scalar("SELECT department_id FROM channels WHERE id=$1")
             .bind(self.desk)
@@ -493,6 +542,35 @@ impl CallSetup {
             .await
             .unwrap()
     }
+}
+
+/// Set (`Some`) or remove the request rule letting the company's root unit ask `asked`, written
+/// directly: the rule writer has its own tests (`request_rule_`).
+pub(super) async fn request_rule(
+    p: &PostgresPersistence,
+    company: CompanyId,
+    asked: Uuid,
+    level: Option<AccessLevel>,
+) {
+    let query = match level {
+        Some(level) => sqlx::query(
+            "INSERT INTO unit_request_rules (company_id, asked_unit_id, asking_unit_id, max_level, changed_by) \
+             SELECT $1, $2, root.id, $3, company.user_id FROM departments AS root \
+             JOIN companies AS company ON company.id = root.company_id \
+             WHERE root.company_id=$1 AND root.is_root \
+             ON CONFLICT (company_id, asked_unit_id, asking_unit_id) DO UPDATE SET max_level=EXCLUDED.max_level",
+        )
+        .bind(company.as_uuid())
+        .bind(asked)
+        .bind(level.as_i16()),
+        None => sqlx::query(
+            "DELETE FROM unit_request_rules WHERE company_id=$1 AND asked_unit_id=$2 \
+             AND asking_unit_id=(SELECT id FROM departments WHERE company_id=$1 AND is_root)",
+        )
+        .bind(company.as_uuid())
+        .bind(asked),
+    };
+    query.execute(p.pool()).await.unwrap();
 }
 
 pub(super) async fn count(pool: &sqlx::PgPool, sql: &str, company: CompanyId) -> i64 {
@@ -720,6 +798,25 @@ pub(super) async fn finished(
 /// is PUBLIC until request rules exist (decision U4). Triggers are bypassed for this one raw
 /// setup update.
 pub(super) async fn taint(s: &CallSetup, child: RunId) {
+    // A level-2 call child needs an allowance that covers it, or consumption settles it revoked.
+    let unit: Option<Uuid> = sqlx::query_scalar(
+        "SELECT desk.department_id FROM workflow_channel_calls AS call \
+         JOIN channels AS desk ON desk.company_id=call.company_id AND desk.id=call.channel_id \
+         WHERE call.child_run_id=$1",
+    )
+    .bind(child.as_uuid())
+    .fetch_optional(s.pool())
+    .await
+    .unwrap();
+    if let Some(unit) = unit {
+        request_rule(
+            s.p(),
+            s.company(),
+            unit,
+            Some(AccessLevel::try_from(2).unwrap()),
+        )
+        .await;
+    }
     let mut tx = s.pool().begin().await.unwrap();
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -741,4 +838,20 @@ pub(super) async fn levels(s: &CallSetup, run: RunId) -> (i16, bool) {
         .fetch_one(s.pool())
         .await
         .unwrap()
+}
+
+/// The fixtures create a desk at the root and move it into its unit by direct SQL; re-derive its
+/// grants as a production move does, so root members (every unplaced agent, plan 11 02A.1) keep
+/// no root-desk grant on it.
+pub(super) async fn rederive_desk(p: &PostgresPersistence, company: CompanyId, desk: Uuid) {
+    let mut tx = p.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(company.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    crate::adapters::persistence::department_desks::sync_desk_grants_on(&mut tx, company, desk)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }

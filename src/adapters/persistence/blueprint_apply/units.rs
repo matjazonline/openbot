@@ -196,6 +196,26 @@ pub(super) async fn set_budget(
     }
 }
 
+/// Set or remove a request rule through the unit page's writer (plan 11 D1.2, D1.8), which
+/// checks the asked unit's management, both units active and the actor's level.
+pub(super) async fn set_request_rule(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    bound: &Bound,
+    unit: &UnitRef,
+    asking: &UnitRef,
+    to: Option<crate::entities::access_level::AccessLevel>,
+) -> AppResult<()> {
+    use crate::adapters::persistence::department::request_rules;
+    let (asked, asking) = (bound.unit(unit)?, bound.unit(asking)?);
+    match to {
+        Some(level) => {
+            request_rules::set_request_rule_on(tx, context.scope(), asked, asking, level).await
+        }
+        None => request_rules::remove_request_rule_on(tx, context.scope(), asked, asking).await,
+    }
+}
+
 fn unit_write(unit: &NewUnit, bound: &Bound, actor: WorkflowActor) -> AppResult<DepartmentWrite> {
     Ok(DepartmentWrite {
         name: unit.name.clone(),

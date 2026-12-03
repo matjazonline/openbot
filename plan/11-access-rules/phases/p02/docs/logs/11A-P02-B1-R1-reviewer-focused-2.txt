@@ -1,0 +1,41 @@
+# reviewer B, Wed Dec  2 20:14:48 CET 2026, digest b5c6721c…; (a first attempt passed the filters as one unsplit zsh variable and ran 0 tests; this is the rerun) cargo +1.95.0 test --locked --offline --lib -- room_ channel_call role_snapshot direct_role memory_ agent_history_e2e_process_crash unit_head_ company_departments knowledge_scope_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src/lib.rs (/private/tmp/claude-501/-Users-mac02-orca-workspaces-openbot-plan08-ph1/0858a759-b93f-4c6e-9713-645754e74793/scratchpad/target-b3/debug/deps/open_bots-23406b1407e5207a)
+
+running 907 tests
+test adapters::http::pages::company_memory::browser_fixtures::dump_memory_settings_browser_fixtures ... ignored, browser fixture: the memory settings section and its capture forms
+test adapters::persistence::local_agents::management::tests::dump_cloudroom_management_browser_fixtures ... ignored, explicit browser fixture output
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::native_tests::cloudroom_native_company_mcp_real_cli_plugin_pg_approval_worker_and_gateway ... ignored, requires the owned patched Cloudroom checkout, Node24 and local scripted native CLI fixture
+test adapters::persistence::memory::live_tests::e2e::memory_e2e_a_revoked_credential_is_replaced_and_the_save_delivered_once ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::memory::live_tests::e2e::memory_e2e_labels_follow_consumption_and_no_lower_reader_sees_them ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::memory::live_tests::e2e::memory_e2e_tampered_labels_and_missing_authority_save_nothing ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::memory::live_tests::memory_integration_live_competing_delivery_workers_deliver_each_intent_once ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::memory::live_tests::memory_integration_live_provisioning_save_recall_capture_and_disable ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::memory::live_tests::subjects::memory_e2e_subject_delivery_and_operator_purge_page_units_and_preserve_personal_records ... ignored, needs the live memory service and operator binary: scripts/memory-integration.sh
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::memory_steps_tests::e2e::memory_e2e_thread_readers_6_8_9_load_only_levels_0_to_6_from_the_real_service ... ignored, needs the live memory service: scripts/memory-integration.sh
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_claude_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_codex_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::native::cloudroom_e2e_native_opencode_packaged_plugin_pairing_workflow_ui_restart_followup_stop ... ignored, explicitly authorized disposable native provider acceptance
+test adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ignored, browser protocol fixture: write the room page, its scripts and the real responses
+
+thread 'adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::driver::history_crash_child_entry' (81644158) panicked at src/adapters/persistence/workflow/agent_history_process_driver.rs:120:5:
+the actual worker must reach the required crash barrier
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::queue_crashes::agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::room_discussion_limits_a_branching_cycle_stops_at_the_shared_allowance_and_a_new_request_starts_afresh has been running for over 60 seconds
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::queue_crashes::agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::queue_crashes::agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor' (81643968) panicked at src/adapters/persistence/workflow/agent_history_process_fixture.rs:72:13:
+worker exited before AH_PROCESS_READY: ["\n", "running 1 test\n", "test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::driver::history_crash_child_entry ... AH_PROCESS_CLAIM {\"attempt\":1,\"generation\":\"0cdec90a-31b9-40b7-a227-4e76c9658f65\",\"worker\":\"4f39dfdf-9e46-4845-b544-f71842b50857\"}\n", "AH_PROCESS_PREPARED {\"prepared\":true}\n", "FAILED\n", "\n", "failures:\n", "\n", "failures:\n", "    adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::driver::history_crash_child_entry\n", "\n", "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5610 filtered out; finished in 2.39s\n", "\n"]
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::private::e2e::queue_crashes::agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor
+
+test result: FAILED. 892 passed; 1 failed; 14 ignored; 0 measured; 4704 filtered out; finished in 802.41s
+
+error: test failed, to rerun pass `--lib`

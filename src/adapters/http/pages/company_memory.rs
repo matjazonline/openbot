@@ -155,11 +155,12 @@ fn tenant_body(company: Uuid, tenant: &MemoryTenantView, configured: Option<Uuid
 
 /// Shown on the page and when `threads` capture is turned on (E8, U3).
 pub const THREAD_CAPTURE_TEXT: &str = "Thread capture turns every completed exchange of the agent \
-     in a channel thread into the agent's own memory, whatever started the run, customer \
-     messages included. Captured thread memories are labelled at the \
-     thread's lowest-reader level; any reader cleared to that level, in any channel the agent \
-     serves, can recall them; and a thread with a public or external reader is captured at \
-     level 0.";
+     in a thread into memory, whatever started the run, customer messages included. It lands \
+     where the agent's default save would: the department of the channel or room, the agent's \
+     home department outside them, or the agent's personal memory when its memory is kept \
+     private. Captured thread memories are labelled at the thread's lowest-reader level, so a \
+     reader of that memory cleared to that level can recall them, and a thread with a public \
+     or external reader is captured at level 0.";
 
 const PRIVATE_CAPTURE_TEXT: &str = "Private-session capture turns a person's own manual runs \
      in a private session that is not attached to a channel or thread into that person's \
@@ -192,9 +193,10 @@ fn capture_body(company: Uuid, tenant: &MemoryTenantView) -> String {
     };
     format!(
         r#"<div class="space-y-2" id="company-memory-capture"><h4 class="font-semibold">Capture</h4>
-        <p class="text-sm">{private}</p><p class="text-sm">{thread}</p>{idle}{agents}{more}</div>"#,
+        <p class="text-sm">{private}</p><p class="text-sm">{thread}</p><p class="text-sm">{privacy}</p>{idle}{agents}{more}</div>"#,
         private = escape_html_text(PRIVATE_CAPTURE_TEXT),
         thread = escape_html_text(THREAD_CAPTURE_TEXT),
+        privacy = escape_html_text(PRIVACY_TEXT),
     )
 }
 
@@ -203,6 +205,7 @@ fn capture_agent(company: Uuid, agent: &MemoryAgentCapture) -> String {
         .policies
         .iter()
         .map(|policy| capture_form(company, agent, policy))
+        .chain(std::iter::once(privacy_form(company, agent)))
         .collect();
     format!(
         r#"<fieldset class="rounded-box border border-base-300 p-2"><legend class="text-sm font-semibold">{name}</legend>{forms}</fieldset>"#,
@@ -256,6 +259,52 @@ fn capture_form(company: Uuid, agent: &MemoryAgentCapture, policy: &MemoryCaptur
         allowance = limits.allowance_tokens,
         output = limits.max_output_tokens,
         expiry = limits.expiry_hours,
+    )
+}
+
+/// Shown beside each agent's privacy form (plan 11 p02 gate D2).
+pub const PRIVACY_TEXT: &str = "Outside a desk or room, an agent saves and captures to its home \
+     department's memory, which every run in that department and below can read. Kept in the \
+     agent's own memory, those saves and captures go to the agent's personal memory instead, which \
+     every run of that agent can read, in any desk or room. Desks and rooms always write to their \
+     own department. Changing this moves nothing already saved.";
+
+/// One agent's memory privacy (gate D2): owner/admin only, each change with a reason.
+fn privacy_form(company: Uuid, agent: &MemoryAgentCapture) -> String {
+    let privacy = &agent.privacy;
+    let id = format!("privacy-{}", agent.agent.simple());
+    let state = if privacy.private {
+        "kept in the agent's own memory"
+    } else {
+        "shared with its home department"
+    };
+    let changed = privacy
+        .changed
+        .as_ref()
+        .map(|changed| {
+            escape_html_text(&format!(
+                " Last changed {} for: {}",
+                changed.at.format("%Y-%m-%d %H:%M UTC"),
+                changed.reason
+            ))
+        })
+        .unwrap_or_default();
+    let (next, button) = if privacy.private {
+        ("false", "Share with its home department")
+    } else {
+        ("true", "Keep in the agent's own memory")
+    };
+    format!(
+        r##"<form class="mt-1 space-y-1" hx-post="/ui/companies/{company}/memory/privacy" hx-target="#company-memory" hx-swap="outerHTML" hx-disabled-elt="find button">
+            <p class="text-sm">Memory outside a desk: {state} (revision {revision}).{changed}</p>
+            <input type="hidden" name="agent" value="{agent}"><input type="hidden" name="private" value="{next}">
+            <input type="hidden" name="expected_revision" value="{revision}">
+            <div class="flex flex-col gap-1 max-w-2xl"><label class="text-sm" for="{id}-reason">Reason</label>
+            <input class="input input-sm w-full" id="{id}-reason" name="reason" maxlength="500" required></div>
+            <button type="submit" class="btn btn-sm"><span class="[.htmx-request_&]:hidden">{button}</span><span class="hidden [.htmx-request_&]:inline" role="status">Saving…</span></button>
+        </form>"##,
+        agent = agent.agent,
+        revision = privacy.revision,
     )
 }
 
@@ -323,6 +372,7 @@ mod browser_fixtures {
                         policy(MemoryCaptureKind::PrivateSessions, None),
                         policy(MemoryCaptureKind::Threads, threads),
                     ],
+                    privacy: crate::application::memory::MemoryAgentPrivacy::UNSET,
                 }],
                 more_agents: false,
             }),

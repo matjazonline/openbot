@@ -207,8 +207,8 @@ pub(super) struct Launch {
 }
 
 /// A goal `launch` (lead: the `worker` agent; sponsors: the member deciding, the owner informed)
-/// with a budget, an escalation policy, a skill with a file, the agent `helper` (member of
-/// `launch` and its child `research`) holding built-in, MCP and HTTP grants and two skills, a
+/// with a budget, an escalation policy, a skill with a file, the agent `helper` (homed in
+/// `launch`) holding built-in, MCP and HTTP grants and two skills, a
 /// public desk, a room in `research`, connections, a knowledge document and an archived child.
 pub(super) async fn launch(f: &Departments) -> Launch {
     let root = f.root_id().await;
@@ -293,12 +293,10 @@ pub(super) async fn launch(f: &Departments) -> Launch {
     .expect("an agent with bindings");
     register_native_agent_address(&f.persistence, &agent).await;
     let helper = principal_of_agent(f, agent.id).await;
-    for unit in [launch, research] {
-        f.use_cases
-            .add_member(f.owner, f.company, unit, helper)
-            .await
-            .expect("a member");
-    }
+    f.use_cases
+        .add_member(f.owner, f.company, launch, helper)
+        .await
+        .expect("a member");
     f.use_cases
         .add_member(f.owner, f.company, launch, f.member_principal)
         .await
@@ -409,7 +407,7 @@ async fn blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out
         "crm.lookup"
     );
 
-    // The agent in `launch` and `research`, written once here, with its grants in order.
+    // The agent homed in `launch`, written here, with its grants in order.
     let helper = unit
         .agents
         .iter()

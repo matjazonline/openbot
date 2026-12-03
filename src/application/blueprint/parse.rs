@@ -357,6 +357,9 @@ fn validate_unit(unit: &UnitSpec, path: &str, depth: usize, totals: &mut Totals)
     if let Some(budgets) = &unit.budgets {
         validate_budgets(budgets, path)?;
     }
+    if let Some(requests) = &unit.requests {
+        validate_requests(requests, &unit.slug, path)?;
+    }
     if let Some(roles) = &unit.roles {
         validate_roles(roles, path)?;
     }
@@ -381,6 +384,35 @@ fn validate_budgets(budgets: &[super::document::BudgetSpec], path: &str) -> AppR
             return Err(invalid(
                 &format!("{at}.cap_micros"),
                 "a cap is a positive amount of micros",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// One rule per asking unit, never the unit itself, at most as many as a unit may hold.
+fn validate_requests(
+    requests: &[super::document::RequestSpec],
+    unit: &crate::entities::value_objects::DepartmentSlug,
+    path: &str,
+) -> AppResult<()> {
+    let limit = crate::application::ports::department::MAX_REQUEST_RULES;
+    if requests.len() > limit {
+        return Err(invalid(
+            &format!("{path}.requests"),
+            format!("at most {limit} request rules"),
+        ));
+    }
+    let mut from = BTreeSet::new();
+    for (index, request) in requests.iter().enumerate() {
+        let at = format!("{path}.requests[{index}]");
+        if !from.insert(&request.from) {
+            return Err(invalid(&at, "one request rule per unit"));
+        }
+        if request.from == *unit {
+            return Err(invalid(
+                &format!("{at}.from"),
+                "a unit's request rules name other units",
             ));
         }
     }
