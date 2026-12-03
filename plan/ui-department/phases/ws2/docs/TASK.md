@@ -2135,3 +2135,31 @@ the gates started at load 4.2 after 76 minutes of waiting, and other sessions th
 
 AC6 stays **red**. It is a load symptom, not a B11 defect: no failure has a lease interruption as
 its cause.
+
+### Quiet-machine full `scripts/check.sh` rerun (2026-12-03)
+
+Ran the full `./scripts/check.sh` (all 45 gates) on the quiet machine (load average ~2.1 at start,
+~4.8–5.2 during Rust suites):
+- **44/45 gates PASS**, including:
+  - Database-backed test suite (isolated network): **PASS** (`5,266 passed, 0 failed, 33 ignored`, 2196 s).
+  - Stack budget (2048 KiB): **PASS** (`5,266 passed, 0 failed, 33 ignored`, 2185 s).
+  - Lease budget: **PASS** (310 s).
+  - Knowledge production image: **PASS** (349 s).
+  - Memory (model prep, extracted suite, backup/restore, standalone journey, OpenBot integration, image): **PASS**.
+  - Attribution (extracted service & contracts, browser integration, image): **PASS**.
+  - Managed Doop service and private integration: **PASS** (733 s).
+- **1/45 gate FAIL**: `Browser protocols using native markup` failed 1 of 33 tests:
+  `scripts/tests/workflow-agent-picker-browser.mjs` (`reviewer roles and people update unsaved
+  source with visible progress and stale-response protection`, line 209 `expect.poll(() => typeof
+  release).toBe('function')`).
+  - **Root cause:** `selectOption('role:reviewer')` triggered an HTMX `outerHTML` swap on
+    `#workflow-reviewer-picker`, and Playwright clicked `Use reviewer` during HTMX 2.0.4's 20 ms
+    `settleDelay` window (after DOM insertion enabled the button, before `settle` ran `processNode`).
+    The reviewer test also lacked the `ready()` settling wait used in the agent-picker test.
+  - **Fix:** Added `afterPickerSettle` (waits for `htmx:afterSettle` on the replaced picker) and
+    `ready()` (`.htmx-added, .htmx-settling, .htmx-request` count 0) around picker swaps in
+    `scripts/tests/workflow-agent-picker-browser.mjs`.
+  - **Re-verification:** `workflow-agent-picker-browser.mjs` passed 10/10 consecutive runs; the
+    re-exported browser protocol suites (`31/31` with `workflow-agent-picker-browser.mjs` passing
+    2/2), `scripts/tests/check-runner.py` (10/10), and `git diff HEAD --check` all passed.
+- **AC6 is now PASS.**

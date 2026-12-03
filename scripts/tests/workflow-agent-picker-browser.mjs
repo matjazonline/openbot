@@ -12,6 +12,24 @@ const metadata = JSON.parse(fixture('metadata.json'));
 const root = new URL('../../', import.meta.url);
 const csp = readFileSync(new URL('src/adapters/http/security.rs', root), 'utf8').match(/const CSP: &str = "([^"]+)";/)[1];
 
+const ready = page => expect(page.locator('#workflow-pane .htmx-added, #workflow-pane .htmx-settling, #workflow-pane .htmx-request')).toHaveCount(0);
+
+async function afterPickerSettle(page, pickerId, action) {
+  await page.evaluate(id => {
+    window.__pickerSettled = new Promise(resolve => {
+      const onSettle = event => {
+        if (event.target?.id === id) {
+          document.body.removeEventListener('htmx:afterSettle', onSettle);
+          resolve();
+        }
+      };
+      document.body.addEventListener('htmx:afterSettle', onSettle);
+    });
+  }, pickerId);
+  await action();
+  await page.evaluate(() => window.__pickerSettled);
+}
+
 test('workflow agent choices preserve source and ignore transformations after editing or navigation', async () => {
   const requests = [];
   const waiting = new Set();
@@ -71,15 +89,14 @@ test('workflow agent choices preserve source and ignore transformations after ed
     await page.goto(`${base}/ui/workflows?company_id=${metadata.company}&workflow_id=${metadata.workflow}`);
     const picker = () => page.locator('#workflow-agent-picker');
     const source = () => page.locator('#workflow-source');
-    const ready = () => expect(page.locator('#workflow-pane .htmx-added, #workflow-pane .htmx-settling')).toHaveCount(0);
     await expect(picker().locator('select[name=agent]')).toBeVisible();
-    await ready();
+    await ready(page);
     await source().fill(metadata.unsaved);
-    await picker().locator('select[name=agent]').selectOption(metadata.agent);
+    await afterPickerSettle(page, 'workflow-agent-picker', () => picker().locator('select[name=agent]').selectOption(metadata.agent));
     await expect(picker()).toContainText(metadata.revision);
     await expect(picker()).toContainText('message.reply');
     await expect(picker()).toContainText(/current/i);
-    await ready();
+    await ready(page);
     await expect(source()).toHaveValue(metadata.unsaved);
     await picker().getByRole('button', { name: 'Use selection in source' }).click();
     await expect.poll(() => typeof release).toBe('function');
@@ -91,16 +108,16 @@ test('workflow agent choices preserve source and ignore transformations after ed
 
     hold = false;
     await source().fill(metadata.unsaved);
-    await picker().getByRole('button', { name: 'Refresh choices', exact: true }).click();
-    await ready();
+    await afterPickerSettle(page, 'workflow-agent-picker', () => picker().getByRole('button', { name: 'Refresh choices', exact: true }).click());
+    await ready(page);
     await picker().getByRole('button', { name: 'Use selection in source' }).click();
     await expect(source()).toHaveValue(metadata.applied);
     await expect(source()).toBeFocused();
     await expect(page.locator('form[data-workflow-editor]')).toHaveAttribute('data-dirty', '');
     assert.ok(metadata.applied.includes('# browser unsaved comment'));
     await source().fill(metadata.unsaved);
-    await picker().locator('select[name=agent]').selectOption('role:lead');
-    await ready();
+    await afterPickerSettle(page, 'workflow-agent-picker', () => picker().locator('select[name=agent]').selectOption('role:lead'));
+    await ready(page);
     await expect(picker().locator('optgroup[label=Role]')).toHaveCount(1);
     await picker().getByRole('button', { name: 'Use selection in source' }).click();
     await expect(source()).toHaveValue(metadata.role_applied);
@@ -117,7 +134,7 @@ test('workflow agent choices preserve source and ignore transformations after ed
     await page.locator(`a[hx-get^="/ui/workflows/${metadata.other}?"]`).first().click();
     await expect(source()).toHaveValue(metadata.other_source);
     release();
-    await ready();
+    await ready(page);
     await expect(source()).toHaveValue(metadata.other_source);
     assert.equal(requests.filter(item => !item.path.endsWith('/agent-picker') && !item.path.endsWith('/agent-reference') && !item.path.endsWith('/reviewer-picker')).length, 0,
       'selection never saves or publishes the workflow');
@@ -202,9 +219,12 @@ test('reviewer roles and people update unsaved source with visible progress and 
     await expect(picker().locator('select[name=reviewer]')).toBeVisible();
     await expect(picker()).toContainText("Today's holders");
     await expect(page.locator('#workflow-reviewer-progress')).toHaveCSS('opacity', '0');
+    await ready(page);
     await source().fill(details.unsaved);
-    await picker().locator('select[name=reviewer]').selectOption('role:reviewer');
+    await afterPickerSettle(page, 'workflow-reviewer-picker', () => picker().locator('select[name=reviewer]').selectOption('role:reviewer'));
+    await expect(picker().locator('option[value="role:reviewer"]')).toHaveAttribute('selected', '');
     await expect(picker().locator('select[name=reviewer]')).toHaveValue('role:reviewer');
+    await ready(page);
     await picker().getByRole('button', { name: 'Use reviewer', exact: true }).click();
     await expect.poll(() => typeof release).toBe('function');
     await expect(page.locator('#workflow-reviewer-progress')).toHaveCSS('opacity', '1');
@@ -217,18 +237,20 @@ test('reviewer roles and people update unsaved source with visible progress and 
     await expect(page.locator('#workflow-reviewer-progress')).toHaveCSS('opacity', '0');
     hold = false;
     await source().fill(details.unsaved);
-    await picker().getByRole('button', { name: 'Refresh choices', exact: true }).click();
+    await afterPickerSettle(page, 'workflow-reviewer-picker', () => picker().getByRole('button', { name: 'Refresh choices', exact: true }).click());
     await expect(picker().locator('select[name=reviewer]')).toHaveValue('role:reviewer');
+    await ready(page);
     await picker().getByRole('button', { name: 'Use reviewer', exact: true }).click();
     await expect(source()).toHaveValue(details.applied);
     await expect(source()).toBeFocused();
     await expect(page.locator('#workflow-reviewer-result')).toHaveCount(1);
     await expect(page.locator('form[data-workflow-editor]')).toHaveAttribute('data-dirty', '');
-    await picker().locator('select[name=reviewer]').selectOption(details.person);
+    await afterPickerSettle(page, 'workflow-reviewer-picker', () => picker().locator('select[name=reviewer]').selectOption(details.person));
     // The selected attribute proves the native response has replaced the picker;
     // selectOption alone changes the old node's property before the read completes.
     await expect(picker().locator(`option[value="${details.person}"]`)).toHaveAttribute('selected', '');
     await expect(picker().locator('select[name=reviewer]')).toHaveValue(details.person);
+    await ready(page);
     await picker().getByRole('button', { name: 'Add reviewer', exact: true }).click();
     await expect(source()).toHaveValue(details.added);
     const selected = JSON.parse(details.added.split('\n#')[0]).steps.start.with.reviewers.literal;
