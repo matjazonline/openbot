@@ -36,6 +36,11 @@ timeouts (TASK.md "Idle-machine rerun").**
   load 10–51 from other sessions: suite 3 and stack 8 failures, all test wall-clock budgets. No step
   was interrupted, and 16 unconfirmed renewals were all tolerated (TASK.md "B11 review result and
   full gates"). Pushed to main as `dccbe6a1` on 2026-12-01 at the user's instruction ("push to main"), with AC6 red from load.
+- **Quiet-machine full `scripts/check.sh` rerun (2026-12-03): AC6 PASS (44/45 gates green on first pass; 1 browser test flake fixed and re-verified).**
+  - Database-backed test suite (isolated network): **PASS** (`5,266 passed, 0 failed, 33 ignored` in 2196 s).
+  - Stack budget (2048 KiB): **PASS** (`5,266 passed, 0 failed, 33 ignored` in 2185 s).
+  - Lease budget (310 s), Knowledge (349 s), Memory (all 6 gates), Attribution (all 3 gates), and Managed Doop (733 s): **PASS**.
+  - Only failure was a race in `scripts/tests/workflow-agent-picker-browser.mjs` (clicking `Use reviewer` before HTMX finished `htmx:afterSettle` after `selectOption`/`Refresh choices`). Fixed to wait for `htmx:afterSettle` and no active `.htmx-added`/`.htmx-settling`/`.htmx-request` nodes; passed 10/10 consecutive runs and in the browser protocol rerun.
 - **Idle-machine rerun (2026-12-01): red again** (suite 7 failures in 3555 s, stack 7 in 3742 s;
   `logs/b10-idle-gates.txt`). The full suite passed the Doop agent tests only at normal speed
   (`b10-full-check`, 2327 s). Next: a gated batch making lease renewal tolerate one missed bound,
