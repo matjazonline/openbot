@@ -7,8 +7,7 @@
 ## Outcome and status
 
 Status: proposed implementation, 2026-12-04; revised the same day after a review against the code.
-This plan **replaces** the older single-workflow [evals](../evals/README.md) plan (which can be
-removed once this replacement is accepted). Nothing in this plan is implemented, and this plan
+This plan **replaces** the older single-workflow evals plan, which was removed on 2026-12-04. Nothing in this plan is implemented, and this plan
 makes no claim that any company setup, workflow, provider, or integration has passed the checks
 described here.
 

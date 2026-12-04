@@ -9,7 +9,7 @@
 Status: proposed prerequisite plan, 2026-12-04; revised the same day after a review against the
 code (see [Decisions from the review](#decisions-from-the-review)). Nothing in this plan is
 implemented. It is the first prerequisite for [02-company-evals](../02-company-evals/README.md)
-(which replaces the older single-workflow [evals](../evals/README.md) plan).
+(which replaced the older single-workflow evals plan, removed on 2026-12-04).
 
 Allow an owner or root admin of a production company to clone that company's organizational setup
 into an **isolated, zero-egress sandbox company** inside the production application, inspect and

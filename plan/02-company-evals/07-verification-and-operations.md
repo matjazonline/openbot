@@ -114,9 +114,7 @@ credentials or provider limits.
   from an eval score.
 - **Release criteria:** zero unresolved cross-company leaks, production side-effect escapes,
   answer/rubric leaks, budget over-dispatches, stale-owner settlements, orphan sandbox leaks, or
-  false passing verdicts. Once this replacement plan is accepted, remove the superseded
-  `plan/evals/` directory and its entries in `NO_BACKWARD_COMPATIBILITY_NOTES`, keeping every
-  Markdown file in `plan/01-eval-sandbox-companies/` and `plan/02-company-evals/` registered in
+  false passing verdicts. Keep every Markdown file in `plan/01-eval-sandbox-companies/` and `plan/02-company-evals/` registered in
   `src/main.rs`. Refresh trail/graft after substantial implementation.
 
 ## Exit criteria
