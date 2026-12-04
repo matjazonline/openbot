@@ -36,7 +36,7 @@ async fn begin(pool: &PgPool) -> AppResult<Transaction<'_, Postgres>> {
 }
 
 async fn authorize(db: &mut PgConnection, company: Uuid, actor: Uuid) -> AppResult<()> {
-    super::workflow::authority::authorize_company(
+    super::workflow::authority::authorize_company_admin(
         db,
         CompanyId::new(company),
         WorkflowActor::authenticated(actor)?,

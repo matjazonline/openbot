@@ -56,10 +56,11 @@ pub(super) fn steps_using(source: &str, slot: Option<&str>, tool: &str) -> Strin
     }
 }
 
-/// Who may use a runtime resource for a binding or a run's action (Plan07 decision f): an HTTP
-/// or MCP connection may be used by any current company member, since which runs reach it is
-/// judged from their desk (readiness, admission and runtime resolution); the company's messaging
-/// and JEV resources stay with root management.
+/// Who may use or inspect a runtime resource (Plan07 decision f; Plan 11 04A.2):
+/// - HTTP or MCP connections: any current company member (unit reach is checked separately).
+/// - Built-in messaging (`id == company`): any current unit manager (per-run unit management and
+///   view are enforced by the reconciliation/action commands themselves).
+/// - Company-wide TypeSafe (JEV) connections: company administration (owner or root admin).
 pub(super) async fn authorize_use_on(
     db: &mut PgConnection,
     company: CompanyId,
@@ -79,8 +80,25 @@ pub(super) async fn authorize_use_on(
         authority::authorize_person_with_locks(db, company, actor, super::row_locks::RowLocks::Wait)
             .await
             .map(|_| ())
+    } else if id == company.as_uuid() {
+        authority::authorize_person_with_locks(
+            db,
+            company,
+            actor,
+            super::row_locks::RowLocks::Wait,
+        )
+        .await?;
+        super::super::administration::management_role_on(
+            db,
+            actor.user_id(),
+            company,
+            crate::application::ports::administration::ManagementTarget::AnyUnit,
+        )
+        .await?
+        .ok_or_else(missing)?;
+        Ok(())
     } else {
-        authority::authorize_company(db, company, actor)
+        authority::authorize_company_admin(db, company, actor)
             .await
             .map(|_| ())
     }

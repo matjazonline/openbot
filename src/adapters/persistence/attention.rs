@@ -141,7 +141,7 @@ WITH params AS (
       AND viewer.kind = 'person'
       AND decision.submitted_at IS NULL AND wait.state = 'waiting'
       AND (run.channel_id = ANY($2)
-           OR ($15 AND principal_direct_can_view(run.company_id,run.principal_id,$3))
+           OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
 
     UNION ALL
@@ -172,7 +172,7 @@ WITH params AS (
     WHERE $4 = 'team_work' AND decision.company_id = $1
       AND decision.submitted_at IS NULL AND wait.state = 'waiting'
       AND (run.channel_id = ANY($2)
-           OR ($15 AND principal_direct_can_view(run.company_id,run.principal_id,$3))
+           OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
 
     UNION ALL
@@ -204,7 +204,7 @@ WITH params AS (
     WHERE progress.company_id=$1 AND progress.state IN ('waiting','manual','owner_waiting')
       AND assignment.settled_at IS NULL AND $4 IN ('my_work','team_work')
       AND (COALESCE(run.channel_id,refusal.channel_id)=ANY($2)
-           OR ($15 AND principal_direct_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),$3))
+           OR ($15 AND direct_thread_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),$3))
            OR (COALESCE(run.channel_id,refusal.channel_id) IS NULL
                AND COALESCE(run.principal_id,refusal.principal_id) IS NULL AND $14))
       AND ($4='team_work'
@@ -227,7 +227,7 @@ WITH params AS (
     WHERE $4 <> 'my_work' AND run.company_id = $1
       AND run.state = 'waiting' AND run.waiting_reason = 'reconciliation'
       AND (run.channel_id = ANY($2)
-           OR ($15 AND principal_direct_can_view(run.company_id,run.principal_id,$3))
+           OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
 
     UNION ALL
@@ -272,7 +272,7 @@ WITH params AS (
       AND NOT EXISTS (SELECT 1 FROM workflow_runs AS rerun
                       WHERE rerun.company_id = run.company_id AND rerun.rerun_of_run_id = run.id)
       AND (run.channel_id = ANY($2)
-           OR ($15 AND principal_direct_can_view(run.company_id,run.principal_id,$3))
+           OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
       AND ($4 <> 'my_work' OR actor.id = $3)
       AND ($4 <> 'unassigned' OR actor.id IS NULL)
@@ -348,7 +348,11 @@ WITH params AS (
      AND actor.kind = 'person'
      AND EXISTS (SELECT 1 FROM membership_of(run.actor_id, run.company_id) AS member WHERE true)
     WHERE delivery.company_id = $1 AND (delivery.channel_id = ANY($2)
-      OR ($15 AND principal_direct_can_view(delivery.company_id,delivery.principal_id,$3)))
+      OR ($15 AND (principal_direct_can_view(delivery.company_id,delivery.principal_id,$3)
+                   OR EXISTS (SELECT 1 FROM thread_messages AS association
+                              WHERE association.company_id=delivery.company_id
+                                AND association.message_id=delivery.message_id
+                                AND direct_thread_can_view(delivery.company_id,delivery.principal_id,association.thread_id,$3)))))
       AND delivery.status IN ('outcome_unknown', 'dead_letter')
       AND delivery.last_error_class IS DISTINCT FROM 'superseded'
       AND ($4 <> 'my_work' OR actor.id = $3)
@@ -596,7 +600,7 @@ impl AttentionPersistence for PostgresPersistence {
                  WHERE decision.company_id = $1 AND decision.submitted_at IS NULL
                    AND wait.state = 'waiting'
                     AND (run.channel_id = ANY($2)
-                           OR principal_direct_can_view(run.company_id,run.principal_id,$3)
+                           OR direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3)
                            OR (run.channel_id IS NULL AND run.principal_id IS NULL))
                   UNION ALL
                   SELECT assignment.created_at
@@ -611,7 +615,7 @@ impl AttentionPersistence for PostgresPersistence {
                   WHERE progress.company_id=$1 AND progress.state IN ('waiting','manual','owner_waiting')
                     AND assignment.settled_at IS NULL
                     AND (COALESCE(run.channel_id,refusal.channel_id)=ANY($2)
-                         OR principal_direct_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),$3)
+                         OR direct_thread_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),$3)
                          OR (COALESCE(run.channel_id,refusal.channel_id) IS NULL
                              AND COALESCE(run.principal_id,refusal.principal_id) IS NULL))
                )
@@ -623,7 +627,7 @@ impl AttentionPersistence for PostgresPersistence {
                     WHERE run.company_id = $1 AND run.state = 'waiting'
                       AND run.waiting_reason = 'reconciliation'
                       AND (run.channel_id = ANY($2)
-                           OR principal_direct_can_view(run.company_id,run.principal_id,$3)
+                           OR direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3)
                            OR (run.channel_id IS NULL AND run.principal_id IS NULL)))
                     AS runs_awaiting_reconciliation,
                  (SELECT COUNT(*) FROM workflow_runs AS run
@@ -633,7 +637,7 @@ impl AttentionPersistence for PostgresPersistence {
                                       WHERE rerun.company_id = run.company_id
                                         AND rerun.rerun_of_run_id = run.id)
                       AND (run.channel_id = ANY($2)
-                           OR principal_direct_can_view(run.company_id,run.principal_id,$3)
+                           OR direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3)
                            OR (run.channel_id IS NULL AND run.principal_id IS NULL)))
                     AS failed_run_count,
                  (SELECT COUNT(*) FROM (
@@ -656,7 +660,11 @@ impl AttentionPersistence for PostgresPersistence {
                     AS binding_refusal_count,
                  (SELECT COUNT(*) FROM message_deliveries AS delivery
                     WHERE delivery.company_id = $1 AND (delivery.channel_id = ANY($2)
-                      OR principal_direct_can_view(delivery.company_id,delivery.principal_id,$3))
+                      OR principal_direct_can_view(delivery.company_id,delivery.principal_id,$3)
+                      OR EXISTS (SELECT 1 FROM thread_messages AS association
+                                 WHERE association.company_id=delivery.company_id
+                                   AND association.message_id=delivery.message_id
+                                   AND direct_thread_can_view(delivery.company_id,delivery.principal_id,association.thread_id,$3)))
                       AND delivery.status = 'dead_letter'
                       AND delivery.last_error_class IS DISTINCT FROM 'superseded')
                     AS permanent_delivery_failure_count

@@ -556,8 +556,8 @@ async fn department_workspace_captions_and_menus_follow_each_reader() {
     );
     assert_eq!(
         menu(&lead, managed),
-        labels(&["Manage members", "Configure desks", "Spend caps"]),
-        "edit and roles belong to the parent's manager"
+        labels(&["Manage members", "Configure desks"]),
+        "edit, roles and spend caps belong to the parent's manager (Plan 11 04B)"
     );
     assert_eq!(
         menu(&lead, sub),
@@ -572,8 +572,8 @@ async fn department_workspace_captions_and_menus_follow_each_reader() {
     let root_lead = directory(&f.member).await;
     assert_eq!(
         menu(&root_lead, root.id),
-        labels(&["Edit department", "Configure desks", "Spend caps"]),
-        "root members are the company's team and root roles the owner's"
+        labels(&["Edit department", "Configure desks"]),
+        "root members are the company's team, root roles the owner's, and root spend caps company administration (Plan 11 04B)"
     );
 
     // With every desk public the admin inspects all of them; the lead still does not.

@@ -605,7 +605,7 @@ impl PrincipalAccessPersistence for PostgresPersistence {
              FROM principals AS target \
              LEFT JOIN addresses AS address ON address.company_id=target.company_id \
                AND address.principal_id=target.id \
-             WHERE target.company_id=$1 AND principal_direct_can_view($1,target.id, \
+             WHERE target.company_id=$1 AND direct_inbox_can_open($1,target.id, \
                (SELECT viewer.id FROM principals AS viewer \
                 WHERE viewer.company_id=$1 AND viewer.user_id=$2 AND viewer.kind='person')) \
              ORDER BY lower(target.display_label),target.id LIMIT $3",
@@ -623,6 +623,25 @@ impl PrincipalAccessPersistence for PostgresPersistence {
                 })
             })
             .collect()
+    }
+
+    async fn can_open_direct_inbox(
+        &self,
+        company_id: Uuid,
+        target: PrincipalId,
+        user_id: Uuid,
+    ) -> AppResult<bool> {
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT direct_inbox_can_open($1, $2, \
+              (SELECT viewer.id FROM principals AS viewer \
+                WHERE viewer.company_id = $1 AND viewer.user_id = $3 AND viewer.kind = 'person'))",
+        )
+        .bind(company_id)
+        .bind(target.as_uuid())
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(allowed)
     }
 
     async fn principal_by_id(

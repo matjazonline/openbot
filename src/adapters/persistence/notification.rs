@@ -373,6 +373,9 @@ impl NotificationPersistence for PostgresPersistence {
                   AND (notification.channel_id IS NULL OR notification.channel_id = ANY($4))
                   AND notification_target_can_view(
                       notification.company_id, notification.channel_id, notification.principal_id,
+                      notification_source_thread_id(
+                          notification.company_id, notification.source_kind, notification.source_id
+                      ),
                       notification.recipient_principal_id
                   )
                   AND (notification.source_kind<>'direct_message' OR direct_message_notification_can_view(

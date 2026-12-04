@@ -1,0 +1,81 @@
+=== LIST: run_control_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::authority_tests::run_control_company_admin_callers_exclude_root_lead_while_model_prices_admit_root_manager: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::authority_tests::run_control_matrix_matches_application_preflight_and_locked_persistence: test
+adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::commands::cancellation::workflow_escalation_decision_admission_refusal_has_no_run_control_and_can_be_acknowledged: test
+adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::guard_tests::run_control_escalation_agent_eligible_sql_matches_rust_for_unit_manager_run_as: test
+
+4 tests, 0 benchmarks
+=== LIST: unit_budget_authority_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::http::routes::ui_departments::tests::unit_budget_authority_ui_hides_edit_form_and_menu_link_for_own_head_and_root_lead: test
+adapters::persistence::workflow::tests::admission_tests::unit_budget_tests::unit_budget_authority_follows_the_parents_manager_and_company_admin_for_root: test
+
+2 tests, 0 benchmarks
+=== LIST: default_unit_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::department::tests::desks::unit_head::default_unit_shared_matrix_across_knowledge_resources_and_workflows: test
+
+1 test, 0 benchmarks
+=== LIST: binding_run_as_view_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::workflow::tests::binding_tests::delegated::binding_run_as_view_refuses_blind_run_as_at_save_allows_after_grant_and_refuses_occurrence_if_lost: test
+
+1 test, 0 benchmarks
+=== LIST: picker_scope_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::workflow::tests::http_tests::picker_scope_desks_limited_to_managed_subtree_while_people_stay_company_wide: test
+
+1 test, 0 benchmarks
+=== LIST: agent_thread_view_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::address_tests::direct::agent_thread_view_restricts_direct_threads_to_participants_and_owner: test
+
+1 test, 0 benchmarks
+=== LIST: request_person_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::address_tests::direct::request_person_requires_allowance_for_private_agent_without_owner_bypass: test
+
+1 test, 0 benchmarks

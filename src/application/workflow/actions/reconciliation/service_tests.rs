@@ -45,10 +45,16 @@ impl WorkflowAuthorization for Authorizer {
         &self,
         _: CompanyId,
         _: WorkflowActor,
-        _: RelatedAssociation,
+        association: RelatedAssociation,
         operation: WorkflowOperation,
     ) -> AppResult<()> {
-        assert_eq!(operation, WorkflowOperation::Reconcile);
+        match association {
+            RelatedAssociation::Company => assert!(matches!(
+                operation,
+                WorkflowOperation::ListManaged | WorkflowOperation::Reconcile
+            )),
+            _ => assert_eq!(operation, WorkflowOperation::Reconcile),
+        }
         if self.0 {
             Ok(())
         } else {

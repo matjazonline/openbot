@@ -205,6 +205,16 @@ impl DepartmentCapabilities<'_> {
             }
     }
 
+    /// Spend caps of a unit are written by its parent's manager; the root's by the owner or a root
+    /// admin (Plan 11 04B). Reading stays with `manages`.
+    pub fn manages_budgets(&self, department: &Department) -> bool {
+        !department.is_archived()
+            && match department.parent_id {
+                Some(parent) => self.manages(parent),
+                None => self.membership.administers_company(),
+            }
+    }
+
     /// Members follow the department's own manager. The root's membership is the company's
     /// team: only company administrators add or remove root agents (persons: the owner).
     pub fn manages_members(&self, department: &Department) -> bool {

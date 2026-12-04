@@ -17,8 +17,30 @@ pub(super) async fn settle<A: SqlReconciliationResources>(
     )
     .execute(&mut *tx)
     .await?;
-    authority::authorize_company(&mut tx, command.scope.company, command.actor).await?;
+    authority::authorize_person_with_locks(
+        &mut tx,
+        command.scope.company,
+        command.actor,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
+    super::super::super::administration::management_role_on(
+        &mut tx,
+        command.actor.user_id(),
+        command.scope.company,
+        crate::application::ports::administration::ManagementTarget::AnyUnit,
+    )
+    .await?
+    .ok_or_else(missing)?;
     let head = head_on(&mut tx, command).await?;
+    management::authorize_locked_association_with_locks(
+        &mut tx,
+        command.scope.company,
+        command.actor,
+        head.association,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
     association::authorize_association(
         &mut tx,
         command.scope.company,

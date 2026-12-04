@@ -302,9 +302,17 @@ async fn direct_thread_agent_policy_and_revocation_do_not_borrow_participant_aut
     let thread = accepted.thread.unwrap();
     let (teammate, name) = account(&f.persistence, "agent_inbox_reader").await;
     f.join(teammate, &name).await;
-    assert_eq!(
+    // Plan 11 04F: an agent's direct thread is read by its participants and the owner, not an
+    // uninvolved teammate.
+    assert!(matches!(
         service
             .get_thread_history(&viewer(teammate), scope(&f, agent, thread.id))
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert_eq!(
+        service
+            .get_thread_history(&viewer(f.owner), scope(&f, agent, thread.id))
             .await
             .unwrap()
             .len(),

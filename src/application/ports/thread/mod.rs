@@ -58,6 +58,7 @@ pub trait ThreadPersistence: Send + Sync {
         target: crate::entities::address::AddressTarget,
         before: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<crate::entities::transport::PrincipalId>,
     ) -> AppResult<Vec<Thread>>;
 
     /// Who sent the newest message in each of these threads.
@@ -80,6 +81,7 @@ pub trait ThreadPersistence: Send + Sync {
         target: crate::entities::address::AddressTarget,
         after: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<crate::entities::transport::PrincipalId>,
     ) -> AppResult<Vec<Thread>>;
 
     async fn update_thread_participants(

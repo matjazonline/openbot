@@ -270,6 +270,7 @@ async fn list_threads_updated_after_reads_forward_from_a_cursor() {
             crate::entities::address::AddressTarget::Desk(fixture.channel_id),
             None,
             50,
+            None,
         )
         .await
         .unwrap();
@@ -287,6 +288,7 @@ async fn list_threads_updated_after_reads_forward_from_a_cursor() {
             crate::entities::address::AddressTarget::Desk(fixture.channel_id),
             Some(all[0].cursor()),
             50,
+            None,
         )
         .await
         .unwrap();
@@ -299,6 +301,7 @@ async fn list_threads_updated_after_reads_forward_from_a_cursor() {
             crate::entities::address::AddressTarget::Desk(fixture.channel_id),
             Some(all[2].cursor()),
             50,
+            None,
         )
         .await
         .unwrap();
@@ -318,6 +321,7 @@ async fn list_threads_updated_after_reads_forward_from_a_cursor() {
             crate::entities::address::AddressTarget::Desk(fixture.channel_id),
             Some(all[2].cursor()),
             50,
+            None,
         )
         .await
         .unwrap();

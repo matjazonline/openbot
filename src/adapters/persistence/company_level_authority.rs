@@ -112,13 +112,30 @@ pub(in crate::adapters::persistence) async fn start(
     scope: TeamScope,
     target: Option<Uuid>,
 ) -> AppResult<Transaction<'_, Postgres>> {
+    match target {
+        Some(user) => start_with_accounts(pool, scope, &[user]).await,
+        None => start_with_accounts(pool, scope, &[]).await,
+    }
+}
+
+/// Begin a bounded company-level transaction locking `[scope.actor_id, ..extra]` sorted in
+/// `users ORDER BY id FOR SHARE` BEFORE acquiring `companies FOR NO KEY UPDATE`, preserving the
+/// global `users -> companies` lock order against `user_lifecycle::lock_account_on`.
+pub(in crate::adapters::persistence) async fn start_with_accounts<'a>(
+    pool: &'a PgPool,
+    scope: TeamScope,
+    extra: &[Uuid],
+) -> AppResult<Transaction<'a, Postgres>> {
     let mut transaction = pool.begin().await.map_err(database)?;
     bound_statements_on(&mut transaction).await?;
-    let mut accounts = vec![scope.actor_id];
-    accounts.extend(target);
+    let mut accounts = Vec::with_capacity(1 + extra.len());
+    accounts.push(scope.actor_id);
+    accounts.extend_from_slice(extra);
+    accounts.sort_unstable();
+    accounts.dedup();
     let locked: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE id = ANY($1) ORDER BY id FOR SHARE")
-            .bind(accounts)
+            .bind(&accounts)
             .fetch_all(&mut *transaction)
             .await
             .map_err(database)?;

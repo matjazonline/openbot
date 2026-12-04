@@ -71,49 +71,79 @@ async fn owned_agent_desk_on(
     association: RelatedAssociation,
     agent: crate::entities::agent_capability::AgentId,
 ) -> AppResult<()> {
-    let RelatedAssociation::Thread {
-        target: AddressTarget::Desk(desk),
-        thread_id,
-    } = association
-    else {
-        return Err(missing());
-    };
-    let owned: bool = sqlx::query_scalar(
-        // Any owner (AWC-P04-D1 D1): an ingress or room-turn root, or a channel call's child on
-        // its desk thread.
-        "SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source \
-         JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id \
-           AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision \
-         WHERE source.company_id=$1 AND source.run_id=$2 AND source.actor_id=$3 \
-           AND run.actor_id=source.actor_id AND run.channel_id=$4 AND source.channel_id=run.channel_id \
-           AND source.principal_id IS NULL AND run.principal_id IS NULL \
-           AND source.thread_id=run.thread_id AND run.thread_id=$5 \
-           AND (run.parent_run_id IS NULL)=(source.owner_kind<>'call'))")
-        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(actor.user_id())
-        .bind(desk).bind(thread_id.as_uuid()).fetch_one(&mut *db).await?;
-    if !owned {
-        return Err(missing());
+    match association {
+        RelatedAssociation::Thread {
+            target: AddressTarget::Desk(desk),
+            thread_id,
+        } => {
+            let owned: bool = sqlx::query_scalar(
+                // Any owner (AWC-P04-D1 D1): an ingress or room-turn root, or a channel call's child on
+                // its desk thread.
+                "SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source \
+                 JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id \
+                   AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision \
+                 WHERE source.company_id=$1 AND source.run_id=$2 AND source.actor_id=$3 \
+                   AND run.actor_id=source.actor_id AND run.channel_id=$4 AND source.channel_id=run.channel_id \
+                   AND source.principal_id IS NULL AND run.principal_id IS NULL \
+                   AND source.thread_id=run.thread_id AND run.thread_id=$5 \
+                   AND (run.parent_run_id IS NULL)=(source.owner_kind<>'call'))")
+                .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(actor.user_id())
+                .bind(desk).bind(thread_id.as_uuid()).fetch_one(&mut *db).await?;
+            if !owned {
+                return Err(missing());
+            }
+            let principal: Uuid = sqlx::query_scalar(
+                "SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND kind='agent' FOR SHARE",
+            )
+            .bind(scope.company.as_uuid())
+            .bind(agent.as_uuid())
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or_else(missing)?;
+            let capabilities: Vec<String> = sqlx::query_scalar(
+                "SELECT capability FROM channel_principal_grants WHERE company_id=$1 AND channel_id=$2 \
+                 AND principal_id=$3 AND capability IN ('view','participate') ORDER BY capability,provenance FOR SHARE")
+                .bind(scope.company.as_uuid()).bind(desk).bind(principal).fetch_all(db).await?;
+            if !capabilities.iter().any(|capability| capability == "view")
+                || !capabilities
+                    .iter()
+                    .any(|capability| capability == "participate")
+            {
+                return Err(missing());
+            }
+            Ok(())
+        }
+        // Plan 11 04F: an agent replying on its own direct address under a non-owner run_as.
+        RelatedAssociation::Thread {
+            target: AddressTarget::Principal(target_principal),
+            thread_id,
+        } => {
+            let owned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source \
+                 JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id \
+                   AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision \
+                 JOIN principals AS principal ON principal.company_id=source.company_id \
+                   AND principal.id=source.principal_id AND principal.agent_id=$6 AND principal.kind='agent' \
+                 WHERE source.company_id=$1 AND source.run_id=$2 AND source.actor_id=$3 \
+                   AND run.actor_id=source.actor_id AND source.channel_id IS NULL AND run.channel_id IS NULL \
+                   AND source.principal_id=$4 AND run.principal_id=$4 \
+                   AND source.thread_id=$5 AND run.thread_id=$5)",
+            )
+            .bind(scope.company.as_uuid())
+            .bind(scope.run.as_uuid())
+            .bind(actor.user_id())
+            .bind(target_principal.as_uuid())
+            .bind(thread_id.as_uuid())
+            .bind(agent.as_uuid())
+            .fetch_one(&mut *db)
+            .await?;
+            if !owned {
+                return Err(missing());
+            }
+            Ok(())
+        }
+        _ => Err(missing()),
     }
-    let principal: Uuid = sqlx::query_scalar(
-        "SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND kind='agent' FOR SHARE",
-    )
-    .bind(scope.company.as_uuid())
-    .bind(agent.as_uuid())
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or_else(missing)?;
-    let capabilities: Vec<String> = sqlx::query_scalar(
-        "SELECT capability FROM channel_principal_grants WHERE company_id=$1 AND channel_id=$2 \
-         AND principal_id=$3 AND capability IN ('view','participate') ORDER BY capability,provenance FOR SHARE")
-        .bind(scope.company.as_uuid()).bind(desk).bind(principal).fetch_all(db).await?;
-    if !capabilities.iter().any(|capability| capability == "view")
-        || !capabilities
-            .iter()
-            .any(|capability| capability == "participate")
-    {
-        return Err(missing());
-    }
-    Ok(())
 }
 
 pub(super) async fn authorize_model_source_on(

@@ -338,8 +338,13 @@ async fn binding_configuration_does_not_grant_conversation_view_in_the_tab_form_
     assert!(admin.contains(&format!(
         r#"<option value="channel:{open}">Desk Open desk</option>"#
     )));
+    // Plan 11 04D: saving a desk binding whose run-as (defaulting to the admin) cannot see the
+    // desk is refused with `binding.run_as_cannot_see_desk`, and still grants no conversation view.
     let configured = bind(f.admin, board, "").await;
-    assert!(configured.contains("Saved binding"), "{configured}");
+    assert!(
+        configured.contains("binding.run_as_cannot_see_desk"),
+        "{configured}"
+    );
     let card = async |user: Uuid, channel: Uuid| {
         channel_bindings(f.ui(user), Path(channel), f.query())
             .await

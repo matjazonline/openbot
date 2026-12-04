@@ -337,18 +337,20 @@ async fn workflow_binding_sql_grant_revocation_thread_scope_and_fixed_associatio
         .execute(&mut *revocation)
         .await
         .unwrap();
-    // The grant writer still holds the desk row; configuration serializes with it,
-    // then succeeds without borrowing the revoked human View permission.
+    // Plan 11 04D: the grant writer still holds the desk row; activation serializes with it,
+    // then refuses `binding.run_as_cannot_see_desk` once `run_as` (here equal to `actor`) loses
+    // desk view.
     let (result, ()) = tokio::join!(p.save_binding(activation), async {
         crate::adapters::persistence::test_support::wait_until_backends_are_blocked(p.pool(), 1)
             .await;
         revocation.commit().await.unwrap();
     });
-    result.unwrap();
-    assert_eq!(
-        f.state().await.revision.get(),
-        configured.revision.get() + 1
+    let err = result.unwrap_err();
+    assert!(
+        matches!(&err, AppError::BadRequest(msg) if msg.contains("binding.run_as_cannot_see_desk")),
+        "expected binding.run_as_cannot_see_desk after concurrent view revocation: {err:?}"
     );
+    assert_eq!(f.state().await.revision, configured.revision);
     assert!(
         super::super::association::authorize_association(
             &mut p.pool().acquire().await.unwrap(),

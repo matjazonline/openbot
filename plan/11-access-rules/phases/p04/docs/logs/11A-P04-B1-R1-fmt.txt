@@ -1,0 +1,2 @@
+=== cargo fmt --check && git diff --check ===
+EXIT=0

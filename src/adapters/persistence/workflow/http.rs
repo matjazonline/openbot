@@ -276,7 +276,7 @@ impl HttpConnections for PostgresPersistence {
         .ok_or_else(missing)?;
         let unit = match unit {
             Some(unit) => unit,
-            None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT resource_default_unit($1,$2)")
+            None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
                 .bind(actor.user_id())
                 .bind(company.as_uuid())
                 .fetch_one(&mut *tx)

@@ -1068,6 +1068,9 @@ BEGIN
            OR NOT notification_target_can_view(
                notification.company_id,
                notification.channel_id, notification.principal_id,
+               notification_source_thread_id(
+                   notification.company_id, notification.source_kind, notification.source_id
+               ),
                notification.recipient_principal_id
            )
            OR (notification.source_kind='direct_message' AND NOT direct_message_notification_can_view(
@@ -16280,26 +16283,44 @@ CREATE FUNCTION public.unit_default_model(checked_company uuid, start uuid)
     ORDER BY chain.depth LIMIT 1
 $$;
 
--- The unit a new skill or connection gets when its creator names none: the root for a root
--- manager, else the one department they lead, else NULL (the creator must choose).
-CREATE FUNCTION public.resource_default_unit(checked_user uuid, checked_company uuid)
+-- Plan 11 04C: one default unit for knowledge, resources and workflow definitions: the root for a
+-- person who manages it, else the single active unit they head, else (when they head none) their
+-- single active placement below the root, else NULL.
+CREATE FUNCTION public.default_unit(checked_user uuid, checked_company uuid)
     RETURNS uuid LANGUAGE sql STABLE AS $$
-    WITH led AS (
+    WITH headed AS (
         SELECT DISTINCT holder.department_id FROM public.principals AS principal
         JOIN public.department_roles AS holder
-            ON holder.company_id=principal.company_id AND holder.principal_id=principal.id
+            ON holder.company_id = principal.company_id AND holder.principal_id = principal.id
            AND public.heads_unit(holder)
         JOIN public.departments AS unit
-            ON unit.company_id=holder.company_id AND unit.id=holder.department_id
+            ON unit.company_id = holder.company_id AND unit.id = holder.department_id
            AND unit.archived_at IS NULL
-        WHERE principal.company_id=checked_company AND principal.user_id=checked_user
-            AND principal.kind='person'
+        WHERE principal.company_id = checked_company AND principal.user_id = checked_user
+            AND principal.kind = 'person'
+        LIMIT 2
+    ),
+    placements AS (
+        SELECT DISTINCT placed.department_id FROM public.principals AS principal
+        JOIN (
+            SELECT company_id, department_id, principal_id FROM public.department_members
+                WHERE root_user_id IS NULL
+            UNION
+            SELECT company_id, department_id, principal_id FROM public.department_roles
+        ) AS placed ON placed.company_id = principal.company_id AND placed.principal_id = principal.id
+        JOIN public.departments AS unit
+            ON unit.company_id = placed.company_id AND unit.id = placed.department_id
+           AND NOT unit.is_root AND unit.archived_at IS NULL
+        WHERE principal.company_id = checked_company AND principal.user_id = checked_user
+            AND principal.kind = 'person'
         LIMIT 2
     )
     SELECT CASE
-        WHEN public.unit_management_role(checked_user,checked_company,NULL) IS NOT NULL
-            THEN (SELECT id FROM public.departments WHERE company_id=checked_company AND is_root)
-        WHEN (SELECT count(*) FROM led)=1 THEN (SELECT department_id FROM led)
+        WHEN public.unit_management_role(checked_user, checked_company, NULL) IS NOT NULL
+            THEN (SELECT id FROM public.departments WHERE company_id = checked_company AND is_root)
+        WHEN (SELECT count(*) FROM headed) = 1 THEN (SELECT department_id FROM headed)
+        WHEN (SELECT count(*) FROM headed) > 1 THEN NULL
+        WHEN (SELECT count(*) FROM placements) = 1 THEN (SELECT department_id FROM placements)
     END
 $$;
 
@@ -17480,11 +17501,14 @@ ALTER TABLE public.workflow_runs ADD CONSTRAINT workflow_run_escalation_policy
 ALTER TABLE public.agent_dependency_manifests ADD CONSTRAINT agent_manifest_role_context_department
     FOREIGN KEY(company_id,role_context_department_id)
     REFERENCES public.departments(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+-- Plan 11 04F: an agent's direct inbox has the same blanket viewer rule as a person's (the
+-- principal itself or the company owner). Thread-level participant access uses
+-- `direct_thread_can_view`.
 CREATE FUNCTION public.principal_direct_can_view(tenant uuid, target uuid, viewer uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT COALESCE((
         SELECT CASE recipient.kind
-            WHEN 'agent' THEN true
+            WHEN 'agent' THEN actor.id = recipient.id OR actor.user_id = company.user_id
             WHEN 'person' THEN actor.id = recipient.id OR actor.user_id = company.user_id
             WHEN 'external' THEN recipient.historical_person_user_id IS NOT NULL
                 AND actor.user_id = company.user_id
@@ -17499,18 +17523,56 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     ), false)
 $$;
 
--- Plan 11 03B.1: an agent writer reaches another agent's address only when the request allowance
--- from its asking unit to the target's home is not NULL (or the target is open to the public);
--- people are unchanged here. `asking` is NULL for every writer that is not an agent relay.
+-- Plan 11 04F: an agent's direct thread is read by its participants and the company owner (or the
+-- agent itself); a person's or retired person's direct thread keeps `principal_direct_can_view`.
+CREATE FUNCTION public.direct_thread_can_view(tenant uuid, target uuid, thread uuid, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT public.principal_direct_can_view(tenant, target, viewer)
+        OR (thread IS NOT NULL AND EXISTS (
+            SELECT 1 FROM public.principals AS recipient
+            JOIN public.principals AS actor
+              ON actor.company_id = recipient.company_id AND actor.id = viewer
+            JOIN public.thread_principals AS party
+              ON party.company_id = recipient.company_id
+             AND party.target_principal_id = recipient.id
+             AND party.thread_id = thread
+             AND party.principal_id = actor.id
+            WHERE recipient.company_id = tenant
+              AND recipient.id = target
+              AND recipient.kind = 'agent'
+              AND (actor.kind = 'agent' OR (actor.kind = 'person' AND EXISTS (
+                  SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)))
+        ))
+$$;
+
+-- Plan 11 03B.1 & 04F: an agent writer reaches another agent's address only when `request_allowance`
+-- from its asking unit to the target's home is not NULL (or the target is open to the public); a
+-- person writer reaches an agent's address when `request_allowance` admits them from any active
+-- unit they belong to (memberships, including root, and roles), with no owner bypass.
 CREATE FUNCTION public.principal_direct_can_participate(tenant uuid, target uuid, writer uuid, asking uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT COALESCE((
         SELECT CASE recipient.kind
-            WHEN 'agent' THEN recipient.open_to_public OR actor.id = recipient.id OR CASE WHEN actor.kind = 'agent'
-                THEN public.request_allowance(tenant, actor.id, asking, (
+            WHEN 'agent' THEN recipient.open_to_public OR actor.id = recipient.id OR CASE
+                WHEN actor.kind = 'agent' THEN public.request_allowance(tenant, actor.id, asking, (
                     SELECT home.department_id FROM public.department_members AS home
                     WHERE home.company_id = tenant AND home.agent_id = recipient.agent_id)) IS NOT NULL
-                ELSE team.allowed END
+                WHEN actor.kind = 'person' AND team.allowed THEN EXISTS (
+                    SELECT 1 FROM (
+                        SELECT member.department_id FROM public.department_members AS member
+                            WHERE member.company_id = tenant AND member.principal_id = actor.id
+                        UNION
+                        SELECT holder.department_id FROM public.department_roles AS holder
+                            WHERE holder.company_id = tenant AND holder.principal_id = actor.id
+                    ) AS placement
+                    JOIN public.departments AS unit
+                      ON unit.company_id = tenant AND unit.id = placement.department_id
+                     AND unit.archived_at IS NULL
+                    WHERE public.request_allowance(tenant, actor.id, placement.department_id, (
+                        SELECT home.department_id FROM public.department_members AS home
+                        WHERE home.company_id = tenant AND home.agent_id = recipient.agent_id)) IS NOT NULL
+                )
+                ELSE false END
             WHEN 'person' THEN team.allowed
                 AND (actor.id = recipient.id OR actor.user_id = company.user_id)
             ELSE false END
@@ -17526,11 +17588,38 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
     ), false)
 $$;
 
-CREATE FUNCTION public.notification_target_can_view(tenant uuid, desk uuid, target uuid, viewer uuid)
+-- Plan 11 04F: whether `viewer` may open `target`'s direct inbox (to read their own threads or
+-- compose a new one). For an agent, this admits anyone who may participate or already takes part in
+-- a thread on that agent's inbox; actual thread reads still enforce `direct_thread_can_view`.
+CREATE FUNCTION public.direct_inbox_can_open(tenant uuid, target uuid, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT public.principal_direct_can_view(tenant, target, viewer)
+        OR EXISTS (
+            SELECT 1 FROM public.principals AS recipient
+            JOIN public.principals AS actor
+              ON actor.company_id = recipient.company_id AND actor.id = viewer
+            WHERE recipient.company_id = tenant
+              AND recipient.id = target
+              AND recipient.kind = 'agent'
+              AND actor.kind = 'person'
+              AND EXISTS (SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)
+              AND (
+                  public.principal_direct_can_participate(tenant, recipient.id, actor.id, NULL)
+                  OR EXISTS (
+                      SELECT 1 FROM public.thread_principals AS party
+                      WHERE party.company_id = tenant
+                        AND party.target_principal_id = recipient.id
+                        AND party.principal_id = actor.id
+                  )
+              )
+        )
+$$;
+
+CREATE FUNCTION public.notification_target_can_view(tenant uuid, desk uuid, target uuid, thread uuid, viewer uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT CASE WHEN desk IS NOT NULL AND target IS NOT NULL THEN false
-        WHEN target IS NOT NULL THEN public.principal_direct_can_view(tenant,target,viewer)
-        ELSE public.notification_principal_can_view(tenant,desk,viewer) END
+        WHEN target IS NOT NULL THEN public.direct_thread_can_view(tenant, target, thread, viewer)
+        ELSE public.notification_principal_can_view(tenant, desk, viewer) END
 $$;
 
 -- Current departments of a typed workflow target. Two rows prove ambiguity. An agent target with no
@@ -17838,7 +17927,7 @@ CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_ident
         JOIN public.companies AS tenant ON tenant.id=principal.company_id
         JOIN public.workflow_runs AS run ON run.company_id=principal.company_id AND run.id=run_identity
         WHERE principal.company_id=company AND principal.id=person AND principal.kind='person'
-          AND ((run.principal_id IS NOT NULL AND public.principal_direct_can_view(company,run.principal_id,principal.id))
+          AND ((run.principal_id IS NOT NULL AND public.direct_thread_can_view(company,run.principal_id,run.thread_id,principal.id))
             OR (run.principal_id IS NULL AND (tenant.user_id=principal.user_id OR (run.channel_id IS NULL AND run.principal_id IS NULL AND member.role IN ('owner','admin'))
             -- The channel read rule has one SQL definition (plan 09 09R-P01-D1 r2 F4).
             OR (run.channel_id IS NOT NULL AND public.notification_principal_can_view(company,run.channel_id,principal.id)))))
@@ -19076,7 +19165,7 @@ CREATE FUNCTION public.workflow_escalation_person_eligible(checked_company uuid,
         LEFT JOIN public.workflow_admission_refusals AS refusal ON refusal.company_id=escalation.company_id AND refusal.id=escalation.admission_refusal_id
         WHERE notice.company_id=checked_company AND notice.id=checked_notice AND notice.principal_kind='person' AND principal.kind='person'
           AND (member.role='owner')=(company.user_id=account.id)
-          AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),principal.id)
+          AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),principal.id)
           AND (CASE WHEN escalation.source_kind='admission'
                 THEN public.workflow_refusal_content_level(checked_company,refusal.source_key)
                 ELSE run.content_level END)<=member.access_level)
@@ -19264,9 +19353,9 @@ LANGUAGE sql STABLE AS $$
         LEFT JOIN public.workflow_runs AS run ON run.company_id=escalation.company_id AND run.id=escalation.run_id
         LEFT JOIN public.workflow_admission_refusals AS refusal ON refusal.company_id=escalation.company_id AND refusal.id=escalation.admission_refusal_id
         WHERE notice.company_id=checked_company AND notice.id=checked_notice AND notice.principal_kind='agent'
-          AND member.role IN ('owner','admin') AND (member.role='owner')=(company.user_id=actor.user_id)
-          AND public.principal_direct_can_view(checked_company,route.principal_id,actor.id)
-          AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),actor.id)
+          AND public.agent_management_role(actor.user_id, checked_company, route.agent_id) IS NOT NULL
+          AND (member.role='owner')=(company.user_id=actor.user_id)
+          AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),actor.id)
           AND (CASE WHEN escalation.source_kind='admission'
                 THEN public.workflow_refusal_content_level(checked_company,refusal.source_key)
                 ELSE run.content_level END)<=member.access_level)
@@ -20543,6 +20632,77 @@ CREATE TRIGGER channel_bindings_principal_revision AFTER UPDATE OF status ON pub
 -- Direct receipts reuse the durable notification queue, pinned to the exact membership at ingress.
 
 
+-- Plan 11 04F: thread identity of a notification's source row, for `notification_target_can_view`.
+CREATE FUNCTION public.notification_source_thread_id(tenant uuid, source_kind text, source_id uuid)
+RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT CASE source_kind
+        WHEN 'delivery' THEN (
+            SELECT COALESCE(
+                destination.thread_id,
+                context.thread_id,
+                (
+                    SELECT association.thread_id FROM public.thread_messages AS association
+                    WHERE association.company_id = delivery.company_id
+                      AND association.message_id = delivery.message_id
+                      AND association.channel_id IS NOT DISTINCT FROM delivery.channel_id
+                      AND association.principal_id IS NOT DISTINCT FROM delivery.principal_id
+                    ORDER BY association.created_at, association.id LIMIT 1
+                )
+            )
+            FROM public.message_deliveries AS delivery
+            LEFT JOIN public.workflow_message_destinations AS destination
+              ON destination.company_id = delivery.company_id
+             AND destination.delivery_id = delivery.id
+            LEFT JOIN public.channel_reply_decisions AS final_reply
+              ON final_reply.company_id = delivery.company_id
+             AND final_reply.delivery_id = delivery.id
+             AND final_reply.state = 'published'
+            LEFT JOIN public.channel_reply_contexts AS context
+              ON context.company_id = final_reply.company_id
+             AND context.intent_id = final_reply.owner_id
+            WHERE delivery.company_id = tenant AND delivery.id = source_id
+            ORDER BY destination.thread_id NULLS LAST, context.thread_id NULLS LAST LIMIT 1
+        )
+        WHEN 'decision_reviewer' THEN (
+            SELECT run.thread_id FROM public.workflow_reviewer_notices AS notice
+            JOIN public.workflow_decisions AS decision
+              ON decision.company_id = notice.company_id AND decision.id = notice.decision_id
+            JOIN public.workflow_runs AS run
+              ON run.company_id = decision.company_id AND run.id = decision.run_id
+            WHERE notice.company_id = tenant AND notice.id = source_id
+        )
+        WHEN 'decision_information' THEN (
+            SELECT run.thread_id FROM public.workflow_decision_information_notices AS notice
+            JOIN public.workflow_decisions AS decision
+              ON decision.company_id = notice.company_id AND decision.id = notice.decision_id
+            JOIN public.workflow_runs AS run
+              ON run.company_id = decision.company_id AND run.id = decision.run_id
+            WHERE notice.company_id = tenant AND notice.id = source_id
+        )
+        WHEN 'escalation_notice' THEN (
+            SELECT COALESCE(run.thread_id, refusal.thread_id)
+            FROM public.workflow_escalation_notices AS notice
+            JOIN public.workflow_escalation_cases AS escalation
+              ON escalation.company_id = notice.company_id AND escalation.id = notice.case_id
+            LEFT JOIN public.workflow_runs AS run
+              ON run.company_id = escalation.company_id AND run.id = escalation.run_id
+            LEFT JOIN public.workflow_admission_refusals AS refusal
+              ON refusal.company_id = escalation.company_id
+             AND refusal.id = escalation.admission_refusal_id
+            WHERE notice.company_id = tenant AND notice.id = source_id
+        )
+        WHEN 'direct_message' THEN (
+            SELECT association.thread_id FROM public.thread_messages AS association
+            WHERE association.company_id = tenant AND association.id = source_id
+        )
+        WHEN 'room_mention' THEN (
+            SELECT addressee.thread_id FROM public.room_message_addressees AS addressee
+            WHERE addressee.company_id = tenant AND addressee.id = source_id
+        )
+        ELSE NULL
+    END
+$$;
+
 CREATE FUNCTION public.direct_message_notification_can_view(tenant uuid, association_id uuid, viewer uuid)
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
@@ -21477,28 +21637,6 @@ END $$;
 CREATE TRIGGER workflow_definition_managing_department_immutable
     BEFORE UPDATE OF managing_department_id ON public.workflow_definitions FOR EACH ROW
     EXECUTE FUNCTION public.keep_workflow_managing_department();
-
--- Canonical root membership is implicit; only an unambiguous non-root placement is selected.
-CREATE FUNCTION public.workflow_creating_department(checked_user uuid, checked_company uuid)
-    RETURNS uuid LANGUAGE sql STABLE AS $$
-    WITH placements AS (
-        SELECT placed.department_id FROM public.principals AS principal
-        JOIN (
-            SELECT company_id, department_id, principal_id FROM public.department_members
-            UNION SELECT company_id, department_id, principal_id FROM public.department_roles
-        ) AS placed ON placed.company_id=principal.company_id AND placed.principal_id=principal.id
-        JOIN public.departments AS department
-            ON department.company_id=placed.company_id AND department.id=placed.department_id
-        WHERE principal.company_id=checked_company AND principal.user_id=checked_user
-            AND principal.kind='person' AND NOT department.is_root
-            AND department.archived_at IS NULL
-        GROUP BY placed.department_id LIMIT 2
-    )
-    SELECT CASE WHEN (SELECT count(*) FROM placements)=1
-        THEN (SELECT department_id FROM placements LIMIT 1)
-        ELSE (SELECT id FROM public.departments WHERE company_id=checked_company AND is_root)
-    END
-$$;
 
 -- Plan 11 02A.3: an agent is managed by the manager of its home unit, and by nobody through a role
 -- it holds elsewhere. An archived home, or none, leaves it to root management (Plan08 02D.4).

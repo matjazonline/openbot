@@ -97,7 +97,7 @@ where
                 request.company_id,
                 request.actor,
                 super::RelatedAssociation::Company,
-                WorkflowOperation::Cancel,
+                WorkflowOperation::ListManaged,
             )
             .await?;
         let Some(head) = self
@@ -137,7 +137,7 @@ where
                 request.company_id,
                 request.actor,
                 super::RelatedAssociation::Company,
-                WorkflowOperation::Retry,
+                WorkflowOperation::ListManaged,
             )
             .await?;
         let Some(head) = self

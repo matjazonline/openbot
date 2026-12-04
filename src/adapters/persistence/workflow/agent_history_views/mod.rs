@@ -24,7 +24,13 @@ async fn anchor_on(
 ) -> AppResult<Option<AuthorizedAnchor>> {
     // Pin the current manager role/level and association using the same native Inspect policy.
     // These bounded locks are acquired only after payload reads on the final projection pass.
-    let actor = authority::authorize_company(db, scope.company, scope.viewer).await?;
+    let actor = authority::authorize_person_with_locks(
+        db,
+        scope.company,
+        scope.viewer,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
     let row: Option<Anchor> = sqlx::query_as(
         "SELECT exchange.conversation_id,conversation.expired_count,conversation.expired_through_order,run.channel_id,run.principal_id,run.thread_id
         FROM workflow_runs AS run JOIN agent_history_exchanges AS exchange
@@ -40,6 +46,14 @@ async fn anchor_on(
         principal_id: anchor.principal_id,
         thread_id: anchor.thread_id,
     })?;
+    management::authorize_locked_association_with_locks(
+        db,
+        scope.company,
+        scope.viewer,
+        association,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
     association::authorize_association(db, scope.company, scope.viewer, association).await?;
     Ok(Some(AuthorizedAnchor {
         anchor,

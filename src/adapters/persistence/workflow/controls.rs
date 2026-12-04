@@ -82,7 +82,23 @@ async fn control(
         .await?;
     operator.ok_or_else(missing)?;
     // Admission takes company authority before its parent run. Inverting this order deadlocks.
-    authority::authorize_company(&mut tx, command.company_id, command.actor).await?;
+    // Plan 11 04A.1: non-managers fail closed before reading the run; managers then check
+    // management of the run's unit (root when deskless) plus view of its desk/thread.
+    authority::authorize_person_with_locks(
+        &mut tx,
+        command.company_id,
+        command.actor,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
+    crate::adapters::persistence::administration::management_role_on(
+        &mut tx,
+        command.actor.user_id(),
+        command.company_id,
+        crate::application::ports::administration::ManagementTarget::AnyUnit,
+    )
+    .await?
+    .ok_or_else(missing)?;
     let head = sqlx::query_as::<_, inspection::HeadRow>(&format!(
         "{} FOR UPDATE OF run",
         inspection::HEAD
@@ -95,6 +111,14 @@ async fn control(
         return Ok(None);
     };
     let head = head.restore()?;
+    management::authorize_locked_association_with_locks(
+        &mut tx,
+        command.company_id,
+        command.actor,
+        head.association,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
     association::authorize_association(
         &mut tx,
         command.company_id,

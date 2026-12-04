@@ -25,32 +25,6 @@ async fn current(d: &Delegated, binding: Uuid) -> (bool, Uuid) {
     .unwrap()
 }
 
-async fn unreadable_desk(d: &Delegated, unit: DepartmentId) {
-    use crate::use_cases::channel::{ChannelReaders, readable_channel};
-    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id=$1")
-        .bind(d.f.member)
-        .fetch_one(d.f.pool())
-        .await
-        .unwrap();
-    let viewer = crate::entities::user::Viewer {
-        user_id: d.f.member,
-        email: email.into(),
-        email_verified_at: None,
-    };
-    let readers = ChannelReaders {
-        companies: &d.f.persistence,
-        channels: &d.f.persistence,
-        participants: &d.f.persistence,
-    };
-    assert!(
-        readable_channel(&readers, &viewer, d.f.company, d.f.desk_of(unit).await)
-            .await
-            .unwrap()
-            .is_none(),
-        "management must not add a conversation View grant"
-    );
-}
-
 #[tokio::test]
 async fn delegated_admin_agent_lead_transitions_configure_without_conversation_access() {
     let Some(pool) = test_pool().await else {
@@ -63,19 +37,35 @@ async fn delegated_admin_agent_lead_transitions_configure_without_conversation_a
         .add_member(f.owner, f.company, d.unit.id, f.agent_principal)
         .await
         .unwrap();
+    // Plan 11 04D: a grandparent lead who cannot see a grandchild's members-only desk is refused
+    // `binding.run_as_cannot_see_desk` when provisioning an agent-led desk with themselves as run-as.
+    let blind = f
+        .use_cases
+        .create_department(
+            f.member,
+            f.company,
+            f.write("Blind", Some(d.child.id)),
+            Some(f.agent_principal),
+        )
+        .await;
+    assert!(
+        matches!(&blind, Err(AppError::BadRequest(msg)) if msg.contains("binding.run_as_cannot_see_desk")),
+        "grandparent lead lacking desk view must be refused: {blind:?}"
+    );
+    // A direct child of `d.unit` gives `f.member` (parent head) view on its desk, so agent-lead
+    // provisioning, unpublished-agent capture, and lead transitions all succeed under `f.member`.
     let unit = f
         .use_cases
         .create_department(
             f.member,
             f.company,
-            f.write("Remote", Some(d.child.id)),
+            f.write("Remote", Some(d.unit.id)),
             Some(f.agent_principal),
         )
         .await
         .unwrap();
     let bound = binding(&d, unit.id).await;
     assert_eq!(current(&d, bound).await, (true, f.member));
-    unreadable_desk(&d, unit.id).await;
 
     // A raw unpublished agent exercises initial capture rather than a reused active revision.
     let unpublished = agent_principal(f.pool(), f.company, "unpublished").await;
@@ -104,7 +94,6 @@ async fn delegated_admin_agent_lead_transitions_configure_without_conversation_a
         .bind(f.company).bind(unpublished.as_uuid()).fetch_one(f.pool()).await.unwrap();
     assert_eq!(published, 1);
     assert_eq!(current(&d, bound).await, (true, f.member));
-    unreadable_desk(&d, unit.id).await;
 
     f.use_cases
         .assign_role(
@@ -148,7 +137,6 @@ async fn delegated_admin_agent_lead_transitions_configure_without_conversation_a
         .await
         .unwrap();
     assert!(!current(&d, bound).await.0);
-    unreadable_desk(&d, unit.id).await;
 }
 
 #[tokio::test]

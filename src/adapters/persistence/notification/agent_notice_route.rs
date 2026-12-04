@@ -1,5 +1,5 @@
 use super::*;
-use crate::adapters::persistence::workflow::{association, authority};
+use crate::adapters::persistence::workflow::association;
 use crate::application::workflow::RelatedAssociation;
 use crate::entities::transport::PrincipalId;
 use crate::entities::value_objects::ChannelSlug;
@@ -101,8 +101,10 @@ pub(super) async fn eligible_on(
         return Ok(false);
     };
     let authorized = async {
-        authority::authorize_company(db, company, actor).await?;
-        association::authorize_association(
+        // Plan 11 04A.2 & 04F: the agent binding's run_as must manage this agent's home unit and
+        // still see the escalated source case; blanket direct-inbox view on the agent's own
+        // address is not required.
+        crate::adapters::persistence::workflow::management::authorize_association_on(
             db,
             company,
             actor,

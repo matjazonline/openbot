@@ -83,20 +83,39 @@ impl Principal {
     }
 
     /// Public ingress never grants viewing. The owner retains access to archived personal mail.
+    /// Plan 11 04F: an agent's direct inbox has the same blanket viewer rule as a person's (the
+    /// owner or the principal itself); thread participants use [`Self::direct_thread_viewer_access`].
     pub fn direct_viewer_access(&self, context: PrincipalAccessContext) -> bool {
         if !context.membership.is_team() {
             return false;
         }
         match self.kind {
-            PrincipalKind::Person => {
+            PrincipalKind::Person | PrincipalKind::Agent => {
                 context.membership.is_owner() || context.principal_id == Some(self.id)
             }
-            PrincipalKind::Agent => true,
             PrincipalKind::External => {
                 self.historical_person_user_id.is_some() && context.membership.is_owner()
             }
             PrincipalKind::System => false,
         }
+    }
+
+    /// Thread-level direct view (Plan 11 04F): an agent's direct thread is read by its
+    /// participants and the company owner (or the agent itself). Person and archived personal
+    /// direct threads keep [`Self::direct_viewer_access`].
+    pub fn direct_thread_viewer_access(
+        &self,
+        context: PrincipalAccessContext,
+        thread_participants: &[PrincipalId],
+    ) -> bool {
+        if self.direct_viewer_access(context) {
+            return true;
+        }
+        self.kind == PrincipalKind::Agent
+            && context.membership.is_team()
+            && context
+                .principal_id
+                .is_some_and(|principal| thread_participants.contains(&principal))
     }
 }
 

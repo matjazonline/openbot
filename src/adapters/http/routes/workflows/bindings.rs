@@ -700,15 +700,37 @@ pub(super) async fn controllable_run(
     run: Uuid,
 ) -> AppResult<()> {
     let not_found = || AppError::NotFound("Workflow run not found".into());
-    authorize(engine, company, actor, RelatedAssociation::Company).await?;
+    engine
+        .authorization()
+        .authorize(
+            company,
+            actor,
+            RelatedAssociation::Company,
+            WorkflowOperation::ListManaged,
+        )
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => not_found(),
+            other => other,
+        })?;
     let summary = engine
         .reads()
         .run_summary(company, RunId::new(run))
         .await?
         .ok_or_else(not_found)?;
-    if !visible_to(engine, company, actor, summary.association).await? {
-        return Err(not_found());
-    }
+    engine
+        .authorization()
+        .authorize(
+            company,
+            actor,
+            summary.association,
+            WorkflowOperation::Cancel,
+        )
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => not_found(),
+            other => other,
+        })?;
     match summary.parent {
         Some(parent) => Err(AppError::Conflict(format!(
             "A child run is controlled through its parent run {}",

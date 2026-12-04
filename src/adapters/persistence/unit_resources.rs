@@ -453,7 +453,7 @@ pub(crate) async fn check_definition_reach_on(
     let reached: bool = sqlx::query_scalar(
         "SELECT unit_reaches($1, COALESCE((SELECT managing_department_id FROM \
          workflow_definitions WHERE company_id=$1 AND id=$2), \
-         workflow_creating_department($3,$1)), $4)",
+         public.default_unit($3,$1)), $4)",
     )
     .bind(company.as_uuid())
     .bind(reach.workflow.as_uuid())

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "round": "11A-P04-B1-R1",
+  "artifact": "bf83fa61edf9c0d0bd4df13d70da655fdd9c608c0cc2d68fe156ee70b781c631",
+  "checks": [
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F"
+      ],
+      "command": "cargo fmt --check && git diff --check",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R1-fmt.txt",
+          "sha256": "b6b2cf6cfa9303167d5698d58d824d0cdc6b030e1f5a288b4abf0778c49d0d84"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F"
+      ],
+      "command": "cargo check --locked --offline --all-targets",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R1-check.txt",
+          "sha256": "19ad7ff06d674760685fc2ed71fd28f151566f173c625e609fe0bd8921c9bc66"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F"
+      ],
+      "command": "dropdb/createdb openbot_p11p04sqlx_mac02 && cargo sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "fresh disposable Postgres DB openbot_p11p04sqlx_mac02",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R1-sqlx.txt",
+          "sha256": "1d848482df05db5fc6d48653f57c1bf24df6d9e7382fc103ee8313a4eb2ff210"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F"
+      ],
+      "command": "cargo test --locked --offline --lib -- <each p04 filter> --list",
+      "fixture": "compiled lib test binary (nonzero test count for all 7 p04 filter prefixes)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R1-list.txt",
+          "sha256": "ef7b971fdd85ff96be7a424a65d3c7073c58e0fd768bb8c7b45270abc4f2d664"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F"
+      ],
+      "command": "TEST_DATABASE_URL=postgres://$(whoami)@localhost:5432/openbot_p11p04_mac02_test cargo test --locked --offline --lib -- run_control_ unit_budget_authority_ default_unit_ binding_run_as_view_ picker_scope_ agent_thread_view_ request_person_ <and 19 updated/cross-checked pre-p04 tests>",
+      "fixture": "fresh migrated disposable Postgres DB openbot_p11p04_mac02_test (31 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R1-tests.txt",
+          "sha256": "5e491f2db515efa420948db9e3019f54186f3870ee48cb73a90cc2d75bd9b97f"
+        }
+      ]
+    }
+  ]
+}

@@ -274,8 +274,32 @@ where
                     .principal_by_id(company.as_uuid(), id)
                     .await?
                     .ok_or_else(not_found)?;
-                let target =
-                    principal_management_target(&principal, id, company, context, operation)?;
+                let thread = match association {
+                    RelatedAssociation::Thread { thread_id, .. } => {
+                        let thread = self
+                            .threads
+                            .workflow_thread(company, thread_id)
+                            .await?
+                            .ok_or_else(not_found)?;
+                        if thread.id != thread_id.as_uuid()
+                            || !thread.belongs_to(company.as_uuid(), target)
+                        {
+                            return Err(not_found());
+                        }
+                        Some(thread)
+                    }
+                    _ => None,
+                };
+                let target = principal_management_target(
+                    &principal,
+                    id,
+                    company,
+                    context,
+                    operation,
+                    thread
+                        .as_ref()
+                        .map(|t| t.participant_principal_ids.as_slice()),
+                )?;
                 require_management(&self.principals, actor.user_id(), company, target).await?;
                 if operation == WorkflowOperation::ManageBinding
                     && principal.kind != PrincipalKind::Agent
@@ -284,6 +308,7 @@ where
                         "Workflow bindings require an agent's direct address".into(),
                     ));
                 }
+                return Ok(());
             }
         }
         if let RelatedAssociation::Thread { thread_id, .. } = association {
@@ -306,11 +331,16 @@ fn principal_management_target(
     company: CompanyId,
     context: crate::entities::participant::PrincipalAccessContext,
     operation: WorkflowOperation,
+    thread_participants: Option<&[PrincipalId]>,
 ) -> AppResult<crate::application::ports::administration::ManagementTarget> {
     use crate::application::ports::administration::ManagementTarget;
+    let can_view = match thread_participants {
+        Some(participants) => principal.direct_thread_viewer_access(context, participants),
+        None => principal.direct_viewer_access(context),
+    };
     if principal.id != expected
         || principal.company_id != company.as_uuid()
-        || (operation.requires_human_view() && !principal.direct_viewer_access(context))
+        || (operation.requires_human_view() && !can_view)
     {
         return Err(not_found());
     }

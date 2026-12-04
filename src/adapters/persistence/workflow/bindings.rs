@@ -28,10 +28,12 @@ impl BindingLifecycle for PostgresPersistence {
     }
 
     async fn save_binding(&self, command: PreparedBinding) -> AppResult<()> {
-        let mut tx = management::begin(
+        let run_as = command.state().configuration.run_as().user_id();
+        let mut tx = management::begin_with_accounts(
             self,
             command.state().configuration.company_id(),
             command.actor(),
+            &[run_as],
         )
         .await?;
         save_binding_on(&mut tx, &command).await?;
@@ -241,6 +243,28 @@ async fn check_run_as(
     management::authorize_association_on(&mut *tx, company, run_as, state.association)
         .await
         .map_err(refused)?;
+    // Plan 11 04D: saving a desk binding checks that its run-as person can see the desk, so
+    // the failure is not left for the first occurrence. Company-wide bindings, agent direct
+    // bindings, room member bindings (handled above), and deactivation are exempt; the actor's
+    // own view is still not required.
+    if command.room_member().is_none()
+        && let Some(AddressTarget::Desk(desk)) = state.association.target()
+    {
+        association::authorize_association(
+            &mut *tx,
+            company,
+            run_as,
+            RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+        )
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => AppError::BadRequest(
+                "binding.run_as_cannot_see_desk: the binding's run-as person cannot see its desk"
+                    .into(),
+            ),
+            other => other,
+        })?;
+    }
     let chosen = current.is_none_or(|previous| previous.configuration.run_as() != run_as);
     if !chosen || run_as == command.actor() {
         return Ok(());

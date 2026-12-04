@@ -228,7 +228,7 @@ impl WorkflowTools for PostgresPersistence {
         }
         let mut tx = begin_http(self).await?;
         // Serializes this company's registration writes (the company row lock) before the count.
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let bundle = pinned_bundle(&mut tx, company, write.workflow, write.version)
             .await?
             .ok_or_else(missing)?;
@@ -288,7 +288,7 @@ impl WorkflowTools for PostgresPersistence {
         revision: i64,
     ) -> AppResult<()> {
         let mut tx = begin_http(self).await?;
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let current: Option<i64> = sqlx::query_scalar(
             "SELECT revision FROM workflow_tool_registrations WHERE revoked_at IS NULL AND company_id=$1 AND name=$2 FOR UPDATE",
         )
@@ -316,7 +316,7 @@ impl WorkflowTools for PostgresPersistence {
         actor: WorkflowActor,
     ) -> AppResult<Vec<WorkflowToolRegistration>> {
         let mut tx = begin_http(self).await?;
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let rows = sqlx::query_as::<_, RegistrationRow>(
             "SELECT name, workflow_id, version_id, params, revision FROM workflow_tool_registrations \
              WHERE revoked_at IS NULL AND company_id=$1 ORDER BY name LIMIT 257",

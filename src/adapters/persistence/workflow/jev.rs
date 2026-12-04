@@ -77,7 +77,7 @@ async fn edit_on(
     id: Uuid,
     expected: i64,
 ) -> AppResult<()> {
-    authority::authorize_company(db, company, actor).await?;
+    authority::authorize_company_admin(db, company, actor).await?;
     let revision: i64 = sqlx::query_scalar("SELECT revision FROM company_typesafe_connections WHERE company_id=$1 AND id=$2 FOR UPDATE")
         .bind(company.as_uuid()).bind(id).fetch_optional(db).await?.ok_or_else(missing)?;
     if revision != expected || revision == i64::MAX {
@@ -97,7 +97,7 @@ impl JevConnections for PostgresPersistence {
         actor: WorkflowActor,
     ) -> AppResult<Vec<JevConnection>> {
         let mut tx = http::begin_http(self).await?;
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let rows = sqlx::query_as::<_, ConnectionRow>("SELECT company_id,id,enabled,revision,models FROM company_typesafe_connections WHERE company_id=$1 ORDER BY id LIMIT 257")
             .bind(company.as_uuid()).fetch_all(&mut *tx).await?;
         if rows.len() > MAX_CONNECTIONS as usize {
@@ -117,7 +117,7 @@ impl JevConnections for PostgresPersistence {
         id: Uuid,
     ) -> AppResult<JevConnection> {
         let mut tx = http::begin_http(self).await?;
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let result = connection_on(&mut tx, company, id)
             .await?
             .ok_or_else(missing)?;
@@ -133,7 +133,7 @@ impl JevConnections for PostgresPersistence {
         validate_models(&write.models)?;
         validate_secret(&write.secret)?;
         let mut tx = http::begin_http(self).await?;
-        authority::authorize_company(&mut tx, company, actor).await?;
+        authority::authorize_company_admin(&mut tx, company, actor).await?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM company_typesafe_connections WHERE company_id=$1",
         )

@@ -176,7 +176,15 @@ pub(in crate::adapters::persistence) async fn authorize_run_with_locks_on(
         principal_id: stored.principal_id,
         thread_id: stored.thread_id,
     })?;
-    association::authorize_association_with_locks(db, company, actor, association, locks).await?;
+    association::authorize_run_association_with_locks(
+        db,
+        company,
+        RunId::new(run),
+        actor,
+        association,
+        locks,
+    )
+    .await?;
     Ok(stored)
 }
 
@@ -199,8 +207,13 @@ async fn lock_current_with_locks(
     locks: super::row_locks::RowLocks,
 ) -> AppResult<action_dispatch::LockedActionAuthority> {
     let action = FrozenAction::local_agent(authority.action.request().clone())?;
-    authority::authorize_company_with_locks(tx, action.scope().company, authority.actor, locks)
-        .await?;
+    authority::authorize_company_admin_with_locks(
+        tx,
+        action.scope().company,
+        authority.actor,
+        locks,
+    )
+    .await?;
     let args: FrozenLocalRun =
         serde_json::from_value(action.request().arguments.clone()).map_err(|_| invalid())?;
     authorize_run_with_locks_on(

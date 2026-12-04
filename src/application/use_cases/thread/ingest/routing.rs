@@ -275,6 +275,35 @@ impl ThreadUseCases {
             .map(Some)
     }
 
+    /// The write rule for a direct agent target (Plan 11 03B & 04F): asked of the database so
+    /// routing, bounce directories, and commit agree. Returns `None` when the domain check alone
+    /// decides (desk non-relays, person targets, public agents, or non-team senders).
+    async fn direct_agent_person_admits(
+        &self,
+        company_id: Uuid,
+        principal: &crate::entities::participant::Principal,
+        context: PrincipalAccessContext,
+    ) -> AppResult<Option<bool>> {
+        if principal.kind != crate::entities::participant::PrincipalKind::Agent
+            || principal.open_to_public
+            || !context.membership.is_team()
+        {
+            return Ok(None);
+        }
+        let Some(sender) = context.principal_id else {
+            return Ok(Some(false));
+        };
+        self.committer
+            .relay_target_admits(
+                company_id,
+                sender,
+                None,
+                AddressTarget::Principal(principal.id),
+            )
+            .await
+            .map(Some)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn addressed_inbox(
         &self,
@@ -298,7 +327,13 @@ impl ThreadUseCases {
                     .await?
                 {
                     Some(admits) => admits,
-                    None => principal.direct_access(context).authorized,
+                    None => match self
+                        .direct_agent_person_admits(company_id, principal, context)
+                        .await?
+                    {
+                        Some(admits) => admits,
+                        None => principal.direct_access(context).authorized,
+                    },
                 },
                 None => false,
             };
@@ -420,10 +455,17 @@ impl ThreadUseCases {
         }
 
         let mut access = inbox.participant_access(context);
-        // An agent relay is judged by the request rule's write predicate (plan 11 03B).
+        // An agent relay or person writing to a private agent address is judged by the request
+        // rule's write predicate (Plan 11 03B & 04F), preserving `access.trusted` for spam checks.
         if let Some(admits) = self
             .agent_relay_admits(inbox.company_id(), origin, inbox.target())
             .await?
+        {
+            access.authorized = admits;
+        } else if let super::super::Inbox::Direct { principal, .. } = inbox
+            && let Some(admits) = self
+                .direct_agent_person_admits(inbox.company_id(), principal, context)
+                .await?
         {
             access.authorized = admits;
         }
@@ -966,7 +1008,14 @@ impl ThreadUseCases {
                 .direct_inboxes(company.id, user, 201)
                 .await?
             {
-                if !inbox.principal.direct_access(context).authorized {
+                let authorized = match self
+                    .direct_agent_person_admits(company.id, &inbox.principal, context)
+                    .await?
+                {
+                    Some(admits) => admits,
+                    None => inbox.principal.direct_access(context).authorized,
+                };
+                if !authorized {
                     continue;
                 }
                 let Some(slug) = inbox.slug else {

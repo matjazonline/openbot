@@ -15,7 +15,7 @@ SELECT run.channel_id, run.state, COUNT(*)::bigint AS count
         OR (run.channel_id IS NULL AND run.principal_id IS NULL)
         OR EXISTS (SELECT 1 FROM principals AS viewer
                    WHERE viewer.company_id=run.company_id AND viewer.user_id=$3
-                     AND principal_direct_can_view(run.company_id,run.principal_id,viewer.id)))
+                     AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,viewer.id)))
  GROUP BY run.channel_id, run.state
 "#;
 

@@ -48,8 +48,10 @@ pub(super) async fn reassign_on(
     let actor = WorkflowActor::authenticated(target.account)?;
     if target.kind == "agent" {
         // This is real run_as authority, never an account manufactured for an agent principal.
-        authority::authorize_company(db, command.company, actor).await?;
-        association::authorize_association(
+        // Plan 11 04A.2 & 04F: the run_as must manage this agent's home unit; it need not hold
+        // blanket direct-inbox view over all threads on the agent's address (source-case
+        // visibility is checked immediately below by `authorize_on`).
+        super::super::super::management::authorize_association_on(
             db,
             command.company,
             actor,

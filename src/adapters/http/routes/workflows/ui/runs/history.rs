@@ -14,7 +14,7 @@ pub(super) async fn history(
     Path((run, execution)): Path<(Uuid, Uuid)>,
     Query(query): Query<HistoryPageQuery>,
 ) -> AppResult<Html<String>> {
-    let company = ui.company(query.company_id).await?.id;
+    let company = ui.unit_company(query.company_id).await?.id;
     let scope = RunReadScope {
         company: super::company(company),
         run: RunId::new(run),

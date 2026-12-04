@@ -367,6 +367,30 @@ impl PrincipalAccessPersistence for InMemoryParticipantDirectory {
             })
     }
 
+    async fn can_open_direct_inbox(
+        &self,
+        company: Uuid,
+        target: PrincipalId,
+        user: Uuid,
+    ) -> AppResult<bool> {
+        let Some(principal) = self.principal_by_id(company, target).await? else {
+            return Ok(false);
+        };
+        let Some(context) = self.access_context_for_user(company, user).await? else {
+            return Ok(false);
+        };
+        if principal.direct_viewer_access(context) {
+            return Ok(true);
+        }
+        Ok(self
+            .state
+            .lock()
+            .unwrap()
+            .direct_inboxes
+            .get(&(company, user))
+            .is_some_and(|inboxes| inboxes.iter().any(|inbox| inbox.principal.id == target)))
+    }
+
     async fn principal_by_id(
         &self,
         company: Uuid,
@@ -492,6 +516,15 @@ impl PrincipalAccessPersistence for FailingParticipantDirectory {
         Err(crate::app_error::AppError::Internal(
             "direct inbox listing is outside this fixture".into(),
         ))
+    }
+
+    async fn can_open_direct_inbox(
+        &self,
+        _company: Uuid,
+        _target: PrincipalId,
+        _user: Uuid,
+    ) -> AppResult<bool> {
+        Err(outage())
     }
 
     async fn principal_by_id(

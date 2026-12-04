@@ -14,11 +14,27 @@ that boundary and cannot be deleted or re-parented.
 
 Departments are managed on the company's **Departments** tab
 (`/ui/companies?company_id={company}&tab=departments`) or through the JSON API below by the
-owner, a root admin, or a department's head (see [Administration](#administration)), each within
-the part of the tree they manage: a head looks after what is inside their department, while the department's own name, deletion and roles
-belong to whoever manages its parent (see [Administration](#administration)). A plain member
-sees, read-only, the departments they belong to or lead; a write from them is answered `404`, as
-for someone outside the company.
+owner, a root admin, or a department's head (see [Access rules at a glance](#access-rules-at-a-glance)
+and [Administration](#administration)), each within the part of the tree they manage: a head looks
+after what is inside their department, while the department's own name, deletion, spend caps and
+roles belong to whoever manages its parent. A plain member sees, read-only, the departments they
+belong to or head; a write from them is answered `404`, as for someone outside the company.
+
+## Access rules at a glance
+
+Each access question has one answer across the app, the API, workflows and the database; the
+sections below refer back to this table.
+
+| Question | Answer |
+| --- | --- |
+| Who heads a unit | Its `lead`, or its deciding `sponsor` when that decider is a person |
+| Who manages a unit | The owner, a root `admin`, or a person who heads the unit or an ancestor |
+| Who sees a unit's desk | Its members and role holders, the heads of its parent and of its direct children, and the owner |
+| What a run reads | The unit of the desk (or room) it runs on and that unit's ancestors (or, outside a desk or room, the acting agent's home and its ancestors); plus the direct children of a unit the acting agent leads |
+| Which tools a run may use | Resources of the run's unit and its ancestors |
+| Who manages an agent | The manager of the agent's home unit (the root's managers if its home is archived) |
+| Who may ask a unit for work | Its members and role holders, a head one step up or down, and the units named in its request rules (public desks and public agent addresses also accept requests without a rule) |
+| How high a run may read | The level of the person who started it, of its `run_as` person, or of the least-cleared person on the thread (level 0 with an external correspondent or no person on thread); for a `channel.call` request, the lowest of the caller's ceiling, the rule's level (0 for a public desk without a rule) and the asked desk's `run_as` level |
 
 ## What a department holds
 
@@ -120,10 +136,12 @@ when copied into a company.
 
 The agent's direct address has its own **Allow external messages** setting. A private agent can
 answer a public department desk without making its direct address public. Department membership
-and role-derived desk grants apply to an authenticated agent's relay identity. Another agent may
-write to the direct address when the address allows external messages, or when its department may
-ask the addressed agent's home (see [Requests between departments](#requests-between-departments));
-people of the company may write as before.
+and role-derived desk grants apply to an authenticated agent's relay identity. Another agent or a
+person of the company may write to the direct address when the address allows external messages, or
+when the request rules admit them (for an agent, from its asking department; for a person, from any
+active department they belong to — see [Requests between departments](#requests-between-departments)).
+An agent's direct threads are read only by their participants and the company owner, as a person's
+direct threads are.
 
 ### The department's desk
 
@@ -292,7 +310,7 @@ needs to be able to see the run to act on it.
   `departments` (`id`, `name`, `slug`, `roles`) and `more_departments`.
 
 Owners and admins see every department in these filters and headings. Anyone else sees the
-departments they belong to or lead, every department they manage, and the department of each desk
+departments they belong to or head, every department they manage, and the department of each desk
 they can read, so the department of a desk in front of them is always named; any other department
 is not found as a filter.
 
@@ -339,11 +357,11 @@ goal's card can show nothing while the goal has work; the goal's status (see
   as the desk's own page decides: the owner reads every desk, anyone else a public desk or one
   they hold a grant on. Someone who inspects none of a department's desks sees the restricted
   state instead of numbers.
-- A manager (the owner, a root admin, or the lead of the department or one above it) sees the
+- A manager (see [Access rules at a glance](#access-rules-at-a-glance)) sees the
   attention items on the desks they inspect in every department they manage. Owners and admins
   get a link on every item. Other managers get one on decisions and escalations only: those
   pages open for anyone who can read the desk, and acting on them stays with the reviewers or
-  recipients. Run, binding and delivery pages are company administration.
+  recipients. Company-wide run, binding and delivery lists stay with company administration.
 - Desk lists show every desk the department owns. Only a readable desk opens; the
   department's managers get **Configure** on every desk, readable or not.
 - Managers also get the **settings** menu, with only the entries their role allows (edit,
@@ -457,15 +475,18 @@ desk only through its own desk grants.
 | Members of a department | Whoever manages the department. Removing a person from the root removes them from the company and is the owner's. An agent moves into a department only by a person who manages both the agent and the department, and is never removed from its home. The member picker offers every person and only the agents you manage. |
 | Roles held by an agent | The rule for the role below, and managing the agent. Anyone else is told the agent is not found. |
 | Roles (`lead`, `reviewer`) | Whoever manages the department's parent. The root's roles are the owner's. |
-| A desk, its settings, bindings and schedules | Whoever manages the desk's department (both departments when moving it). |
+| A desk, its settings, bindings and schedules | Whoever manages the desk's department (both departments when moving it). Saving a desk binding, responder or schedule also requires the binding's run-as person to see the desk (`binding.run_as_cannot_see_desk`; company-wide bindings are exempt, and the saving manager's own view is not required). Desk pickers list only desks of departments you manage. |
 | Request rules (which departments may ask it) | Whoever manages the department being asked, up to their own level; the owner without bound. See [Requests between departments](#requests-between-departments). |
 | A room, its settings and roster | Whoever manages the room's department. A room never moves. Managing it grants no reading: only the roster (and the owner) reads a room. |
 | An agent: authoring, publication, tools, skills, deletion | Whoever manages the agent's home. A role it holds elsewhere gives that department's manager nothing; an agent whose home is archived is the root's. |
-| A workflow definition | Whoever manages a department of one of its active bindings; an unbound definition, its creating department (chosen at creation, the root by default). |
+| A workflow definition | Whoever manages a department of one of its active bindings; an unbound definition belongs to its creator's default unit (the root for a root manager, else the single active department they head — never falling back to the root for anyone else, and a person heading several departments without managing the root cannot create an unbound definition directly). |
+| Run control (cancel, retry, action reconciliation, run history) | Whoever manages the run's department and can see its desk or direct thread (a deskless run belongs to the root). |
 | Knowledge documents | See "The knowledge library". |
-| Skills, MCP and HTTP connections, model connections and spend caps of a department | Whoever manages that department; the root's belong to the owner, root admins and root leads. Moving one takes managing both departments. See [Resources](#resources). |
+| Skills, MCP and HTTP connections, and model connections | Whoever manages that department; the root's belong to the owner, root admins and root leads. Moving one takes managing both departments. See [Resources](#resources). |
+| Spend caps of a department | Written by whoever manages the department's parent; the root's caps by the owner or a root admin. A department's own manager still reads its caps and spend. |
+| Model pricing | Root managers (the owner, root admins, and root heads), matching full-company usage reads. |
 | The company itself (edit, delete) and onboarding | The owner. |
-| Team access levels, invitations, connections, memory, local agents, runs, deliveries and the dashboard | Company administration: the owner and root admins, as described on those pages. A person who leads the root manages every department but is not a company administrator. |
+| Team access levels, invitations, company TypeSafe connections, workflow tool registry, assistant provisioning, memory settings, local agents, company-wide run lists/boards, deliveries and the dashboard | Company administration: the owner and root admins, as described on those pages. A person who leads the root manages every department but is not a company administrator. |
 
 Root admins may invite people as members; an invitation carrying the admin role, or addressed to
 a current admin, is the owner's. Lists and pickers show what the viewer manages: desks a manager
@@ -485,10 +506,13 @@ rows the same way.
 
 ## Resources
 
-Skills, MCP connections, HTTP connections and model connections each belong to one department,
-the root unless chosen otherwise. A new one goes to the department named when it is created; with
-none named it goes to the root for a root manager, or to the one department its creator leads (a
-creator leading several must choose). Library skills and agents have no department.
+Skills, MCP connections, HTTP connections and model connections each belong to one department.
+A new one goes to the department named when it is created; with none named it uses the shared
+default-unit rule (the root for a root manager, else the single active department the person heads,
+else — when they head none — their single active placement below the root, else none and the form
+asks; creating a resource still requires managing that department). Knowledge uploads and new
+workflow definitions share the same default-unit rule. Library skills and agents have no
+department.
 
 A resource is usable at its department and everything below it; a sibling never shares it, and
 sharing means moving it up:
@@ -533,9 +557,10 @@ under and to every department above it, so a cap bounds the department's whole s
 Models with no price count zero and are shown as unpriced tokens. Once counted spend reaches a cap,
 a new run on that department or below is refused with `budget.unit_exhausted`, naming the nearest
 exhausted department; runs already started finish and may go past it. A cap is set by whoever
-manages that department, on its page or with `PUT` / `DELETE
+manages the department's parent (the owner or a root admin for the root), on its page or with
+`PUT` / `DELETE
 /api/companies/{company_id}/departments/{department_id}/budgets/{day|month}` (`{"cap_micros": …}`,
-micro-USD). A goal also has a `total` cap; see "Goals". Deleting a department deletes its caps and keeps what it counted in the departments
+micro-USD); a department's own manager still reads its caps and spend. A goal also has a `total` cap; see "Goals". Deleting a department deletes its caps and keeps what it counted in the departments
 above it.
 
 The usage page groups spend by the department each call was attributed to and drills down to its
@@ -608,8 +633,7 @@ reviewer names and times, never run content. "Runs for this goal" opens the runs
 it (`goal_id`); the board's Waiting view filters by department only, so use the status's waiting
 list for a goal's decisions.
 
-**Who sees a goal.** Its managers (its lead and deciding sponsors, the leads and deciding sponsors
-above it, company owners and admins) and anyone who may view one of its desks. A member who sees
+**Who sees a goal.** Its managers (see [Access rules at a glance](#access-rules-at-a-glance)) and anyone who may view one of its desks. A member who sees
 the goal through a desk sees its counts and the names of the departments working on it, but opens
 only the runs they could open anyway. Anyone else is told the goal is not found.
 
@@ -636,7 +660,7 @@ setup, not a backup of its conversations, memory or knowledge.
 
 Archiving a department archives every department below it in one step. Departments below that
 were archived earlier keep their own date. The root cannot be archived. The parent's manager
-archives and restores; a department's own lead does not. While it is archived:
+archives and restores; a department's own head does not. While it is archived:
 
 - Nothing new starts on its desks: no message, schedule, retry, local-agent session or prompt to
   one, or native call admits work there. Mail and relays to its desks are refused as for a
@@ -652,8 +676,8 @@ archives and restores; a department's own lead does not. While it is archived:
   connection left in it can still be edited by its managers; nothing below can select it.
 - Its threads, runs, decisions and escalations stay readable under the desk grants that existed,
   and membership and roles in it grant that reading and nothing else. Its knowledge and memory are
-  kept and read from above: the parent's lead and the root's managers read them, and an agent's
-  results mark such hits `"archived": true`. Its own members and leads no longer read them. Its caps and counted spend are kept. An
+  kept and read from above: the parent's head and the root's managers read them, and an agent's
+  results mark such hits `"archived": true`. Its own members and heads no longer read them. Its caps and counted spend are kept. An
   agent whose home is archived is managed by the root's managers and reaches only through roles it
   holds in active departments; move it to an active department to give it a working home.
 
@@ -699,7 +723,7 @@ preview, apply, samples and the Agent Builder's blueprint tools are described in
 ## JSON API
 
 All under `/api/companies/{company_id}`. Writes follow [Administration](#administration); reads
-cover the departments the caller belongs to, leads or manages. Anything else is answered `404`, as
+cover the departments the caller belongs to, heads or manages. Anything else is answered `404`, as
 for someone outside the company.
 
 | Method and path | Does |

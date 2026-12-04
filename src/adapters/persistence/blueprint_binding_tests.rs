@@ -394,6 +394,60 @@ async fn blueprint_binding_authorization_permitted_matches_apply() {
     let workflow = WorkflowId::new(Uuid::new_v4());
     publish_procedure(&f, workflow, None, "Received.").await;
     let owner = super::blueprint_export::address_of(&f, f.owner_principal).await;
+    // Plan 11 04D: a root admin (not owner) who cannot see a grandchild unit's members-only desk
+    // is refused `binding.run_as_cannot_see_desk` when defaulting `run_as` to themselves.
+    let blind_admin = format!(
+        "format_version: 1\nunit:\n  slug: sub\n  agents: [{{slug: a-blind, name: A, model: {model}}}]\n  desks: [{{slug: r-blind, name: R, bindings: [{{responder: {{agent: a-blind, reply: autonomous}}}}]}}]\n"
+    );
+    let blind_preview =
+        super::blueprint_apply::blueprints(&f, crate::use_cases::agent::SpamScanning::Available)
+            .preview(
+                f.admin,
+                f.company,
+                sub,
+                blind_admin.as_bytes(),
+                Encoding::Yaml,
+            )
+            .await
+            .unwrap();
+    let blind_applied = super::blueprint_apply::apply_as(
+        &f,
+        f.admin,
+        sub,
+        &blind_admin,
+        blind_preview.plan_digest.as_deref().unwrap(),
+        "binding-blind-admin",
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            &blind_applied,
+            Err(crate::application::ports::blueprint::ApplyRefusal::Operation {
+                error: AppError::BadRequest(msg),
+                ..
+            }) if msg.contains("binding.run_as_cannot_see_desk")
+        ),
+        "blind admin must be refused under 04D: {blind_applied:?}"
+    );
+    // Once admin belongs to `sub`, admin sees its desks while `run_as: owner` stays owner-only.
+    let admin_principal: Uuid = sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id = $1 AND user_id = $2 AND kind = 'person'",
+    )
+    .bind(f.company)
+    .bind(f.admin)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    f.use_cases
+        .add_member(
+            f.owner,
+            f.company,
+            sub,
+            crate::entities::transport::PrincipalId::new(admin_principal),
+        )
+        .await
+        .unwrap();
     let viewers = [
         ("owner", f.owner, [true, true, true]),
         ("admin", f.admin, [true, true, false]),

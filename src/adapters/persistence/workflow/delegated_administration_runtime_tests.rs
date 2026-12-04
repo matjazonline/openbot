@@ -64,11 +64,27 @@ async fn delegated_desk(d: &Deployment, lead: Uuid) -> Uuid {
         .add_member(owner, company.as_uuid(), sales.id, PrincipalId::new(agent))
         .await
         .unwrap();
+    // Plan 11 04D: creating a grandchild unit with an agent lead under a grandparent who cannot
+    // see its members-only desk is refused `binding.run_as_cannot_see_desk`; creating a direct
+    // child of `sales` gives `lead` (parent head) desk view so native department reply runs under
+    // `lead`.
+    let blind = cases
+        .create_department(
+            lead,
+            company.as_uuid(),
+            write("blind-grandchild", Some(field.id)),
+            Some(PrincipalId::new(agent)),
+        )
+        .await;
+    assert!(
+        matches!(&blind, Err(AppError::BadRequest(msg)) if msg.contains("binding.run_as_cannot_see_desk")),
+        "grandparent without desk view must be refused: {blind:?}"
+    );
     let remote = cases
         .create_department(
             lead,
             company.as_uuid(),
-            write("remote-unit", Some(field.id)),
+            write("remote-unit", Some(sales.id)),
             Some(PrincipalId::new(agent)),
         )
         .await
@@ -132,8 +148,8 @@ async fn delegated_admin_native_department_reply_uses_the_lead_run_as_without_hu
         d.p(), d.fixture.target.company.as_uuid(), lead,
     ).await.unwrap().unwrap();
     assert!(
-        !channel.viewer_access(viewer),
-        "configuration authority grants no human conversation access"
+        channel.viewer_access(viewer),
+        "Plan 11 04D: run-as lead holds view on the desk (parent head of direct child)"
     );
     assert_eq!(d.llm.finish().await.unwrap(), 1);
 }
@@ -165,6 +181,16 @@ async fn delegated_admin_native_reply_missing_agent_grant_never_enters_the_provi
         let d = Box::pin(Deployment::new(vec![])).await;
         let (lead, _) = verified_member(&d.fixture).await;
         let requester = delegated_desk(&d, lead).await;
+        // Simulate run_as losing desk view after save so execution relies on `owned_agent_desk_on`,
+        // then revoke the agent's own desk grant.
+        sqlx::query(
+            "DELETE FROM channel_principal_grants WHERE company_id=$1 AND principal_id=$2 AND capability='view'",
+        )
+        .bind(d.fixture.target.company.as_uuid())
+        .bind(principal(&d, lead).await.as_uuid())
+        .execute(d.p().pool())
+        .await
+        .unwrap();
         remove_agent_grant(&d, capability).await;
         let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id=$1")
             .bind(requester)

@@ -193,6 +193,10 @@ impl BlueprintUseCases {
             &operation::Origin::Person,
             &self.deployment.catalogue,
         )?;
+        let root_role = self
+            .administration
+            .management_role(actor, company, ManagementTarget::Root)
+            .await?;
         let viewer = plan::Viewer {
             managed: self
                 .administration
@@ -200,11 +204,11 @@ impl BlueprintUseCases {
                 .await?
                 .into_iter()
                 .collect(),
-            owner: self
-                .administration
-                .management_role(actor, company, ManagementTarget::Root)
-                .await?
-                == Some(ManagementRole::Owner),
+            owner: root_role == Some(ManagementRole::Owner),
+            company_admin: matches!(
+                root_role,
+                Some(ManagementRole::Owner | ManagementRole::Admin)
+            ),
             principal: inputs.actor,
         };
         preview::view(outcome, document_digest, &inputs, &viewer)

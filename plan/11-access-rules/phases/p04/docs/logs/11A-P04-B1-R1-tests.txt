@@ -1,0 +1,45 @@
+=== p04 focused tests ===
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 57s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 31 tests
+test adapters::persistence::address_tests::direct::agent_thread_view_restricts_direct_threads_to_participants_and_owner ... ok
+test adapters::persistence::address_tests::direct::request_person_requires_allowance_for_private_agent_without_owner_bypass ... ok
+test adapters::persistence::department::tests::delegated_administration::flows::boundaries::delegated_admin_unit_lead_cannot_inspect_root_owned_resources ... ok
+test adapters::persistence::department::tests::desks::unit_head::default_unit_shared_matrix_across_knowledge_resources_and_workflows ... ok
+test adapters::persistence::department::tests::desks::unit_head::unit_head_matrix_over_holders_and_archived_units ... ok
+test adapters::persistence::department::tests::delegated_administration::flows::delegated_admin_agent_lead_transitions_configure_without_conversation_access ... ok
+test adapters::persistence::address_tests::direct::ingress::direct_thread_agent_policy_and_revocation_do_not_borrow_participant_authority ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_captions_and_menus_follow_each_reader ... ok
+test adapters::persistence::department::tests::delegated_administration::flows::boundaries::delegated_admin_direct_nested_writers_hide_siblings_and_foreign_targets ... ok
+test adapters::http::routes::ui_departments::tests::unit_budget_authority_ui_hides_edit_form_and_menu_link_for_own_head_and_root_lead ... ok
+test adapters::persistence::knowledge::tests::scopes::knowledge_scope_upload_requires_current_placement_and_parent_lead_without_sideways_grants ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::authority_tests::run_control_company_admin_callers_exclude_root_lead_while_model_prices_admit_root_manager ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::commands::cancellation::workflow_escalation_decision_admission_refusal_has_no_run_control_and_can_be_acknowledged ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::control_tests::authority_tests::run_control_matrix_matches_application_preflight_and_locked_persistence ... ok
+test adapters::persistence::workflow::tests::admission_tests::unit_budget_tests::unit_budget_authority_follows_the_parents_manager_and_company_admin_for_root ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::guard_tests::run_control_escalation_agent_eligible_sql_matches_rust_for_unit_manager_run_as ... ok
+test application::workflow::actions::reconciliation::service_tests::workflow_action_reconciliation_denial_precedes_any_scope_read ... ok
+test application::workflow::actions::reconciliation::service_tests::workflow_action_reconciliation_resource_error_preserves_operational_failure ... ok
+test application::workflow::actions::reconciliation::service_tests::workflow_action_reconciliation_uninstalled_matching_source_never_settles ... ok
+test domain::entities::participant::direct_tests::direct_thread_public_agent_admits_mail_without_granting_reads ... ok
+test adapters::persistence::workflow::tests::binding_tests::delegated::binding_run_as_view_refuses_blind_run_as_at_save_allows_after_grant_and_refuses_occurrence_if_lost ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_authorization_permitted_matches_apply ... ok
+test adapters::persistence::workflow::tests::binding_tests::delegated::delegated_admin_binding_service_configures_activates_and_pauses_captured_messaging ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::workflow_escalation_agent_actual_admission_selects_one_of_eight_and_ordinary_ingress_keeps_fanout ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_competing_the_approvers_role_removed_while_the_apply_waits ... ok
+test adapters::persistence::workflow::tests::http_tests::picker_scope_desks_limited_to_managed_subtree_while_people_stay_company_wide ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_approval_locks_a_member_approver_before_the_company ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::integrity::channel_reply_binding_separates_management_from_current_run_as_visibility ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::delegated_administration::delegated_admin_native_department_reply_uses_the_lead_run_as_without_human_view ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::delegated_administration::delegated_admin_native_reply_missing_agent_grant_never_enters_the_provider ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 5695 filtered out; finished in 18.58s
+

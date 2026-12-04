@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "round": "11A-P04-B1-R3",
+  "artifact": "76660f8e793b04c67677b5269ff46f280b4dceea95ed5d7654ad21d9d56e3bd1",
+  "checks": [
+    {
+      "criteria": [
+        "04F",
+        "11A-P04-B1-F3"
+      ],
+      "command": "cargo fmt --check && git diff --check",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R3-fmt.txt",
+          "sha256": "8885accb04bff714f743dfb0c8ef1523c9e091d697acd87507239ccf0f88df33"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04F",
+        "11A-P04-B1-F3"
+      ],
+      "command": "cargo check --locked --offline --all-targets",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R3-check.txt",
+          "sha256": "a39854d038ddcf6ec68d53409e4351435a55526f5151f01231f8e5299551d0fc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2",
+        "11A-P04-B1-F3"
+      ],
+      "command": "DATABASE_URL=postgres://localhost:5432/openbot_p11p04_mac02_test cargo test --offline --lib -- run_control_ unit_budget_authority_ default_unit_ binding_run_as_view_ picker_scope_ agent_thread_view_ request_person_ escalation_agent_guard delegated_binding_management blueprint_apply_authorization blueprint_approval_locks_a_member_approver_before_the_company",
+      "fixture": "freshly migrated disposable Postgres DB openbot_p11p04_mac02_test (17 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R3-tests.txt",
+          "sha256": "0e3e757a9f4d5a25f0ddaf3f2d68fc2b17e2c435ea1c514dd726b45e23e52d2c"
+        }
+      ]
+    }
+  ]
+}

@@ -89,12 +89,12 @@ control commands use the revision just read and a stable `command_key`. Re-read 
 
 | Situation | Procedure |
 | --- | --- |
-| Failed run | Inspect its failed step and receipts. `POST /workflow-runs/{run_id}/retry` accepts only a failed top-level run whose failed step is safe to repeat. It resumes frozen work, not edited configuration. Do not force a rejected retry by clearing attempts, reservations or receipts. |
+| Failed run | Inspect its failed step and receipts. `POST /workflow-runs/{run_id}/retry` requires managing the run's department and viewing its desk or direct thread (a deskless run belongs to the root), and accepts only a failed top-level run whose failed step is safe to repeat. It resumes frozen work, not edited configuration. Do not force a rejected retry by clearing attempts, reservations or receipts. |
 | Human review | Read the exact proposal, revision and artifact digest; submit a declared choice, feedback and structured data. Comments do not advance work. Late or stale submissions cannot settle a replacement decision. |
 | Reviewer unavailable | A parked `decision.human` with `reviewers_follow_role: true` moves to the role's new holders in the same commit as the role change: assign the role to someone available. Pinned reviewers, and decisions that do not follow their role, have no live reassignment endpoint. Assess completed/unknown effects, cancel the old run, publish corrected reviewers, configure the new version, and explicitly start replacement work when safe. The old decision and history remain closed records. Never silently transplant approval to new work. |
 | Role refusal at admission | A role step or role reviewer that cannot be resolved from the desk's department refuses admission with a typed code: `workflow.role_no_holder`, `workflow.role_wrong_kind`, `workflow.role_ambiguous`, `workflow.role_depth_bound`, `workflow.role_too_many`, `workflow.role_unavailable` or `workflow.role_needs_department`, naming the step and role. No run is created: the message stays delivered and its intent settles without retrying, schedules record the refusal, and manual starts return a bad request. Assign the role or fix the desk's department, then start new work; on a binding with `escalation` the refusal also escalates. |
 | Escalation | On a binding with `escalation`, a failure no authored route handles reaches the department role's holders, then the parent lead, then the owner's **Waiting on a person** view; see [departments](departments.md#escalation). `GET /workflow-escalations/{decision_id}` reads the case and the caller's allowed actions; `POST /workflow-escalations/{decision_id}/submit` takes `command_key` and `choice`: `{"kind":"acknowledge"}`, `{"kind":"reassign","principal":UUID}` or `{"kind":"cancel","expected_run_revision":N}`. A repeated command key returns its first result; a changed payload under the same key conflicts. Cancelling stops the run like any cancel and compensates nothing. |
-| Cancel | `POST /workflow-runs/{run_id}/cancel` fences further workflow progress and supersedes unsent owned work. Inspect any in-flight or already accepted effects; cancellation is not compensation. |
+| Cancel | `POST /workflow-runs/{run_id}/cancel` requires managing the run's department and viewing its desk or direct thread (a deskless run belongs to the root), fences further workflow progress and supersedes unsent owned work. Inspect any in-flight or already accepted effects; cancellation is not compensation. |
 | Unknown HTTP/MCP write | Retain invocation, dispatch, connection and provider evidence. The reconciliation endpoint records an annotation in production; no trusted provider verifier is installed, so it cannot prove absence or resume dispatch. Resolve the external business result and arrange safe fresh work only after evidence supports it. See [reconciliation safety](workflow-reconciliation-safety.md). |
 | Unknown delivery | Inspect the provider using the saved outbound identity and its audit trail. Do not resend an uncertain part. Already successful destinations remain completed if siblings fail. A run retry cannot override uncertainty. |
 | Agent publication or revoked capability | Inspect the saved draft, active revision and exact binding/assignment in [Agents](agent-authoring.md). Publish agent changes independently of workflow versions. To restore a revoked capability, select and publish a fresh incarnation; existing runs keep their captured manifest and still require current authority. Never retarget an old saved call to today's replacement. |
@@ -204,7 +204,8 @@ section is about desks.
 The desk's **Automatic response** card chooses one active message binding and a version1
 subject/body projection from its final business result. Other bindings observe. Selection requires
 current management of the desk's department ([Administration](departments.md#administration)),
-desk visibility, run-as visibility and resource readiness.
+desk visibility, run-as visibility (`binding.run_as_cannot_see_desk` on desk binding, responder
+and schedule saves when the binding's `run_as` person cannot see the desk) and resource readiness.
 `GET` and `PUT /api/companies/{company_id}/channels/{channel_id}/response` use the same checks.
 PUT carries `expected_revision` (null for the first save), `responder` (null to clear), and optional
 `approval_policy`. A responder contains `binding_id`, `expected_binding_state_revision`, and
@@ -348,11 +349,13 @@ limit, the call answers `workflow.tool_limit`. An optional `deadline` must be ea
 caller's deadline (`channel_call.deadline_invalid`). The child runs to the call's deadline, or else
 the caller's; expiry fails the child, and the caller sees `workflow.child_failed`. Call fields are
 bounded at 16 KiB, and a result larger than the tool-result bound answers `workflow.tool_result_too_large`.
-**Levels.** The child reads no higher than the lowest of the calling run's ceiling, the request
-rule's level (0 on a public desk without a rule) and the level of the desk's run-as person. A request whose content is above that is
-refused before the child exists with `request.above_level`: "This run has read content at level N;
-the destination desk accepts this request up to level M". The child's content level joins the
-caller's when the result is consumed.
+**Levels.** A run's read ceiling comes from four sources:
+1. the access level of the person who started it (manual starts);
+2. the access level of its `run_as` person (scheduled and automatic bindings);
+3. the access level of the least-cleared person on its thread (level `0` when an external correspondent or no person is on the thread); and
+4. for a `channel.call` request, the lowest of the calling run's ceiling, the request rule's level (`0` on a public desk without a rule) and the level of the asked desk's `run_as` person.
+
+A call whose calling run has read content above that ceiling is refused before the child exists with `request.above_level`: "This run has read content at level N; the destination desk accepts this request up to level M". The child's content level joins the caller's when the result is consumed.
 
 **Retention.** The call record and its stored result belong to the calling run's execution and are
 deleted with it. A tree retires whole under the ordinary run retention. The messages a call leaves
@@ -469,9 +472,10 @@ allowance has left, never less than the step's mandatory input; it is frozen whe
 prepared ([rooms](rooms.md#limits)).
 
 The run step's **Agent history** disclosure lists at most 16 metadata entries per page and can
-inspect one bounded payload at a time. It uses current owner/admin Inspect permission, association
-visibility and current access level, including for private and child runs. An otherwise authorized
-admin can inspect a private run; ordinary membership or customer thread access alone is insufficient.
+inspect one bounded payload at a time. It uses current run-inspect authority (managing the run's
+department and viewing its desk or direct thread; a deskless run belongs to the root) and current
+access level, including for private and child runs. An otherwise authorized
+manager can inspect a private run they manage; ordinary membership or customer thread access alone is insufficient.
 A lower authorized viewer sees only restricted order/state/timing. Each cursor, source and detail
 request authorizes again. Completed accepted pairs use their immutable exchange classification;
 in-flight input also observes the current source run classification. Source links separately check

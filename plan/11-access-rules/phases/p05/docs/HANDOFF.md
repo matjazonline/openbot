@@ -1,0 +1,22 @@
+# 11A-P05 Handoff
+
+- **Phase ID:** `11A-P05` (`plan/11-access-rules/05-integration-and-final-verification.md`, Batches `05A` & `05B`)
+- **Workflow:** `implement-neon-reviewed-2-4`
+- **Status:** **ACCEPTED in phase** (`11A-P05-B1-R1` PASS; uncommitted pending explicit user confirmation)
+- **Starting commit / base:** `2e68653fa10596c9ed36bde81dce037d60a0610a` (builds on accepted `11A-P04` digest `76660f8e793b04c67677b5269ff46f280b4dceea95ed5d7654ad21d9d56e3bd1`)
+- **Coordination revision:** `10` (`plan/11-access-rules/COORDINATION.md`; notice `11A-C001` **satisfied**)
+- **Accepted artifact digest:** `93ee988c70dbb495e162c616272ed9fb5659d9d2d0fb68e815c21fa2d1dafc19` (root verified exact match with Reviewer B's `11A-P05-B1-R1` PASS)
+  - **Exclusions:** `plan/11-access-rules/phases/p04/docs`, `plan/11-access-rules/phases/p05/docs`, `plan/11-access-rules/COORDINATION.md`
+  - **Evidence manifest:** `plan/11-access-rules/phases/p05/docs/logs/11A-P05-B1-R1.evidence.json` (`PASS: 3, FAIL: 0, NOT EXERCISED: 1`)
+  - **Review records:** `plan/11-access-rules/phases/p05/docs/{REVIEW,agent-review-notes,agent-review-findings}.md`
+- **Cleanup completed:**
+  - Dropped phase-owned disposable Postgres DBs (`openbot_p11p04_mac02_test`, `openbot_p11p04sqlx_mac02`, `openbot_p11p05_mac02_test`).
+  - Terminated independent reviewer subagent `b2193af6-0aec-4cc2-b353-6ca09a6b8569`.
+- **Follow-ups & CI-only prerequisites (explicitly not claimed passed):**
+  - Locally unavailable CI-only checks: Linux `network-isolation-scope.py`, Docker image gates (`check_knowledge_image`, `check_memory_image`, `check_attribution_image`), `pg_stat_statements` server preload, Node `v24.21.0` pin for `check_plugin_package` (host is `v26.13.1`), Python `jsonschema` for attribution contracts, attribution SSO cookie fixture, and `DOOP_TEST_UI_CHROME` for Doop.
+  - Pre-existing historical `plan/11-access-rules/phases/p02/docs/logs/11A-P02-B1-R1.evidence.json` hash mismatch on `logs/11A-P02-mutation.txt` (from commit `b517cdad`; CI's `Retained workflow evidence` gate will flag it until addressed).
+  - Blueprint `icon` field follow-up (from `p03/docs/HANDOFF.md` merge notes; outside Plan 11 scope).
+  - Plan 12 (`plan/12-relay-levels/README.md`) owns relayed message levels above level 0 (do NOT start without explicit user confirmation).
+- **Preserved untracked file (untouched, do NOT commit):**
+  - `.trail/learnings/2026-12-03-messages-between-agents-are-capped-at-mac02.md`
+- **Next step:** Await user confirmation before committing/pushing Plan 11 (`p04` + `p05`) or starting Plan 12.

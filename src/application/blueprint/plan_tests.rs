@@ -1665,6 +1665,7 @@ fn blueprint_plan_digest_excludes_the_viewer_mark_and_skipped_units() {
     let viewer = |managed: &[DepartmentId], owner: bool| super::Viewer {
         managed: managed.iter().copied().collect(),
         owner,
+        company_admin: owner,
         principal: None,
     };
     assert!(matches!(
@@ -2093,6 +2094,7 @@ fn agent_home_blueprint_one_home_moves_and_refusals() {
     let viewer = |managed: &[DepartmentId]| super::Viewer {
         managed: managed.iter().copied().collect(),
         owner: false,
+        company_admin: false,
         principal: None,
     };
     assert!(
@@ -2129,6 +2131,7 @@ fn agent_home_blueprint_role_and_created_lead_carry_the_agents_authority() {
     let viewer = |managed: &[DepartmentId]| super::Viewer {
         managed: managed.iter().copied().collect(),
         owner: false,
+        company_admin: false,
         principal: None,
     };
 
@@ -2364,6 +2367,7 @@ fn blueprint_plan_requests_permitted_up_to_the_viewers_level() {
     let viewer = |managed: &[DepartmentId], owner: bool| super::Viewer {
         managed: managed.iter().copied().collect(),
         owner,
+        company_admin: owner,
         principal: None,
     };
     assert!(!super::permitted(step, &viewer(&[team], false), &inputs));

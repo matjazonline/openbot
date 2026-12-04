@@ -222,12 +222,14 @@ async fn delegated_admin_direct_nested_writers_hide_siblings_and_foreign_targets
         .add_member(f.owner, f.company, d.unit.id, f.agent_principal)
         .await
         .unwrap();
+    // Plan 11 04D: a direct child of `d.unit` gives `f.member` (parent head) view of its desk,
+    // while a grandchild under `d.child` would refuse `binding.run_as_cannot_see_desk`.
     let unit = f
         .use_cases
         .create_department(
             f.member,
             f.company,
-            f.write("Remote", Some(d.child.id)),
+            f.write("Remote", Some(d.unit.id)),
             Some(f.agent_principal),
         )
         .await
@@ -282,31 +284,44 @@ async fn delegated_admin_unit_lead_cannot_inspect_root_owned_resources() {
     let Some(pool) = test_pool().await else {
         return;
     };
-    let d = Delegated::on(pool).await;
+    let d = Delegated::on(pool.clone()).await;
     let p = &d.f.persistence;
     assert!(
         manages_unit(p, d.f.member, d.company(), d.child.id)
             .await
             .unwrap()
     );
-    let resource = RuntimeResourceId::new(d.company().as_uuid());
-    assert!(matches!(
-        p.inspect(
-            d.company(),
-            WorkflowActor::authenticated(d.f.member).unwrap(),
-            resource
-        )
-        .await,
-        Err(AppError::NotFound(_))
-    ));
+    // Plan 11 04A #15: built-in messaging resource (`id == company`) admits any unit manager
+    // (needed for unit-scoped reconciliation); TypeSafe/JEV connections remain company administration.
+    let messaging = RuntimeResourceId::new(d.company().as_uuid());
     assert!(
         p.inspect(
             d.company(),
-            WorkflowActor::authenticated(d.f.owner).unwrap(),
-            resource
+            WorkflowActor::authenticated(d.f.member).unwrap(),
+            messaging
         )
         .await
         .unwrap()
         .is_some()
     );
+    assert!(
+        p.inspect(
+            d.company(),
+            WorkflowActor::authenticated(d.f.owner).unwrap(),
+            messaging
+        )
+        .await
+        .unwrap()
+        .is_some()
+    );
+    let jev = RuntimeResourceId::new(Uuid::new_v4());
+    assert!(matches!(
+        p.inspect(
+            d.company(),
+            WorkflowActor::authenticated(d.f.member).unwrap(),
+            jev
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
 }

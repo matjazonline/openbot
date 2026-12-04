@@ -223,7 +223,8 @@ async fn knowledge_scope_upload_requires_current_placement_and_parent_lead_witho
     grant(&f, c, DepartmentRole::Reviewer).await;
     assert_eq!(
         f.store.list(f.member, None).await.unwrap().default_unit,
-        None
+        Some(a),
+        "Plan 11 04C: a single headed unit wins even when also placed as a non-head elsewhere"
     );
     assert_eq!(
         f.store.list(f.member, Some(c)).await.unwrap().default_unit,

@@ -7,7 +7,7 @@
 //! `disable_epoch`.
 use super::*;
 use crate::adapters::persistence::PostgresPersistence;
-use crate::adapters::persistence::workflow::authority::authorize_company;
+use crate::adapters::persistence::workflow::authority::authorize_company_admin;
 use crate::application::memory::{
     MemoryLifecycleSummary, MemoryNamespaceCounts, MemorySettingsStore, MemoryTenantState,
     MemoryTenantView,
@@ -33,7 +33,7 @@ pub(super) async fn lock_authority(
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
-    authorize_company(db, company, actor).await?;
+    authorize_company_admin(db, company, actor).await?;
     Ok(())
 }
 

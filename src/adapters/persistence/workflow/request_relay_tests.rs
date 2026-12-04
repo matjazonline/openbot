@@ -481,3 +481,118 @@ async fn request_competing_rule_removed_before_relay_commit_fails_the_deferred_g
         crate::app_error::AppError::Superseded(_)
     ));
 }
+
+/// Plan 11 p05 (closing the p03 declared proof gap): end-to-end delivery worker retry after a
+/// superseded relay commit. Holding the desk's channel gate pauses the relay inside `commit_as_on`
+/// after routing passed under an active request rule; removing the rule commits without waiting;
+/// releasing the gate makes the relay's `COMMIT` fail `message_internal_relay_target_guard`
+/// (`AppError::Superseded`), so the worker records `retryable`, and the next delivery pass
+/// re-routes under the removed rule and refuses permanently (`dead_letter`) with zero stored hops
+/// and zero SMTP sends.
+#[tokio::test]
+async fn request_competing_worker_retries_after_superseded_relay_commit_and_refuses() {
+    use crate::entities::access_level::AccessLevel;
+
+    let f = Box::pin(queued(Receiver::OtherDepartment)).await;
+    let asked = target_unit(&f).await;
+    root_may_ask(&f.case, asked, AccessLevel::L0).await;
+    let p = f.case.people.role.p();
+    let company = f.case.people.role.company().as_uuid();
+    let desk = f.target.desk_id().unwrap();
+    let desk_binding: Uuid = sqlx::query_scalar(
+        "SELECT id FROM channel_bindings \
+         WHERE company_id = $1 AND channel_id = $2 AND transport = 'email' LIMIT 1",
+    )
+    .bind(company)
+    .bind(desk)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let provider_key = format!("message:{desk_binding}:{}", f.email.message_id);
+
+    // Hold the destination binding's provider message key lock so the delivery worker's first
+    // relay attempt passes BOTH routing AND `validate_targets_on` under the active request rule,
+    // then pauses at `lock_provider_keys` right before writing `thread_messages` and committing.
+    let mut blocker = p.pool().begin().await.unwrap();
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&provider_key)
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+
+    let first_attempt = deliver(&f.case, relay_threads(p));
+    let revoke_and_release = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity \
+                      WHERE $1 = ANY(pg_blocking_pids(pid)) \
+                        AND query LIKE 'SELECT pg_advisory_xact_lock(hashtextextended(%')",
+                )
+                .bind(blocker_pid)
+                .fetch_one(p.pool())
+                .await
+                .unwrap();
+                if waiting {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("relay commit must reach `lock_provider_keys` after `validate_targets_on`");
+
+        // Remove the request rule AFTER `validate_targets_on` passed and BEFORE `COMMIT`.
+        departments(&f.case)
+            .remove_request_rule(
+                scope(&f.case),
+                crate::entities::department::DepartmentId::new(asked),
+                root(&f.case).await,
+            )
+            .await
+            .unwrap();
+        blocker.commit().await.unwrap();
+    };
+
+    let (smtp_first, ()) = tokio::join!(first_attempt, revoke_and_release);
+    assert!(
+        smtp_first.sent().is_empty(),
+        "superseded internal relay must never fall through to SMTP"
+    );
+    assert_eq!(
+        delivered(&f.case, f.delivery).await,
+        "retryable",
+        "deferred guard supersession must make the delivery worker mark the delivery retryable"
+    );
+    assert!(
+        received(&f).await.is_empty(),
+        "superseded relay commit must store no message on the target desk"
+    );
+
+    // Make the retryable delivery due immediately and run the worker again: routing now observes
+    // the removed request rule and settles permanently as `dead_letter`.
+    sqlx::query(
+        "UPDATE message_deliveries SET available_at = clock_timestamp() - interval '1 second' \
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company)
+    .bind(f.delivery.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+    let smtp_second = Box::pin(deliver(&f.case, relay_threads(p))).await;
+    assert!(
+        smtp_second.sent().is_empty(),
+        "refused internal relay retry must never fall through to SMTP"
+    );
+    assert_eq!(
+        delivered(&f.case, f.delivery).await,
+        "dead_letter",
+        "re-routed retry under the removed rule must refuse permanently"
+    );
+    assert!(received(&f).await.is_empty());
+}

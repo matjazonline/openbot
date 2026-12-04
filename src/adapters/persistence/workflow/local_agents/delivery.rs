@@ -20,7 +20,7 @@ pub(in crate::adapters::persistence) async fn authorize_native_source_on(
                 .fetch_optional(&mut **tx)
                 .await?
                 .ok_or_else(missing)?;
-            authority::authorize_company_with_locks(tx, company, actor, locks).await?;
+            authority::authorize_company_admin_with_locks(tx, company, actor, locks).await?;
         }
     }
     Ok(())

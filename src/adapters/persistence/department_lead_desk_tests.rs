@@ -670,9 +670,19 @@ async fn department_lead_desk_refuses_lead_changes_it_cannot_follow() {
     .await
     .unwrap();
     restrict.commit().await.unwrap();
-    lead(&f, f.admin, department.id, f.agent_principal)
+    // Plan 11 04D: a manager who cannot see a members-only department desk cannot become the
+    // desk binding's run-as when changing its lead (`binding.run_as_cannot_see_desk`); the owner
+    // (who sees the desk) still can.
+    let denied = lead(&f, f.admin, department.id, f.agent_principal)
         .await
-        .expect("a root manager configures a private department desk");
+        .unwrap_err();
+    assert!(
+        matches!(&denied, AppError::BadRequest(msg) if msg.contains("binding.run_as_cannot_see_desk")),
+        "blind run-as must be refused on lead change: {denied:?}"
+    );
+    lead(&f, f.owner, department.id, f.agent_principal)
+        .await
+        .expect("a manager who sees the private department desk can change its lead");
     assert_eq!(bound(&f, binding).await.agent.as_deref(), Some("worker"));
     assert!(
         crate::adapters::persistence::workflow::association::authorize_association(

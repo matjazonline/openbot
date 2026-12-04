@@ -132,7 +132,12 @@ impl<'a> Planner<'a> {
                 structural.clone(),
             );
         }
-        self.budgets(spec, &unit, &live.budgets);
+        let budget_authority = if department.is_root {
+            Authority::CompanyAdmin
+        } else {
+            structural.clone()
+        };
+        self.budgets(spec, &unit, budget_authority, &live.budgets);
         self.requests(spec, &unit, &live.requests, path);
         let roles = if department.is_root {
             Authority::Owner
@@ -238,7 +243,7 @@ impl<'a> Planner<'a> {
                 None => Authority::Unit(parent.unit.clone()),
             },
         );
-        self.budgets(spec, &unit, &[]);
+        self.budgets(spec, &unit, Authority::Unit(parent.unit.clone()), &[]);
         self.requests(spec, &unit, &[], path);
         self.contents(spec, &unit, None, Authority::Unit(parent.unit), path);
     }
@@ -482,7 +487,13 @@ impl<'a> Planner<'a> {
     }
 
     /// A stated budget list replaces the live one, period by period.
-    fn budgets(&mut self, spec: &UnitSpec, unit: &UnitRef, live: &[BudgetRecord]) {
+    fn budgets(
+        &mut self,
+        spec: &UnitSpec,
+        unit: &UnitRef,
+        authority: Authority,
+        live: &[BudgetRecord],
+    ) {
         let Some(stated) = &spec.budgets else {
             return;
         };
@@ -504,7 +515,7 @@ impl<'a> Planner<'a> {
                         from,
                         to,
                     },
-                    Authority::Unit(unit.clone()),
+                    authority.clone(),
                 );
             }
         }

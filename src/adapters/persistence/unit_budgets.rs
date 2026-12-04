@@ -38,31 +38,54 @@ async fn is_goal_on(
     .unwrap_or(false))
 }
 
-/// The unit's manager may set its cap (decision c: its lead or anyone above), under the person
-/// and company locks; anyone else gets not-found.
+/// Writing a unit's spend cap needs its parent's manager (Plan 11 04B, proposal 4); the root's
+/// cap needs the owner or a root admin. Reading stays with the unit's own manager (`states_on`).
 async fn authorize_on(
     db: &mut PgConnection,
     actor: WorkflowActor,
     company: CompanyId,
     unit: DepartmentId,
 ) -> AppResult<()> {
-    super::workflow::authority::authorize_person_with_locks(
+    let level = super::workflow::authority::authorize_person_with_locks(
         db,
         company,
         actor,
         super::workflow::row_locks::RowLocks::Wait,
     )
     .await?;
-    super::administration::management_role_on(
-        db,
-        actor.user_id(),
-        company,
-        ManagementTarget::Unit(unit),
+    let row: Option<(Option<Uuid>, bool, bool)> = sqlx::query_as(
+        "SELECT parent_id, is_root, archived_at IS NOT NULL FROM departments \
+          WHERE company_id = $1 AND id = $2 FOR SHARE",
     )
-    .await?
-    .ok_or_else(|| AppError::NotFound("Department not found".into()))?;
-    // Plan08 02C.3: an archived unit keeps its caps and usage; changing a cap is configuration.
-    super::department::require_active_unit_on(db, company, unit).await
+    .bind(company.as_uuid())
+    .bind(unit.as_uuid())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((parent_id, is_root, archived)) = row else {
+        return Err(AppError::NotFound("Department not found".into()));
+    };
+    if is_root {
+        if !level.membership.administers_company() {
+            return Err(AppError::NotFound("Department not found".into()));
+        }
+    } else {
+        let parent = parent_id
+            .map(DepartmentId::new)
+            .ok_or_else(|| AppError::Internal("Non-root department has no parent".into()))?;
+        super::administration::management_role_on(
+            db,
+            actor.user_id(),
+            company,
+            ManagementTarget::Unit(parent),
+        )
+        .await?
+        .ok_or_else(|| AppError::NotFound("Department not found".into()))?;
+    }
+    if archived {
+        // Plan08 02C.3: an archived unit keeps its caps and usage; changing a cap is configuration.
+        return Err(AppError::UnitArchived);
+    }
+    Ok(())
 }
 
 /// Set (or replace) one period's cap of a unit, in micro-USD.

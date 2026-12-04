@@ -21,14 +21,33 @@ department of the desk its sending run runs on, else from its home. A room is ne
 way: it takes only its roster. A desk-only or system relay cannot impersonate an agent or bypass a
 receiving Members desk's grants. Public intake follows its normal admission rule.
 
-Agent direct addresses accept company senders. An authenticated internal agent is accepted when the
-address allows external messages, or when its department may ask the addressed agent's home, as
-above. A sender of the same department, or one
-that is a member, role holder or head next to that home, needs no rule. Outside senders need that
-agent's **Allow external messages** setting. This control is independent of a desk being
-public: a private agent can staff a public desk without exposing its direct address. Direct
-submission grants no external read access. Person direct threads remain private to that person and
-the company owner.
+Agent direct addresses accept company senders under the request rules: an authenticated internal
+agent is accepted when the address allows external messages or when its asking department may ask
+the addressed agent's home; a person of the company is accepted when the address allows external
+messages or when any active department they belong to may ask that home (with no owner bypass on a
+private sub-unit agent). A sender of the same department, or one that is a member, role holder or
+head next to that home, needs no rule. Outside senders need that agent's **Allow external messages**
+setting. This control is independent of a desk being public: a private agent can staff a public
+desk without exposing its direct address. Direct submission grants no external read access. Both
+person and agent direct threads are read only by their participants and the company owner.
+
+### Asking another department: refusal codes and ceiling
+
+- **Relays and `message.send`.** A relay or `message.send` to another department's members-only
+  desk, or a relay to a private agent's direct address, requires the asking department to be
+  admitted by the asked department's request rules (or the one-step defaults above). Disallowed
+  relays settle as permanent delivery refusals (`DestinationUnavailable`) without falling through
+  to SMTP; disallowed `message.send` steps fail with `message.rejected` and recheck the rule at
+  publication. Relayed messages between agents stay capped at level `0` (a run with no person on
+  its thread reads public data only).
+- **`channel.call`.** A `channel.call` to a desk runs under the asked desk's configured binding
+  and reads no higher than the lowest of the calling run's ceiling, the request rule's level (`0`
+  on a public desk without a rule) and the asked desk's `run_as` person's level. Content above
+  that ceiling refuses launch before creating a child with `request.above_level`; unauthorized
+  targets return `channel_call.target_unavailable`; rooms return `channel_call.room_target` (or
+  `channel_call.target_unavailable` when the caller may not ask the room's department); cycles
+  return `channel_call.cycle`; and a rule removed or lowered below the child's level while waiting
+  closes the call with `channel_call.revoked` ([Channel calls](workflow-operations.md#channel-calls)).
 
 The relay carries canonical content directly into ingress. It preserves correlation and proves the
 exact delivery part, source target and sender principal again in the inbound commit. Source or

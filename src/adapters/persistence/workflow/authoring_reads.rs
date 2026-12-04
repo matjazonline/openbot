@@ -46,7 +46,7 @@ struct VersionSourceRow {
 /// author's creating department before it exists (Plan07); `$4` workflow, `$5` author.
 const DEFINITION_REACH: &str = "unit_reaches($1, COALESCE((SELECT managing_department_id \
     FROM workflow_definitions WHERE company_id = $1 AND id = $4), \
-    workflow_creating_department($5, $1)), connection.unit_id)";
+    public.default_unit($5, $1)), connection.unit_id)";
 
 /// Each needed name's first [`MAX_CONNECTIONS_PER_TOOL`] connections, one past the bound so a
 /// cut name is known. `{operations}`/`{connections}`/`{label}`/`{live}` name the kind's tables.
@@ -412,8 +412,10 @@ impl AuthoringReads for PostgresPersistence {
         };
         let (channels, channels_cut) = choices(
             read(
-                "SELECT id, name, true, '' FROM channels WHERE company_id = $1 \
-                 ORDER BY name, id LIMIT $2",
+                "SELECT desk.id, desk.name, true, '' FROM channels AS desk \
+                 WHERE desk.company_id = $1 AND desk.kind = 'desk' \
+                   AND unit_management_role($3, $1, desk.department_id) IS NOT NULL \
+                 ORDER BY desk.name, desk.id LIMIT $2",
             )
             .await?,
         );

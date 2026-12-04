@@ -1,0 +1,4 @@
+NOTICE:  database "openbot_p11p04sqlx_mac02" does not exist, skipping
+Applied 20260817000000/migrate init schema (526.35375ms)
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.82s

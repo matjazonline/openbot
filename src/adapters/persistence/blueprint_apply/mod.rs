@@ -61,6 +61,42 @@ impl PostgresBlueprintApply {
     }
 }
 
+/// Plan 11 04D (`11A-P04-B1-F2`): every `run_as` account a blueprint apply may check against
+/// `users FOR SHARE` (stated `run_as` addresses plus current binding `run_as_user_id`s in the
+/// company), sorted and deduplicated so callers lock `users` before `companies`.
+pub(crate) async fn run_as_accounts_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    blueprint: &crate::application::blueprint::document::Blueprint,
+) -> AppResult<Vec<Uuid>> {
+    let run_as_slugs = plan::names(blueprint).run_as;
+    let mut accounts: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT revision.run_as_user_id \
+           FROM workflow_bindings AS binding \
+           JOIN workflow_binding_revisions AS revision \
+             ON revision.company_id = binding.company_id \
+            AND revision.binding_id = binding.id \
+            AND revision.revision = binding.configuration_revision \
+          WHERE binding.company_id = $1 \
+         UNION \
+         SELECT DISTINCT person.user_id \
+           FROM addresses AS address \
+           JOIN principals AS person \
+             ON person.company_id = address.company_id AND person.id = address.principal_id \
+          WHERE address.company_id = $1 \
+            AND address.slug::text = ANY($2) \
+            AND person.kind = 'person' \
+            AND person.user_id IS NOT NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(&run_as_slugs)
+    .fetch_all(db)
+    .await?;
+    accounts.sort_unstable();
+    accounts.dedup();
+    Ok(accounts)
+}
+
 #[async_trait::async_trait]
 impl crate::application::ports::blueprint::BlueprintApply for PostgresBlueprintApply {
     async fn apply(&self, command: ApplyCommand) -> AppResult<Result<Application, ApplyRefusal>> {
@@ -68,7 +104,18 @@ impl crate::application::ports::blueprint::BlueprintApply for PostgresBlueprintA
             company: command.company,
             actor: command.actor,
         };
-        let mut tx = super::department::begin_department_write(&self.persistence, scope).await?;
+        let extra = run_as_accounts_on(
+            &mut *self.persistence.pool().acquire().await?,
+            command.company,
+            &command.blueprint,
+        )
+        .await?;
+        let mut tx = super::department::begin_department_write_with_accounts(
+            &self.persistence,
+            scope,
+            &extra,
+        )
+        .await?;
         let hold = Hold::from(Instant::now(), self.templates.hold_limits());
         let outcome = Box::pin(apply_on(
             &mut tx,

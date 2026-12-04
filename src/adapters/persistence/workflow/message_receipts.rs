@@ -629,7 +629,15 @@ async fn run_admission_on(
             .fetch_one(&mut *db)
             .await?;
     let actor = WorkflowActor::authenticated(actor)?;
-    match super::super::authority::authorize_company(db, company, actor).await {
+    match super::super::management::authorize_run_with_locks(
+        db,
+        company,
+        RunId::new(link.run_id),
+        actor,
+        super::super::row_locks::RowLocks::Wait,
+    )
+    .await
+    {
         Ok(_) => {}
         Err(AppError::NotFound(_)) => {
             return Ok(WorkflowDeliveryAdmission::Refuse(

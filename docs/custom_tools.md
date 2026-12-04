@@ -23,7 +23,8 @@ An agent can receive these tool sources:
   sponsor role; it takes no arguments and never acts; see [Departments](departments.md#goals)).
 - Company HTTP and MCP operations, with an approved connection, reviewed operation and exact
   per-agent assignment. Discovery alone grants no execution authority.
-- Registered workflow tools, pinned to an immutable workflow version and parameter configuration.
+- Registered workflow tools, pinned to an immutable workflow version and parameter configuration
+  (registered, listed and revoked by company administration: the owner and root admins).
 
 Every company HTTP connection, MCP connection, model connection and skill belongs to a department
 (see [Departments](departments.md#resources)). An agent may be assigned, and may run, only those

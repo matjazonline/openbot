@@ -247,19 +247,15 @@ impl ThreadUseCases {
         target: AddressTarget,
         thread_id: Uuid,
     ) -> AppResult<Option<Thread>> {
-        let scope = InboxReadScope { company_id, target };
-        match self.require_readable_inbox(viewer, scope).await {
-            Ok(_) => {}
+        let inbox = InboxReadScope { company_id, target };
+        let scope = ThreadReadScope { inbox, thread_id };
+        let thread = match self.require_readable_thread(viewer, scope).await {
+            Ok((_, thread)) => thread,
             Err(AppError::NotFound(_)) => return Ok(None),
             Err(error) => return Err(error),
-        }
-        let thread = self
-            .thread_persistence
-            .get_thread_by_id(company_id, thread_id)
-            .await?
-            .filter(|thread| thread.belongs_to(company_id, target));
+        };
         let projected = self
-            .project_thread_titles(viewer, scope, thread.into_iter().collect())
+            .project_thread_titles(viewer, inbox, vec![thread])
             .await?;
         Ok(projected.into_iter().next())
     }
@@ -424,6 +420,14 @@ impl ThreadUseCases {
         thread_id: Uuid,
         actor: crate::entities::participant::PrincipalAccessContext,
     ) -> AppResult<()> {
+        let Some(thread) = self
+            .thread_persistence
+            .get_thread_by_id(company_id, thread_id)
+            .await?
+            .filter(|thread| thread.belongs_to(company_id, target))
+        else {
+            return Err(AppError::NotFound("Thread not found.".into()));
+        };
         let allowed = match target {
             AddressTarget::Desk(id) => self
                 .channel_persistence
@@ -440,16 +444,11 @@ impl ThreadUseCases {
                         principal.kind,
                         crate::entities::participant::PrincipalKind::Person
                             | crate::entities::participant::PrincipalKind::Agent
-                    ) && principal.direct_viewer_access(actor)
+                    ) && principal
+                        .direct_thread_viewer_access(actor, &thread.participant_principal_ids)
                 }),
         };
-        if !allowed
-            || !self
-                .thread_persistence
-                .get_thread_by_id(company_id, thread_id)
-                .await?
-                .is_some_and(|thread| thread.belongs_to(company_id, target))
-        {
+        if !allowed {
             return Err(AppError::NotFound("Thread not found.".into()));
         }
         Ok(())

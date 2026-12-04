@@ -214,13 +214,14 @@ async fn recipient_for_source(
                ON preference.user_id = account.id
             WHERE principal.company_id = $1 AND principal.id = $2
               AND principal.kind = 'person'
-              AND notification_target_can_view($1, $3, $4, $2)
+              AND notification_target_can_view($1, $3, $4, $5, $2)
             "#,
     )
     .bind(event.company_id)
     .bind(principal_id)
     .bind(source.inbox.and_then(|target| target.desk_id()))
     .bind(source.inbox.and_then(|target| target.principal_id()).map(|id| id.as_uuid()))
+    .bind(source.thread_id)
     .fetch_optional(&mut *connection)
     .await
     .map_err(AppError::from)?;

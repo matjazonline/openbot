@@ -695,16 +695,77 @@ async fn blueprint_apply_authorization_permitted_matches_apply() {
         "update_unit",
     ];
     assert_eq!(kinds, expected.into_iter().collect(), "{seen:?}");
-    for refused in ["assign_role", "update_unit"] {
+    for refused in ["assign_role", "set_budget", "update_unit"] {
         assert!(seen.contains(&(refused.to_owned(), false)), "{seen:?}");
     }
-    // A role at the root is the owner's alone: the admin, who manages the root, is marked
-    // and refused alike.
+    // Root spend caps belong to company administration (owner or root admin), never a root lead
+    // (Plan 11 04B).
     let root_slug: String = sqlx::query_scalar("SELECT slug::text FROM departments WHERE id = $1")
         .bind(root.as_uuid())
         .fetch_one(f.pool())
         .await
         .unwrap();
+    let (root_lead, root_lead_principal) =
+        crate::adapters::persistence::test_support::company_person(
+            &f.persistence,
+            f.company,
+            crate::entities::company_member::CompanyAccessRole::Member,
+        )
+        .await;
+    f.use_cases
+        .assign_role(
+            f.owner,
+            f.company,
+            root,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal: root_lead_principal,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    for (idx, (actor, expected)) in [(root_lead, false), (f.admin, true), (f.owner, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let budget_source = format!(
+            "format_version: 1\nunit:\n  slug: {root_slug}\n  budgets: [{{period: month, cap_micros: {}}}]\n",
+            (idx + 1) * 5_000
+        );
+        let preview = blueprints(&f, SpamScanning::Available)
+            .preview(
+                actor,
+                f.company,
+                root,
+                budget_source.as_bytes(),
+                Encoding::Yaml,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            preview.operations[0]["permitted"] == true,
+            expected,
+            "root budget preview idx={idx}"
+        );
+        let applied = apply_as(
+            &f,
+            actor,
+            root,
+            &budget_source,
+            preview.plan_digest.as_deref().unwrap(),
+            &format!("root-budget-{idx}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            applied.is_ok(),
+            expected,
+            "root budget apply idx={idx}: {applied:?}"
+        );
+    }
+    // A role at the root is the owner's alone: the admin, who manages the root, is marked
+    // and refused alike.
     let member = address_of(&f, f.member_principal).await;
     let source = format!(
         "format_version: 1\nunit:\n  slug: {root_slug}\n  roles: {{reviewers: [{member}]}}\n"

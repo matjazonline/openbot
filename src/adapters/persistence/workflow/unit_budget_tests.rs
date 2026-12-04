@@ -272,12 +272,14 @@ async fn unit_budget_admission_refuses_at_the_nearest_exhausted_unit() {
     fresh.admit(RelatedAssociation::Company).await.unwrap();
 }
 
-/// Plan07 02B.1, decision c: a unit's cap is set by whoever manages that unit — its lead or
-/// anyone above — never by a child's lead or a member; periods are day or month, caps positive.
+/// Plan 11 04B (reversing Plan07 02B.1 decision c): a unit's spend cap is written by its parent's
+/// manager (never by the unit's own head, a child's lead, or a member), and the root's cap by the
+/// owner or a root admin (never a root lead). A unit's own manager still reads its cap and spend.
 #[tokio::test]
-async fn unit_budget_authority_follows_the_units_manager() {
+async fn unit_budget_authority_follows_the_parents_manager_and_company_admin_for_root() {
     let b = Budgets::new().await;
     let p = b.p();
+    let root = p.test_root_unit(b.company).await;
     let field = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO departments (id, company_id, parent_id, name, slug, created_by) \
          VALUES (gen_random_uuid(), $1, $2, 'field', 'field', \
@@ -290,11 +292,71 @@ async fn unit_budget_authority_follows_the_units_manager() {
     .unwrap();
     let billing_lead = p.test_unit_lead(b.company, b.billing).await;
     let field_lead = p.test_unit_lead(b.company, field).await;
+    let root_lead = p.test_unit_lead(b.company, root).await;
+    let (root_admin, _) = crate::adapters::persistence::test_support::company_person(
+        p,
+        b.company,
+        crate::entities::company_member::CompanyAccessRole::Admin,
+    )
+    .await;
     let set = |user: Uuid, unit: Uuid, period: &'static str, cap: i64| {
         CompanyPersistence::set_unit_budget(p, user, b.company, unit, period, cap)
     };
-    set(billing_lead, b.billing, "day", 500).await.unwrap();
+    // A unit's own head cannot write its own cap, nor clear/replace it, but still reads its state.
+    assert!(matches!(
+        set(billing_lead, b.billing, "day", 500).await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        set(field_lead, field, "day", 500).await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        CompanyPersistence::replace_unit_budgets(
+            p,
+            billing_lead,
+            b.company,
+            b.billing,
+            Some(500),
+            None,
+            None,
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+    // The parent's manager sets billing's cap and billing's own lead sets/clears its child field.
+    set(b.owner, b.billing, "day", 500).await.unwrap();
     set(billing_lead, field, "month", 900).await.unwrap();
+    let read_by_own_head =
+        CompanyPersistence::unit_budget_states(p, billing_lead, b.company, b.billing)
+            .await
+            .unwrap();
+    assert_eq!(
+        read_by_own_head
+            .iter()
+            .find(|s| s.period == "day")
+            .and_then(|s| s.cap_micros),
+        Some(500),
+        "a unit's own head still reads its spend caps"
+    );
+    // Root's cap needs owner or root admin, never a root lead.
+    assert!(matches!(
+        set(root_lead, root, "day", 1_000).await,
+        Err(AppError::NotFound(_))
+    ));
+    set(root_admin, root, "day", 1_000).await.unwrap();
+    CompanyPersistence::clear_unit_budget(p, root_admin, b.company, root, "day")
+        .await
+        .unwrap();
+    set(b.owner, root, "month", 2_000).await.unwrap();
+    CompanyPersistence::clear_unit_budget(p, b.owner, b.company, root, "month")
+        .await
+        .unwrap();
+    // Root lead manages root (the parent of billing), so root lead can still cap direct children.
+    set(root_lead, b.billing, "month", 700).await.unwrap();
+    CompanyPersistence::clear_unit_budget(p, root_lead, b.company, b.billing, "month")
+        .await
+        .unwrap();
     assert!(matches!(
         set(field_lead, b.billing, "day", 1).await,
         Err(AppError::NotFound(_))

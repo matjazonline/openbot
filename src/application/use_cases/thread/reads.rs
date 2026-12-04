@@ -87,15 +87,97 @@ impl ThreadUseCases {
                     .participant_persistence
                     .access_context_for_user(scope.company_id, viewer.user_id)
                     .await?;
-                principal
-                    .zip(context)
-                    .is_some_and(|(principal, context)| principal.direct_viewer_access(context))
+                match principal.zip(context) {
+                    Some((principal, context)) if principal.direct_viewer_access(context) => true,
+                    Some((principal, context))
+                        if principal.kind == crate::entities::participant::PrincipalKind::Agent
+                            && context.membership.is_team() =>
+                    {
+                        self.participant_persistence
+                            .can_open_direct_inbox(scope.company_id, id, viewer.user_id)
+                            .await?
+                    }
+                    _ => false,
+                }
             }
         };
         if !allowed {
             return Err(AppError::NotFound("Inbox not found".into()));
         }
         Ok(None)
+    }
+
+    /// Thread-level direct access check (Plan 11 04F): for a `Principal` target, enforces
+    /// `direct_thread_viewer_access` against the thread's current `participant_principal_ids`
+    /// rather than inbox-open access (which also admits writers with no threads yet).
+    pub(super) async fn require_readable_thread(
+        &self,
+        viewer: &Viewer,
+        scope: ThreadReadScope,
+    ) -> AppResult<(Option<Channel>, Thread)> {
+        let not_found = || AppError::NotFound("Thread not found".into());
+        let channel = match scope.inbox.target {
+            AddressTarget::Desk(id) => {
+                let readers = ChannelReaders {
+                    companies: self.company_persistence.as_ref(),
+                    channels: self.channel_persistence.as_ref(),
+                    participants: self.participant_persistence.as_ref(),
+                };
+                let channel = readable_channel(&readers, viewer, scope.inbox.company_id, id)
+                    .await?
+                    .ok_or_else(not_found)?;
+                Some(channel)
+            }
+            AddressTarget::Principal(_) => None,
+        };
+        let thread = self
+            .thread_persistence
+            .get_thread_by_id(scope.inbox.company_id, scope.thread_id)
+            .await?
+            .filter(|thread| thread.belongs_to(scope.inbox.company_id, scope.inbox.target))
+            .ok_or_else(not_found)?;
+        if let AddressTarget::Principal(id) = scope.inbox.target {
+            let principal = self
+                .participant_persistence
+                .principal_by_id(scope.inbox.company_id, id)
+                .await?
+                .ok_or_else(not_found)?;
+            let context = self
+                .participant_persistence
+                .access_context_for_user(scope.inbox.company_id, viewer.user_id)
+                .await?
+                .ok_or_else(not_found)?;
+            if !principal.direct_thread_viewer_access(context, &thread.participant_principal_ids) {
+                return Err(not_found());
+            }
+        }
+        Ok((channel, thread))
+    }
+
+    async fn direct_list_participant_filter(
+        &self,
+        viewer: &Viewer,
+        scope: InboxReadScope,
+    ) -> AppResult<Option<crate::entities::transport::PrincipalId>> {
+        let AddressTarget::Principal(id) = scope.target else {
+            return Ok(None);
+        };
+        let principal = self
+            .participant_persistence
+            .principal_by_id(scope.company_id, id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Inbox not found".into()))?;
+        let context = self
+            .participant_persistence
+            .access_context_for_user(scope.company_id, viewer.user_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Inbox not found".into()))?;
+        if principal.direct_viewer_access(context) {
+            return Ok(None);
+        }
+        Ok(Some(context.principal_id.ok_or_else(|| {
+            AppError::NotFound("Inbox not found".into())
+        })?))
     }
 
     pub(super) async fn project_thread_titles(
@@ -105,6 +187,21 @@ impl ThreadUseCases {
         mut threads: Vec<Thread>,
     ) -> AppResult<Vec<Thread>> {
         self.require_readable_inbox(viewer, scope).await?;
+        if let AddressTarget::Principal(id) = scope.target {
+            let principal = self
+                .participant_persistence
+                .principal_by_id(scope.company_id, id)
+                .await?
+                .ok_or_else(|| AppError::NotFound("Inbox not found".into()))?;
+            let context = self
+                .participant_persistence
+                .access_context_for_user(scope.company_id, viewer.user_id)
+                .await?
+                .ok_or_else(|| AppError::NotFound("Inbox not found".into()))?;
+            threads.retain(|thread| {
+                principal.direct_thread_viewer_access(context, &thread.participant_principal_ids)
+            });
+        }
         let company_id = scope.company_id;
         let ids = threads.iter().map(|thread| thread.id).collect::<Vec<_>>();
         // A title may originate outside the bounded message window. Protect it conservatively
@@ -134,9 +231,10 @@ impl ThreadUseCases {
         limit: usize,
     ) -> AppResult<Vec<Thread>> {
         self.require_readable_inbox(viewer, scope).await?;
+        let participant = self.direct_list_participant_filter(viewer, scope).await?;
         let threads = self
             .thread_persistence
-            .list_threads_by_target(scope.company_id, scope.target, before, limit)
+            .list_threads_by_target(scope.company_id, scope.target, before, limit, participant)
             .await?;
         self.project_thread_titles(viewer, scope, threads).await
     }
@@ -149,9 +247,10 @@ impl ThreadUseCases {
         limit: usize,
     ) -> AppResult<Vec<Thread>> {
         self.require_readable_inbox(viewer, scope).await?;
+        let participant = self.direct_list_participant_filter(viewer, scope).await?;
         let threads = self
             .thread_persistence
-            .list_threads_updated_after(scope.company_id, scope.target, after, limit)
+            .list_threads_updated_after(scope.company_id, scope.target, after, limit, participant)
             .await?;
         self.project_thread_titles(viewer, scope, threads).await
     }
@@ -159,11 +258,12 @@ impl ThreadUseCases {
     async fn project_messages(
         &self,
         viewer: &Viewer,
-        scope: InboxReadScope,
+        scope: ThreadReadScope,
         mut messages: Vec<ThreadMessageView>,
     ) -> AppResult<Vec<ThreadMessageView>> {
-        let channel = self.require_readable_inbox(viewer, scope).await?;
-        let company_id = scope.company_id;
+        // Post-payload authority recheck at thread granularity (Plan 11 04F).
+        let (channel, _) = self.require_readable_thread(viewer, scope).await?;
+        let company_id = scope.inbox.company_id;
         // This authority read follows ALL payload reads. Message stamps cannot change.
         let level = self.viewer_level(viewer, company_id).await?;
         for message in &mut messages {
@@ -472,7 +572,7 @@ impl ThreadUseCases {
             .thread_persistence
             .list_thread_message_views(scope.thread_id)
             .await?;
-        self.project_messages(viewer, scope.inbox, messages).await
+        self.project_messages(viewer, scope, messages).await
     }
 
     pub async fn get_thread_messages_after(
@@ -494,7 +594,7 @@ impl ThreadUseCases {
             .thread_persistence
             .list_thread_message_views_after(scope.thread_id, after, limit)
             .await?;
-        self.project_messages(viewer, scope.inbox, messages).await
+        self.project_messages(viewer, scope, messages).await
     }
 
     pub async fn get_thread_message_view(
@@ -516,7 +616,7 @@ impl ThreadUseCases {
             .get_thread_message_view(scope.thread_id, message_id)
             .await?;
         let projected = self
-            .project_messages(viewer, scope.inbox, message.into_iter().collect())
+            .project_messages(viewer, scope, message.into_iter().collect())
             .await?;
         Ok(projected.into_iter().next())
     }
@@ -543,7 +643,7 @@ impl ThreadUseCases {
             .filter(|audit| {
                 audit.thread_id == scope.thread_id && audit.target == scope.inbox.target
             });
-        self.require_readable_inbox(viewer, scope.inbox).await?;
+        self.require_readable_thread(viewer, scope).await?;
         let level = self.viewer_level(viewer, scope.inbox.company_id).await?;
         Ok(audit.filter(|audit| visible_to(level, audit.access_level)))
     }

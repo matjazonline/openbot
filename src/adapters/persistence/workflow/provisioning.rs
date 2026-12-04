@@ -874,7 +874,7 @@ impl AssistantChannels for AssistantChannelService {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(missing)?;
-        super::authority::authorize_company(&mut tx, company, caller).await?;
+        super::authority::authorize_company_admin(&mut tx, company, caller).await?;
         let result =
             assistant_channel_on(&mut tx, &self.templates, company, caller, request).await?;
         if result.is_ok() {

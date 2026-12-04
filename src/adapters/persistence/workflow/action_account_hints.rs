@@ -77,6 +77,7 @@ enum Source {
     Dispatch {
         approval: ActionApprovalAccounts,
         escalation: Option<super::super::escalations::CommandTarget>,
+        extra: Vec<Uuid>,
     },
     Message {
         recipients: MessageSource,
@@ -122,6 +123,10 @@ impl Source {
             Self::ChannelCall(hint) => hint.map(|hint| hint.run_as),
             _ => None,
         };
+        let extra = match self {
+            Self::Dispatch { extra, .. } => extra.as_slice(),
+            _ => &[][..],
+        };
         recipients
             .iter()
             .copied()
@@ -129,6 +134,7 @@ impl Source {
             .chain(reply.into_iter().flat_map(|hint| hint.users()))
             .chain(escalation)
             .chain(destination)
+            .chain(extra.iter().copied())
     }
 
     /// Accounts this source may lose without refusing the caller.
@@ -330,9 +336,15 @@ async fn source_on(
             } else {
                 super::super::escalation_tools::target_hint_on(db, request).await?
             };
+            let extra = if matches!(approval, ActionApprovalAccounts::Recorded(_)) {
+                Vec::new()
+            } else {
+                blueprint_run_as_hint_on(db, request).await?
+            };
             Ok(Source::Dispatch {
                 approval,
                 escalation,
+                extra,
             })
         }
         Purpose::ChannelCall { desk } => Ok(Source::ChannelCall(
@@ -354,6 +366,50 @@ async fn source_on(
             })
         }
     }
+}
+
+async fn blueprint_run_as_hint_on(
+    db: &mut PgConnection,
+    request: &ActionDispatchRequest,
+) -> AppResult<Vec<Uuid>> {
+    let operation: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT operation FROM workflow_action_intents WHERE company_id=$1 AND run_id=$2 \
+         AND execution_id=$3 AND id=$4 AND argument_digest=$5",
+    )
+    .bind(request.scope().company.as_uuid())
+    .bind(request.scope().run.as_uuid())
+    .bind(request.scope().execution.as_uuid())
+    .bind(request.subject.invocation.as_uuid())
+    .bind(request.subject.argument_digest.as_str())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(operation) = operation else {
+        return Ok(Vec::new());
+    };
+    let action = FrozenAction::restore(operation)?;
+    if action.request().operation_key.as_str()
+        != crate::application::workflow::provisioning::APPLY_BLUEPRINT
+    {
+        return Ok(Vec::new());
+    }
+    let Some(document) = action.request().arguments.get("document") else {
+        return Ok(Vec::new());
+    };
+    let Some(blueprint) = serde_json::to_vec(document).ok().and_then(|bytes| {
+        crate::application::blueprint::parse::parse(
+            &bytes,
+            crate::application::blueprint::Encoding::Json,
+        )
+        .ok()
+    }) else {
+        return Ok(Vec::new());
+    };
+    crate::adapters::persistence::blueprint_apply::run_as_accounts_on(
+        db,
+        request.scope().company,
+        &blueprint,
+    )
+    .await
 }
 
 async fn message_source_on(

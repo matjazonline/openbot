@@ -46,9 +46,10 @@ impl action_dispatch::SqlActionAuthority for MessageActionAuthority {
             MessageKind::parse(request.contract.contract.name.as_str()).ok_or_else(missing)?;
         let current = current_message_on(tx, request.scope, authority.actor, kind).await?;
         let run = run_route_on(tx, request.scope).await?;
-        association::authorize_association(
+        association::authorize_run_association(
             tx,
             request.scope.company,
+            request.scope.run,
             authority.actor,
             run.association,
         )
@@ -59,8 +60,15 @@ impl action_dispatch::SqlActionAuthority for MessageActionAuthority {
             let source = source_association_on(tx, request.scope.company, source, run.association)
                 .await?
                 .ok_or_else(missing)?;
-            association::authorize_association(tx, request.scope.company, authority.actor, source)
+            if source != run.association {
+                association::authorize_association(
+                    tx,
+                    request.scope.company,
+                    authority.actor,
+                    source,
+                )
                 .await?;
+            }
         }
         Ok(current)
     }
@@ -100,7 +108,14 @@ impl super::action_reconciliation::SqlReconciliationResources for MessageActionA
         if message_target(&frozen.action.request().target)? != company.as_uuid() {
             return Err(missing());
         }
-        super::authority::authorize_company(tx, company, actor).await?;
+        super::management::authorize_run_with_locks(
+            tx,
+            company,
+            frozen.action.scope().run,
+            actor,
+            super::row_locks::RowLocks::Wait,
+        )
+        .await?;
         messaging_status(company)
     }
 }

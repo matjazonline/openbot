@@ -135,7 +135,13 @@ async fn cancel_on(
             .run_id
             .ok_or_else(|| AppError::BadRequest("escalation.no_run_to_cancel".into()))?,
     );
-    authority::authorize_company(db, command.company, command.actor).await?;
+    authority::authorize_person_with_locks(
+        db,
+        command.company,
+        command.actor,
+        super::super::super::row_locks::RowLocks::Wait,
+    )
+    .await?;
     let head = sqlx::query_as::<_, inspection::HeadRow>(&format!(
         "{} FOR UPDATE OF run",
         inspection::HEAD
@@ -146,6 +152,14 @@ async fn cancel_on(
     .await?
     .ok_or_else(missing)?
     .restore()?;
+    super::super::super::management::authorize_locked_association_with_locks(
+        db,
+        command.company,
+        command.actor,
+        head.association,
+        super::super::super::row_locks::RowLocks::Wait,
+    )
+    .await?;
     association::authorize_association(db, command.company, command.actor, head.association)
         .await?;
     if head.revision != expected {

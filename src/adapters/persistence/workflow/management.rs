@@ -23,6 +23,25 @@ pub(in crate::adapters::persistence) fn begin(
     )
 }
 
+/// Public management transaction that pre-locks additional accounts (e.g. a binding's `run_as`
+/// user) alongside `actor` in `users ORDER BY id FOR SHARE` before acquiring `companies`.
+pub(in crate::adapters::persistence) async fn begin_with_accounts<'a>(
+    persistence: &'a PostgresPersistence,
+    company: CompanyId,
+    actor: WorkflowActor,
+    extra: &[Uuid],
+) -> AppResult<Transaction<'a, Postgres>> {
+    super::super::company_invite::authority::start_with_accounts(
+        persistence.pool(),
+        super::super::company_invite::authority::TeamScope {
+            company_id: company.as_uuid(),
+            actor_id: actor.user_id(),
+        },
+        extra,
+    )
+    .await
+}
+
 pub(in crate::adapters::persistence) async fn authorize_target_on(
     db: &mut PgConnection,
     company: CompanyId,
@@ -121,6 +140,19 @@ pub(in crate::adapters::persistence) async fn authorize_association_with_locks(
     locks: row_locks::RowLocks,
 ) -> AppResult<crate::entities::access_level::LevelActor> {
     let level = authority::authorize_person_with_locks(db, company, actor, locks).await?;
+    authorize_locked_association_with_locks(db, company, actor, association, locks).await?;
+    Ok(level)
+}
+
+/// Association management check after the caller has already acquired company/person row locks
+/// (`authority::authorize_person_with_locks`), preserving the company-before-run lock order.
+pub(in crate::adapters::persistence) async fn authorize_locked_association_with_locks(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    association: RelatedAssociation,
+    locks: row_locks::RowLocks,
+) -> AppResult<()> {
     let target = target_on(db, company, association, locks).await?;
     super::super::administration::management_role_on(db, actor.user_id(), company, target)
         .await?
@@ -139,7 +171,7 @@ pub(in crate::adapters::persistence) async fn authorize_association_with_locks(
         .await?
         .ok_or_else(missing)?;
     }
-    Ok(level)
+    Ok(())
 }
 
 pub(in crate::adapters::persistence) async fn authorize_run_with_locks(

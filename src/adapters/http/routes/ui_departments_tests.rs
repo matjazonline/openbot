@@ -962,6 +962,175 @@ async fn unit_budget_usage_page_department_caps_card_for_managers_only() {
     );
 }
 
+/// Plan 11 04B: a unit's own head sees a read-only Spend caps card (no edit form) and is refused
+/// `save_budgets`, while its parent's head gets the form; for the root unit, a root lead gets a
+/// read-only card and is refused while owner and root admin get the edit form.
+#[tokio::test]
+async fn unit_budget_authority_ui_hides_edit_form_and_menu_link_for_own_head_and_root_lead() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let root = DepartmentId::new(f.persistence.test_root_unit(f.company.id).await);
+    let sales = create(&f, "Sales", "sales").await;
+    let field = f
+        .departments()
+        .create_department(
+            f.owner.id,
+            f.company.id,
+            crate::application::ports::department::DepartmentWrite {
+                name: "Field".into(),
+                slug: "field".into(),
+                parent_id: Some(sales),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap()
+        .id;
+
+    let sales_lead_principal = person(&f, &f.member).await;
+    f.departments()
+        .assign_role(
+            f.owner.id,
+            f.company.id,
+            sales,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal: PrincipalId::new(sales_lead_principal),
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    // Sales lead on Sales (own unit): card shown read-only (no `<form`), POST refused.
+    let own_html = show_department(
+        workspace(&f, &f.member),
+        Path((f.company.id, sales.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    let budgets_section = own_html
+        .split("id=\"department-budgets\"")
+        .nth(1)
+        .expect("own head still reads the Spend caps card");
+    let section_end = budgets_section
+        .find("</section>")
+        .unwrap_or(budgets_section.len());
+    assert!(
+        !budgets_section[..section_end].contains("<form"),
+        "own head must not see a Spend caps edit form: {}",
+        &budgets_section[..section_end]
+    );
+    let caps = || DepartmentBudgetsForm {
+        day_cap: "10".into(),
+        month_cap: "".into(),
+        total_cap: None,
+    };
+    let own_save = save_budgets(
+        workspace(&f, &f.member),
+        Path((f.company.id, sales.as_uuid())),
+        Form(caps()),
+    )
+    .await;
+    assert!(matches!(&own_save, Err(AppError::NotFound(_))));
+
+    // Sales lead on Field (child unit): parent manager gets the edit form and can save.
+    let child_html = show_department(
+        workspace(&f, &f.member),
+        Path((f.company.id, field.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    let child_section = child_html
+        .split("id=\"department-budgets\"")
+        .nth(1)
+        .expect("parent head sees child Spend caps card");
+    let child_end = child_section
+        .find("</section>")
+        .unwrap_or(child_section.len());
+    assert!(
+        child_section[..child_end].contains("<form"),
+        "parent head must see child Spend caps edit form"
+    );
+    let (status, _, saved_html) = body(
+        save_budgets(
+            workspace(&f, &f.member),
+            Path((f.company.id, field.as_uuid())),
+            Form(caps()),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(saved_html.contains("Saved spend caps."), "{saved_html}");
+
+    // Root lead (non-admin) on Root: read-only card (no `<form`), POST refused; root admin gets form.
+    let delegation = f.delegation().await;
+    let root_lead_user = &delegation.lead;
+    let root_lead_principal = person(&f, root_lead_user).await;
+    f.departments()
+        .assign_role(
+            f.owner.id,
+            f.company.id,
+            root,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: DepartmentRole::Lead,
+                principal: PrincipalId::new(root_lead_principal),
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let root_lead_html = show_department(
+        workspace(&f, root_lead_user),
+        Path((f.company.id, root.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    let root_section = root_lead_html
+        .split("id=\"department-budgets\"")
+        .nth(1)
+        .expect("root lead still reads root Spend caps card");
+    let root_end = root_section
+        .find("</section>")
+        .unwrap_or(root_section.len());
+    assert!(
+        !root_section[..root_end].contains("<form"),
+        "root lead must not see root Spend caps edit form"
+    );
+    let root_lead_save = save_budgets(
+        workspace(&f, root_lead_user),
+        Path((f.company.id, root.as_uuid())),
+        Form(caps()),
+    )
+    .await;
+    assert!(matches!(&root_lead_save, Err(AppError::NotFound(_))));
+    let root_admin_html = show_department(
+        workspace(&f, &delegation.admin),
+        Path((f.company.id, root.as_uuid())),
+    )
+    .await
+    .unwrap()
+    .0;
+    let admin_section = root_admin_html
+        .split("id=\"department-budgets\"")
+        .nth(1)
+        .expect("root admin sees root Spend caps card");
+    let admin_end = admin_section
+        .find("</section>")
+        .unwrap_or(admin_section.len());
+    assert!(
+        admin_section[..admin_end].contains("<form"),
+        "root admin must see root Spend caps edit form"
+    );
+}
+
 /// The department form's icon field: a known choice is written, a blank one leaves the default
 /// or the stored choice, and anything else is refused before a write; a refused form keeps the
 /// choice it was submitted with.

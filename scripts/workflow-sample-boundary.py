@@ -87,6 +87,7 @@ def permitted(path):
     if path in ('crate::application::agent::MAX_AGENT_DEPENDENCIES','crate::application::agent::MAX_AGENT_DEPENDENCY_DEPTH','crate::application::agent::MAX_AGENT_MANIFEST_BYTES','crate::entities::agent_capability::AgentBindingSource::Workflow','std::mem::take'):return True
     if path.startswith('crate::domain::workflow::'):return True
     if path in ('crate::application::agent::ResolvedAgentDefinition','crate::entities::agent_capability::AgentId',
+                'crate::entities::access_level::AccessLevel',
                 'crate::application::agent::AgentKey','crate::application::agent::ActionEffect',
                 'crate::entities::agent_capability::AgentBindingSource::Mcp',
                 'crate::application::agent::ActionEffect::Read','crate::application::agent::ActionEffect::Write'):return True

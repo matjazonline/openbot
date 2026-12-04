@@ -59,7 +59,11 @@ fn scoped_deliveries(scope: DeliveryReadScope) -> QueryBuilder<'static, Postgres
     );
     query.push_bind(scope.viewer.user_id());
     query.push(
-        " AND principal_direct_can_view(delivery.company_id,delivery.principal_id,viewer.id)))",
+        " AND (principal_direct_can_view(delivery.company_id,delivery.principal_id,viewer.id) \
+         OR EXISTS (SELECT 1 FROM thread_messages AS association \
+                    WHERE association.company_id=delivery.company_id \
+                      AND association.message_id=delivery.message_id \
+                      AND direct_thread_can_view(delivery.company_id,delivery.principal_id,association.thread_id,viewer.id)))))",
     );
     query
 }

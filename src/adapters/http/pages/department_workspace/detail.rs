@@ -586,19 +586,28 @@ fn spend(
             )
         })
         .collect::<String>();
-    let caps = format!(
-        "/ui/companies?company_id={}&tab=departments&department_id={}#department-budgets",
-        view.company(),
-        view.id()
-    );
+    let caps_link = if view
+        .scope
+        .capabilities()
+        .manages_budgets(&view.detail.card.department)
+    {
+        let caps = format!(
+            "/ui/companies?company_id={}&tab=departments&department_id={}#department-budgets",
+            view.company(),
+            view.id()
+        );
+        format!(
+            r#"<a class="dw-small-link" href="{}">Spend caps →</a>"#,
+            attr(&caps)
+        )
+    } else {
+        String::new()
+    };
     panel(
         "Spend",
         &format!(
             r#"<p class="dw-caption">Counted for this department and everything below it (UTC day / month).</p><div class="dw-table-scroll"><table class="dw-directory"><thead><tr><th scope="col">Period</th><th scope="col">Cap</th><th scope="col">Spent</th><th scope="col">Remaining</th><th scope="col"><span class="sr-only">Notes</span></th></tr></thead><tbody>{rows}</tbody></table></div>"#
         ),
-        &format!(
-            r#"<a class="dw-small-link" href="{}">Spend caps →</a>"#,
-            attr(&caps)
-        ),
+        &caps_link,
     )
 }

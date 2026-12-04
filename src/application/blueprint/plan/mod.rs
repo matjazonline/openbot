@@ -226,6 +226,8 @@ pub fn plan(
 pub struct Viewer {
     pub managed: HashSet<DepartmentId>,
     pub owner: bool,
+    /// Owner or root admin (never a root lead): e.g. root spend caps (Plan 11 04B).
+    pub company_admin: bool,
     /// The viewer's person principal: a `run_as` naming them is theirs to choose (r2.3).
     pub principal: Option<PrincipalId>,
 }
@@ -237,6 +239,7 @@ pub fn permitted(step: &Step, viewer: &Viewer, inputs: &PlanInputs) -> bool {
     let managed = &viewer.managed;
     match &step.authority {
         Authority::Owner => viewer.owner,
+        Authority::CompanyAdmin => viewer.owner || viewer.company_admin,
         Authority::Root => inputs
             .target
             .last()

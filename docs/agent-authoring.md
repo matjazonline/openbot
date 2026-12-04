@@ -73,9 +73,11 @@ company connection. Library definitions get their address and binding when copie
 
 **Allow external messages to this agent's direct address** controls `open_to_public`, initially
 false. It is independent of every shared desk the agent staffs. A private agent may answer a
-public desk, using the desk's thread, reply scope and access rules. Another agent writes to the
-direct address when it allows external messages, or when the other agent's department may ask
-this agent's home ([requests between departments](departments.md#requests-between-departments)). When spam scanning is unavailable,
+public desk, using the desk's thread, reply scope and access rules. Another agent or a person of
+the company writes to the direct address when it allows external messages, or when the request
+rules admit them — for an agent, from its asking department; for a person, from any active
+department they belong to ([requests between departments](departments.md#requests-between-departments)).
+An agent's direct threads are read only by their participants and the company owner. When spam scanning is unavailable,
 opening direct access requires the explicit form confirmation. Opening access does not configure
 DNS, inbound provider routing or outbound sender-domain authorization; an already routed company
 domain requires no extra per-agent mailbox or DNS record.
@@ -85,6 +87,33 @@ shared desk; it is optional. The Builder's `create_agent` provisions the same di
 while `create_desk_for_agent` creates a shared desk for an existing agent. Deleting an unused agent
 removes its owned direct binding and workflow. Retained direct threads, runs or other publication
 consumers refuse deletion, preserving history.
+
+### Asking another department
+
+An agent asks another department for work through `channel.call` (synchronous request/response to
+a desk), `message.send`, or a relayed reply to a members-only desk or another agent's direct
+address. Unless the target is public (a public desk, or a direct address with **Allow external
+messages**), the calling run's asking department (its desk's or room's department, or the acting
+agent's home when deskless) must be allowed to ask the target department — either by default
+(same department, membership or role in the asked department, or heading its parent or a direct
+child) or through a request rule configured on the asked department
+([requests between departments](departments.md#requests-between-departments)). A room takes only
+its roster; request rules do not admit rooms.
+
+- **Ceiling of a request.** A `channel.call` child reads no higher than the lowest of the calling
+  run's read ceiling, the request rule's level (`0` on a public desk without a rule) and the asked
+  desk's `run_as` person's level. If the calling run has already read content above that ceiling,
+  launch is refused before a child is created with `request.above_level`. Relayed messages between
+  agents carry no level above `0`: a run started by an agent-to-agent relay with no person on its
+  thread reads public data only.
+- **Refusal codes.** `channel.call` returns typed errors (`request.above_level`,
+  `channel_call.target_unavailable`, `channel_call.cycle`, `channel_call.revoked`,
+  `channel_call.review_rejected`, `channel_call.review_expired`, `channel_call.response_invalid`,
+  `channel_call.invalid_input`, `channel_call.deadline_invalid`) or `denied` closures
+  (`channel_call.room_target`, `channel_call.desk_disabled`, `channel_call.no_responder`,
+  `channel_call.destination_unavailable`, `budget.unit_exhausted`, `budget.goal_exhausted`,
+  `channel.denied`). `message.send` refuses disallowed desks with `message.rejected`, and rechecks
+  the rule again at publication. See [Channel calls](workflow-operations.md#channel-calls).
 
 ### Joining a room
 

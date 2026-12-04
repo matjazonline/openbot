@@ -252,6 +252,8 @@ fn settings(view: &WorkspaceView<'_>, department: &Department, place: &str) -> S
     }
     if !department.is_archived() && capabilities.manages(id) {
         items.push((format!("{base}#department-desks-card"), "Configure desks"));
+    }
+    if capabilities.manages_budgets(department) {
         items.push((format!("{base}#department-budgets"), "Spend caps"));
     }
     if department.is_root && view.scope.access().membership.is_owner() {

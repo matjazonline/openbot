@@ -361,12 +361,19 @@ impl ThreadPersistence for PostgresPersistence {
         target: AddressTarget,
         before: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<PrincipalId>,
     ) -> AppResult<Vec<Thread>> {
         let query = format!(
             r#"{THREAD_SELECT}
             WHERE thread.company_id=$1 AND thread.channel_id IS NOT DISTINCT FROM $2
               AND thread.principal_id IS NOT DISTINCT FROM $3
               AND ($4::timestamptz IS NULL OR (thread.updated_at,thread.id)<($4,$5))
+              AND ($7::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM thread_principals AS party
+                   WHERE party.company_id = thread.company_id
+                     AND party.thread_id = thread.id
+                     AND party.principal_id = $7
+              ))
             ORDER BY thread.updated_at DESC,thread.id DESC LIMIT $6"#
         );
         let rows = sqlx::query_as::<_, ThreadDb>(&query)
@@ -379,6 +386,7 @@ impl ThreadPersistence for PostgresPersistence {
                 i64::try_from(limit)
                     .map_err(|_| AppError::BadRequest("Thread page limit is too large".into()))?,
             )
+            .bind(participant.map(PrincipalId::as_uuid))
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(Thread::try_from).collect()
@@ -423,12 +431,19 @@ impl ThreadPersistence for PostgresPersistence {
         target: AddressTarget,
         after: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<PrincipalId>,
     ) -> AppResult<Vec<Thread>> {
         let query = format!(
             r#"{THREAD_SELECT}
             WHERE thread.company_id=$1 AND thread.channel_id IS NOT DISTINCT FROM $2
               AND thread.principal_id IS NOT DISTINCT FROM $3
               AND ($4::timestamptz IS NULL OR (thread.updated_at,thread.id)>($4,$5))
+              AND ($7::uuid IS NULL OR EXISTS (
+                  SELECT 1 FROM thread_principals AS party
+                   WHERE party.company_id = thread.company_id
+                     AND party.thread_id = thread.id
+                     AND party.principal_id = $7
+              ))
             ORDER BY thread.updated_at ASC,thread.id ASC LIMIT $6"#
         );
         let rows = sqlx::query_as::<_, ThreadDb>(&query)
@@ -441,6 +456,7 @@ impl ThreadPersistence for PostgresPersistence {
                 i64::try_from(limit)
                     .map_err(|_| AppError::BadRequest("Thread page limit is too large".into()))?,
             )
+            .bind(participant.map(PrincipalId::as_uuid))
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(Thread::try_from).collect()

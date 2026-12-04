@@ -165,7 +165,7 @@ async fn unit_resource_schema_keys_checks_and_default_unit() {
     let default = move |user: Uuid| {
         let pool = default_pool.clone();
         async move {
-            sqlx::query_scalar::<_, Option<Uuid>>("SELECT resource_default_unit($1,$2)")
+            sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
                 .bind(user)
                 .bind(company)
                 .fetch_one(&pool)
@@ -907,7 +907,7 @@ async fn unit_resource_authority_root_lead_level_ceiling_refresh_and_placed_defa
             .add_member(d.f.owner, company, d.unit.id, principal)
             .await
             .unwrap();
-        let default: Option<Uuid> = sqlx::query_scalar("SELECT resource_default_unit($1,$2)")
+        let default: Option<Uuid> = sqlx::query_scalar("SELECT public.default_unit($1,$2)")
             .bind(user)
             .bind(company)
             .fetch_one(pool)
@@ -929,7 +929,7 @@ async fn unit_resource_authority_root_lead_level_ceiling_refresh_and_placed_defa
         )
         .await
         .unwrap();
-    let default: Option<Uuid> = sqlx::query_scalar("SELECT resource_default_unit($1,$2)")
+    let default: Option<Uuid> = sqlx::query_scalar("SELECT public.default_unit($1,$2)")
         .bind(admin)
         .bind(company)
         .fetch_one(pool)

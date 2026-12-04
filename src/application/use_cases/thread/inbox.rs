@@ -174,7 +174,12 @@ impl super::ThreadUseCases {
             .into_iter()
             .filter(|inbox| {
                 inbox.principal.company_id == company_id
-                    && context.is_some_and(|access| inbox.principal.direct_viewer_access(access))
+                    && context.is_some_and(|access| {
+                        access.membership.is_team()
+                            && (inbox.principal.direct_viewer_access(access)
+                                || inbox.principal.kind
+                                    == crate::entities::participant::PrincipalKind::Agent)
+                    })
             })
             .map(|inbox| ReadableInbox::Direct(Box::new(inbox)))
             .collect())

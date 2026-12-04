@@ -47,15 +47,26 @@ fn direct_thread_person_is_private_to_self_and_owner() {
 fn direct_thread_public_agent_admits_mail_without_granting_reads() {
     let mut agent = principal(PrincipalKind::Agent);
     let outsider = context(CompanyMembership::None, PrincipalId::random());
-    let teammate = context(CompanyMembership::Member, PrincipalId::random());
+    let teammate_id = PrincipalId::random();
+    let teammate = context(CompanyMembership::Member, teammate_id);
+    let other_teammate = context(CompanyMembership::Admin, PrincipalId::random());
+    let owner = context(CompanyMembership::Owner, PrincipalId::random());
     assert!(!agent.direct_access(outsider).authorized);
     assert!(agent.direct_access(teammate).authorized);
     assert!(agent.direct_access(teammate).trusted);
-    assert!(agent.direct_viewer_access(teammate));
+    // Plan 11 04F: blanket direct inbox view on an agent belongs only to owner and self;
+    // a teammate reads only threads they participate in.
+    assert!(!agent.direct_viewer_access(teammate));
+    assert!(!agent.direct_viewer_access(other_teammate));
+    assert!(agent.direct_viewer_access(owner));
+    assert!(agent.direct_thread_viewer_access(teammate, &[teammate_id]));
+    assert!(!agent.direct_thread_viewer_access(other_teammate, &[teammate_id]));
+    assert!(agent.direct_thread_viewer_access(owner, &[teammate_id]));
     agent.open_to_public = true;
     assert!(agent.direct_access(outsider).authorized);
     assert!(!agent.direct_access(outsider).trusted);
     assert!(!agent.direct_viewer_access(outsider));
+    assert!(!agent.direct_thread_viewer_access(outsider, &[outsider.principal_id.unwrap()]));
 }
 
 #[test]

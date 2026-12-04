@@ -52,7 +52,7 @@ impl Capture {
 pub(super) struct BindingFixture {
     pub(super) fixture: Fixture,
     pub(super) target: BindingTarget,
-    version: VersionId,
+    pub(super) version: VersionId,
     resources: std::collections::BTreeMap<ResourceName, RuntimeResourceId>,
     /// The binding parameters `request` configures (`{}` unless a test sets them).
     pub(super) params: serde_json::Value,

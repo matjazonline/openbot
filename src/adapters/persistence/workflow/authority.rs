@@ -51,6 +51,29 @@ pub(crate) async fn authorize_company(
     authorize_company_with_locks(db, company, actor, super::row_locks::RowLocks::Wait).await
 }
 
+/// Company administration (owner or root admin only, Plan 11 04A.2): excludes a root lead who is
+/// not an admin, under the same company/member/principal row locks as [`authorize_company`].
+pub(crate) async fn authorize_company_admin(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+) -> AppResult<crate::entities::access_level::LevelActor> {
+    authorize_company_admin_with_locks(db, company, actor, super::row_locks::RowLocks::Wait).await
+}
+
+pub(in crate::adapters::persistence) async fn authorize_company_admin_with_locks(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    locks: super::row_locks::RowLocks,
+) -> AppResult<crate::entities::access_level::LevelActor> {
+    let level = authorize_person_with_locks(db, company, actor, locks).await?;
+    if !level.membership.administers_company() {
+        return Err(missing());
+    }
+    Ok(level)
+}
+
 pub(in crate::adapters::persistence) async fn authorize_company_with_locks(
     db: &mut PgConnection,
     company: CompanyId,

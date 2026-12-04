@@ -1,0 +1,75 @@
++ cargo fmt --all -- --check && git diff HEAD --check
++ cargo sqlx migrate run (fresh openbot_p11p05_mac02_test)
+Applied 20260817000000/migrate init schema (576.894292ms)
++ cargo sqlx prepare --check -- --all-targets
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized] target(s) in 25.71s
++ workflow-sample-boundary self-tests + gate
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.059s
+
+OK
+workflow sample capability boundary passed
++ integration-docs check
+integration docs: 3 link sets, 216 startup reset notices, configuration and CI inventory PASS
++ rerun sole load-flake lib test + p05 proof-gap & 11A-C001 tests under network isolation
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 44.81s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 6 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test application::blueprint::plan::tests::blueprint_plan_roundtrip_carries_request_rules ... ok
+test adapters::persistence::workflow::tests::message_tests::request_send_tests::request_relay_system_send_approval_rechecks_removed_rule_at_publication ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::history_storage::acknowledgement::agent_history_storage_ambiguous_enqueue_aborted_keeps_counter_available_for_recovery ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::request_relay::request_competing_worker_retries_after_superseded_relay_commit_and_refuses ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 5724 filtered out; finished in 5.32s
+
++ cargo test --locked --offline --test '*' under network isolation (includes source_modules)
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 21.34s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-231e844a7f4ae43c)
+
+running 8 tests
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test comments_and_strings_do_not_declare_modules ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.69s
+
++ cargo test --locked --offline --bin open_bots under network isolation
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `test` profile [unoptimized] target(s) in 1.47s
+     Running unittests src/main.rs (target/debug/deps/open_bots-0ab672b738758028)
+
+running 6 tests
+test tests::operational_commands_are_parsed_before_server_startup ... ok
+test tests::operational_command_rejects_zero_and_unknown_arguments ... ok
+test tests::operational_subject_commands_validate_ids_before_startup ... ok
+test tests::second_interrupt_ends_the_drain_immediately ... ok
+test tests::a_background_owner_that_ignores_shutdown_is_aborted_inside_the_drain_grace ... ok
+test tests::drain_deadline_expires_when_no_second_interrupt_arrives ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

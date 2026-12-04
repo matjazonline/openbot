@@ -127,6 +127,19 @@ async fn ordinary(f: &AgentCase) {
     .await
     .unwrap();
     let mut request = ordinary_request(f, ChannelBindingId::new(endpoint), settings);
+    // Plan 11 04F: person senders writing to a private agent in a sub-unit need request allowance
+    // (no owner bypass); placing the sender in the agent's unit authorizes ordinary ingress.
+    sqlx::query(
+        "INSERT INTO department_members (company_id, department_id, principal_id) \
+         SELECT company_id, $2, id FROM principals WHERE company_id = $1 AND user_id = $3 AND kind = 'person' \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(f.people.role.company().as_uuid())
+    .bind(f.people.role.department.as_uuid())
+    .bind(f.people.role.admission.binding.target.actor.user_id())
+    .execute(f.people.role.p().pool())
+    .await
+    .unwrap();
     let email: String = sqlx::query_scalar("SELECT email::text FROM users WHERE id=$1")
         .bind(f.people.role.admission.binding.target.actor.user_id())
         .fetch_one(f.people.role.p().pool())

@@ -112,6 +112,7 @@ async fn hold_direct_authority(
     tx: &mut Transaction<'_, Postgres>,
     company_id: Uuid,
     target: crate::entities::address::AddressTarget,
+    thread_id: Uuid,
     actor: PrincipalId,
 ) -> AppResult<()> {
     let Some(target) = target.principal_id() else {
@@ -130,8 +131,8 @@ async fn hold_direct_authority(
     .await?;
     let allowed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM principals AS target WHERE target.company_id=$1 AND target.id=$2 \
-         AND target.kind IN ('person','agent') AND principal_direct_can_view($1,$2,$3))"
-    ).bind(company_id).bind(target.as_uuid()).bind(actor.as_uuid())
+         AND target.kind IN ('person','agent') AND direct_thread_can_view($1,$2,$3,$4))"
+    ).bind(company_id).bind(target.as_uuid()).bind(thread_id).bind(actor.as_uuid())
         .fetch_one(&mut **tx).await?;
     if !allowed {
         return Err(AppError::NotFound("Thread not found.".into()));
@@ -155,7 +156,14 @@ pub(super) async fn create_internal_note(
         "actor": actor.as_uuid(),
     }));
     let mut tx = pool.begin().await.map_err(AppError::from)?;
-    hold_direct_authority(&mut tx, command.company_id, command.target, actor).await?;
+    hold_direct_authority(
+        &mut tx,
+        command.company_id,
+        command.target,
+        command.thread_id,
+        actor,
+    )
+    .await?;
     lock_command(&mut tx, command.company_id, command.command_id).await?;
     if let Some((_, existing_fingerprint, message_id, thread_id)) =
         load_note_by_command(&mut tx, command.company_id, command.command_id).await?
@@ -234,7 +242,7 @@ async fn note_actor_role(
              JOIN principals AS principal ON principal.company_id = thread.company_id
             WHERE thread.company_id = $1 AND thread.channel_id IS NOT DISTINCT FROM $2 AND thread.id = $3
               AND thread.principal_id IS NOT DISTINCT FROM $5
-              AND (thread.principal_id IS NULL OR principal_direct_can_view($1,thread.principal_id,$4))
+              AND (thread.principal_id IS NULL OR direct_thread_can_view($1,thread.principal_id,thread.id,$4))
               AND principal.id = $4 AND principal.kind <> 'external'"#,
     )
     .bind(command.company_id)
@@ -299,7 +307,14 @@ pub(super) async fn tombstone_internal_note(
         "actor": actor.as_uuid(),
     }));
     let mut tx = pool.begin().await.map_err(AppError::from)?;
-    hold_direct_authority(&mut tx, command.company_id, command.target, actor).await?;
+    hold_direct_authority(
+        &mut tx,
+        command.company_id,
+        command.target,
+        command.thread_id,
+        actor,
+    )
+    .await?;
     lock_command(&mut tx, command.company_id, command.command_id).await?;
     let existing: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT note_id, command_fingerprint FROM internal_note_tombstones WHERE company_id = $1 AND command_id = $2",
@@ -324,7 +339,7 @@ pub(super) async fn tombstone_internal_note(
              JOIN principals AS actor ON actor.company_id = note.company_id AND actor.id = $5
             WHERE note.company_id = $1 AND note.channel_id IS NOT DISTINCT FROM $2 AND note.thread_id = $3
               AND note.id = $4 AND note.principal_id IS NOT DISTINCT FROM $6
-              AND (note.principal_id IS NULL OR principal_direct_can_view($1,note.principal_id,$5))
+              AND (note.principal_id IS NULL OR direct_thread_can_view($1,note.principal_id,note.thread_id,$5))
               AND actor.kind <> 'external'
               AND NOT EXISTS (SELECT 1 FROM internal_notes AS next WHERE next.supersedes_note_id = note.id)
               AND NOT EXISTS (SELECT 1 FROM internal_note_tombstones AS gone WHERE gone.note_id = note.id)

@@ -73,11 +73,12 @@ pub(in crate::adapters::persistence) async fn authorize_association_with_locks(
             .await?
             .ok_or_else(missing)?;
             let visible: bool = sqlx::query_scalar(
-                "SELECT principal_direct_can_view($1,$2,actor.id) FROM principals AS actor \
-                 WHERE actor.company_id=$1 AND actor.user_id=$3 AND actor.kind='person'",
+                "SELECT direct_thread_can_view($1,$2,$3,actor.id) FROM principals AS actor \
+                 WHERE actor.company_id=$1 AND actor.user_id=$4 AND actor.kind='person'",
             )
             .bind(company.as_uuid())
             .bind(principal.as_uuid())
+            .bind(association.thread_id().map(RelatedThreadId::as_uuid))
             .bind(actor.user_id())
             .fetch_optional(&mut *tx)
             .await?
@@ -102,6 +103,70 @@ pub(in crate::adapters::persistence) async fn authorize_association_with_locks(
         .ok_or_else(missing)?;
     }
     Ok(())
+}
+
+/// Runtime association view check for a live run (Plan 11 04F): delegates to
+/// [`authorize_association_with_locks`], and when a non-owner `run_as` runs an agent's own
+/// direct-address reply (`channel_reply_owners` on an agent principal thread), admits that run
+/// even when the `run_as` person is not a participant on the thread.
+pub(in crate::adapters::persistence) async fn authorize_run_association(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    actor: WorkflowActor,
+    association: RelatedAssociation,
+) -> AppResult<()> {
+    authorize_run_association_with_locks(
+        tx,
+        company,
+        run,
+        actor,
+        association,
+        super::row_locks::RowLocks::Wait,
+    )
+    .await
+}
+
+pub(in crate::adapters::persistence) async fn authorize_run_association_with_locks(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    actor: WorkflowActor,
+    association: RelatedAssociation,
+    locks: super::row_locks::RowLocks,
+) -> AppResult<()> {
+    match authorize_association_with_locks(tx, company, actor, association, locks).await {
+        Ok(()) => Ok(()),
+        Err(AppError::NotFound(_)) => {
+            let RelatedAssociation::Thread {
+                target: AddressTarget::Principal(target_principal),
+                thread_id,
+            } = association
+            else {
+                return Err(missing());
+            };
+            let owned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source \
+                 JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id \
+                   AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision \
+                 JOIN principals AS target ON target.company_id=source.company_id \
+                   AND target.id=source.principal_id AND target.kind='agent' \
+                 WHERE source.company_id=$1 AND source.run_id=$2 AND source.actor_id=$3 \
+                   AND run.actor_id=source.actor_id AND source.channel_id IS NULL AND run.channel_id IS NULL \
+                   AND source.principal_id=$4 AND run.principal_id=$4 \
+                   AND source.thread_id=$5 AND run.thread_id=$5)",
+            )
+            .bind(company.as_uuid())
+            .bind(run.as_uuid())
+            .bind(actor.user_id())
+            .bind(target_principal.as_uuid())
+            .bind(thread_id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await?;
+            if owned { Ok(()) } else { Err(missing()) }
+        }
+        Err(error) => Err(error),
+    }
 }
 
 async fn authorize_channel(

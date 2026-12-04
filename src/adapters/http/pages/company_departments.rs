@@ -168,6 +168,10 @@ impl DepartmentSection<'_> {
         self.capabilities().manages_members(department)
     }
 
+    fn manages_budgets(&self, department: &Department) -> bool {
+        self.capabilities().manages_budgets(department)
+    }
+
     fn error_for(&self, form: DepartmentForm) -> String {
         form_error_banner(
             self.error
@@ -879,8 +883,9 @@ fn budgets_card(section: &DepartmentSection<'_>, department: &Department) -> Str
     let Some(states) = section.budgets else {
         return String::new();
     };
-    // An archived department keeps its caps and spend for reading; they change with a restore.
-    let form = if department.is_archived() {
+    // Plan 11 04B: a unit's own manager reads its caps and spend; only its parent's manager
+    // (owner or root admin for the root) edits them, and only while active.
+    let form = if !section.manages_budgets(department) {
         String::new()
     } else {
         format!(

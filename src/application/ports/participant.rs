@@ -39,6 +39,15 @@ pub trait PrincipalAccessPersistence:
         limit: usize,
     ) -> AppResult<Vec<DirectInbox>>;
 
+    /// Whether `user_id` may open `target`'s direct inbox (Plan 11 04F: for an agent target, true
+    /// for the owner, a participant on a thread of that agent, or a person admitted to write to it).
+    async fn can_open_direct_inbox(
+        &self,
+        company_id: Uuid,
+        target: crate::entities::transport::PrincipalId,
+        user_id: Uuid,
+    ) -> AppResult<bool>;
+
     /// Tenant-scoped target lookup. A missing principal never borrows another company's policy.
     async fn principal_by_id(
         &self,

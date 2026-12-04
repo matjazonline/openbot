@@ -230,7 +230,15 @@ pub(crate) async fn follow_department_lead_on(
         let Some(state) = owned.filter(|state| state.active) else {
             return Ok(());
         };
-        guard_on(tx, company, actor, &desk, settings.as_ref()).await?;
+        guard_on(
+            tx,
+            company,
+            actor,
+            &desk,
+            settings.as_ref(),
+            GuardMode::Pause,
+        )
+        .await?;
         // In the gate's order: the binding rows, then the desk row and its settings.
         let paused = provisioned_activation(actor, &state, false).map_err(lifecycle_error)?;
         super::bindings::save_binding_on(tx, &paused).await?;
@@ -267,7 +275,15 @@ pub(crate) async fn follow_department_lead_on(
     if state.active && current && runs {
         return Ok(());
     }
-    guard_on(tx, company, actor, &desk, settings.as_ref()).await?;
+    guard_on(
+        tx,
+        company,
+        actor,
+        &desk,
+        settings.as_ref(),
+        GuardMode::Activate,
+    )
+    .await?;
     let mut state = if runs {
         state
     } else {
@@ -304,15 +320,22 @@ fn runs_agent(state: &BindingState, slug: &str) -> bool {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GuardMode {
+    Pause,
+    Activate,
+}
+
 /// The refusals that keep a lead change from acting on a desk it should not (D9 "Run-as and
-/// refusals"): an approval policy (its reviewers would be authorized under these locks), and a
-/// desk the actor cannot see.
+/// refusals"; Plan 11 04D): an approval policy (its reviewers would be authorized under these
+/// locks), and when activating/repointing, a desk the run-as actor cannot see.
 async fn guard_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     actor: WorkflowActor,
     desk: &DepartmentDesk,
     settings: Option<&ChannelReplySettings>,
+    mode: GuardMode,
 ) -> AppResult<()> {
     if settings.is_some_and(|settings| settings.approval_policy.is_some()) {
         return Err(AppError::BadRequest(
@@ -326,6 +349,22 @@ async fn guard_on(
         RelatedAssociation::Channel(desk.channel),
     )
     .await?;
+    if mode == GuardMode::Activate {
+        super::association::authorize_association(
+            tx,
+            company,
+            actor,
+            RelatedAssociation::Channel(desk.channel),
+        )
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => AppError::BadRequest(
+                "binding.run_as_cannot_see_desk: the binding's run-as person cannot see its desk"
+                    .into(),
+            ),
+            other => other,
+        })?;
+    }
     Ok(())
 }
 
@@ -400,7 +439,15 @@ async fn provision_on_desk_on(
     slug: &str,
     agent: Uuid,
 ) -> AppResult<()> {
-    guard_on(tx, company, actor, desk, settings.as_ref()).await?;
+    guard_on(
+        tx,
+        company,
+        actor,
+        desk,
+        settings.as_ref(),
+        GuardMode::Activate,
+    )
+    .await?;
     publish_initial_on(
         tx,
         AgentPublicationScope {

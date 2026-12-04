@@ -35,7 +35,7 @@ pub(in crate::adapters::persistence) async fn creating_department_on(
     actor: Uuid,
     company: CompanyId,
 ) -> AppResult<DepartmentId> {
-    sqlx::query_scalar::<_, Option<Uuid>>("SELECT workflow_creating_department($1,$2)")
+    sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
         .bind(actor)
         .bind(company.as_uuid())
         .fetch_one(db)
@@ -52,10 +52,13 @@ pub(in crate::adapters::persistence) async fn management_role_on(
 ) -> AppResult<Option<ManagementRole>> {
     let role = match target {
         ManagementTarget::DefinitionCreation(workflow) => {
+            // Plan 11 04C: guard `default_unit IS NOT NULL` so NULL is never interpreted by
+            // `unit_management_role(..., NULL)` as root management.
             sqlx::query_scalar(
                 "SELECT CASE WHEN EXISTS(SELECT 1 FROM workflow_definitions WHERE company_id=$2 AND id=$3) \
                  THEN workflow_definition_management_role($1,$2,$3) \
-                 ELSE unit_management_role($1,$2,workflow_creating_department($1,$2)) END",
+                 WHEN public.default_unit($1,$2) IS NOT NULL \
+                 THEN unit_management_role($1,$2,public.default_unit($1,$2)) END",
             )
                 .bind(actor)
                 .bind(company.as_uuid())
@@ -159,7 +162,7 @@ impl AdministrationPersistence for PostgresPersistence {
         actor: Uuid,
         company: CompanyId,
     ) -> AppResult<Option<DepartmentId>> {
-        let unit: Option<Uuid> = sqlx::query_scalar("SELECT resource_default_unit($1,$2)")
+        let unit: Option<Uuid> = sqlx::query_scalar("SELECT public.default_unit($1,$2)")
             .bind(actor)
             .bind(company.as_uuid())
             .fetch_one(self.pool())

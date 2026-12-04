@@ -6,7 +6,7 @@ use crate::application::workflow::{actions::*, decisions::WorkflowDecisions, mes
 
 /// Exercise a frozen protected request through the existing preparation port.
 #[derive(Clone)]
-struct ProtectedMessages(PostgresPersistence);
+pub(super) struct ProtectedMessages(PostgresPersistence);
 #[async_trait]
 impl MessageActionPreparation for ProtectedMessages {
     async fn message_step_request(
@@ -44,7 +44,7 @@ impl ActionIntents for ProtectedMessages {
     }
 }
 
-fn suspended(outcome: WorkflowHandlerOutcome) -> crate::domain::workflow::WaitId {
+pub(super) fn suspended(outcome: WorkflowHandlerOutcome) -> crate::domain::workflow::WaitId {
     match outcome {
         WorkflowHandlerOutcome::Suspended(wait) => wait.wait,
         WorkflowHandlerOutcome::Completed(result) => panic!("expected suspension: {result:?}"),
@@ -71,7 +71,7 @@ fn protected() -> impl std::future::Future<Output = Setup> {
     )
 }
 
-fn approval_runtime(
+pub(super) fn approval_runtime(
     p: &PostgresPersistence,
 ) -> MessageActions<
     ProtectedMessages,

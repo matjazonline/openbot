@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "round": "11A-P05-B1-R1",
+  "artifact": "93ee988c70dbb495e162c616272ed9fb5659d9d2d0fb68e815c21fa2d1dafc19",
+  "checks": [
+    {
+      "criteria": [
+        "05A",
+        "05B",
+        "11A-C001",
+        "p03-proof-gaps"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check && SQLX_OFFLINE=false cargo sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && python3 scripts/tests/workflow-sample-boundary.py && python3 scripts/workflow-sample-boundary.py && python3 scripts/check-integration-docs.py && scripts/test-network-isolation.sh cargo test --locked --offline --lib -- agent_history_storage_ambiguous_enqueue_aborted_keeps_counter_available_for_recovery request_competing_worker_retries_after_superseded_relay_commit_and_refuses request_relay_system_send_approval_rechecks_removed_rule_at_publication blueprint_docs_fields_ blueprint_plan_roundtrip_carries_request_rules && scripts/test-network-isolation.sh cargo test --locked --offline --test '*' && scripts/test-network-isolation.sh cargo test --locked --offline --bin open_bots",
+      "fixture": "fresh disposable Postgres DB openbot_p11p05_mac02_test (dropped on exit): fmt/diff/migrations/sqlx/sample-boundary/integration-docs PASS; 6/6 targeted lib tests PASS; 8/8 source_modules PASS; 6/6 open_bots bin PASS",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P05-B1-R1-all-targets-complement.txt",
+          "sha256": "26ea96d784a50f1adcff669af958be86280ce88e63abe9525e205088bb131674"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B",
+        "p03-browser-unit-page"
+      ],
+      "command": "DATABASE_URL=postgres://$(whoami)@localhost:5432/postgres CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 ./scripts/check.sh (with arm64 rg 15.0.0 and python3.13 on PATH)",
+      "fixture": "owned disposable Postgres DB created/dropped by scripts/check.sh: Clippy (0 warnings), Offline compile, Migrations, SQLx prepare --check, Generated CSS, Transport boundary, Frontend protocols, 34/34 Browser protocols (incl. 8/8 department_workspace_*), Stack budget (5691/5691 at 2048 KiB), Lease budget, Blueprint hold budget, 5/5 Memory gates all PASS; DB suite 5690/5691 with 1 contention timeout rerun PASS in complement log",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P05-B1-R1-check-sh.txt",
+          "sha256": "bdfe30ab382d7aaefadd969450349e491098ebff33f1380302361cae99eed050"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B"
+      ],
+      "command": "trail build && trail check",
+      "fixture": "workspace (.trail/cache rebuilt cleanly; 14 trail check hits audited as lexical false positives on plan/comment wording)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P05-B1-R1-trail.txt",
+          "sha256": "86a3adbd617664c31d66e94a086ed0c7767947279528dbad331aea7aab6c5cff"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B-ci-only-prerequisites"
+      ],
+      "command": "CI-only / unavailable local host prerequisites in scripts/check.sh and .github/workflows/ci.yml",
+      "fixture": "macOS local host without running Docker daemon, without pg_stat_statements preloaded in local Postgres, with Node v26.13.1 (plugin package pins v24.21.0), without python jsonschema (attribution contracts), without DOOP_TEST_UI_CHROME (Doop), Linux-only network-isolation-scope.py, attribution SSO cookie fixture, and pre-existing p02 R1 evidence hash mismatch from commit b517cdad",
+      "status": "NOT EXERCISED",
+      "reason": "Unavailable local host/CI prerequisites (Docker daemon stopped, local Postgres pg_stat_statements not preloaded, Node v26 vs v24 pin, missing python jsonschema, DOOP_TEST_UI_CHROME unset, macOS vs Linux net-ns) and pre-existing b517cdad p02 R1 evidence mismatch — documented explicitly in TASK.md and 05-integration-and-final-verification.md, never claimed as passed.",
+      "files": [
+        {
+          "path": "logs/11A-P05-B1-R1-check-sh.txt",
+          "sha256": "bdfe30ab382d7aaefadd969450349e491098ebff33f1380302361cae99eed050"
+        }
+      ]
+    }
+  ]
+}

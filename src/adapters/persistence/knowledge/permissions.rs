@@ -68,12 +68,6 @@ pub(super) async fn load(
     scope: KnowledgeScope,
 ) -> AppResult<Permissions> {
     let actor = authorize(tx, scope).await?;
-    let root: Uuid =
-        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
-            .bind(scope.company.as_uuid())
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(authority::database)?;
     let principal: Uuid = sqlx::query_scalar(
         "SELECT id FROM principals WHERE company_id=$1 AND user_id=$2 AND kind='person'",
     )
@@ -92,11 +86,15 @@ pub(super) async fn load(
          ORDER BY placement.department_id LIMIT $3",
     ).bind(scope.company.as_uuid()).bind(principal).bind((MAX_RUN_READ_UNITS + 1) as i64)
         .fetch_all(&mut **tx).await.map_err(authority::database)?;
-    let default_unit = match placements.as_slice() {
-        [unit] => Some(DepartmentId::new(*unit)),
-        [] if actor.manages_levels() => Some(DepartmentId::new(root)),
-        _ => None,
-    };
+    // Plan 11 04C: one default-unit rule shared by knowledge, resources and workflow definitions.
+    let default_unit: Option<DepartmentId> =
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
+            .bind(scope.actor_id)
+            .bind(scope.company.as_uuid())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(authority::database)?
+            .map(DepartmentId::new);
     if actor.manages_levels() {
         return Ok(Permissions {
             actor,

@@ -87,6 +87,7 @@ fn blueprint_procedure_permitted_follows_the_definitions_management_set() {
     let viewer = |managed: &[DepartmentId]| super::super::Viewer {
         managed: managed.iter().copied().collect(),
         owner: false,
+        company_admin: false,
         principal: None,
     };
     assert!(super::super::permitted(

@@ -61,7 +61,7 @@ pub(super) async fn cancel(
     Query(query): Query<CompanyQuery>,
     body: Bytes,
 ) -> WorkflowResult<Html<String>> {
-    let company = ui.company(query.company_id).await?.id;
+    let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
     let outcome = cancel_command(
         &ui.engine,
@@ -87,7 +87,7 @@ pub(super) async fn retry(
     Query(query): Query<CompanyQuery>,
     body: Bytes,
 ) -> WorkflowResult<Html<String>> {
-    let company = ui.company(query.company_id).await?.id;
+    let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
     let outcome = retry_command(
         &ui.engine,
@@ -114,7 +114,7 @@ pub(super) async fn rerun(
     Query(query): Query<CompanyQuery>,
     body: Bytes,
 ) -> WorkflowResult<Response> {
-    let company = ui.company(query.company_id).await?.id;
+    let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
     let view = ui.visible_run(company, run).await?;
     let summary = &view.detail.summary;
@@ -182,7 +182,7 @@ pub(super) async fn reconcile(
     Query(query): Query<CompanyQuery>,
     body: Bytes,
 ) -> WorkflowResult<Html<String>> {
-    let company = ui.company(query.company_id).await?.id;
+    let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
     let target = match form.get("target") {
         Some("message_delivery") => serde_json::json!({

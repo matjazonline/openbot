@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "round": "11A-P04-B1-R2",
+  "artifact": "08e395e805a8b2b96878f88a0bb4a19b0ded17cc9b53991449bcd930461b7c72",
+  "checks": [
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "cargo fmt --check && git diff --check",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-fmt.txt",
+          "sha256": "8885accb04bff714f743dfb0c8ef1523c9e091d697acd87507239ccf0f88df33"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "cargo check --locked --offline --all-targets",
+      "fixture": "workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-check.txt",
+          "sha256": "2809501b38693a29f9e8a19df7a1586e8cea8b4cca07885c8819d4077303515d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "SQLX_OFFLINE=false DATABASE_URL=postgres://localhost:5432/openbot_p11p04sqlx_mac02 cargo sqlx prepare --check -- --all-targets",
+      "fixture": "freshly migrated disposable Postgres DB openbot_p11p04sqlx_mac02",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-sqlx.txt",
+          "sha256": "fd0d131da9784c76acf3399be6ce688774cafe7c2a79ec6cc1404a93af73bb88"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "cargo test --offline --lib -- --list | grep -E 'run_control_|unit_budget_authority_|default_unit_|binding_run_as_view_|picker_scope_|agent_thread_view_|request_person_'",
+      "fixture": "compiled lib test binary (nonzero test count for all 7 p04 filter prefixes, including F1 & F2 regression tests)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-list.txt",
+          "sha256": "ffe75576359409bdd6c97fd7abf1034b8cc7997663ee955e9ab925df3d84d9d6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "04B",
+        "04C",
+        "04D",
+        "04E",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "DATABASE_URL=postgres://localhost:5432/openbot_p11p04_mac02_test cargo test --offline --lib -- run_control_ unit_budget_authority_ default_unit_ binding_run_as_view_ picker_scope_ agent_thread_view_ request_person_ escalation_agent_guard delegated_binding_management blueprint_apply_authorization blueprint_approval_locks_a_member_approver_before_the_company",
+      "fixture": "freshly migrated disposable Postgres DB openbot_p11p04_mac02_test (17 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-tests.txt",
+          "sha256": "186237be82da48accf9fd54ea3da67107bd1df2c0bf7c8db32340f952b186ef7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04D",
+        "04F",
+        "11A-P04-B1-F1",
+        "11A-P04-B1-F2"
+      ],
+      "command": "DATABASE_URL=postgres://localhost:5432/openbot_p11p04_mac02_test cargo test --offline --lib -- adapters::persistence::notification adapters::persistence::workflow::tests::binding_tests::delegated adapters::persistence::workflow::tests::schedule adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::follow_tests adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices",
+      "fixture": "freshly migrated disposable Postgres DB openbot_p11p04_mac02_test (122 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/11A-P04-B1-R2-regression.txt",
+          "sha256": "d6d53172bc3fd86cb0bd1245ee9f6481529dbea5b3b72deec22bd7427d0ae5a9"
+        }
+      ]
+    }
+  ]
+}

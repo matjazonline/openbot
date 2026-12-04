@@ -119,6 +119,72 @@ async fn request_relay_system_send_rechecks_the_rule_at_publication() {
     );
 }
 
+/// Plan 11 p05 (closing the p03 declared proof gap): end-to-end publication recheck through the
+/// approval path. A protected `message.send` to another unit's members-only desk parks for
+/// approval while a request rule stands; removing the rule before the reviewer approves makes
+/// resumed publication refuse (`recheck_routes_on`) with zero destinations written.
+#[tokio::test]
+async fn request_relay_system_send_approval_rechecks_removed_rule_at_publication() {
+    use super::approval_tests::{approval_runtime, suspended};
+    use crate::adapters::persistence::workflow::tests::approval_test_support::command;
+    use crate::application::workflow::decisions::WorkflowDecisions;
+
+    let setup = Box::pin(setup_with_owner(
+        |MessageSetup {
+             other,
+             owner_principal,
+             ..
+         }| {
+            (
+                "message.send",
+                json!({
+                    "content": {"literal": {"subject": "Approved cross-unit send", "body": "Recheck rule"}},
+                    "destinations": {"literal": [{"kind": "channel", "id": other}]},
+                    "approval": {"literal": {
+                        "reviewers": [{"kind": "principal", "id": owner_principal}],
+                        "deadline": (chrono::Utc::now() + chrono::Duration::minutes(20)).to_rfc3339()
+                    }}
+                }),
+            )
+        },
+    ))
+    .await;
+    let unit = other_units_desk(&setup.fixture, setup.other, true).await;
+    let p = &setup.fixture.persistence;
+    let runtime = approval_runtime(p);
+
+    // 1. First execution parks for approval while the request rule stands; nothing is published.
+    let approval_wait = suspended(Box::pin(runtime.execute(&setup.kind, &setup.claim)).await);
+    assert_eq!(destinations(setup.pool(), setup.scope().run).await, 0);
+
+    // 2. Remove the request rule while the decision is waiting, then approve the parked decision.
+    request_rule(p, setup.scope().company, unit, None).await;
+    let vote = command(p, setup.scope(), setup.fixture.target.actor, "approve").await;
+    p.submit_decision(vote).await.unwrap();
+
+    // 3. Resume on the approved attempt: `publish_on` runs `recheck_routes_on` and refuses!
+    let next = p
+        .claim_io(setup.scope(), WorkflowWorkerId(Uuid::new_v4()), lease())
+        .await
+        .unwrap()
+        .unwrap();
+    let outcome = Box::pin(runtime.execute(&setup.kind, &next)).await;
+    assert!(
+        p.confirm_suspension(setup.claim.fence, approval_wait)
+            .await
+            .unwrap()
+    );
+    let WorkflowHandlerOutcome::Completed(Err(failure)) = outcome else {
+        panic!("expected publication recheck failure after rule removal: {outcome:?}");
+    };
+    assert_eq!(failure.failure.code().as_str(), "message.rejected");
+    assert_eq!(
+        destinations(setup.pool(), setup.scope().run).await,
+        0,
+        "refused publication after approval must write no message destinations"
+    );
+}
+
 #[derive(Clone, Copy, Debug)]
 enum AgentTo {
     /// Another unit's members-only desk, with or without a rule.

@@ -240,8 +240,8 @@ async fn agent_setup_tools(
     definitions.save(draft).await.unwrap();
     let publication = fixture.publish();
     definitions.publish(publication.clone()).await.unwrap();
-    let run_association = match association {
-        RunAssociation::Company => RelatedAssociation::Company,
+    let (binding_association, run_association) = match association {
+        RunAssociation::Company => (RelatedAssociation::Company, RelatedAssociation::Company),
         RunAssociation::Agent | RunAssociation::AgentIn(_) => {
             let principal: Uuid = sqlx::query_scalar("SELECT id FROM principals WHERE agent_id=$1")
                 .bind(agent.id)
@@ -286,9 +286,41 @@ async fn agent_setup_tools(
                 .await
                 .unwrap();
             }
-            RelatedAssociation::Principal(crate::domain::entities::transport::PrincipalId::new(
-                principal,
-            ))
+            let agent_principal = crate::domain::entities::transport::PrincipalId::new(principal);
+            let binding_association = RelatedAssociation::Principal(agent_principal);
+            // Plan 11 04F: a non-owner member reviews an agent's direct thread only when they
+            // participate in that thread.
+            let run_association = if let Some((_, member_principal)) = member {
+                let thread = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO threads (id, company_id, principal_id, subject) \
+                     VALUES ($1, $2, $3, 'Blueprint review')",
+                )
+                .bind(thread)
+                .bind(fixture.target.company.as_uuid())
+                .bind(principal)
+                .execute(fixture.persistence.pool())
+                .await
+                .unwrap();
+                sqlx::query(
+                    "INSERT INTO thread_principals (company_id, target_principal_id, thread_id, principal_id, role) \
+                     VALUES ($1, $2, $3, $4, 'participant')",
+                )
+                .bind(fixture.target.company.as_uuid())
+                .bind(principal)
+                .bind(thread)
+                .bind(member_principal)
+                .execute(fixture.persistence.pool())
+                .await
+                .unwrap();
+                RelatedAssociation::Thread {
+                    target: crate::entities::address::AddressTarget::Principal(agent_principal),
+                    thread_id: crate::application::workflow::RelatedThreadId::new(thread),
+                }
+            } else {
+                binding_association
+            };
+            (binding_association, run_association)
         }
     };
     let target = Box::pin(bound(
@@ -296,7 +328,7 @@ async fn agent_setup_tools(
         &connection,
         publication.version,
         Entrance::Tool,
-        run_association,
+        binding_association,
     ))
     .await;
     let claim = Box::pin(claimed(&fixture, target, run_association)).await;

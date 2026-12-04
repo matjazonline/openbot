@@ -410,6 +410,34 @@ async fn selected_on(
         RelatedAssociation::inbox(request.target),
     )
     .await?;
+    // Plan 11 04D: selecting a responder on a desk (never a room, whose automation actor does not
+    // need roster membership) also requires its run-as person to see the desk.
+    if let AddressTarget::Desk(desk) = request.target {
+        let is_desk: bool = sqlx::query_scalar(
+            "SELECT kind = 'desk' FROM channels WHERE company_id = $1 AND id = $2",
+        )
+        .bind(request.company.as_uuid())
+        .bind(desk)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(false);
+        if is_desk {
+            association::authorize_association(
+                tx,
+                request.company,
+                configuration.run_as(),
+                RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+            )
+            .await
+            .map_err(|error| match error {
+                AppError::NotFound(_) => AppError::BadRequest(
+                    "binding.run_as_cannot_see_desk: the binding's run-as person cannot see its desk"
+                        .into(),
+                ),
+                other => other,
+            })?;
+        }
+    }
     bindings::verify_selection(tx, configuration).await?;
     let reach = resources::association_reach_on(
         tx,

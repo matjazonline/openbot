@@ -68,6 +68,9 @@ pub enum ChannelRef {
 pub enum Authority {
     /// The company owner: a role at the root (`root_role_authority_on`).
     Owner,
+    /// Company administration (owner or root admin, never a root lead): e.g. root spend caps
+    /// (Plan 11 04B).
+    CompanyAdmin,
     Root,
     Unit(UnitRef),
     Agent(AgentId),

@@ -16,11 +16,16 @@ async fn channel_reply_binding_separates_management_from_current_run_as_visibili
         s.channel,
     )
     .await;
-    let selected = s
+    // Plan 11 04D: selecting a desk responder whose run-as cannot see the desk is refused with
+    // `binding.run_as_cannot_see_desk` until run-as has desk view.
+    let blind = s
         .p()
         .configure_channel_reply(selection(&s, binding, None).await)
-        .await
-        .unwrap();
+        .await;
+    assert!(
+        matches!(&blind, Err(AppError::BadRequest(msg)) if msg.contains("binding.run_as_cannot_see_desk")),
+        "blind run_as must be refused on responder select: {blind:?}"
+    );
     let principal: Uuid =
         sqlx::query_scalar("SELECT id FROM principals WHERE company_id=$1 AND user_id=$2")
             .bind(s.fixture.target.company.as_uuid())
@@ -32,12 +37,21 @@ async fn channel_reply_binding_separates_management_from_current_run_as_visibili
         VALUES($1,$2,$3,'view','manager')")
         .bind(s.fixture.target.company.as_uuid()).bind(s.channel).bind(principal).execute(s.pool()).await.unwrap();
 
+    let selected = s
+        .p()
+        .configure_channel_reply(selection(&s, binding, None).await)
+        .await
+        .unwrap();
+
     sqlx::query("DELETE FROM channel_principal_grants WHERE company_id=$1 AND channel_id=$2 AND principal_id=$3")
         .bind(s.fixture.target.company.as_uuid()).bind(s.channel).bind(principal).execute(s.pool()).await.unwrap();
     let mut change = selection(&s, binding, Some(selected.revision)).await;
     change.responder.as_mut().unwrap().contract = literal_contract("Changed");
-    let updated = s.p().configure_channel_reply(change).await.unwrap();
-    assert_eq!(updated.revision.get(), selected.revision.get() + 1);
+    let refused_update = s.p().configure_channel_reply(change).await;
+    assert!(
+        matches!(&refused_update, Err(AppError::BadRequest(msg)) if msg.contains("binding.run_as_cannot_see_desk")),
+        "updating desk responder after run_as lost view must be refused: {refused_update:?}"
+    );
     assert!(
         crate::adapters::persistence::workflow::association::authorize_association(
             &mut s.pool().acquire().await.unwrap(),

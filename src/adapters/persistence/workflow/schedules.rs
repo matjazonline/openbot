@@ -234,7 +234,7 @@ async fn incompatibility(
     {
         Ok(()) => Ok(None),
         Err(AppError::NotFound(_)) => Ok(Some(
-            "the binding's run-as member cannot see the schedule's channel",
+            "binding.run_as_cannot_see_desk: the binding's run-as member cannot see the schedule's channel",
         )),
         Err(error) => Err(error),
     }
@@ -446,6 +446,7 @@ pub(in crate::adapters::persistence) async fn set_enabled_on(
     let schedule = managed(tx, company, actor, id).await?;
     if enabled {
         require_active_desk_on(tx, company, schedule.channel_id).await?;
+        check_binding(tx, company, schedule.binding_id, schedule.channel_id).await?;
     }
     sqlx::query(
         "UPDATE channel_schedules SET enabled = $3, updated_at = CURRENT_TIMESTAMP \
@@ -476,6 +477,115 @@ pub(in crate::adapters::persistence) async fn schedule_on(
     .transpose()
 }
 
+async fn binding_run_as_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    binding_id: Uuid,
+) -> AppResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT revision.run_as_user_id FROM workflow_bindings AS binding \
+         JOIN workflow_binding_revisions AS revision \
+           ON revision.company_id = binding.company_id \
+          AND revision.binding_id = binding.id \
+          AND revision.revision = binding.configuration_revision \
+         WHERE binding.company_id = $1 AND binding.id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(binding_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+async fn schedule_run_as_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    schedule_id: Uuid,
+) -> AppResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT revision.run_as_user_id FROM channel_schedules AS schedule \
+         JOIN workflow_bindings AS binding \
+           ON binding.company_id = schedule.company_id AND binding.id = schedule.binding_id \
+         JOIN workflow_binding_revisions AS revision \
+           ON revision.company_id = binding.company_id \
+          AND revision.binding_id = binding.id \
+          AND revision.revision = binding.configuration_revision \
+         WHERE schedule.company_id = $1 AND schedule.id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(schedule_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// Plan 11 04D (`11A-P04-B1-F2`): pre-lock the target binding's `run_as` account alongside
+/// `actor` in `users ORDER BY id FOR SHARE` BEFORE acquiring `companies FOR NO KEY UPDATE`,
+/// preserving the global `users -> companies` lock order against `user_lifecycle::lock_account_on`.
+async fn begin_with_binding_run_as<'a>(
+    persistence: &'a PostgresPersistence,
+    company: CompanyId,
+    actor: WorkflowActor,
+    binding_id: Uuid,
+) -> AppResult<Transaction<'a, Postgres>> {
+    let mut extra: Vec<Uuid> = binding_run_as_on(
+        &mut *persistence.pool().acquire().await?,
+        company,
+        binding_id,
+    )
+    .await?
+    .into_iter()
+    .collect();
+    for _ in 0..2 {
+        let mut tx =
+            super::management::begin_with_accounts(persistence, company, actor, &extra).await?;
+        sqlx::query("SELECT id FROM companies WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(company.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await?;
+        let current = binding_run_as_on(&mut tx, company, binding_id).await?;
+        if current.is_none_or(|user| user == actor.user_id() || extra.contains(&user)) {
+            return Ok(tx);
+        }
+        if let Some(user) = current {
+            extra.push(user);
+        }
+        tx.rollback().await?;
+    }
+    super::management::begin_with_accounts(persistence, company, actor, &extra).await
+}
+
+async fn begin_with_schedule_run_as<'a>(
+    persistence: &'a PostgresPersistence,
+    company: CompanyId,
+    actor: WorkflowActor,
+    schedule_id: Uuid,
+) -> AppResult<Transaction<'a, Postgres>> {
+    let mut extra: Vec<Uuid> = schedule_run_as_on(
+        &mut *persistence.pool().acquire().await?,
+        company,
+        schedule_id,
+    )
+    .await?
+    .into_iter()
+    .collect();
+    for _ in 0..2 {
+        let mut tx =
+            super::management::begin_with_accounts(persistence, company, actor, &extra).await?;
+        sqlx::query("SELECT id FROM companies WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(company.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await?;
+        let current = schedule_run_as_on(&mut tx, company, schedule_id).await?;
+        if current.is_none_or(|user| user == actor.user_id() || extra.contains(&user)) {
+            return Ok(tx);
+        }
+        if let Some(user) = current {
+            extra.push(user);
+        }
+        tx.rollback().await?;
+    }
+    super::management::begin_with_accounts(persistence, company, actor, &extra).await
+}
+
 #[async_trait]
 impl SchedulePersistence for PostgresPersistence {
     async fn create(
@@ -485,7 +595,7 @@ impl SchedulePersistence for PostgresPersistence {
         channel_id: Uuid,
         write: ScheduleWrite,
     ) -> AppResult<ChannelSchedule> {
-        let mut tx = super::management::begin(self, company, actor).await?;
+        let mut tx = begin_with_binding_run_as(self, company, actor, write.binding_id).await?;
         let schedule = create_on(&mut tx, company, actor, channel_id, &write).await?;
         tx.commit().await?;
         Ok(schedule)
@@ -499,7 +609,7 @@ impl SchedulePersistence for PostgresPersistence {
         channel_id: Uuid,
         write: ScheduleWrite,
     ) -> AppResult<ChannelSchedule> {
-        let mut tx = super::management::begin(self, company, actor).await?;
+        let mut tx = begin_with_binding_run_as(self, company, actor, write.binding_id).await?;
         let schedule = update_on(&mut tx, company, actor, id, channel_id, &write).await?;
         tx.commit().await?;
         Ok(schedule)
@@ -524,7 +634,11 @@ impl SchedulePersistence for PostgresPersistence {
         id: Uuid,
         enabled: bool,
     ) -> AppResult<()> {
-        let mut tx = super::management::begin(self, company, actor).await?;
+        let mut tx = if enabled {
+            begin_with_schedule_run_as(self, company, actor, id).await?
+        } else {
+            super::management::begin(self, company, actor).await?
+        };
         set_enabled_on(&mut tx, company, actor, id, enabled).await?;
         tx.commit().await?;
         Ok(())

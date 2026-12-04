@@ -321,17 +321,20 @@ async fn viewer_on(
     .bind(company.as_uuid())
     .fetch_all(&mut *db)
     .await?;
-    let owner = crate::adapters::persistence::administration::management_role_on(
+    let root_role = crate::adapters::persistence::administration::management_role_on(
         db,
         requester.user_id(),
         company,
         ManagementTarget::Root,
     )
-    .await?
-        == Some(ManagementRole::Owner);
+    .await?;
     Ok(plan::Viewer {
         managed: managed.into_iter().map(DepartmentId::new).collect(),
-        owner,
+        owner: root_role == Some(ManagementRole::Owner),
+        company_admin: matches!(
+            root_role,
+            Some(ManagementRole::Owner | ManagementRole::Admin)
+        ),
         principal: inputs.actor,
     })
 }

@@ -102,7 +102,7 @@ impl<P: ActionReconciliation, A: WorkflowAuthorization, R: ResourceDirectory>
                 command.scope.company,
                 command.actor,
                 RelatedAssociation::Company,
-                WorkflowOperation::Reconcile,
+                WorkflowOperation::ListManaged,
             )
             .await?;
         let association = self.persistence.association(command).await?;

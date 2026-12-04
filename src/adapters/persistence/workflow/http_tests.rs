@@ -752,6 +752,126 @@ async fn unit_resource_selection_offers_follow_definition_and_author_reach() {
     );
 }
 
+/// Plan 11 04E (2026-12-02 ruling: desks only; people stay company-wide):
+/// a unit's head sees only desks in its managed subtree (no sibling desks, no root desk, no
+/// rooms), while people choices still list teammates across the company.
+#[tokio::test]
+async fn picker_scope_desks_limited_to_managed_subtree_while_people_stay_company_wide() {
+    use crate::application::workflow::reads::AuthoringReads;
+
+    let fixture = Fixture::new().await;
+    let p = &fixture.persistence;
+    let company = fixture.target.company;
+    let owner = fixture.target.actor.user_id();
+    let cases = crate::adapters::persistence::test_support::department_use_cases(p);
+
+    let billing = cases
+        .create_department(
+            owner,
+            company.as_uuid(),
+            crate::application::ports::department::DepartmentWrite {
+                name: "Billing".into(),
+                slug: "billing".into(),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let billing_sub = cases
+        .create_department(
+            owner,
+            company.as_uuid(),
+            crate::application::ports::department::DepartmentWrite {
+                name: "Billing Sub".into(),
+                slug: "billing-sub".into(),
+                parent_id: Some(billing.id),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let support = cases
+        .create_department(
+            owner,
+            company.as_uuid(),
+            crate::application::ports::department::DepartmentWrite {
+                name: "Support".into(),
+                slug: "support".into(),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    // Add a room inside Billing: rooms are never offered in desk pickers.
+    let room_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO channels (id, company_id, name, kind, access_mode, add_3rd_party, department_id, created_by) \
+         VALUES ($1, $2, 'Billing Lounge', 'room', 'members', false, $3, \
+         '{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}')",
+    )
+    .bind(room_id)
+    .bind(company.as_uuid())
+    .bind(billing.id.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+
+    let billing_lead = p
+        .test_unit_lead(company.as_uuid(), billing.id.as_uuid())
+        .await;
+    let support_lead = p
+        .test_unit_lead(company.as_uuid(), support.id.as_uuid())
+        .await;
+
+    let desk_of = |unit: crate::entities::department::DepartmentId| async move {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM channels WHERE company_id = $1 AND department_id = $2 AND kind = 'desk' LIMIT 1",
+        )
+        .bind(company.as_uuid())
+        .bind(unit.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap()
+    };
+    let billing_desk = desk_of(billing.id).await;
+    let sub_desk = desk_of(billing_sub.id).await;
+    let support_desk = desk_of(support.id).await;
+
+    let lead_options = p.binding_options(company, billing_lead).await.unwrap();
+    let lead_channels: std::collections::BTreeSet<Uuid> =
+        lead_options.channels.iter().map(|c| c.id).collect();
+    assert!(lead_channels.contains(&billing_desk), "{lead_channels:?}");
+    assert!(lead_channels.contains(&sub_desk), "{lead_channels:?}");
+    assert!(
+        !lead_channels.contains(&support_desk),
+        "sibling desk leaked: {lead_channels:?}"
+    );
+    assert!(
+        !lead_channels.contains(&room_id),
+        "room leaked into desk picker: {lead_channels:?}"
+    );
+    assert_eq!(lead_channels.len(), 2, "{lead_channels:?}");
+
+    let lead_people: std::collections::BTreeSet<Uuid> =
+        lead_options.people.iter().map(|c| c.id).collect();
+    assert!(
+        lead_people.contains(&support_lead) && lead_people.contains(&owner),
+        "people picker must stay company-wide: {lead_people:?}"
+    );
+
+    let owner_options = p.binding_options(company, owner).await.unwrap();
+    let owner_channels: std::collections::BTreeSet<Uuid> =
+        owner_options.channels.iter().map(|c| c.id).collect();
+    assert!(owner_channels.contains(&billing_desk));
+    assert!(owner_channels.contains(&sub_desk));
+    assert!(owner_channels.contains(&support_desk));
+    assert!(!owner_channels.contains(&room_id));
+}
+
 /// Plan07 01B.2: publishing a workflow refuses an HTTP selection outside its managing
 /// department's reach, naming the connection, operation and the step using it, and writes no
 /// version.

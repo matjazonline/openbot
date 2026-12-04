@@ -446,6 +446,7 @@ impl ThreadPersistence for InMemoryThreads {
         target: AddressTarget,
         before: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<crate::entities::transport::PrincipalId>,
     ) -> AppResult<Vec<Thread>> {
         let mut threads: Vec<Thread> = self
             .store
@@ -454,6 +455,9 @@ impl ThreadPersistence for InMemoryThreads {
             .threads
             .iter()
             .filter(|thread| thread.belongs_to(company_id, target))
+            .filter(|thread| {
+                participant.is_none_or(|principal| thread.contains_principal(principal))
+            })
             .filter(|thread| before.is_none_or(|cursor| thread.cursor() < cursor))
             .cloned()
             .collect();
@@ -468,6 +472,7 @@ impl ThreadPersistence for InMemoryThreads {
         target: AddressTarget,
         after: Option<ThreadCursor>,
         limit: usize,
+        participant: Option<crate::entities::transport::PrincipalId>,
     ) -> AppResult<Vec<Thread>> {
         let mut threads: Vec<Thread> = self
             .store
@@ -476,6 +481,9 @@ impl ThreadPersistence for InMemoryThreads {
             .threads
             .iter()
             .filter(|thread| thread.belongs_to(company_id, target))
+            .filter(|thread| {
+                participant.is_none_or(|principal| thread.contains_principal(principal))
+            })
             .filter(|thread| after.is_none_or(|cursor| thread.cursor() > cursor))
             .cloned()
             .collect();

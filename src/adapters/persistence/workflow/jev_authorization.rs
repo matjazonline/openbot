@@ -107,10 +107,11 @@ pub(in crate::adapters::persistence::workflow) async fn authorize_on(
     if actor.user_id() != hints.actor_id {
         return Err(revoked());
     }
-    authority::authorize_company(tx, scope.company, actor).await?;
-    association::authorize_association(
+    authority::authorize_company_admin(tx, scope.company, actor).await?;
+    association::authorize_run_association(
         tx,
         scope.company,
+        scope.run,
         actor,
         association::association_from_columns(association::AssociationColumns {
             channel_id: hints.channel_id,

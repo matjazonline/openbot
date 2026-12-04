@@ -43,6 +43,17 @@ impl PrincipalAccessPersistence for Store {
         ))
     }
 
+    async fn can_open_direct_inbox(
+        &self,
+        _company: Uuid,
+        _target: crate::entities::transport::PrincipalId,
+        _user: Uuid,
+    ) -> AppResult<bool> {
+        Err(AppError::Internal(
+            "direct inbox access is outside this workflow fixture".into(),
+        ))
+    }
+
     async fn principal_by_id(
         &self,
         _company: Uuid,

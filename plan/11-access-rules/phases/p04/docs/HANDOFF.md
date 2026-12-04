@@ -1,0 +1,22 @@
+# 11A-P04 Handoff
+
+- **Phase ID:** `11A-P04` (`plan/11-access-rules/04-authority-corrections.md`, batches `04A`–`04F`)
+- **Workflow:** `implement-neon-reviewed-2-4`
+- **Status:** **ACCEPTED in phase** (`11A-P04-B1-R3` PASS; uncommitted pending `11A-P05` and user confirmation)
+- **Starting commit / base:** `2e68653fa10596c9ed36bde81dce037d60a0610a`
+- **Coordination revision:** `8` (`plan/11-access-rules/COORDINATION.md`)
+- **Architecture gate:** `11A-P04-D1` PASSED in `11A-P04-D1-R2`
+- **Batch review history:**
+  - `11A-P04-B1-R1`: CHANGES REQUIRED (`11A-P04-B1-F1`, `11A-P04-B1-F2`)
+  - `11A-P04-B1-R2`: CHANGES REQUIRED (`F1` & `F2` resolved; test-only `11A-P04-B1-F3` raised)
+  - `11A-P04-B1-R3`: **PASS** (0 open findings; root verified digest match)
+    - **Accepted artifact digest:** `76660f8e793b04c67677b5269ff46f280b4dceea95ed5d7654ad21d9d56e3bd1`
+    - **Exclusions:** `plan/11-access-rules/phases/p04/docs`, `plan/11-access-rules/COORDINATION.md`
+    - **Evidence manifest:** `plan/11-access-rules/phases/p04/docs/logs/11A-P04-B1-R3.evidence.json` (plus `R1` & `R2` retained manifests)
+    - **Active Reviewer (B):** `b2193af6-0aec-4cc2-b353-6ca09a6b8569` (Gemini 4 Neon (High), reused for `11A-P05`)
+- **Phase-owned disposable DBs (clean up after p05 final gate):**
+  - `openbot_p11p04_mac02_test`
+  - `openbot_p11p04sqlx_mac02`
+- **Preserved untracked file (do NOT modify or commit):**
+  - `.trail/learnings/2026-12-03-messages-between-agents-are-capped-at-mac02.md`
+- **Next step:** Execute Phase `11A-P05` (`plan/11-access-rules/05-integration-and-final-verification.md`).

@@ -25,7 +25,14 @@ impl SqlActionAuthority for EscalationActionAuthority {
         {
             return Err(missing());
         }
-        authority::authorize_company(tx, request.scope.company, authority.actor).await?;
+        management::authorize_run_with_locks(
+            tx,
+            request.scope.company,
+            request.scope.run,
+            authority.actor,
+            row_locks::RowLocks::Wait,
+        )
+        .await?;
         let kind = EscalationTool::parse(request.operation_key.as_str()).ok_or_else(missing)?;
         let decision = match kind {
             EscalationTool::Read => {

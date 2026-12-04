@@ -290,7 +290,7 @@ pub fn unit_label(step: &Step, inputs: &PlanInputs) -> String {
     };
     let unit = named.or_else(|| match &step.authority {
         Authority::Unit(unit) => Some(unit.clone()),
-        Authority::Root | Authority::Owner => inputs
+        Authority::Root | Authority::Owner | Authority::CompanyAdmin => inputs
             .target
             .last()
             .map(|root| UnitRef::Existing(root.id.as_uuid())),

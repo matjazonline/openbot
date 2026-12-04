@@ -484,5 +484,8 @@ mod acceptance_tests;
 #[path = "budget_runtime_tests.rs"]
 mod budget_runtime_tests;
 
+#[path = "run_control_authority_tests.rs"]
+mod authority_tests;
+
 #[path = "run_transition_tests.rs"]
 mod transition_tests;

@@ -109,7 +109,12 @@ pub(super) async fn delivery_levels_on<'e>(
                AND principal.user_id=account.id AND principal.kind='person'
            WHERE delivery.company_id=$1 AND delivery.id=ANY($2)
                AND (company.user_id=account.id OR member.user_id IS NOT NULL)
-               AND (delivery.principal_id IS NULL OR principal_direct_can_view(delivery.company_id,delivery.principal_id,principal.id))"#,
+               AND (delivery.principal_id IS NULL
+                    OR principal_direct_can_view(delivery.company_id,delivery.principal_id,principal.id)
+                    OR EXISTS (SELECT 1 FROM thread_messages AS association
+                               WHERE association.company_id=delivery.company_id
+                                 AND association.message_id=delivery.message_id
+                                 AND direct_thread_can_view(delivery.company_id,delivery.principal_id,association.thread_id,principal.id)))"#,
     )
     .bind(company.as_uuid())
     .bind(deliveries)

@@ -68,7 +68,7 @@ async fn manages_any(f: &Departments, user: Uuid) -> Option<String> {
 }
 
 async fn default_unit(f: &Departments, user: Uuid) -> Option<Uuid> {
-    sqlx::query_scalar("SELECT public.resource_default_unit($1, $2)")
+    sqlx::query_scalar("SELECT public.default_unit($1, $2)")
         .bind(user)
         .bind(f.company)
         .fetch_one(f.pool())
@@ -152,8 +152,13 @@ async fn unit_head_matrix_over_holders_and_archived_units() {
         assert_eq!(manages(&f, user, people).await, expected, "{user}");
         assert_eq!(manages(&f, user, below).await, expected, "{user} below");
         assert_eq!(manages_any(&f, user).await, expected, "{user} any");
-        let default = expected.as_ref().map(|_| people_id);
-        assert_eq!(default_unit(&f, user).await, default, "{user} default");
+        // Plan 11 04C: unified `default_unit` picks the single headed unit, else the single
+        // active non-root placement (informed sponsor and reviewer hold a single role in `people`).
+        assert_eq!(
+            default_unit(&f, user).await,
+            Some(people_id),
+            "{user} default"
+        );
     }
 
     for unit in [people, agents] {
@@ -321,5 +326,141 @@ async fn unit_head_desk_competing_decider_move_and_desk_edit_agree() {
             !sees(&f, child_desk, from).await,
             "round {round}: not the old one"
         );
+    }
+}
+
+/// Plan 11 04C: one shared `default_unit` rule across SQL, Knowledge, resources, and workflow
+/// definitions: root for root managers (even when placed below), else the single headed unit
+/// (even when also placed elsewhere), else the single non-root placement, else `None` (never
+/// falling back to root).
+#[tokio::test]
+async fn default_unit_shared_matrix_across_knowledge_resources_and_workflows() {
+    use crate::adapters::persistence::administration;
+    use crate::application::ports::administration::{
+        AdministrationPersistence, ManagementRole, ManagementTarget,
+    };
+    use crate::domain::workflow::{CompanyId, WorkflowId};
+    use crate::knowledge::{KnowledgeDocuments, KnowledgeScope};
+
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let company = CompanyId::new(f.company);
+    let root = DepartmentId::new(f.persistence.test_root_unit(f.company).await);
+    let unit_a = f.create("Unit A", None).await.id;
+    let unit_b = f.create("Unit B", None).await.id;
+    let unit_c = f.create("Unit C", None).await.id;
+    let unit_d = f.create("Unit D", None).await.id;
+
+    // Place owner in `unit_a` and make a root admin lead `unit_c`: both still default to root.
+    f.use_cases
+        .add_member(f.owner, f.company, unit_a, f.owner_principal)
+        .await
+        .unwrap();
+    let (admin_user, admin_principal) = teammate(f.pool(), f.company, "admin").await;
+    assign(&f, unit_c, DepartmentRole::Lead, admin_principal, false).await;
+
+    let (root_lead, root_lead_principal) = teammate(f.pool(), f.company, "member").await;
+    assign(&f, root, DepartmentRole::Lead, root_lead_principal, false).await;
+
+    // Single-unit head who is ALSO a non-head member of `unit_b` -> defaults to `unit_a`.
+    let (one_head, one_head_principal) = teammate(f.pool(), f.company, "member").await;
+    assign(&f, unit_a, DepartmentRole::Lead, one_head_principal, false).await;
+    f.use_cases
+        .add_member(f.owner, f.company, unit_b, one_head_principal)
+        .await
+        .unwrap();
+
+    // Two-unit head -> ambiguous (`None`); workflow definitions must NOT fall back to root.
+    let (two_heads, two_heads_principal) = teammate(f.pool(), f.company, "member").await;
+    assign(&f, unit_b, DepartmentRole::Lead, two_heads_principal, false).await;
+    assign(&f, unit_d, DepartmentRole::Lead, two_heads_principal, false).await;
+
+    // Non-head with one membership below root -> `Some(unit_a)` for SQL/Knowledge, `None` for
+    // workflow DefinitionCreation management.
+    let (one_member, one_member_principal) = teammate(f.pool(), f.company, "member").await;
+    f.use_cases
+        .add_member(f.owner, f.company, unit_a, one_member_principal)
+        .await
+        .unwrap();
+
+    // Non-head with two memberships below root -> `None`.
+    let (two_members, two_members_principal) = teammate(f.pool(), f.company, "member").await;
+    f.use_cases
+        .add_member(f.owner, f.company, unit_a, two_members_principal)
+        .await
+        .unwrap();
+    f.use_cases
+        .add_member(f.owner, f.company, unit_b, two_members_principal)
+        .await
+        .unwrap();
+
+    // Unplaced root-only member -> `None`.
+    let (unplaced, _) = teammate(f.pool(), f.company, "member").await;
+
+    let cases: [(&str, Uuid, Option<DepartmentId>, bool); 8] = [
+        ("owner", f.owner, Some(root), true),
+        ("root_admin", admin_user, Some(root), true),
+        ("root_lead", root_lead, Some(root), true),
+        ("one_head_plus_member", one_head, Some(unit_a), true),
+        ("two_heads", two_heads, None, false),
+        ("one_member", one_member, Some(unit_a), false),
+        ("two_members", two_members, None, false),
+        ("unplaced", unplaced, None, false),
+    ];
+
+    for (label, user, expected_default, can_create_definition) in cases {
+        let sql_default = default_unit(&f, user).await.map(DepartmentId::new);
+        assert_eq!(sql_default, expected_default, "{label} sql");
+
+        let knowledge = f
+            .persistence
+            .list(
+                KnowledgeScope {
+                    company,
+                    actor_id: user,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            knowledge.default_unit, expected_default,
+            "{label} knowledge"
+        );
+
+        let mut conn = f.pool().acquire().await.unwrap();
+        let resource_default = f
+            .persistence
+            .default_resource_unit(user, company)
+            .await
+            .unwrap();
+        assert_eq!(resource_default, expected_default, "{label} resource");
+
+        let creating = administration::creating_department_on(&mut conn, user, company).await;
+        match expected_default {
+            Some(unit) => assert_eq!(creating.unwrap(), unit, "{label} creating_department"),
+            None => assert!(
+                matches!(creating, Err(AppError::NotFound(_))),
+                "{label} creating_department should be NotFound, got {creating:?}"
+            ),
+        }
+
+        let def_role = administration::management_role_on(
+            &mut conn,
+            user,
+            company,
+            ManagementTarget::DefinitionCreation(WorkflowId::new(Uuid::new_v4())),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            def_role.is_some(),
+            can_create_definition,
+            "{label} DefinitionCreation role={def_role:?}"
+        );
+        if label == "one_head_plus_member" {
+            assert_eq!(def_role, Some(ManagementRole::Lead(unit_a)));
+        }
     }
 }

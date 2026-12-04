@@ -258,12 +258,23 @@ pub(crate) async fn begin_department_write(
     persistence: &PostgresPersistence,
     scope: DepartmentScope,
 ) -> AppResult<Transaction<'_, Postgres>> {
+    begin_department_write_with_accounts(persistence, scope, &[]).await
+}
+
+/// Begin a department write locking `[scope.actor, ..extra]` sorted in `users ORDER BY id FOR SHARE`
+/// before taking `companies FOR NO KEY UPDATE`.
+pub(crate) async fn begin_department_write_with_accounts<'a>(
+    persistence: &'a PostgresPersistence,
+    scope: DepartmentScope,
+    extra: &[Uuid],
+) -> AppResult<Transaction<'a, Postgres>> {
     use super::company_invite::authority::{self as company_level_authority, TeamScope};
     let team = TeamScope {
         actor_id: scope.actor.user_id(),
         company_id: scope.company.as_uuid(),
     };
-    let mut tx = company_level_authority::start(persistence.pool(), team, None).await?;
+    let mut tx =
+        company_level_authority::start_with_accounts(persistence.pool(), team, extra).await?;
     company_level_authority::lock_team(&mut tx, team, None).await?;
     Ok(tx)
 }
