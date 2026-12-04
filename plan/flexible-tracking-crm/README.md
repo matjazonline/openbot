@@ -134,8 +134,7 @@ erases profiles, and issues keys.
 - **An MCP surface and Openbot agent tools.** The contract is OpenAPI over HTTPS. Openbot would
   hold a store key in its backend, as the attribution plan already provides for.
 - **Permission to contact.** A profile written through a key is a record, not a permission.
-  Openbot's outreach allowlist ([outreach_allowlist_plan.md](../outreach_allowlist_plan.md)) is
-  unchanged and is not fed from this store.
+  Nothing in this store grants Openbot permission to send to an address.
 - **Bulk import, significance testing, pre-aggregated reports.** Add each on measured need.
 
 ## Decisions to confirm before the dependent phase
