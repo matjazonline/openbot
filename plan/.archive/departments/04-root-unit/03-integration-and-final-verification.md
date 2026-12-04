@@ -48,6 +48,6 @@ successful recheck and final independent disposition. Browser protocols, all thr
 images, memory extraction/backup/standalone/live integration and attribution extraction/contracts/
 browser integration were exercised. The full-run Doop mock timeout remains explicitly visible;
 its isolated pass does not claim a clean full run. Existing private Doop acceptance is deferred
-under Plan03 C008/r1 to [fix-doop](../fix-doop.md). Whole CI is not claimed green.
+under Plan03 C008/r1 to [fix-doop](../../../fix-doop.md). Whole CI is not claimed green.
 
 Do not declare the implementation complete while a required check is unavailable.

@@ -8,7 +8,7 @@
 
 No additional instructions. Original plan documents and repository instructions apply. r3: p01 accepted and committed (`6c63f292`); origin/main with plans 04–07 merged at `73afd5a7`. p02 authorized 2026-11-21. User confirmed README proposals 2 (sponsor decider manages) and 3 (archive refuses open work) on 2026-11-21.
 
-r4 (2026-11-22): p02 accepted in phase and committed (`fe7791d3`), not integrated. p03 is blocked on `channel.call`, which no branch implements. The user chose to implement [agent-workflow-call](../agent-workflow-call/README.md) first, on this branch, then return to p03 (notice 08G-C001). README proposals 4 and 5 are still open and must be settled before p03 starts.
+r4 (2026-11-22): p02 accepted in phase and committed (`fe7791d3`), not integrated. p03 is blocked on `channel.call`, which no branch implements. The user chose to implement [agent-workflow-call](../../../agent-workflow-call/README.md) first, on this branch, then return to p03 (notice 08G-C001). README proposals 4 and 5 are still open and must be settled before p03 starts.
 
 r7 (2026-11-24): the user confirmed README proposals 4 (a goal's budget counts the work done for it anywhere, so Batch 03C applies) and 5 (a goal with recorded work cannot be deleted, only archived). agent-workflow-call is accepted in phase through p06 and committed (`358e662a`, learnings `c7fbbbbe`). Its completion record lists gates unavailable on this machine and one intermittent gap; it is not declared complete. p03 may start once it records that acceptance identity per 08G-C001. Proposal 1 was built by p01 (`workflow.role_wrong_kind`).
 

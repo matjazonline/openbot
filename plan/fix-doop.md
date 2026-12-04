@@ -6,16 +6,16 @@
 
 Status: deferred follow-up, 2026-11-16. The user separated this work from Plan03 so that a passing
 principal-addressing implementation can be published and work can continue with
-[04-root-unit](04-root-unit/README.md). This plan does not authorize skipping checks or claiming
+[04-root-unit](.archive/departments/04-root-unit/README.md). This plan does not authorize skipping checks or claiming
 that Doop acceptance passes. Execute it separately; do not interrupt the authorized Plan04 sequence.
 
 ## Current evidence
 
 | Issue | Observed result | Retained evidence |
 | --- | --- | --- |
-| Native lifecycle helper reaches its 80-second deadline | Actual Ubuntu private acceptance stopped after company 1's disabled stage; the native helper received SIGTERM before completing both companies. A local unprofiled HTTP diagnostic completed just under the same deadline with about 24 seconds of CPU. | [Linux helper output](03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-lifecycle-record-helper-failure.txt.txt), [local timing](03-principal-addresses/phases/p04/docs/logs/R23-native-unprofiled-cpu-and-db.txt) |
-| Pinned service browser assertions are intermittent | The identical 2,728-test service suite passed in R19; R20 had 2,726 passes and two failures: drawing reply input was empty, and a rendered private image pixel was white instead of green. The precise cause is unproved. | [R19 service success](03-principal-addresses/phases/p04/docs/logs/R19-service-gate-5.log.txt), [R20 failures](03-principal-addresses/phases/p04/docs/logs/R20-service-failure-plain.txt) |
-| Complete private acceptance is unfinished | Current corrected-source acceptance has not passed all four required profiles: all/disk, all/bucket, e2e/disk and e2e/bucket. R21 stopped during the first profile's lifecycle helper; its cleanup receipt confirmed removal. | [Acceptance result](03-principal-addresses/phases/p04/docs/logs/R21-acceptance-acceptance.json.txt), [report](03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-report.json.txt), [cleanup receipt](03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-cleanup-receipt.json.txt) |
+| Native lifecycle helper reaches its 80-second deadline | Actual Ubuntu private acceptance stopped after company 1's disabled stage; the native helper received SIGTERM before completing both companies. A local unprofiled HTTP diagnostic completed just under the same deadline with about 24 seconds of CPU. | [Linux helper output](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-lifecycle-record-helper-failure.txt.txt), [local timing](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R23-native-unprofiled-cpu-and-db.txt) |
+| Pinned service browser assertions are intermittent | The identical 2,728-test service suite passed in R19; R20 had 2,726 passes and two failures: drawing reply input was empty, and a rendered private image pixel was white instead of green. The precise cause is unproved. | [R19 service success](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R19-service-gate-5.log.txt), [R20 failures](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R20-service-failure-plain.txt) |
+| Complete private acceptance is unfinished | Current corrected-source acceptance has not passed all four required profiles: all/disk, all/bucket, e2e/disk and e2e/bucket. R21 stopped during the first profile's lifecycle helper; its cleanup receipt confirmed removal. | [Acceptance result](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R21-acceptance-acceptance.json.txt), [report](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-report.json.txt), [cleanup receipt](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R21-acceptance-all-disk-cleanup-receipt.json.txt) |
 
 The catalog conversion correction and Chrome temporary-path correction are already implemented.
 Catalog validation is reused only within the same row conversion, preserving strict rejection,
@@ -42,7 +42,7 @@ and its reviewed lockfile/patch in [source.json](../integrations/doop/source.jso
    validates immutable provenance while waiting for terminal state. A candidate correction is the
    existing test-harness pattern: poll `workflow_runs.state` scoped by company and run, then obtain
    the original complete, authenticated `RunView` once terminal. The unreviewed prototype was
-   removed from implementation and is retained only as a [proposal patch](03-principal-addresses/phases/p04/docs/logs/R24-deferred-doop-polling.patch.txt).
+   removed from implementation and is retained only as a [proposal patch](.archive/departments/03-principal-addresses/phases/p04/docs/logs/R24-deferred-doop-polling.patch.txt).
 4. Preserve the 25-second driver bound, 80-second helper deadline, real workers, cancellation guard,
    bounded joins, final provenance validation, and both companies' current-key, revoked-key,
    disabled and disconnected assertions. Do not add a cross-read authority cache or increase limits.

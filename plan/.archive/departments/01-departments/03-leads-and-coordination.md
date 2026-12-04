@@ -96,7 +96,7 @@ list their nonzero selected counts before running them. Keep the full suite for 
 1. Agent directory. `AgentDirectoryEntry` (`src/application/agent/authoring_reads.rs:138`) gains
    `departments: Vec<DepartmentRef { id, name, slug, roles: Vec<DepartmentRole> }>` and the entry's
    default desk address and, when the desk's selected procedure declares one, its intake schema
-   ([agent-workflow-call](../agent-workflow-call/01-contracts-and-authority.md), Batch C), so an
+   ([agent-workflow-call](../../../agent-workflow-call/01-contracts-and-authority.md), Batch C), so an
    agent lead can address a member and shape the request without a separate lookup. The
    directory's paging key is unchanged. The directory tool's description tells the model that a
    department's members are the agents listing that department. `DepartmentRef` also carries the
@@ -110,7 +110,7 @@ list their nonzero selected counts before running them. Keep the full suite for 
    and waits for replies. Once `channel.call` lands, the lead fixture switches to it: the call
    returns a typed closure (`done`, `denied`, `handed_off`) and takes a per-call deadline, which
    is what makes a dispatch an owned piece of work rather than a message
-   ([agent-workflow-call](../agent-workflow-call/README.md), contract decisions). Add the sample
+   ([agent-workflow-call](../../../agent-workflow-call/README.md), contract decisions). Add the sample
    `src/application/workflow/fixtures/department-lead.yaml`: `context.history` → `agent.run`
    with a prompt that says to use the directory and send to members → `reply`. It is a fixture
    for tests and for the authoring sample list, not a hardcoded base; the base stays
@@ -133,7 +133,7 @@ list their nonzero selected counts before running them. Keep the full suite for 
    whose framing comes from that context rather than from its prompt.
 5. People as leads or members see the department's desks in the UI and get its notifications
    through the grants from [02](02-desks-ownership-and-access.md); nothing further.
-6. When `channel.call` lands ([agent-workflow-call](../agent-workflow-call/README.md)), a lead can
+6. When `channel.call` lands ([agent-workflow-call](../../../agent-workflow-call/README.md)), a lead can
    call a member's desk synchronously and get the reviewed answer as a tool result. Nothing in this
    plan prevents it; the department desk is an ordinary selected responder.
 

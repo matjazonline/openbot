@@ -242,7 +242,7 @@ These are planning choices made on 2026-11-20, adopted by the user on 2026-11-28
 - Credentials and connection definitions. A document references a connection by name and the
   connection must exist where it is applied.
 - Company creation, invites, root membership and the root's `owner` and `admin` roles.
-- A marketplace, ratings, or upgrades of an applied blueprint. [todo](../todo.md) keeps the
+- A marketplace, ratings, or upgrades of an applied blueprint. [todo](../../../todo.md) keeps the
   package installer unplanned.
 - Editing a draft by patches, and applying by digest without resending the document. The builder
   sends the whole document to plan and to apply; measure the cost before adding either.

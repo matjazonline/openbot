@@ -51,7 +51,7 @@ implementation status from an older README's proposal date or treat a pending ga
 The accepted 01 coordination record explains that `message.send` to another desk did not start its
 work and returning relay traffic could be refused as a cycle. Rooms therefore use addressed
 admission on one shared thread. They do not implement discussion by forwarding through each
-agent's direct inbox. [agent-workflow-call](../agent-workflow-call/README.md) remains the mechanism
+agent's direct inbox. [agent-workflow-call](../../../agent-workflow-call/README.md) remains the mechanism
 for delegating work to a desk under that desk's scopes and returning its reviewed result. Its
 separate destination thread is appropriate for delegation, not for each conversational turn.
 

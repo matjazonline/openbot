@@ -10,7 +10,7 @@
 is complete on its own. [02](02-agent-home.md) needs only
 [06](../06-delegated-administration/README.md). [03](03-requests-between-units.md) follows 01 and
 02; its `channel.call` step waits for
-[agent-workflow-call](../agent-workflow-call/README.md). The batches of
+[agent-workflow-call](../../../agent-workflow-call/README.md). The batches of
 [04](04-authority-corrections.md) are independent of each other and of 03.
 
 Before starting each part, recheck its file anchors and settle the [README](README.md)

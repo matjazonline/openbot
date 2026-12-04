@@ -9,12 +9,12 @@ recorded in [phase04](phases/p04/docs/TASK.md). Fifth of nine organization plans
 depends on
 [01-departments](../01-departments/README.md) through [04-root-unit](../04-root-unit/README.md)
 and on the memory service integration (batch 05A of the archived plan
-[`plan/.archive/memory-service`](../.archive/memory-service/README.md)), which has been on `main`
+[`plan/.archive/memory-service`](../../../.archive/memory-service/README.md)), which has been on `main`
 since 2026-11-10. File anchors in this plan were rechecked against `main` that day.
 
-Current usage is documented in [Departments](../../docs/departments.md#memory-and-knowledge),
-[Agent authoring](../../docs/agent-authoring.md#memory-and-knowledge-scopes) and the
-[memory service integration notes](../../services/memory/README.md#openbot-integration).
+Current usage is documented in [Departments](../../../../docs/departments.md#memory-and-knowledge),
+[Agent authoring](../../../../docs/agent-authoring.md#memory-and-knowledge-scopes) and the
+[memory service integration notes](../../../../services/memory/README.md#openbot-integration).
 The design context below records the original 2026-11-09 proposal. The implemented namespace
 kinds are `unit` and `principal`; the new subject contract is the reviewed extension described
 in the completion record.
@@ -95,7 +95,7 @@ flows down the tree, never sideways, and a lead change moves nothing, because ro
 - `memory.load` and `memory.save` as workflow steps and the agent memory tools, except for the
   scope vocabulary in [02](02-scope-resolution-and-tools.md).
 - Knowledge levels, the lowest-reader rule, withheld replies, consumption proofs, embeddings and the
-  level-prefixed upload names (`plan/.archived/01-knowledge-access-levels/README.md`).
+  level-prefixed upload names (`plan/.archive/01-knowledge-access-levels/README.md`).
 - The rule that a missing or foreign identity refuses a scope and never widens it
   (`memory_scope_lazy_provisioning_maps_scopes_and_refuses_missing_identities`,
   `src/adapters/persistence/memory/tests.rs:336`).

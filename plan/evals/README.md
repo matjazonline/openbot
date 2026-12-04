@@ -5,8 +5,8 @@
 > or staged rollouts for existing data.
 
 > **Organization plans, 2026-11-09.** An evaluation run executes under a department context: the
-> desk it is bound to decides the run scopes from [05-scopes](../05-scopes/README.md), the role
-> holders from [02-workflow-roles](../02-workflow-roles/README.md) and the intake schema from the
+> desk it is bound to decides the run scopes from [05-scopes](../.archive/departments/05-scopes/README.md), the role
+> holders from [02-workflow-roles](../.archive/departments/02-workflow-roles/README.md) and the intake schema from the
 > `channel.call` plan. Datasets record that context so scoped behavior is tested, not bypassed.
 
 ## Outcome and status

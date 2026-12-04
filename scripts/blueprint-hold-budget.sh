@@ -14,7 +14,7 @@
 #   - blueprint_apply_timing_: each costly kind's debug time per budget unit stays under the
 #     budget recorded in blueprint_hold_tests.rs (KINDS), about twice what it measured.
 #
-# Calibrated 2026-11-30 on arm64/macOS (debug), see plan/10-blueprints/phases/p05/docs/TASK.md.
+# Calibrated 2026-11-30 on arm64/macOS (debug), see plan/.archive/departments/10-blueprints/phases/p05/docs/TASK.md.
 # When a kind fails, lower MAX_PLAN_COST or raise that kind's weight in Operation::cost, never the
 # hold, and record the reason in KINDS either way. Treat a first failure on new hardware as
 # calibration, not regression; the figures assume nothing else is loading the machine.

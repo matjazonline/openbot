@@ -28,7 +28,7 @@ requests along the hallway, and outside workers pass through.
 **The visual design is provisional.** The user will revise the look of these renders later
 (decision 5). The images fix what is shown and how it behaves, not colours, models or lighting.
 Names, people and numbers in them are illustrative. Meeting rooms appear in image 3 but are out of
-scope until [09-rooms](../09-rooms/README.md) exists.
+scope until [09-rooms](../.archive/departments/09-rooms/README.md) exists.
 
 The images are real three.js renders. Furniture, robots, people, trees, rocks, clouds and the crane
 are free low-poly models from [polyfork.dev](https://polyfork.dev/assets). Storeys, walls, floors,
@@ -99,7 +99,7 @@ These are choices of this plan, not user decisions. Change them freely before im
   are taken under CC BY 4.0, and the documentation carries the credit. Read
   https://polyfork.dev/licensing again when the files are vendored; this plan is not legal advice.
 - **An agent's own inbox has no office.** The workspace already counts work on agents' direct
-  addresses in no department. When [11-access-rules](../11-access-rules/02-agent-home.md) gives
+  addresses in no department. When [11-access-rules](../.archive/departments/11-access-rules/02-agent-home.md) gives
   each agent one home unit, the home office is the natural place for it.
 - **Map and Directory stay** as the keyboard and screen-reader route to the same departments.
 

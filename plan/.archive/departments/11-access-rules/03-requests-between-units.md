@@ -23,7 +23,7 @@ the asked run reads no higher than the rule allows. Implements decisions 1 to 4 
   refused. This was read in the code, not run.
 - A child run copies its parent's ceiling (`insert_child_on`,
   `src/adapters/persistence/workflow/children.rs:328`).
-- `channel.call` is planned in [agent-workflow-call](../agent-workflow-call/README.md) and has no
+- `channel.call` is planned in [agent-workflow-call](../../../agent-workflow-call/README.md) and has no
   producer in the code yet.
 
 ## Batch 03A The rule and the allowance

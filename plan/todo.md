@@ -13,7 +13,7 @@
 
 ## Workflow foundation follow-ups
 
-Left open when [workflow-foundation](.archived/workflow-foundation/README.md) was completed
+Left open when [workflow-foundation](.archive/workflow-foundation/README.md) was completed
 (phase 10 handoff, `docs/workflow-operations.md`):
 
 - Run the fresh-database production cutover with its controlled pilot
@@ -39,7 +39,7 @@ Left open when [workflow-foundation](.archived/workflow-foundation/README.md) wa
   change; preserve constraints and avoid fabricating protected history. See
   [the recorded obstruction and existing coverage](../docs/workflow-reconciliation-safety.md).
 
-Not planned in the foundation ([NOT_PLANNED](.archived/workflow-foundation/NOT_PLANNED.md);
+Not planned in the foundation ([NOT_PLANNED](.archive/workflow-foundation/NOT_PLANNED.md);
 its "Deliberately excluded" list holds architectural boundaries, not work items):
 
 - Parallel branches, joins and dynamic fan-out (join, cancellation, budget and data-merge

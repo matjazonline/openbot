@@ -20,7 +20,7 @@ hands while it is parked moves to the new holder. Continues in
 2. Triggers, all already observable: admission refused for a role with no holder
    ([02](02-admission-resolution-and-snapshots.md)); a run failed or cancelled by the wait sweeper
    (`sweep_waits`, deadline expiry) or by a guard; a `channel.call` child closed `denied`
-   ([agent-workflow-call](../agent-workflow-call/01-contracts-and-authority.md)); a `decision.human`
+   ([agent-workflow-call](../../../agent-workflow-call/01-contracts-and-authority.md)); a `decision.human`
    deadline passed. An authored error route that handles the failure suppresses the ladder for that
    run; the ladder is the default, not an override.
 3. Action: one notification to the holder of the named role in the desk's department, through the

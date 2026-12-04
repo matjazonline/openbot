@@ -9,7 +9,7 @@ Status: proposed, 2026-11-13. Eighth of the organization plans. It has two start
 [02-workflow-roles](../02-workflow-roles/README.md) is complete and depends on nothing later;
 [02](02-unit-lifecycle.md) and [03](03-goal-units-and-tracking.md) start after
 [07-unit-resources](../07-unit-resources/README.md), and 03 also needs `channel.call` from
-[agent-workflow-call](../agent-workflow-call/README.md).
+[agent-workflow-call](../../../agent-workflow-call/README.md).
 
 Followed by [09-rooms](../09-rooms/README.md), which adds shared conversations among people and
 agents while retaining this plan's unit lifecycle, goal attribution and implemented budget policy.
@@ -111,7 +111,7 @@ add the archived-unit rule when they land; record that choice here if it is made
 - Voting or quorum among sponsors. One actor decides.
 - A debrief step that copies lessons from a closed goal to its parent. The parent's lead already
   reads its direct children's memory (05, decision 4); the procedure that does the debrief is
-  [standard-operating-procedures](../standard-operating-procedures/README.md) work.
+  [standard-operating-procedures](../../../standard-operating-procedures/README.md) work.
 - Goal templates, dependencies between goals, and scheduling views.
 
 ## Documents

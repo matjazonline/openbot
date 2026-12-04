@@ -69,11 +69,11 @@ The primitives keep their meaning:
    with exactly one holder per department. The holder is an agent or a person. An agent lead
    answers the department desk through the standard autonomous base workflow and dispatches with
    the existing `message.send` step, and `channel.call` with its closure envelope once
-   [agent-workflow-call](../agent-workflow-call/README.md) lands, so a member can decline work
+   [agent-workflow-call](../../../agent-workflow-call/README.md) lands, so a member can decline work
    explicitly. Storing the lead as a role rather than a column is what lets
    [02-workflow-roles](../02-workflow-roles/README.md) let workflows name roles without a schema
    change here. The synchronous `channel.call` planned in
-   [agent-workflow-call](../agent-workflow-call/README.md) is a later improvement, not a dependency.
+   [agent-workflow-call](../../../agent-workflow-call/README.md) is a later improvement, not a dependency.
 5. **Members are principals, so a department can hold agents and people.** A principal may belong
    to several departments. Membership grants nothing by itself; it is a fact other rules read.
    A role holder need not be a member; the lead of a department is usually not one of its workers.
