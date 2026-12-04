@@ -95,6 +95,7 @@ impl PostgresPersistence {
         }
         let artifact = match Box::pin(channel_reply_publish_authority::validate_on(
             &mut tx,
+            self.app_domain(),
             &row,
             claim.into(),
         ))

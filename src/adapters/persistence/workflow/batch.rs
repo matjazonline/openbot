@@ -35,7 +35,15 @@ impl WorkflowBatch for PostgresPersistence {
         // continue progressing in detached work. SQLx rolls back dropped txs.
         tokio::time::timeout(budget.transaction_timeout(), async {
             let mut tx = self.pool.begin().await?;
-            match advance_on(&mut tx, request, budget, self.channel_reply_notices()).await {
+            match advance_on(
+                &mut tx,
+                self.app_domain(),
+                request,
+                budget,
+                self.channel_reply_notices(),
+            )
+            .await
+            {
                 Ok(result) => {
                     tx.commit().await?;
                     Ok(result)
@@ -53,6 +61,7 @@ impl WorkflowBatch for PostgresPersistence {
 
 pub(super) async fn advance_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     request: ActivationRequest,
     budget: BatchBudget,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
@@ -65,7 +74,10 @@ pub(super) async fn advance_on(
     .bind(timeout)
     .execute(&mut *db)
     .await?;
-    let progress = Box::pin(channel_reply_resume::resume_on(db, request, notices)).await?;
+    let progress = Box::pin(channel_reply_resume::resume_on(
+        db, app_domain, request, notices,
+    ))
+    .await?;
     if let Some(saved) = finalization_result(request, progress) {
         return Ok(saved);
     }
@@ -76,6 +88,7 @@ pub(super) async fn advance_on(
         .await?;
     let prepared = Box::pin(run_attempt(
         db,
+        app_domain,
         request,
         budget,
         started,
@@ -96,7 +109,11 @@ pub(super) async fn advance_on(
             } else {
                 BatchAccounts::Reply
             };
-            match Box::pin(run_attempt(db, request, budget, started, accounts, notices)).await? {
+            match Box::pin(run_attempt(
+                db, app_domain, request, budget, started, accounts, notices,
+            ))
+            .await?
+            {
                 BatchProgress::Finished(result) => *result,
                 BatchProgress::ReplyRequired => return Err(unavailable.unwrap_or_else(invalid)),
             }
@@ -150,6 +167,7 @@ async fn reply_accounts_on(
 
 async fn run_attempt(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     request: ActivationRequest,
     budget: BatchBudget,
     started: Instant,
@@ -186,6 +204,7 @@ async fn run_attempt(
     Box::pin(run_steps(
         db,
         BatchContext {
+            app_domain,
             request,
             budget,
             started,
@@ -234,6 +253,7 @@ fn finalization_result(
 }
 
 struct BatchContext<'a> {
+    app_domain: Option<&'a str>,
     notices: Option<&'a crate::application::workflow::decisions::DecisionNotices>,
     request: ActivationRequest,
     budget: BatchBudget,
@@ -313,6 +333,7 @@ async fn advance_step(
     }
     let progress = batch_commit::complete(
         db,
+        context.app_domain,
         current,
         batch_commit::CompletedStep {
             activated: &activated,

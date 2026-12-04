@@ -666,6 +666,7 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         | AppError::RoomStepUnsupported
         | AppError::KnowledgeTrigger { .. }
         | AppError::KnowledgeRelease { .. }
+        | AppError::RequestAboveLevel { .. }
         | AppError::Execution(_)
         | AppError::McpAuthentication
         | AppError::BadRequest(_)

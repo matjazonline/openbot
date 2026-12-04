@@ -301,7 +301,7 @@ impl MessageActionPreparation for PostgresPersistence {
     }
 }
 
-enum MessageAuthorSource {
+pub(super) enum MessageAuthorSource {
     Workflow,
     Agent(Uuid),
     Final,
@@ -319,7 +319,7 @@ impl From<crate::application::agent::ToolCallOrigin> for MessageAuthorSource {
     }
 }
 
-async fn message_author_on(
+pub(super) async fn message_author_on(
     db: &mut PgConnection,
     scope: ActionScope,
     origin: MessageAuthorSource,

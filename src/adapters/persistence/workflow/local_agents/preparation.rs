@@ -58,7 +58,7 @@ pub(super) async fn prepare_on(
         arguments: serde_json::to_value(frozen).map_err(|_| invalid())?,
         context,
     })?;
-    let intent = actions::insert_on(tx, &action, None).await?;
+    let intent = actions::insert_on(tx, None, &action, None).await?;
     sqlx::query("INSERT INTO workflow_local_agent_calls(company_id,run_id,execution_id,invocation_id,argument_digest,profile_id) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid())
         .bind(intent.invocation.as_uuid()).bind(intent.argument_digest.as_str()).bind(inputs.profile_id.as_uuid())

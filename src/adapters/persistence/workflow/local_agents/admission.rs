@@ -59,6 +59,7 @@ pub(super) async fn run_on(
     }
     knowledge_release::evaluate_on(
         tx,
+        None,
         &authorized.action,
         knowledge_release::MessageRecipients::Current,
     )

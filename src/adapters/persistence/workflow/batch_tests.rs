@@ -268,6 +268,7 @@ async fn workflow_batch_invalid_scope_lease_due_state_and_bounds_fail_closed() {
         assert!(
             crate::adapters::persistence::workflow::batch::advance_on(
                 &mut tx,
+                None,
                 request,
                 budget(64),
                 None

@@ -258,7 +258,7 @@ async fn request_relay_room_needs_its_roster_not_the_allowance() {
 }
 
 /// A stored `message_internal_relays` row: message, delivery, part, source channel, source
-/// principal, sender and asking unit.
+/// principal, sender, asking unit, carried level, exactness, sender ceiling and allowance.
 type RelayRow = (
     Uuid,
     Uuid,
@@ -267,6 +267,10 @@ type RelayRow = (
     Option<Uuid>,
     Option<Uuid>,
     Option<Uuid>,
+    Option<i16>,
+    Option<bool>,
+    Option<i16>,
+    Option<i16>,
 );
 
 /// R3-S1: the relay row's asking unit is proved by its guard. A row written with another unit
@@ -281,7 +285,8 @@ async fn request_relay_forged_asking_unit_is_refused_by_the_row_guard() {
     // Take the stored row out with triggers off, then put it back as a writer would.
     let row: RelayRow = sqlx::query_as(
         "SELECT message_id, delivery_id, part_index, source_channel_id, source_principal_id, \
-               sender_principal_id, asking_unit_id FROM message_internal_relays \
+               sender_principal_id, asking_unit_id, content_level::smallint, content_exact, \
+               sender_ceiling::smallint, allowance::smallint FROM message_internal_relays \
              WHERE company_id=$1 AND delivery_id=$2",
     )
     .bind(company)
@@ -306,8 +311,9 @@ async fn request_relay_forged_asking_unit_is_refused_by_the_row_guard() {
     let insert = |asking: Option<Uuid>| {
         sqlx::query(
             "INSERT INTO message_internal_relays (company_id, message_id, delivery_id, part_index, \
-               source_channel_id, source_principal_id, sender_principal_id, asking_unit_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+               source_channel_id, source_principal_id, sender_principal_id, asking_unit_id, \
+               content_level, content_exact, sender_ceiling, allowance) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::smallint,$10,$11::smallint,$12::smallint)",
         )
         .bind(company)
         .bind(row.0)
@@ -317,6 +323,10 @@ async fn request_relay_forged_asking_unit_is_refused_by_the_row_guard() {
         .bind(row.4)
         .bind(row.5)
         .bind(asking)
+        .bind(row.7)
+        .bind(row.8)
+        .bind(row.9)
+        .bind(row.10)
     };
     sqlx::query("SAVEPOINT forged")
         .execute(&mut *tx)

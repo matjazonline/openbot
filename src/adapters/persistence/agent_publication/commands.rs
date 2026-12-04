@@ -127,6 +127,7 @@ fn publication_failure(error: &AppError) -> &'static str {
         | AppError::WorkflowGuard(_)
         | AppError::KnowledgeTrigger { .. }
         | AppError::KnowledgeRelease { .. }
+        | AppError::RequestAboveLevel { .. }
         // Never raised by publication (admission only); classed with the run refusals.
         | AppError::BudgetExhausted(_) => "execution_refused",
         AppError::Internal(_) => "internal",

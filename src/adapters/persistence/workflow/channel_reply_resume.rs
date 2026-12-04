@@ -14,7 +14,14 @@ impl WorkflowFinalizations for PostgresPersistence {
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             let mut tx = self.pool().begin().await?;
             channel_reply_publication::bounds(&mut tx).await?;
-            match Box::pin(resume_on(&mut tx, scope, self.channel_reply_notices())).await {
+            match Box::pin(resume_on(
+                &mut tx,
+                self.app_domain(),
+                scope,
+                self.channel_reply_notices(),
+            ))
+            .await
+            {
                 Ok(result) => {
                     tx.commit().await?;
                     Ok(result)
@@ -145,6 +152,7 @@ fn changed() -> AppError {
 
 pub(super) async fn resume_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<FinalizationProgress> {
@@ -166,13 +174,17 @@ pub(super) async fn resume_on(
                 return Err(changed());
             }
             // The saved result, rather than a handler future, owns this continuation.
-            Box::pin(complete_saved_on(db, scope, run, saved, notices)).await
+            Box::pin(complete_saved_on(
+                db, app_domain, scope, run, saved, notices,
+            ))
+            .await
         }
     }
 }
 
 async fn complete_saved_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: ResumeRun,
     saved: channel_reply_proposals::ProposalRow,
@@ -219,6 +231,7 @@ async fn complete_saved_on(
         .await?;
     let result = Box::pin(batch_commit::complete(
         db,
+        app_domain,
         scope,
         batch_commit::CompletedStep {
             activated: &activation,
@@ -235,7 +248,8 @@ async fn complete_saved_on(
         Err(
             error @ (AppError::NotFound(_)
             | AppError::Conflict(_)
-            | AppError::KnowledgeRelease { .. }),
+            | AppError::KnowledgeRelease { .. }
+            | AppError::RequestAboveLevel { .. }),
         ) => {
             sqlx::query("ROLLBACK TO SAVEPOINT channel_saved_completion")
                 .execute(&mut *db)
@@ -244,7 +258,7 @@ async fn complete_saved_on(
                 db,
                 scope,
                 owner,
-                channel_reply_refusal::knowledge_refusal(&error),
+                channel_reply_refusal::release_refusal(&error),
             ))
             .await?;
             sqlx::query("RELEASE SAVEPOINT channel_saved_completion")

@@ -40,10 +40,12 @@ async fn channel_reply_knowledge_fenced_owner_preserves_actual_unknown_http_effe
         &mut tx,
         fence.scope,
         completion_job::CompletionOwner::Fenced(fence),
-        Some(KnowledgeRefusal {
-            content: AccessLevel::L5,
-            destination: AccessLevel::PUBLIC,
-        }),
+        Some(channel_reply_refusal::ReleaseRefusal::Audience(
+            KnowledgeRefusal {
+                content: AccessLevel::L5,
+                destination: AccessLevel::PUBLIC,
+            },
+        )),
     )
     .await
     .unwrap();

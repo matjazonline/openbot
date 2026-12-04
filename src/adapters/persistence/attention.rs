@@ -240,8 +240,11 @@ WITH params AS (
                     CASE WHEN run.principal_id IS NOT NULL THEN 'Direct inbox' WHEN run.channel_id IS NULL THEN 'Owners and admins'
                          ELSE 'Channel team' END),
            version.title,
-           CASE WHEN refusal.workflow_failure_code = 'knowledge.audience_below_content'
-             THEN 'Knowledge release refused · thread ' || COALESCE(run.thread_id::text, 'none')
+           CASE WHEN refusal.workflow_failure_code IN ('knowledge.audience_below_content', 'request.above_level')
+             THEN CASE WHEN refusal.workflow_failure_code = 'request.above_level'
+                    THEN 'Request above level · thread '
+                    ELSE 'Knowledge release refused · thread ' END
+               || COALESCE(run.thread_id::text, 'none')
                || ' · run ' || run.id::text || ' · content level ' || refusal.knowledge_content_level::text
                || ' · destination level ' || refusal.knowledge_destination_level::text
              ELSE 'Review the failed run (failed in the last 7 days)' END,

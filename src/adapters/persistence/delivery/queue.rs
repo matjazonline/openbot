@@ -203,7 +203,8 @@ impl DeliveryQueue for PostgresPersistence {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
         // A workflow-linked delivery rechecks the run, its actor's current authority and the
         // recipient first, in the company -> run -> parent order the workflow side takes.
-        let admission = workflow_delivery_admission_on(&mut tx, fence.row.as_uuid()).await?;
+        let admission =
+            workflow_delivery_admission_on(&mut tx, self.app_domain(), fence.row.as_uuid()).await?;
         // The parent's row lock first. A cancellation that won it has already recorded its
         // intent, and no further provider request may start; one that has not yet won it waits
         // for this commit and then reports the part as potentially sent.

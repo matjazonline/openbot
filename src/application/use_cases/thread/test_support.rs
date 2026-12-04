@@ -1572,11 +1572,15 @@ impl InboundMessageCommitter for InMemoryIngress {
         mail: &crate::transport::InternalRelayMail<'_>,
     ) -> AppResult<Option<crate::transport::AuthenticatedRelaySource>> {
         // This fixture stands in for frozen-delivery proof; production proof uses PostgreSQL.
+        let agent = mail.source_target.principal_id();
         Ok(Some(crate::transport::AuthenticatedRelaySource {
             company_id: mail.proof.company_id(),
             source_target: mail.source_target,
-            agent_principal: mail.source_target.principal_id(),
-            asking_unit: mail.source_target.principal_id().map(|_| uuid::Uuid::nil()),
+            agent_principal: agent,
+            asking_unit: agent.map(|_| uuid::Uuid::nil()),
+            content_level: agent.map(|_| crate::entities::access_level::AccessLevel::PUBLIC),
+            content_exact: agent.map(|_| true),
+            sender_ceiling: agent.map(|_| crate::entities::access_level::AccessLevel::PUBLIC),
         }))
     }
 
@@ -1589,6 +1593,16 @@ impl InboundMessageCommitter for InMemoryIngress {
     ) -> AppResult<bool> {
         // This fixture stands in for the database's relay write rule; production uses PostgreSQL.
         Ok(true)
+    }
+
+    async fn relay_target_allowance(
+        &self,
+        _company_id: uuid::Uuid,
+        _writer: crate::entities::transport::PrincipalId,
+        _asking_unit: Option<uuid::Uuid>,
+        _target: crate::entities::address::AddressTarget,
+    ) -> AppResult<Option<crate::entities::access_level::AccessLevel>> {
+        Ok(Some(crate::entities::access_level::AccessLevel::MAX))
     }
 
     async fn commit_inbound(

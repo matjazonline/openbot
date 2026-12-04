@@ -541,6 +541,17 @@ fn failure(error: &AppError) -> WorkflowFailure {
             safety: RetrySafety::SafeToRetry,
         };
     }
+    if let AppError::RequestAboveLevel { content, limit } = error {
+        return WorkflowFailure {
+            failure: StepFailure::from_request_above_level(
+                crate::domain::workflow::KnowledgeRefusal {
+                    content: *content,
+                    destination: *limit,
+                },
+            ),
+            safety: RetrySafety::SafeToRetry,
+        };
+    }
     if let AppError::WorkflowGuard(violation) = error {
         return crate::application::workflow::actions::guard_step_failure("agent", violation);
     }

@@ -42,6 +42,7 @@ pub(super) async fn lock_run_on(
 
 pub(super) async fn validate_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     row: &PublicationRow,
     identity: FinalIdentity,
 ) -> AppResult<FinalAuthority> {
@@ -92,7 +93,9 @@ pub(super) async fn validate_on(
         knowledge_release::MessageRecipients::Current,
         knowledge_release::MessageRecipients::Frozen(&artifact.recipients),
     ] {
-        if let Err(error) = knowledge_release::evaluate_on(db, &artifact.action, recipients).await {
+        if let Err(error) =
+            knowledge_release::evaluate_on(db, app_domain, &artifact.action, recipients).await
+        {
             return Ok(FinalAuthority::Refused(classify_refusal(
                 error,
                 Failure::ReleaseDenied,
@@ -162,6 +165,7 @@ fn classify_refusal(
 ) -> AppResult<ReplyPublicationFailure> {
     match error {
         AppError::KnowledgeRelease { .. } => Ok(ReplyPublicationFailure::ReleaseDenied),
+        AppError::RequestAboveLevel { .. } => Ok(ReplyPublicationFailure::RequestAboveLevel),
         AppError::NotFound(_)
         | AppError::Forbidden(_)
         | AppError::InvalidCredentials

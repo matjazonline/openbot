@@ -114,6 +114,7 @@ async fn knowledge_run_level_race_cc_commit_after_destination_snapshot_is_ordere
     let mut freeze = setup.pool().begin().await.unwrap();
     let facts = knowledge_release::evaluate_on(
         &mut freeze,
+        p.app_domain(),
         &action,
         knowledge_release::MessageRecipients::Current,
     )
@@ -132,6 +133,7 @@ async fn knowledge_run_level_race_cc_commit_after_destination_snapshot_is_ordere
     assert!(matches!(
         knowledge_release::evaluate_on(
             &mut later,
+            p.app_domain(),
             &action,
             knowledge_release::MessageRecipients::Current
         )

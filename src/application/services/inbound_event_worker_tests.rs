@@ -363,6 +363,18 @@ impl InboundMessageCommitter for RefusingCommitter {
         ))
     }
 
+    async fn relay_target_allowance(
+        &self,
+        _company_id: uuid::Uuid,
+        _writer: crate::entities::transport::PrincipalId,
+        _asking_unit: Option<uuid::Uuid>,
+        _target: crate::entities::address::AddressTarget,
+    ) -> AppResult<Option<crate::entities::access_level::AccessLevel>> {
+        Err(AppError::Internal(
+            "no relay allowance is expected here".into(),
+        ))
+    }
+
     async fn commit_inbound(
         &self,
         _request: InboundCommitRequest,

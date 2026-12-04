@@ -108,7 +108,7 @@ async fn thread_delivery(d: &Deployment, thread: Uuid) -> Option<Uuid> {
 
 async fn admission(d: &Deployment, delivery: Uuid) -> WorkflowDeliveryAdmission {
     let mut tx = d.p().pool().begin().await.unwrap();
-    let admission = workflow_delivery_admission_on(&mut tx, delivery)
+    let admission = workflow_delivery_admission_on(&mut tx, d.p().app_domain(), delivery)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -138,7 +138,7 @@ async fn admission_after(
         .execute(&mut *tx)
         .await
         .unwrap();
-    let admission = workflow_delivery_admission_on(&mut tx, delivery)
+    let admission = workflow_delivery_admission_on(&mut tx, d.p().app_domain(), delivery)
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -468,7 +468,7 @@ async fn room_transport_competing_removal_and_admission_serialize_and_never_dead
     // (b) An admission in progress holds the removal until it commits.
     let mut held = d.p().pool().begin().await.unwrap();
     assert_eq!(
-        workflow_delivery_admission_on(&mut held, delivery)
+        workflow_delivery_admission_on(&mut held, d.p().app_domain(), delivery)
             .await
             .unwrap(),
         WorkflowDeliveryAdmission::Proceed
@@ -726,7 +726,7 @@ async fn room_transport_a_question_delivery_racing_cancel_and_archive_never_dead
                 .await
         });
         let mut tx = d.p().pool().begin().await.unwrap();
-        let admitted = workflow_delivery_admission_on(&mut tx, delivery)
+        let admitted = workflow_delivery_admission_on(&mut tx, d.p().app_domain(), delivery)
             .await
             .expect("no deadlock or other failure");
         tx.commit().await.unwrap();

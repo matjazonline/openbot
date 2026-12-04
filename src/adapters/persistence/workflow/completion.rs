@@ -83,8 +83,13 @@ impl WorkflowCompletion for PostgresPersistence {
                 let mut conn = bound.acquire(&self.pool).await?;
                 let mut tx = bound.begin(&mut conn).await?;
                 // Box at the activation/restore boundary to preserve stock-stack tests.
-                let saved =
-                    Box::pin(complete_on(&mut tx, result, self.channel_reply_notices())).await;
+                let saved = Box::pin(complete_on(
+                    &mut tx,
+                    self.app_domain(),
+                    result,
+                    self.channel_reply_notices(),
+                ))
+                .await;
                 bound.end(tx, saved.map(End::Commit)).await
             }))
             .await;
@@ -109,6 +114,7 @@ impl WorkflowCompletion for PostgresPersistence {
                                 Settled::Completed => Evidence::Applied(
                                     Box::pin(complete_on(
                                         &mut tx,
+                                        self.app_domain(),
                                         retry,
                                         self.channel_reply_notices(),
                                     ))
@@ -129,6 +135,7 @@ impl WorkflowCompletion for PostgresPersistence {
 
 pub(super) async fn complete_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     result: FencedWorkflowResult,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
 ) -> AppResult<Option<CommittedWorkflowStep>> {
@@ -186,6 +193,7 @@ pub(super) async fn complete_on(
     Box::pin(accounts::ensure_on(db, scope, accounts, &completion)).await?;
     let successor = batch_commit::complete(
         db,
+        app_domain,
         scope,
         batch_commit::CompletedStep {
             activated: &activation,

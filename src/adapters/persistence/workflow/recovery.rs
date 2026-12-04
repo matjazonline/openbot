@@ -123,7 +123,7 @@ async fn record_retirement_on(
 pub(super) async fn classify_final_refusal_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
-    refusal: crate::domain::workflow::KnowledgeRefusal,
+    refusal: channel_reply_refusal::ReleaseRefusal,
 ) -> AppResult<WorkflowFailure> {
     let binding_id: Uuid =
         sqlx::query_scalar("SELECT binding_id FROM workflow_runs WHERE company_id=$1 AND id=$2")
@@ -159,7 +159,7 @@ pub(super) async fn classify_final_refusal_on(
         &Retirement::Interrupted(LeaseReleaseCause::InvalidResult),
         definition.step_type.as_str(),
     )?;
-    classified.failure = StepFailure::from_knowledge_refusal(refusal);
+    classified.failure = refusal.step_failure();
     Ok(classified)
 }
 
@@ -330,6 +330,7 @@ async fn route_failure(
             };
             batch_commit::complete(
                 db,
+                None,
                 scope,
                 batch_commit::CompletedStep {
                     activated: &activation,

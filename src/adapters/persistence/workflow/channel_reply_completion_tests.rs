@@ -468,6 +468,7 @@ async fn channel_reply_completion_commit_failure_and_lost_ack_preserve_atomic_de
     let mut tx = f.p.pool().begin().await.unwrap();
     crate::adapters::persistence::workflow::batch::advance_on(
         &mut tx,
+        f.p.app_domain(),
         f.scope,
         BatchBudget::new(4, Duration::from_millis(100)).unwrap(),
         f.p.channel_reply_notices(),

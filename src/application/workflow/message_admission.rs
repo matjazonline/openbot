@@ -492,6 +492,17 @@ pub(crate) fn classify(result: AppResult<AdmissionResult>) -> Classified {
                 crate::app_error::KNOWLEDGE_TRIGGER_ABOVE_CEILING,
             ))
         }
+        Err(AppError::RequestAboveLevel { content, limit }) => {
+            tracing::warn!(
+                content_level = content.as_i16(),
+                request_limit = limit.as_i16(),
+                code = crate::app_error::REQUEST_ABOVE_LEVEL,
+                "Workflow message admission refused"
+            );
+            Classified::Settled(BindingOutcome::Refused(
+                crate::app_error::REQUEST_ABOVE_LEVEL,
+            ))
+        }
         Err(_) => Classified::Transient,
     }
 }

@@ -196,6 +196,26 @@ impl ThreadUseCases {
                 .ok_or_else(|| AppError::Forbidden("Internal target desk is unavailable".into()))?;
             let _ = target;
         }
+        if let (Some(writer), Some(content), Some(ceiling)) = (
+            source.agent_principal,
+            source.content_level,
+            source.sender_ceiling,
+        ) {
+            let allowance = self
+                .committer
+                .relay_target_allowance(company.id, writer, source.asking_unit, address.target)
+                .await?
+                .unwrap_or(crate::entities::access_level::AccessLevel::PUBLIC);
+            let limit = ceiling.min(allowance);
+            if content > limit {
+                return Err(AppError::Forbidden(format!(
+                    "{}: content level {} exceeds relay allowance level {}",
+                    crate::app_error::REQUEST_ABOVE_LEVEL,
+                    content.as_i16(),
+                    limit.as_i16()
+                )));
+            }
+        }
         Ok((mail.target.clone(), source))
     }
 

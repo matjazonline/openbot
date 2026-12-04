@@ -79,8 +79,8 @@ pub(super) async fn hold_principal_settings(
         .filter_map(|intent| intent.target.principal_id())
         .map(PrincipalId::as_uuid)
         .collect();
-    if let super::InboundAuthor::Relay(principal, _) = author {
-        ids.extend(principal.map(PrincipalId::as_uuid));
+    if let super::InboundAuthor::Relay(sender) = author {
+        ids.extend(sender.principal().map(PrincipalId::as_uuid));
         ids.extend(
             request
                 .envelope
@@ -144,12 +144,19 @@ pub(super) async fn hold_principal_settings(
                   WHERE identity.company_id=$1 AND identity.transport=$6 \
                   AND identity.namespace=$7 AND identity.subject=$8 AND identity.status='verified') END,$10)))",
         ).bind(request.company_id).bind(principal.as_uuid()).bind(intent.settings_revision)
-            .bind(if matches!(author,super::InboundAuthor::Relay(..)) { "relay" } else { "observed" })
-            .bind(match author { super::InboundAuthor::Relay(principal, _) => principal.map(PrincipalId::as_uuid), _ => None })
-            .bind(request.envelope.author.transport().as_str()).bind(request.envelope.author.namespace().as_str())
-            .bind(request.envelope.author.subject().as_str())
-            .bind(matches!(author, super::InboundAuthor::AgentNotice))
-            .bind(match author { super::InboundAuthor::Relay(_, asking) => asking, _ => None })
+        .bind(if matches!(author, super::InboundAuthor::Relay(..)) { "relay" } else { "observed" })
+        .bind(match author {
+            super::InboundAuthor::Relay(sender) => sender.principal().map(PrincipalId::as_uuid),
+            _ => None,
+        })
+        .bind(request.envelope.author.transport().as_str())
+        .bind(request.envelope.author.namespace().as_str())
+        .bind(request.envelope.author.subject().as_str())
+        .bind(matches!(author, super::InboundAuthor::AgentNotice))
+        .bind(match author {
+            super::InboundAuthor::Relay(sender) => sender.asking_unit(),
+            _ => None,
+        })
             .fetch_one(&mut **tx).await?;
         if !current {
             return Err(AppError::Superseded(

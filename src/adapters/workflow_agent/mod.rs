@@ -293,6 +293,16 @@ impl AgentToolDispatch for AgentActionTools {
                     "The destination cannot receive this run's content",
                 )))
             }
+            Err(AppError::RequestAboveLevel { content, limit }) => {
+                Ok(AgentToolObservation::Completed(tool_error(
+                    crate::app_error::REQUEST_ABOVE_LEVEL,
+                    &format!(
+                        "This run has read content at level {}; the destination accepts this request up to level {}",
+                        content.as_i16(),
+                        limit.as_i16()
+                    ),
+                )))
+            }
             other => other,
         }
     }

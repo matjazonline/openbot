@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "round": "12R-P01-B1-R1",
+  "artifact": "b97e667f799f96e71f04770e85d9782238e94a3f01a4c59f111ce055bb8da6f5",
+  "checks": [
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01C.1",
+        "01C.2",
+        "01C.3"
+      ],
+      "command": "TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p01_mac02_test CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --lib relay_level_ -- --list && cargo test --locked --offline --lib relay_level_",
+      "fixture": "Fresh PostgreSQL database openbot_p12p01_mac02_test with updated init migration; 9 tests across all 4 required families (relay_level_send_: 3, relay_level_carry_: 2, relay_level_run_: 3, relay_level_competing_: 1) all passing",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P01-B1-relay-level-list.txt",
+          "sha256": "3721b3e04856492f3c0831e05acbcf9777ae4136ebc8bc7ecf86d21e9e020c65"
+        },
+        {
+          "path": "logs/12R-P01-B1-relay-level.txt",
+          "sha256": "46182f4c13e474b4aa340436f9537a7e1e066c6148357e61c50093616a05d7c9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01C.1",
+        "01C.2",
+        "01C.3"
+      ],
+      "command": "TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p01_mac02_test CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --lib <family> (request_relay_: 9, relay_identity_: 10, knowledge_run_level_: 52, channel_reply_knowledge_: 7, channel_reply_publication_: 19, agent_history_level_: 17, request_level_: 6, room_origin_relay_: 1, workflow_escalation_origin_: 15)",
+      "fixture": "Fresh PostgreSQL database openbot_p12p01_mac02_test; 136 regression tests across 9 affected families all passing (note: channel_reply_publication_integrity_ matched 0 in initial batch and was replaced by real channel_reply_publication_ family with 19 passing tests)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P01-B1-regressions.txt",
+          "sha256": "c80930a5aa065ad450ae0b8b7b40fe46f9fad4712fe3068c217950bbb78845e7"
+        },
+        {
+          "path": "logs/12R-P01-B1-channel-reply-pub.txt",
+          "sha256": "7d3d55ed8e812867a47b87909e48870feaaed43d1c4899ea2a430bd1d0db5036"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01C.1",
+        "01C.2",
+        "01C.3",
+        "01D.1"
+      ],
+      "command": "cargo fmt --check && git diff --check && CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo check --locked --offline --all-targets && cargo clippy --locked --all-targets -- -D warnings && DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p01sqlx_mac02 SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Workspace at base b3904941 plus fresh migrated openbot_p12p01sqlx_mac02",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P01-B1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/12R-P01-B1-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/12R-P01-B1-check.txt",
+          "sha256": "349affccbbe7a50d7924e55e2121a85ee7c114a9689975bee7101290922be021"
+        },
+        {
+          "path": "logs/12R-P01-B1-clippy.txt",
+          "sha256": "0bf47b98e1650dc5005e14adecdab281c8dc8cfc65e1d376aa7adf2ce35a6aa0"
+        },
+        {
+          "path": "logs/12R-P01-B1-sqlx-prepare.txt",
+          "sha256": "f26bd294535f5a53848e4832a2fd96cdb66b189d7d98d43c04189e41f06b83af"
+        }
+      ]
+    }
+  ]
+}

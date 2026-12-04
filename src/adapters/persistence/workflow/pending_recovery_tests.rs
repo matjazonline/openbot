@@ -43,10 +43,15 @@ async fn workflow_poison_failure_commit_abort_and_lost_ack_preserve_results() {
     let (f, scope) = fixture(source).await;
     let before = snapshot(&f).await;
     let mut tx = f.persistence().pool().begin().await.unwrap();
-    let result =
-        crate::adapters::persistence::workflow::batch::advance_on(&mut tx, scope, budget(64), None)
-            .await
-            .unwrap();
+    let result = crate::adapters::persistence::workflow::batch::advance_on(
+        &mut tx,
+        None,
+        scope,
+        budget(64),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(result.disposition, BatchDisposition::Failed);
     tx.rollback().await.unwrap();
     assert_eq!(snapshot(&f).await, before);

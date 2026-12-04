@@ -135,6 +135,7 @@ pub(super) async fn insert_on(db: &mut PgConnection, new: NewProposal<'_>) -> Ap
 
 pub(super) async fn resume_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     root: &channel_reply_completion::RootReply,
     completion: &PureCompletion,
@@ -175,6 +176,7 @@ pub(super) async fn resume_on(
         serde_json::from_value(saved.recipients).map_err(|_| invalid())?;
     knowledge_release::evaluate_on(
         db,
+        app_domain,
         &action,
         knowledge_release::MessageRecipients::Frozen(&recipients),
     )

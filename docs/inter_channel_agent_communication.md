@@ -35,11 +35,22 @@ person and agent direct threads are read only by their participants and the comp
 
 - **Relays and `message.send`.** A relay or `message.send` to another department's members-only
   desk, or a relay to a private agent's direct address, requires the asking department to be
-  admitted by the asked department's request rules (or the one-step defaults above). Disallowed
-  relays settle as permanent delivery refusals (`DestinationUnavailable`) without falling through
-  to SMTP; disallowed `message.send` steps fail with `message.rejected` and recheck the rule at
-  publication. Relayed messages between agents stay capped at level `0` (a run with no person on
-  its thread reads public data only).
+  admitted by the asked department's request rules (or the one-step defaults above). A relayed
+  message between agents — or a `message.send` to another department's desk — carries its run's
+  content level, up to the lowest of the sending run's ceiling and the request allowance (`0` for
+  a public desk or public agent address without a rule; `9` within the same department or on a
+  default one-step arm). Sending content above that limit is refused with `request.above_level`,
+  naming both levels (other audience refusals — an external email, a low-cleared person on the
+  thread, or a room — keep `knowledge.audience_below_content`). On the receiving side, the relayed
+  copy is stamped with its carried level and exactness, so a person below that level sees only a
+  restricted placeholder; the asked run's ceiling is the lowest of the sender's ceiling, the
+  recorded request allowance, the binding's `run_as` level, and any person on the thread (refusing
+  admission with `request.above_level` if the carried content exceeds it), and its thread history
+  and memory reads follow that carried ceiling. Relays remain one-way: replying on the asked desk
+  stays an internal note (`ReplyInternal`), relaying back to an earlier target is a cycle, and
+  ask-and-answer stays `channel.call`. Disallowed relays settle as permanent delivery refusals
+  (`DestinationUnavailable`) without falling through to SMTP; disallowed `message.send` steps fail
+  with `message.rejected` and recheck the rule at publication.
 - **`channel.call`.** A `channel.call` to a desk runs under the asked desk's configured binding
   and reads no higher than the lowest of the calling run's ceiling, the request rule's level (`0`
   on a public desk without a rule) and the asked desk's `run_as` person's level. Content above
@@ -50,14 +61,16 @@ person and agent direct threads are read only by their participants and the comp
   closes the call with `channel_call.revoked` ([Channel calls](workflow-operations.md#channel-calls)).
 
 The relay carries canonical content directly into ingress. It preserves correlation and proves the
-exact delivery part, source target and sender principal again in the inbound commit. Source or
-target revocation after observation refuses the commit without storing a message; replay cannot
-bypass that check. The stored relay records the department it asked from, proved by the database
-guard. A request rule removed between the commit's checks and its end refuses the commit, and the
-relay is routed again under the new rule. A relay already stored to an agent's direct address
-starts no run once its rule is gone. A delivery whose sending run has since been retired can no
-longer prove its sender, and is refused. A definite internal refusal is recorded as a delivery failure. It never falls
-through to SMTP. A transient database failure remains retryable.
+exact delivery part, source target, sender principal, carried level, exactness and sender ceiling
+again in the inbound commit. Source or target revocation after observation refuses the commit
+without storing a message; replay cannot bypass that check. The stored relay records the
+department it asked from, its carried level, exactness, sender ceiling and per-leg request
+allowance, proved by the database guards. A request rule removed or lowered between the commit's
+checks and its end refuses the commit, and the relay is routed again under the new rule. A relay
+already stored to an agent's direct address starts no run once its rule is gone. A delivery whose
+sending run has since been retired can no longer prove its sender, and is refused. A definite
+internal refusal is recorded as a delivery failure. It never falls through to SMTP. A transient
+database failure remains retryable.
 
 ## Threads and workflow admission
 

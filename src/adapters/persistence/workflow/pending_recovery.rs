@@ -7,6 +7,7 @@ pub(super) enum PendingFailure {
     InvalidInput,
     InvalidOutput,
     KnowledgeRefused,
+    RequestAboveLevel,
     ActivationLimit,
     AttemptsExhausted,
     RootBudgetExhausted,
@@ -25,6 +26,7 @@ impl PendingFailure {
             Self::InvalidInput => "workflow.invalid_input",
             Self::InvalidOutput => "workflow.invalid_output",
             Self::KnowledgeRefused => crate::domain::workflow::KNOWLEDGE_AUDIENCE_BELOW_CONTENT,
+            Self::RequestAboveLevel => crate::domain::workflow::REQUEST_ABOVE_LEVEL,
             Self::ActivationLimit => "workflow.activation_limit",
             Self::AttemptsExhausted => "workflow.attempts_exhausted",
             Self::RootBudgetExhausted => "workflow.root_budget_exhausted",
@@ -80,7 +82,10 @@ pub(super) async fn settle(
     scope: ActivationRequest,
     failure: PendingFailure,
 ) -> AppResult<()> {
-    let failure = if matches!(failure, PendingFailure::KnowledgeRefused) {
+    let failure = if matches!(
+        failure,
+        PendingFailure::KnowledgeRefused | PendingFailure::RequestAboveLevel
+    ) {
         failure
     } else {
         token_budget::refusal_on(db, scope)

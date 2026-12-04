@@ -376,6 +376,7 @@ impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
         let recipients = super::super::knowledge_release::publication_recipients(plan)?;
         if let Err(error) = super::super::knowledge_release::evaluate_on(
             tx,
+            self.persistence.app_domain(),
             &action,
             super::super::knowledge_release::MessageRecipients::Frozen(&recipients),
         )

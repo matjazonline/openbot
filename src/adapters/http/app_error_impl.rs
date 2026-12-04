@@ -18,6 +18,7 @@ impl IntoResponse for AppError {
             AppError::RoomStepUnsupported => "room_step_unsupported",
             AppError::UnitArchiveOpenWork { .. } => "unit_archive_open_work",
             AppError::KnowledgeRelease { .. } => "knowledge_release",
+            AppError::RequestAboveLevel { .. } => "request_above_level",
             AppError::Execution(_) => "execution",
             AppError::Database(_) => "database",
             AppError::DatabaseTimeout(_) => "database_timeout",
@@ -81,6 +82,17 @@ impl IntoResponse for AppError {
             AppError::KnowledgeRelease { .. } => (
                 StatusCode::FORBIDDEN,
                 axum::Json(serde_json::json!({"code":knowledge_code,"error":"The destination cannot receive this run's content"})),
+            ).into_response(),
+            AppError::RequestAboveLevel { content, limit } => (
+                StatusCode::FORBIDDEN,
+                axum::Json(serde_json::json!({
+                    "code": knowledge_code,
+                    "error": format!(
+                        "This run has read content at level {}; the destination accepts this request up to level {}",
+                        content.as_i16(),
+                        limit.as_i16()
+                    ),
+                })),
             ).into_response(),
             AppError::Execution(_) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, "Execution stopped").into_response()

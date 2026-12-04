@@ -11,8 +11,12 @@ An agent can receive these tool sources:
   source-message authority. In a room run, the final reply is the agent's room entry, a send to a
   person is refused and a send into a room opens no turn ([rooms](rooms.md#rooms-and-agent-tools)).
   A send to another department's members-only desk needs a request rule, and a send into a room
-  needs the agent on its roster
-  ([Departments](departments.md#requests-between-departments)).
+  needs the agent on its roster ([Departments](departments.md#requests-between-departments)).
+  A `message.send`, `message.reply` or `message.ask` targeting another department's desk or agent
+  address carries the run's content level up to the lowest of the sending run's ceiling and the
+  request allowance (`0` for a public desk or public agent address without a rule; rooms do not
+  use request rules); content above that limit is refused with `request.above_level`, naming both
+  levels. Relays are one-way; use `channel.call` when the caller needs an answer back.
 - Opt-in built-ins that nothing grants automatically: `channel.call` (ask another desk and wait for
   its answer; a public desk answers at level 0, a request rule raises that level and opens a
   members-only desk, and a request above what the desk accepts is refused with

@@ -32,8 +32,13 @@ impl WorkflowDecisions for PostgresPersistence {
     async fn submit_decision(&self, command: SubmitDecision) -> AppResult<DecisionSubmission> {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
-            let submitted =
-                Box::pin(submit_on(&mut tx, &command, self.channel_reply_notices())).await?;
+            let submitted = Box::pin(submit_on(
+                &mut tx,
+                self.app_domain(),
+                &command,
+                self.channel_reply_notices(),
+            ))
+            .await?;
             tx.commit().await.map_err(closed_at_commit)?;
             Ok(submitted)
         })
@@ -646,6 +651,7 @@ async fn authorize_run_association(
 
 async fn submit_on(
     tx: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
     command: &SubmitDecision,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<DecisionSubmission> {
@@ -724,6 +730,7 @@ async fn submit_on(
     // Box the business completion phase; approvals never activate or complete this step.
     Box::pin(submit_business_on(
         tx,
+        app_domain,
         scope,
         &run,
         reviewer.principal,
@@ -734,8 +741,10 @@ async fn submit_on(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn submit_business_on(
     tx: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: &waits::WaitRun,
     principal: Uuid,
@@ -779,6 +788,7 @@ async fn submit_business_on(
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).execute(&mut **tx).await?;
     let successor = Box::pin(batch_commit::complete(
         tx,
+        app_domain,
         scope,
         batch_commit::CompletedStep {
             activated: &activation,

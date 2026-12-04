@@ -164,6 +164,19 @@ pub fn action_step_failure(
             safety: RetrySafety::SafeToRetry,
         };
     }
+    if let Preparation(AppError::RequestAboveLevel { content, limit })
+    | Dispatch(AppError::RequestAboveLevel { content, limit }) = outcome
+    {
+        return WorkflowFailure {
+            failure: StepFailure::from_request_above_level(
+                crate::domain::workflow::KnowledgeRefusal {
+                    content: *content,
+                    destination: *limit,
+                },
+            ),
+            safety: RetrySafety::SafeToRetry,
+        };
+    }
     if let Preparation(AppError::InteractiveUnsupported) = outcome {
         return WorkflowFailure {
             failure: StepFailure::new(

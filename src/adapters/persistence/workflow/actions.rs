@@ -63,7 +63,7 @@ impl ActionIntents for PostgresPersistence {
         }
         let intent = match existing {
             Some(row) => restore(action, row, replayed)?,
-            None => insert_on(&mut tx, action, model_call).await?,
+            None => insert_on(&mut tx, self.app_domain(), action, model_call).await?,
         };
         if let Some(call) = model_call {
             map_call(&mut tx, action, call, &intent).await?;
@@ -77,11 +77,12 @@ impl ActionIntents for PostgresPersistence {
 /// authority, run and execution locks and has established that this logical call is new.
 pub(super) async fn insert_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     action: &FrozenAction,
     model_call: Option<&ModelToolCallId>,
 ) -> AppResult<ActionIntent> {
     super::agent_origin::freeze_on(db, action.request(), model_call).await?;
-    let row = insert(db, action).await?;
+    let row = insert(db, app_domain, action).await?;
     restore(action, row, false)
 }
 
@@ -94,10 +95,15 @@ async fn read(db: &mut PgConnection, action: &FrozenAction) -> AppResult<Option<
         .bind(action.operation_digest().as_str()).fetch_optional(db).await?)
 }
 
-async fn insert(db: &mut PgConnection, action: &FrozenAction) -> AppResult<IntentRow> {
+async fn insert(
+    db: &mut PgConnection,
+    app_domain: Option<&str>,
+    action: &FrozenAction,
+) -> AppResult<IntentRow> {
     let scope = action.scope();
     let levels = super::knowledge_release::evaluate_on(
         db,
+        app_domain,
         action,
         super::knowledge_release::MessageRecipients::Current,
     )

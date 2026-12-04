@@ -101,6 +101,7 @@ async fn current_authority_with_locks_on(
     }
     knowledge_release::evaluate_on(
         tx,
+        None,
         &authority.action,
         knowledge_release::MessageRecipients::Current,
     )

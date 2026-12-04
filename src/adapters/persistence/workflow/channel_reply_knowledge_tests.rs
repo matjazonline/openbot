@@ -285,6 +285,7 @@ async fn channel_reply_knowledge_commit_abort_and_lost_receipt_preserve_exact_ow
     let mut tx = f.p.pool().begin().await.unwrap();
     let result = crate::adapters::persistence::workflow::batch::advance_on(
         &mut tx,
+        f.p.app_domain(),
         f.scope,
         BatchBudget::new(4, Duration::from_millis(100)).unwrap(),
         f.p.channel_reply_notices(),

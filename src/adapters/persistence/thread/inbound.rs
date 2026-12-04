@@ -107,6 +107,22 @@ impl InboundMessageCommitter for PostgresPersistence {
         )
         .await
     }
+    async fn relay_target_allowance(
+        &self,
+        company_id: Uuid,
+        writer: crate::entities::transport::PrincipalId,
+        asking_unit: Option<Uuid>,
+        target: crate::entities::address::AddressTarget,
+    ) -> AppResult<Option<crate::entities::access_level::AccessLevel>> {
+        super::relay::target_allowance_on(
+            &mut *self.pool.acquire().await?,
+            company_id,
+            writer,
+            asking_unit,
+            target,
+        )
+        .await
+    }
     async fn commit_inbound(
         &self,
         request: InboundCommitRequest,
@@ -129,19 +145,78 @@ pub(super) async fn commit_on(
             let source = super::relay::authenticate_on(tx, &claim)
                 .await?
                 .ok_or_else(relay_refused)?;
-            InboundAuthor::Relay(source.agent_principal, source.asking_unit)
+            InboundAuthor::Relay(RelaySender::from_source(source)?)
         }
         None => InboundAuthor::Observed,
     };
     commit_as_on(tx, request, author).await
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RelaySender {
+    System,
+    Agent {
+        principal: PrincipalId,
+        asking_unit: Uuid,
+        content_level: crate::entities::access_level::AccessLevel,
+        content_exact: bool,
+        sender_ceiling: crate::entities::access_level::AccessLevel,
+    },
+}
+
+impl RelaySender {
+    pub(super) fn from_source(
+        source: crate::transport::AuthenticatedRelaySource,
+    ) -> AppResult<Self> {
+        match (
+            source.agent_principal,
+            source.asking_unit,
+            source.content_level,
+            source.content_exact,
+            source.sender_ceiling,
+        ) {
+            (
+                Some(principal),
+                Some(asking_unit),
+                Some(content_level),
+                Some(content_exact),
+                Some(sender_ceiling),
+            ) => Ok(Self::Agent {
+                principal,
+                asking_unit,
+                content_level,
+                content_exact,
+                sender_ceiling,
+            }),
+            (None, None, None, None, None) => Ok(Self::System),
+            _ => Err(AppError::Internal(
+                "Inconsistent authenticated relay source".into(),
+            )),
+        }
+    }
+
+    pub(super) fn principal(self) -> Option<PrincipalId> {
+        match self {
+            Self::System => None,
+            Self::Agent { principal, .. } => Some(principal),
+        }
+    }
+
+    pub(super) fn asking_unit(self) -> Option<Uuid> {
+        match self {
+            Self::System => None,
+            Self::Agent { asking_unit, .. } => Some(asking_unit),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum InboundAuthor {
     Observed,
     AgentNotice,
-    /// The agent sender (none for a system relay) and the unit it asks from (plan 11 03A.4).
-    Relay(Option<PrincipalId>, Option<Uuid>),
+    /// The authenticated relay sender (system or agent with asking unit, carried level, exactness
+    /// and producer ceiling; plan 11 03A.4 + plan 12 01B).
+    Relay(RelaySender),
 }
 
 async fn commit_as_on(
@@ -168,21 +243,22 @@ async fn commit_as_on(
         .await?
         .ok_or_else(|| AppError::NotFound("Inbound company was not found".into()))?;
     hold_channel_settings(tx, request, author).await?;
-    if let InboundAuthor::Relay(principal, asking) = author {
+    if let InboundAuthor::Relay(sender) = author {
         let claim = super::relay::RelayClaim::from_request(request)?.ok_or_else(relay_refused)?;
         let current = super::relay::authenticate_on(tx, &claim)
             .await?
             .ok_or_else(relay_refused)?;
-        if current.agent_principal != principal {
+        let current = RelaySender::from_source(current)?;
+        if current.principal() != sender.principal() {
             return Err(relay_refused());
         }
-        if current.asking_unit != asking {
-            // The sending run's desk or the agent's home moved since routing.
+        if current != sender {
+            // The sending run's unit or carried level changed since routing.
             return Err(AppError::Superseded(
-                "The relay's asking unit changed; route the message again".into(),
+                "The relay's asking unit or level changed; route the message again".into(),
             ));
         }
-        super::relay::validate_targets_on(tx, request, principal, asking).await?;
+        super::relay::validate_targets_on(tx, request, sender).await?;
     }
     let binding_ids = verify_association_bindings(tx, request).await?;
     lock_provider_keys(tx, request, &binding_ids).await?;
@@ -199,7 +275,18 @@ async fn commit_as_on(
     bind_conversations(tx, request, &threads).await?;
 
     let write = message_write(request, threads[0].thread_id, author)?;
-    let stored = store_canonical(tx, request, &write).await?;
+    let stamp = match author {
+        InboundAuthor::Relay(RelaySender::Agent {
+            content_level,
+            content_exact,
+            ..
+        }) => message::MessageStampSource::Relay {
+            level: content_level,
+            exact: content_exact,
+        },
+        _ => message::MessageStampSource::Public,
+    };
+    let stored = store_canonical(tx, request, &write, stamp).await?;
     prove_internal_relay(tx, request, stored.id).await?;
 
     associate_threads(tx, request, &threads, stored.id).await?;
@@ -408,14 +495,60 @@ async fn prove_internal_relay(
     if proof.company_id() != request.company_id {
         return Err(relay_refused());
     }
+    let [association] = &request.associations[..] else {
+        return Err(relay_refused());
+    };
     let claim = super::relay::RelayClaim::from_request(request)?.ok_or_else(relay_refused)?;
     let source = super::relay::authenticate_on(tx, &claim)
         .await?
         .ok_or_else(relay_refused)?;
+    let sender = RelaySender::from_source(source)?;
+    let (
+        sender_principal_id,
+        asking_unit_id,
+        content_level,
+        content_exact,
+        sender_ceiling,
+        allowance,
+    ) = match sender {
+        RelaySender::System => (None, None, None, None, None, None),
+        RelaySender::Agent {
+            principal,
+            asking_unit,
+            content_level,
+            content_exact,
+            sender_ceiling,
+        } => {
+            let allowance = super::relay::target_allowance_on(
+                tx,
+                request.company_id,
+                principal,
+                Some(asking_unit),
+                association.address_target,
+            )
+            .await?;
+            let limit = sender_ceiling
+                .min(allowance.unwrap_or(crate::entities::access_level::AccessLevel::PUBLIC));
+            if content_level > limit {
+                return Err(AppError::Superseded(
+                    "Relay request allowance changed; route the message again".into(),
+                ));
+            }
+            (
+                Some(principal.as_uuid()),
+                Some(asking_unit),
+                Some(content_level.as_i16()),
+                Some(content_exact),
+                Some(sender_ceiling.as_i16()),
+                allowance.map(|level| level.as_i16()),
+            )
+        }
+    };
     sqlx::query(
         "INSERT INTO message_internal_relays (company_id, message_id, delivery_id, part_index, \
-         source_channel_id,source_principal_id,sender_principal_id,asking_unit_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+         source_channel_id, source_principal_id, sender_principal_id, asking_unit_id, \
+         content_level, content_exact, sender_ceiling, allowance) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::smallint, $10, $11::smallint, $12::smallint)",
     )
     .bind(request.company_id)
     .bind(message_id.as_uuid())
@@ -423,8 +556,12 @@ async fn prove_internal_relay(
     .bind(i32::from(proof.part_index().get()))
     .bind(source_target.desk_id())
     .bind(source_target.principal_id().map(PrincipalId::as_uuid))
-    .bind(source.agent_principal.map(PrincipalId::as_uuid))
-    .bind(source.asking_unit)
+    .bind(sender_principal_id)
+    .bind(asking_unit_id)
+    .bind(content_level)
+    .bind(content_exact)
+    .bind(sender_ceiling)
+    .bind(allowance)
     .execute(&mut **tx)
     .await
     .map_err(|error| {
@@ -781,6 +918,7 @@ async fn store_canonical(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
     write: &MessageWrite,
+    stamp: message::MessageStampSource,
 ) -> AppResult<StoredMessage> {
     let author = message::resolve_author(tx, request.company_id, &write.author).await?;
     let participants = message::resolve_participants(tx, request.company_id, write).await?;
@@ -796,7 +934,7 @@ async fn store_canonical(
             author: &author,
             attachments: attachments.as_ref(),
             content_hash: &content_hash,
-            stamp: message::MessageStampSource::Public,
+            stamp,
         },
     )
     .await?;
@@ -867,8 +1005,10 @@ async fn record_room_addressing(
         return Ok(());
     }
     let origin = match author {
-        InboundAuthor::Relay(Some(_), _) => AddressingOrigin::Agent,
-        InboundAuthor::Relay(None, _) | InboundAuthor::AgentNotice => AddressingOrigin::System,
+        InboundAuthor::Relay(RelaySender::Agent { .. }) => AddressingOrigin::Agent,
+        InboundAuthor::Relay(RelaySender::System) | InboundAuthor::AgentNotice => {
+            AddressingOrigin::System
+        }
         InboundAuthor::Observed => {
             let kind: Option<String> = sqlx::query_scalar(
                 "SELECT author.kind FROM messages AS message \
@@ -1132,7 +1272,8 @@ fn message_write(
         // Platform notices resolve no observed identities or member accounts.
         write.participants.clear();
     }
-    if let InboundAuthor::Relay(principal, _) = source {
+    if let InboundAuthor::Relay(sender) = source {
+        let principal = sender.principal();
         write.author =
             principal.map_or(MessageAuthorWrite::Platform, MessageAuthorWrite::Principal);
         write.role = if principal.is_some() {

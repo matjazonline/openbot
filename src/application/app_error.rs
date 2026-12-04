@@ -46,6 +46,11 @@ pub enum AppError {
         content: crate::entities::access_level::AccessLevel,
         destination: crate::entities::access_level::AccessLevel,
     },
+    #[error("This run has read content at level {}; the destination accepts this request up to level {}", content.as_i16(), limit.as_i16())]
+    RequestAboveLevel {
+        content: crate::entities::access_level::AccessLevel,
+        limit: crate::entities::access_level::AccessLevel,
+    },
     #[error("Execution stopped: {0}")]
     Execution(ExecutionFailure),
     #[error("Database error: {0}")]
@@ -295,13 +300,14 @@ impl std::fmt::Display for BudgetExhausted {
 }
 
 pub const KNOWLEDGE_TRIGGER_ABOVE_CEILING: &str = "knowledge.trigger_above_ceiling";
-pub use crate::domain::workflow::KNOWLEDGE_AUDIENCE_BELOW_CONTENT;
+pub use crate::domain::workflow::{KNOWLEDGE_AUDIENCE_BELOW_CONTENT, REQUEST_ABOVE_LEVEL};
 
 impl AppError {
     pub fn knowledge_code(&self) -> Option<&'static str> {
         match self {
             Self::KnowledgeTrigger { .. } => Some(KNOWLEDGE_TRIGGER_ABOVE_CEILING),
             Self::KnowledgeRelease { .. } => Some(KNOWLEDGE_AUDIENCE_BELOW_CONTENT),
+            Self::RequestAboveLevel { .. } => Some(REQUEST_ABOVE_LEVEL),
             _ => None,
         }
     }

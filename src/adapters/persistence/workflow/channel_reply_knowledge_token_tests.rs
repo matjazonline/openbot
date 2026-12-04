@@ -30,10 +30,12 @@ async fn channel_reply_knowledge_pending_owner_keeps_cause_after_real_token_deni
         &mut tx,
         scope,
         completion_job::CompletionOwner::Pure,
-        Some(KnowledgeRefusal {
-            content: AccessLevel::L5,
-            destination: AccessLevel::PUBLIC,
-        }),
+        Some(channel_reply_refusal::ReleaseRefusal::Audience(
+            KnowledgeRefusal {
+                content: AccessLevel::L5,
+                destination: AccessLevel::PUBLIC,
+            },
+        )),
     )
     .await
     .unwrap();

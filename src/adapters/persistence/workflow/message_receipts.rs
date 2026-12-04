@@ -439,9 +439,10 @@ struct DeliveryLink {
 /// consumer and settlement all take run before parent, so there is no inversion.
 pub(crate) async fn workflow_delivery_admission_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     delivery: Uuid,
 ) -> AppResult<WorkflowDeliveryAdmission> {
-    let admission = run_admission_on(db, delivery).await?;
+    let admission = run_admission_on(db, app_domain, delivery).await?;
     // Every room email — final reply, question, tool or step reply — leaves through here, and
     // only to a requester who may still receive it (09R-P05-D2 D2.4).
     if matches!(admission, WorkflowDeliveryAdmission::Proceed)
@@ -593,12 +594,13 @@ pub(in crate::adapters::persistence) async fn room_email_receiver_on(
 /// The run's own admission: the final path's, or the explicit message path's.
 async fn run_admission_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     delivery: Uuid,
 ) -> AppResult<WorkflowDeliveryAdmission> {
     let final_admission = tokio::time::timeout(
         Duration::from_secs(7),
         Box::pin(super::super::channel_reply_delivery::admission_on(
-            db, delivery,
+            db, app_domain, delivery,
         )),
     )
     .await
@@ -663,7 +665,7 @@ async fn run_admission_on(
             DeliveryCancellationReason::WorkflowExpired,
         ));
     }
-    if let Some(reason) = super::questions::delivery_refusal_on(db, delivery).await? {
+    if let Some(reason) = super::questions::delivery_refusal_on(db, app_domain, delivery).await? {
         return Ok(WorkflowDeliveryAdmission::Refuse(reason));
     }
     // Remote dispatch refuses new provider entry in a conflicted execution; so does messaging.

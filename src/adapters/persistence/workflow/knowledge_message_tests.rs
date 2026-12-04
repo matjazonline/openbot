@@ -248,6 +248,7 @@ async fn knowledge_run_level_race_verified_address_change_cannot_authorize_a_fro
     }
     let current = crate::adapters::persistence::workflow::knowledge_release::evaluate_on(
         &mut evaluation,
+        setup.fixture.persistence.app_domain(),
         &prepared.action,
         crate::adapters::persistence::workflow::knowledge_release::MessageRecipients::Current,
     )
@@ -265,6 +266,7 @@ async fn knowledge_run_level_race_verified_address_change_cannot_authorize_a_fro
         .unwrap();
     let frozen = crate::adapters::persistence::workflow::knowledge_release::evaluate_on(
         &mut evaluation,
+        setup.fixture.persistence.app_domain(),
         &prepared.action,
         crate::adapters::persistence::workflow::knowledge_release::MessageRecipients::Frozen(
             &recipients,

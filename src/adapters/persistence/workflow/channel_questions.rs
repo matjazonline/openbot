@@ -199,6 +199,7 @@ struct ProviderQuestion {
 /// completed/expired wait or changed source permits no new provider entry.
 pub(in crate::adapters::persistence::workflow) async fn delivery_refusal_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     delivery: Uuid,
 ) -> AppResult<Option<DeliveryCancellationReason>> {
     let question: Option<ProviderQuestion> = sqlx::query_as(
@@ -234,11 +235,12 @@ pub(in crate::adapters::persistence::workflow) async fn delivery_refusal_on(
         return Ok(Some(DeliveryCancellationReason::RecipientRevoked));
     }
     // Box current/frozen release evaluation; never manufacture a live workflow fence here.
-    Box::pin(release_refusal_on(db, question)).await
+    Box::pin(release_refusal_on(db, app_domain, question)).await
 }
 
 async fn release_refusal_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     question: ProviderQuestion,
 ) -> AppResult<Option<DeliveryCancellationReason>> {
     let action = FrozenAction::restore(question.operation)?;
@@ -269,10 +271,11 @@ async fn release_refusal_on(
         MessageRecipients::Current,
         MessageRecipients::Frozen(&frozen),
     ] {
-        match knowledge_release::evaluate_on(db, &action, recipients).await {
+        match knowledge_release::evaluate_on(db, app_domain, &action, recipients).await {
             Ok(_) => {}
             Err(
                 AppError::KnowledgeRelease { .. }
+                | AppError::RequestAboveLevel { .. }
                 | AppError::NotFound(_)
                 | AppError::Conflict(_)
                 | AppError::BadRequest(_),

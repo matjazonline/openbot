@@ -53,8 +53,13 @@ impl WorkflowWaits for PostgresPersistence {
     async fn resume_wait(&self, scope: ActivationRequest) -> AppResult<WaitProgress> {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
-            let result =
-                wait_commit::resume_on(&mut tx, scope, self.channel_reply_notices()).await?;
+            let result = wait_commit::resume_on(
+                &mut tx,
+                self.app_domain(),
+                scope,
+                self.channel_reply_notices(),
+            )
+            .await?;
             tx.commit().await?;
             Ok(result)
         })

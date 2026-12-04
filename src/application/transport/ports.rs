@@ -54,6 +54,16 @@ pub trait InboundMessageCommitter: Send + Sync {
         asking_unit: Option<Uuid>,
         target: crate::entities::address::AddressTarget,
     ) -> AppResult<bool>;
+    /// The current request allowance of an agent relay from `asking` toward `target` (plan 12 01B).
+    /// `None` means no request rule applies (public desk, open agent, participate grant, room),
+    /// which counts as level 0.
+    async fn relay_target_allowance(
+        &self,
+        company_id: Uuid,
+        writer: crate::entities::transport::PrincipalId,
+        asking_unit: Option<Uuid>,
+        target: crate::entities::address::AddressTarget,
+    ) -> AppResult<Option<crate::entities::access_level::AccessLevel>>;
     async fn commit_inbound(
         &self,
         request: InboundCommitRequest,
@@ -67,6 +77,11 @@ pub struct AuthenticatedRelaySource {
     pub agent_principal: Option<crate::entities::transport::PrincipalId>,
     /// The sending run's asking unit (plan 11 03A.4); set exactly when the sender is an agent.
     pub asking_unit: Option<Uuid>,
+    /// The source message's stamped level, exactness, and producer run's ceiling (plan 12 01B);
+    /// set exactly when the sender is an agent.
+    pub content_level: Option<crate::entities::access_level::AccessLevel>,
+    pub content_exact: Option<bool>,
+    pub sender_ceiling: Option<crate::entities::access_level::AccessLevel>,
 }
 
 /// Read-only resolution of provider keys, for the decisions that must happen before the commit.

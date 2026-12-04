@@ -280,6 +280,8 @@ async fn relay_identity_nonmember_agent_is_refused_without_a_canonical_hop_or_sm
 mod authority_races;
 #[path = "relay_private_agent_tests.rs"]
 mod private_agent;
+#[path = "relay_level_tests.rs"]
+mod relay_level;
 #[path = "request_relay_tests.rs"]
 mod request_relay;
 

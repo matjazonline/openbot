@@ -162,6 +162,7 @@ pub(super) fn final_response_disposition(
 
 pub(super) async fn prepare_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     completion: &PureCompletion,
     owner: completion_job::CompletionOwner,
@@ -181,7 +182,7 @@ pub(super) async fn prepare_on(
     authorize_on(db, scope, &root).await?;
     if let Some(saved) = super::channel_reply_proposals::existing_on(db, scope).await? {
         return super::channel_reply_proposals::resume_on(
-            db, scope, &root, completion, owner, saved,
+            db, app_domain, scope, &root, completion, owner, saved,
         )
         .await;
     }
@@ -195,7 +196,10 @@ pub(super) async fn prepare_on(
             "Workflow message action limit reached".into(),
         ));
     }
-    Box::pin(stage_on(db, scope, &root, completion, owner, notices)).await
+    Box::pin(stage_on(
+        db, app_domain, scope, &root, completion, owner, notices,
+    ))
+    .await
 }
 
 struct ReplyProjection {
@@ -346,6 +350,7 @@ async fn project_on(
 
 async fn stage_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     root: &RootReply,
     completion: &PureCompletion,
@@ -381,12 +386,17 @@ async fn stage_on(
         "content":content,"closure":closure.as_str(),"handed_off_run_id":closure.handed_off_run().map(|run|run.as_uuid()),"fields":fields,"recipients":recipients,"room_recipients":room,"route_snapshot":route_snapshot,"approval_policy":root.approval_policy,"approval_deadline":approval.as_ref().map(|a|a.deadline)});
     let integrity = integrity_on(db, &document).await?;
     let action = final_action(action_scope, root, proposal, integrity, content.clone())?;
-    let levels =
-        knowledge_release::evaluate_on(db, &action, knowledge_release::MessageRecipients::Current)
-            .await?;
+    let levels = knowledge_release::evaluate_on(
+        db,
+        app_domain,
+        &action,
+        knowledge_release::MessageRecipients::Current,
+    )
+    .await?;
     // Recheck the captured concrete address too; current routing alone is insufficient.
     knowledge_release::evaluate_on(
         db,
+        app_domain,
         &action,
         knowledge_release::MessageRecipients::Frozen(&recipients),
     )

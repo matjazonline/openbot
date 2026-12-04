@@ -127,6 +127,9 @@ struct TriggerStamp {
     access_level: i16,
     role: String,
     content_exact: Option<bool>,
+    relay_sender: Option<Uuid>,
+    relay_sender_ceiling: Option<i16>,
+    relay_allowance: Option<i16>,
 }
 
 pub(super) async fn admission_levels_on(
@@ -150,10 +153,15 @@ pub(super) async fn admission_levels_on(
             human_input_exactness(HumanInputClass::AuthoredConfiguration, ExactnessTarget::Run),
         ),
         TriggerSource::Message { message_id } => {
-            let ceiling = thread_audience_on(db, company, command.association()).await?;
             let stamp = sqlx::query_as::<_, TriggerStamp>(
-                "SELECT access_level::smallint AS access_level,role,content_exact FROM messages \
-                 WHERE company_id=$1 AND id=$2",
+                "SELECT message.access_level::smallint AS access_level, message.role, \
+                   message.content_exact, relay.sender_principal_id AS relay_sender, \
+                   relay.sender_ceiling::smallint AS relay_sender_ceiling, \
+                   relay.allowance::smallint AS relay_allowance \
+                 FROM messages AS message \
+                 LEFT JOIN message_internal_relays AS relay \
+                   ON relay.company_id = message.company_id AND relay.message_id = message.id \
+                 WHERE message.company_id=$1 AND message.id=$2",
             )
             .bind(company.as_uuid())
             .bind(message_id.as_uuid())
@@ -162,7 +170,49 @@ pub(super) async fn admission_levels_on(
             .ok_or_else(missing)?;
             let content = AccessLevel::try_from(stamp.access_level)
                 .map_err(|e| AppError::Internal(e.into()))?;
+            let ceiling = if stamp.relay_sender.is_some() {
+                match command.association() {
+                    RelatedAssociation::Thread { target, thread_id } => {
+                        let sender_ceiling = stamp
+                            .relay_sender_ceiling
+                            .ok_or_else(|| {
+                                AppError::Internal("Agent relay missing sender ceiling".into())
+                            })
+                            .and_then(|value| {
+                                AccessLevel::try_from(value)
+                                    .map_err(|e| AppError::Internal(e.into()))
+                            })?;
+                        let allowance = stamp
+                            .relay_allowance
+                            .map(|value| {
+                                AccessLevel::try_from(value)
+                                    .map_err(|e| AppError::Internal(e.into()))
+                            })
+                            .transpose()?
+                            .unwrap_or(AccessLevel::PUBLIC);
+                        let run_as =
+                            actor_level_on(db, company, Some(command.binding().run_as().user_id()))
+                                .await?;
+                        let readers = thread_readers_on(db, company, target, thread_id).await?;
+                        AccessLevel::lowest(
+                            [sender_ceiling, allowance, run_as]
+                                .into_iter()
+                                .chain(readers),
+                        )
+                    }
+                    // Non-thread associations fail closed to PUBLIC, matching `thread_audience_on`.
+                    _ => AccessLevel::PUBLIC,
+                }
+            } else {
+                thread_audience_on(db, company, command.association()).await?
+            };
             if content > ceiling {
+                if stamp.relay_sender.is_some() {
+                    return Err(AppError::RequestAboveLevel {
+                        content,
+                        limit: ceiling,
+                    });
+                }
                 return Err(AppError::KnowledgeTrigger { content, ceiling });
             }
             let exact = stored_message_exactness(&stamp.role, stamp.content_exact)?;
@@ -252,37 +302,106 @@ pub(crate) async fn destination_level_on(
     })?;
     match association {
         RelatedAssociation::Thread { target, thread_id } => {
-            // A channel call's child answers an agent on a fresh desk thread (AWC-P03 D5):
-            // agents do not lower its audience, so its ceiling bounds it unless a human reader
-            // on the thread reads lower. Any other thread is its lowest human reader.
-            let readers = thread_readers_on(db, company, target, thread_id).await?;
-            match call_ceiling_on(db, company, run).await? {
-                Some(ceiling) => Ok(AccessLevel::lowest(readers.into_iter().chain([ceiling]))),
-                None => Ok(audience_level(readers)),
-            }
+            thread_destination_level_on(db, company, run, target, thread_id).await
         }
         _ => actor_level_on(db, company, Some(destination.actor_id)).await,
     }
 }
 
-/// The stored ceiling of `run` when it is a recorded channel call's child.
-async fn call_ceiling_on(
+/// The current destination level for a run attached to a thread: a channel-call child, an
+/// agent-relay run, or a static child of either keeps its admitted ceiling on an agent-only
+/// thread while still being bounded by any lower human reader on that thread. Any other thread
+/// is its lowest human reader.
+pub(super) async fn thread_destination_level_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    target: crate::entities::address::AddressTarget,
+    thread_id: crate::application::workflow::RelatedThreadId,
+) -> AppResult<AccessLevel> {
+    let readers = thread_readers_on(db, company, target, thread_id).await?;
+    match agent_request_ceiling_on(db, company, run).await? {
+        Some(ceiling) => Ok(AccessLevel::lowest(readers.into_iter().chain([ceiling]))),
+        None => Ok(audience_level(readers)),
+    }
+}
+
+/// The stored ceiling of `run` when it answers an agent — a recorded channel-call child, an
+/// agent-relay root, or a static child of either. Stops its ancestor climb at any
+/// `workflow_channel_calls` boundary and parses `workflow_admissions.source_key` in Rust via
+/// `SourceKey::message` so malformed keys fail closed.
+async fn agent_request_ceiling_on(
     db: &mut PgConnection,
     company: CompanyId,
     run: RunId,
 ) -> AppResult<Option<AccessLevel>> {
-    let ceiling: Option<i16> = sqlx::query_scalar(
-        "SELECT child.knowledge_ceiling::smallint FROM workflow_channel_calls AS call \
-         JOIN workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id \
-         WHERE call.company_id=$1 AND call.child_run_id=$2",
+    #[derive(sqlx::FromRow)]
+    struct BoundaryRow {
+        ceiling: i16,
+        is_call_child: bool,
+        root_source_key: Option<String>,
+    }
+    let rows: Vec<BoundaryRow> = sqlx::query_as(
+        "WITH RECURSIVE chain(id, parent, depth) AS ( \
+           SELECT run.id, run.parent_run_id, 0 \
+           FROM workflow_runs AS run \
+           WHERE run.company_id = $1 AND run.id = $2 \
+           UNION ALL \
+           SELECT parent.id, parent.parent_run_id, chain.depth + 1 \
+           FROM workflow_runs AS parent \
+           JOIN chain ON parent.company_id = $1 AND parent.id = chain.parent \
+           WHERE chain.depth < 64 \
+             AND NOT EXISTS ( \
+               SELECT 1 FROM workflow_channel_calls AS call \
+               WHERE call.company_id = $1 AND call.child_run_id = chain.id \
+             ) \
+         ) \
+         SELECT (SELECT r.knowledge_ceiling::smallint FROM workflow_runs AS r \
+                 WHERE r.company_id = $1 AND r.id = $2) AS ceiling, \
+           EXISTS ( \
+             SELECT 1 FROM workflow_channel_calls AS call \
+             WHERE call.company_id = $1 AND call.child_run_id = chain.id \
+           ) AS is_call_child, \
+           admission.source_key AS root_source_key \
+         FROM chain \
+         LEFT JOIN workflow_admissions AS admission \
+           ON admission.company_id = $1 AND admission.run_id = chain.id \
+         WHERE EXISTS ( \
+             SELECT 1 FROM workflow_channel_calls AS call \
+             WHERE call.company_id = $1 AND call.child_run_id = chain.id \
+           ) \
+           OR chain.parent IS NULL \
+         LIMIT 2",
     )
     .bind(company.as_uuid())
     .bind(run.as_uuid())
-    .fetch_optional(&mut *db)
+    .fetch_all(&mut *db)
     .await?;
-    ceiling
-        .map(|ceiling| AccessLevel::try_from(ceiling).map_err(|e| AppError::Internal(e.into())))
-        .transpose()
+    let [row] = rows.as_slice() else {
+        return Ok(None);
+    };
+    let ceiling = AccessLevel::try_from(row.ceiling).map_err(|e| AppError::Internal(e.into()))?;
+    if row.is_call_child {
+        return Ok(Some(ceiling));
+    }
+    let Some(message_id) = row
+        .root_source_key
+        .as_deref()
+        .and_then(super::admission_binding::SourceKey::message)
+    else {
+        return Ok(None);
+    };
+    let agent_relay: bool = sqlx::query_scalar(
+        "SELECT EXISTS ( \
+           SELECT 1 FROM message_internal_relays \
+           WHERE company_id = $1 AND message_id = $2 AND sender_principal_id IS NOT NULL \
+         )",
+    )
+    .bind(company.as_uuid())
+    .bind(message_id)
+    .fetch_one(db)
+    .await?;
+    Ok(agent_relay.then_some(ceiling))
 }
 
 /// Commit a read's classification with its output. The caller must already hold its live

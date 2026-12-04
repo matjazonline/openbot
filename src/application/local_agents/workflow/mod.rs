@@ -154,6 +154,17 @@ impl<P: LocalAgentWorkflow> WorkflowHandler for LocalAgentHandler<P> {
                 ),
                 safety: RetrySafety::SafeToRetry,
             })),
+            Err(AppError::RequestAboveLevel { content, limit }) => {
+                WorkflowHandlerOutcome::Completed(Err(WorkflowFailure {
+                    failure: StepFailure::from_request_above_level(
+                        crate::domain::workflow::KnowledgeRefusal {
+                            content,
+                            destination: limit,
+                        },
+                    ),
+                    safety: RetrySafety::SafeToRetry,
+                }))
+            }
             Err(AppError::WorkflowGuard(violation)) => WorkflowHandlerOutcome::Completed(Err(
                 crate::application::workflow::actions::guard_step_failure(
                     "local_agent",

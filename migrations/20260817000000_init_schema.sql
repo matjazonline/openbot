@@ -4563,9 +4563,10 @@ CREATE TABLE public.task_attempts (
     knowledge_destination_level public.access_level,
     CONSTRAINT workflow_attempt_knowledge_refusal CHECK (
         (knowledge_content_level IS NULL AND knowledge_destination_level IS NULL
-         AND workflow_failure_code IS DISTINCT FROM 'knowledge.audience_below_content')
+         AND workflow_failure_code IS DISTINCT FROM 'knowledge.audience_below_content'
+         AND workflow_failure_code IS DISTINCT FROM 'request.above_level')
         OR (knowledge_content_level IS NOT NULL AND knowledge_destination_level IS NOT NULL
-            AND workflow_failure_code IS NOT DISTINCT FROM 'knowledge.audience_below_content'
+            AND workflow_failure_code IN ('knowledge.audience_below_content', 'request.above_level')
             AND workflow_failure_class IS NOT DISTINCT FROM 'terminal'
             AND knowledge_content_level > knowledge_destination_level)
     ),
@@ -13464,7 +13465,7 @@ CREATE TABLE public.channel_reply_decisions (
     message_id uuid,
     delivery_id uuid,
     diagnostic_code text CHECK (diagnostic_code IN ('attempts_exhausted','authority_revoked','policy_changed',
-        'source_unavailable','knowledge.audience_below_content','invalid_proposal','publication_failed')),
+        'source_unavailable','knowledge.audience_below_content','request.above_level','invalid_proposal','publication_failed')),
     -- A room turn's staged recipients who left the room before publication (09R-P03-D1 D1.8).
     dropped_recipients uuid[] CHECK (dropped_recipients IS NULL OR (state='published' AND cardinality(dropped_recipients) BETWEEN 1 AND 16)),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -18658,6 +18659,7 @@ CREATE FUNCTION public.workflow_escalation_run_source_valid(
                     WHEN audit.event_kind='token_allowance_expired' THEN reason='workflow.tokens_expired'
                     ELSE audit.event_kind=reason AND audit.event_kind IN (
                         'workflow.invalid_input','workflow.invalid_output','knowledge.audience_below_content',
+                        'request.above_level',
                         'workflow.activation_limit','workflow.attempts_exhausted','workflow.root_budget_exhausted',
                         'workflow.tokens_rejected','workflow.tokens_expired','decision.reviewer_unavailable',
                         'workflow.child_failed','workflow.child_cancelled','message.final_response_refused',
@@ -20045,8 +20047,20 @@ CREATE TABLE public.message_internal_relays (
     -- sender is an agent. No foreign key: a deleted unit leaves an id that names no unit, and the
     -- request allowance refuses a missing unit (gate 11A-P03-D1 r3).
     asking_unit_id uuid,
+    -- Plan 12 01B.1: carried level, exactness, sender ceiling and per-leg target request allowance;
+    -- all NULL for a system relay. For an agent relay, allowance may be NULL when admitted without
+    -- a request rule (public desk, open-to-public agent, participate grant, room), counting as 0.
+    content_level public.access_level,
+    content_exact boolean,
+    sender_ceiling public.access_level,
+    allowance public.access_level,
     CHECK (num_nonnulls(source_channel_id,source_principal_id)=1),
     CHECK ((sender_principal_id IS NULL) = (asking_unit_id IS NULL)),
+    CHECK ((sender_principal_id IS NULL) = (content_level IS NULL)),
+    CHECK ((sender_principal_id IS NULL) = (content_exact IS NULL)),
+    CHECK ((sender_principal_id IS NULL) = (sender_ceiling IS NULL)),
+    CHECK (sender_principal_id IS NOT NULL OR allowance IS NULL),
+    CHECK (sender_principal_id IS NULL OR content_level <= LEAST(sender_ceiling, COALESCE(allowance, 0::smallint))),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(company_id,message_id),
     FOREIGN KEY(company_id,message_id) REFERENCES public.messages(company_id,id) ON DELETE CASCADE,
@@ -20057,6 +20071,27 @@ CREATE TABLE public.message_internal_relays (
     FOREIGN KEY(company_id,sender_principal_id) REFERENCES public.principals(company_id,id)
 );
 CREATE INDEX message_internal_relays_delivery ON public.message_internal_relays(company_id,delivery_id);
+-- Plan 12 01B.1: single SQL source of truth for the request allowance on a relay target.
+-- Rooms do not use request rules; system relays carry level 0 only; dual-target calls fail closed.
+CREATE FUNCTION public.relay_target_allowance(tenant uuid, target_channel uuid, target_principal uuid, actor uuid, asking uuid)
+RETURNS smallint LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN actor IS NULL OR num_nonnulls(target_channel, target_principal) <> 1 THEN NULL::smallint
+        WHEN target_channel IS NOT NULL THEN (
+            SELECT CASE WHEN desk.kind = 'desk'
+                THEN public.request_allowance(tenant, actor, asking, desk.department_id)
+                ELSE NULL::smallint END
+            FROM public.channels AS desk
+            WHERE desk.company_id = tenant AND desk.id = target_channel)
+        WHEN target_principal IS NOT NULL THEN (
+            SELECT public.request_allowance(tenant, actor, asking, home.department_id)
+            FROM public.principals AS target
+            JOIN public.department_members AS home
+              ON home.company_id = target.company_id AND home.agent_id = target.agent_id
+            WHERE target.company_id = tenant AND target.id = target_principal AND target.kind = 'agent')
+        ELSE NULL::smallint
+    END
+$$;
 -- The relay actor is either its real live agent or an unprivileged system source.
 -- Plan 11 03B.2: an agent reaches a members-only desk through its grant or, for a desk (never a
 -- room, whose roster is the only way in), a non-NULL request allowance from `asking`.
@@ -20093,9 +20128,14 @@ $$;
 CREATE FUNCTION public.internal_relay_source(tenant uuid, delivery_id uuid, part_index integer,
     source_channel uuid, source_principal uuid, claim_from text, claim_to text, claim_message text,
     claim_subject text, claim_body text, claim_parent text, claim_references jsonb)
-RETURNS TABLE(sender_principal_id uuid, asking_unit_id uuid) LANGUAGE sql STABLE AS $$
+RETURNS TABLE(sender_principal_id uuid, asking_unit_id uuid, content_level smallint, content_exact boolean, sender_ceiling smallint) LANGUAGE sql STABLE AS $$
     SELECT CASE WHEN author.kind='agent' THEN author.id END,
-        CASE WHEN author.kind='agent' THEN public.run_asking_unit(tenant, producer.producer_run_id, author.agent_id) END
+        CASE WHEN author.kind='agent' THEN public.run_asking_unit(tenant, producer.producer_run_id, author.agent_id) END,
+        CASE WHEN author.kind='agent' THEN message.access_level::smallint END,
+        CASE WHEN author.kind='agent' THEN message.content_exact END,
+        CASE WHEN author.kind='agent' THEN (
+            SELECT run.knowledge_ceiling::smallint FROM public.workflow_runs AS run
+            WHERE run.company_id=tenant AND run.id=producer.producer_run_id) END
     FROM public.message_deliveries AS delivery
     JOIN public.message_delivery_parts AS part ON part.company_id=delivery.company_id
         AND part.delivery_id=delivery.id AND part.part_index=internal_relay_source.part_index
@@ -20118,7 +20158,7 @@ RETURNS TABLE(sender_principal_id uuid, asking_unit_id uuid) LANGUAGE sql STABLE
         AND part.payload->'body'->>'in_reply_to' IS NOT DISTINCT FROM claim_parent
         AND COALESCE(part.payload->'body'->'references','[]'::jsonb)=claim_references
         AND part.content_digest=encode(sha256(convert_to(claim_body,'UTF8')),'hex')
-        AND ((author.kind='agent' AND message.role='agent' AND EXISTS(
+        AND ((author.kind='agent' AND message.role='agent' AND message.content_exact IS NOT NULL AND EXISTS(
                 SELECT 1 FROM public.agents AS agent WHERE agent.company_id=tenant AND agent.id=author.agent_id)
             -- The sending run must still exist and ask from a unit (gate 11A-P03-D1 D1.4).
             AND EXISTS(SELECT 1 FROM public.workflow_runs AS run
@@ -20165,8 +20205,15 @@ BEGIN
             AND message.audience='internal_only'
             AND source.sender_principal_id IS NOT DISTINCT FROM NEW.sender_principal_id
             AND source.asking_unit_id IS NOT DISTINCT FROM NEW.asking_unit_id
-            AND ((source.sender_principal_id IS NOT NULL AND message.author_principal_id=source.sender_principal_id AND message.role='agent')
-                OR (source.sender_principal_id IS NULL AND author.kind='system' AND message.role='system')))
+            AND source.content_level IS NOT DISTINCT FROM NEW.content_level
+            AND source.content_exact IS NOT DISTINCT FROM NEW.content_exact
+            AND source.sender_ceiling IS NOT DISTINCT FROM NEW.sender_ceiling
+            AND ((source.sender_principal_id IS NOT NULL AND message.author_principal_id=source.sender_principal_id
+                    AND message.role='agent' AND message.access_level=source.content_level
+                    AND message.content_exact=source.content_exact)
+                OR (source.sender_principal_id IS NULL AND author.kind='system'
+                    AND message.role='system' AND message.access_level=0
+                    AND message.content_exact=false)))
         THEN RETURN NEW; END IF;
     RAISE EXCEPTION 'internal relay must prove the exact delivery part it is and is immutable'
         USING ERRCODE='23514',CONSTRAINT='message_internal_relay_guard';
@@ -20174,15 +20221,31 @@ END $$;
 CREATE TRIGGER message_internal_relay_guard BEFORE INSERT OR UPDATE OR DELETE ON public.message_internal_relays
     FOR EACH ROW EXECUTE FUNCTION public.guard_message_internal_relay();
 CREATE FUNCTION public.check_message_internal_relay_target() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE actor uuid; asking uuid;
+DECLARE
+    actor uuid;
+    asking uuid;
+    carried smallint;
+    ceiling smallint;
+    recorded_allowance smallint;
+    live_allowance smallint;
 BEGIN
-    SELECT sender_principal_id, asking_unit_id INTO actor, asking FROM public.message_internal_relays
+    SELECT sender_principal_id, asking_unit_id, content_level::smallint, sender_ceiling::smallint, allowance::smallint
+        INTO actor, asking, carried, ceiling, recorded_allowance
+        FROM public.message_internal_relays
         WHERE company_id=NEW.company_id AND message_id=NEW.message_id;
     IF NOT FOUND THEN RETURN NULL; END IF;
     IF NOT (CASE WHEN NEW.channel_id IS NOT NULL THEN public.relay_desk_can_participate(NEW.company_id,NEW.channel_id,actor,asking)
         ELSE public.principal_direct_can_participate(NEW.company_id,NEW.principal_id,actor,asking) END) THEN
         RAISE EXCEPTION 'internal relay target requires current sender permission' USING ERRCODE='23514',
             CONSTRAINT='message_internal_relay_target_guard';
+    END IF;
+    IF actor IS NOT NULL THEN
+        live_allowance := public.relay_target_allowance(NEW.company_id, NEW.channel_id, NEW.principal_id, actor, asking);
+        IF live_allowance IS DISTINCT FROM recorded_allowance
+            OR carried > LEAST(ceiling, COALESCE(live_allowance, 0::smallint)) THEN
+            RAISE EXCEPTION 'internal relay level requires current request allowance' USING ERRCODE='23514',
+                CONSTRAINT='message_internal_relay_target_guard';
+        END IF;
     END IF;
     RETURN NULL;
 END $$;

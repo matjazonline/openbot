@@ -34,7 +34,7 @@ sections below refer back to this table.
 | Which tools a run may use | Resources of the run's unit and its ancestors |
 | Who manages an agent | The manager of the agent's home unit (the root's managers if its home is archived) |
 | Who may ask a unit for work | Its members and role holders, a head one step up or down, and the units named in its request rules (public desks and public agent addresses also accept requests without a rule) |
-| How high a run may read | The level of the person who started it, of its `run_as` person, or of the least-cleared person on the thread (level 0 with an external correspondent or no person on thread); for a `channel.call` request, the lowest of the caller's ceiling, the rule's level (0 for a public desk without a rule) and the asked desk's `run_as` level |
+| How high a run may read | The level of the person who started it, of its `run_as` person, or of the least-cleared person on the thread (level 0 with an external correspondent or no person on thread); for a `channel.call` request or an internal relay between agents, the lowest of the sender's ceiling, the rule's level (0 for a public desk or public agent address without a rule), the asked binding's `run_as` level, and any person on the thread |
 
 ## What a department holds
 
@@ -179,8 +179,8 @@ only when the **asking department** may ask the **asked department**.
 
 What a rule does not change:
 
-- A relay, a send or a `channel.call` to a **public** desk needs no rule; a call without one
-  reads at level 0, and a rule raises that level. On a members-only desk a call needs a rule:
+- A relay, a send or a `channel.call` to a **public** desk needs no rule; without one it is capped
+  at level 0, and a rule raises that level. On a members-only desk a call needs a rule:
   a `participate` grant or the company owner's own run is not enough on its own.
 - A **room** takes only its roster, with or without a rule. A workflow step's own send (a system
   author) never enters a room.
@@ -192,8 +192,14 @@ What a rule does not change:
 the rule's level (0 for a public desk without a rule) and the level of the desk's run-as person. A request whose content is above that
 is refused before anything is stored, with `request.above_level` naming both levels: raise the
 rule, or ask from a run that has read less. The answer raises the caller's content level, as any
-child result does. Relayed messages and sends carry no level: a run started by a relay between
-agents, with no person on its thread, reads public data only.
+child result does. An internal relay between agents (or a `message.send` to another unit's desk)
+applies the same allowance: the message carries its run's content level up to the lowest of the
+sending run's ceiling and the request allowance (`0` for a public desk or public agent address
+without a rule; `9` within the same unit or on a one-step default arm), stamps the relayed copy
+at that level so viewers below it see only a restricted placeholder, and gives the asked run a
+ceiling of the lowest of the sender's ceiling, the recorded allowance, the binding's `run_as`
+level and any person on the thread. Relays stay one-way (replies on the asked desk remain internal
+notes, and relaying back is a cycle); use `channel.call` when the caller needs an answer back.
 
 **Removing or lowering a rule** refuses new requests at once.
 - A relay stored earlier to an agent's direct address starts no run afterwards. A relay already

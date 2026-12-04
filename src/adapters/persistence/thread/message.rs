@@ -467,6 +467,10 @@ pub(crate) enum MessageStampSource {
         company: crate::domain::workflow::CompanyId,
         run: crate::domain::workflow::RunId,
     },
+    Relay {
+        level: crate::entities::access_level::AccessLevel,
+        exact: bool,
+    },
 }
 /// A message's stamped level and its stored exactness (phase 05 E3): none for human rows,
 /// whose exactness is derived from the role when read; the run's bit for a workflow's agent
@@ -484,26 +488,32 @@ impl MessageStampSource {
     ) -> AppResult<MessageStamp> {
         use crate::entities::access_level::AccessLevel;
         let carries_bit = role != MessageRole::Human;
-        let Self::Workflow {
-            company: scoped,
-            run,
-        } = self
-        else {
-            return Ok(MessageStamp {
+        match self {
+            Self::Public => Ok(MessageStamp {
                 level: AccessLevel::PUBLIC,
                 content_exact: carries_bit.then_some(false),
-            });
-        };
-        if scoped.as_uuid() != company {
-            return Err(AppError::NotFound("Workflow message scope".into()));
+            }),
+            Self::Relay { level, exact } => Ok(MessageStamp {
+                level,
+                content_exact: carries_bit.then_some(exact),
+            }),
+            Self::Workflow {
+                company: scoped,
+                run,
+            } => {
+                if scoped.as_uuid() != company {
+                    return Err(AppError::NotFound("Workflow message scope".into()));
+                }
+                let (level, exact): (i16, bool) = sqlx::query_as("SELECT content_level::smallint,content_exact FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR SHARE")
+                    .bind(company).bind(run.as_uuid()).fetch_optional(db).await?
+                    .ok_or_else(|| AppError::NotFound("Workflow message scope".into()))?;
+                Ok(MessageStamp {
+                    level: AccessLevel::try_from(level)
+                        .map_err(|e| AppError::Internal(e.into()))?,
+                    content_exact: carries_bit.then_some(exact),
+                })
+            }
         }
-        let (level, exact): (i16, bool) = sqlx::query_as("SELECT content_level::smallint,content_exact FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR SHARE")
-            .bind(company).bind(run.as_uuid()).fetch_optional(db).await?
-            .ok_or_else(|| AppError::NotFound("Workflow message scope".into()))?;
-        Ok(MessageStamp {
-            level: AccessLevel::try_from(level).map_err(|e| AppError::Internal(e.into()))?,
-            content_exact: carries_bit.then_some(exact),
-        })
     }
 }
 
@@ -805,7 +815,7 @@ pub(super) async fn insert_canonical_message(
         )?;
     }
     let producer = match &stamp {
-        MessageStampSource::Public => None,
+        MessageStampSource::Public | MessageStampSource::Relay { .. } => None,
         MessageStampSource::Workflow { run, .. } => Some(run.as_uuid()),
     };
     let stamp = stamp.stamp_on(connection, company_id, write.role).await?;

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 pub(super) async fn resume_on(
     db: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
 ) -> AppResult<WaitProgress> {
@@ -55,11 +56,15 @@ pub(super) async fn resume_on(
         _ => return Err(invalid()),
     }
     // Keep the wait continuation behind a boxed seam rather than growing the worker frame.
-    Box::pin(resume_waiting(db, scope, run, wait, accounts, notices)).await
+    Box::pin(resume_waiting(
+        db, app_domain, scope, run, wait, accounts, notices,
+    ))
+    .await
 }
 
 async fn resume_waiting(
     db: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: waits::WaitRun,
     wait: waits::WaitRow,
@@ -99,7 +104,7 @@ async fn resume_waiting(
             child_waits::ResumePurpose::Continue
         };
         return Box::pin(child_waits::resume_on(
-            db, scope, run, wait.id, purpose, notices,
+            db, app_domain, scope, run, wait.id, purpose, notices,
         ))
         .await;
     }
@@ -113,6 +118,7 @@ async fn resume_waiting(
     // Box the existing receipt/event continuation rather than stacking another large future.
     Box::pin(resume_ready(
         db,
+        app_domain,
         scope,
         ReadyWait {
             run,
@@ -136,6 +142,7 @@ struct ReadyWait {
 
 async fn resume_ready(
     db: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     ready: ReadyWait,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
@@ -211,7 +218,7 @@ async fn resume_ready(
         Wake::Event(event)
     };
     // Box the transactional continuation to keep the debug async stack shallow.
-    Box::pin(advance(db, scope, run, wake, accounts, notices)).await
+    Box::pin(advance(db, app_domain, scope, run, wake, accounts, notices)).await
 }
 
 /// Complete the exact delivery wait and reopen the agent job it parked (continuation
@@ -332,6 +339,7 @@ async fn memory_effect_failed(
 
 async fn advance(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: waits::WaitRun,
     wake: Wake,
@@ -369,7 +377,10 @@ async fn advance(
         activated: &activation,
         graph: binding.bundle().compiled().graph(),
     };
-    commit_wake(db, scope, &run, step, completion, event, notices).await
+    commit_wake(
+        db, app_domain, scope, &run, step, completion, event, notices,
+    )
+    .await
 }
 
 pub(super) fn activation_limited(
@@ -384,8 +395,10 @@ pub(super) fn activation_limited(
 
 /// Complete the parked step with its wake output: the activation limit, the consumed event (if
 /// any), the settled wait and the shared progression writer, in the caller's transaction.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn commit_wake(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: &waits::WaitRun,
     step: batch_commit::CompletedStep<'_>,
@@ -411,6 +424,7 @@ pub(super) async fn commit_wake(
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).execute(&mut *db).await?;
     let successor = batch_commit::complete(
         db,
+        app_domain,
         scope,
         step,
         &completion,

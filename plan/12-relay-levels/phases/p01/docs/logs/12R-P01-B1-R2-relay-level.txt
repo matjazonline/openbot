@@ -1,0 +1,24 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 12 tests
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::relay_level_send_spoofed_domain_and_thread_humans_keep_audience_below_content ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::relay_level_send_message_send_to_other_unit_desk_refuses_above_allowance_and_cannot_recover ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_run_same_unit_agents_exchange_content_above_zero_without_a_rule ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_run_low_run_as_refuses_admission_with_request_above_level ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_run_asked_admission_history_memory_and_child_follow_carried_ceiling ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::relay_level_send_mixed_relay_and_user_destinations_report_strictest_limit_code ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::relay_level_send_reply_to_other_unit_desk_and_agent_enforces_rule_ceiling_and_code ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_carry_row_and_target_guards_reject_forged_levels_and_allowance ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::competing::relay_level_competing_commit_first_keeps_committed_allowance_after_later_rule_drop ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::competing::relay_level_competing_rule_lowered_still_above_content_retries_with_live_allowance ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::competing::relay_level_competing_rule_lowered_during_commit_supersedes_and_retry_refuses ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_carry_stamps_relayed_copy_records_exactness_and_restricts_lower_viewer ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 5730 filtered out; finished in 14.51s
+

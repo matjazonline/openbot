@@ -2,18 +2,41 @@ use super::*;
 use crate::application::workflow::{activation::ActivationRequest, lease::LeaseReleaseCause};
 use crate::domain::workflow::KnowledgeRefusal;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReleaseRefusal {
+    Audience(KnowledgeRefusal),
+    Request(KnowledgeRefusal),
+}
+
+impl ReleaseRefusal {
+    pub(super) fn step_failure(self) -> StepFailure {
+        match self {
+            Self::Audience(refusal) => StepFailure::from_knowledge_refusal(refusal),
+            Self::Request(refusal) => StepFailure::from_request_above_level(refusal),
+        }
+    }
+
+    fn pending_failure(self) -> pending_recovery::PendingFailure {
+        match self {
+            Self::Audience(_) => pending_recovery::PendingFailure::KnowledgeRefused,
+            Self::Request(_) => pending_recovery::PendingFailure::RequestAboveLevel,
+        }
+    }
+}
+
 /// Preserve the release cause through the original step owner. Knowledge failures never route.
 pub(super) async fn settle_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
     owner: completion_job::CompletionOwner,
-    refusal: Option<KnowledgeRefusal>,
+    refusal: Option<ReleaseRefusal>,
 ) -> AppResult<()> {
     match owner {
         completion_job::CompletionOwner::Pure => {
-            let failure = refusal.map_or(pending_recovery::PendingFailure::InvalidOutput, |_| {
-                pending_recovery::PendingFailure::KnowledgeRefused
-            });
+            let failure = refusal.map_or(
+                pending_recovery::PendingFailure::InvalidOutput,
+                ReleaseRefusal::pending_failure,
+            );
             pending_recovery::settle(db, scope, failure).await?
         }
         completion_job::CompletionOwner::Fenced(fence) => {
@@ -31,7 +54,7 @@ pub(super) async fn settle_on(
                 completion_job::finish(db, scope, owner).await?;
             }
             let failure = match refusal {
-                Some(refusal) => StepFailure::from_knowledge_refusal(refusal),
+                Some(refusal) => refusal.step_failure(),
                 None => StepFailure::new(
                     FailureClass::Terminal,
                     FailureCode::parse("message.final_response_refused").map_err(|_| invalid())?,
@@ -56,6 +79,7 @@ pub(super) async fn settle_on(
 
 pub(super) async fn prepare_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     completion: &crate::application::workflow::batch::PureCompletion,
     owner: completion_job::CompletionOwner,
@@ -68,7 +92,7 @@ pub(super) async fn prepare_on(
         .execute(&mut *db)
         .await?;
     let staged = Box::pin(channel_reply_completion::prepare_on(
-        db, scope, completion, owner, notices,
+        db, app_domain, scope, completion, owner, notices,
     ))
     .await;
     let prepared = match staged {
@@ -76,12 +100,13 @@ pub(super) async fn prepare_on(
         Err(
             error @ (AppError::BadRequest(_)
             | AppError::NotFound(_)
-            | AppError::KnowledgeRelease { .. }),
+            | AppError::KnowledgeRelease { .. }
+            | AppError::RequestAboveLevel { .. }),
         ) => {
             sqlx::query("ROLLBACK TO SAVEPOINT channel_final_stage")
                 .execute(&mut *db)
                 .await?;
-            Box::pin(settle_on(db, scope, owner, knowledge_refusal(&error))).await?;
+            Box::pin(settle_on(db, scope, owner, release_refusal(&error))).await?;
             None
         }
         Err(error) => return Err(error),
@@ -92,15 +117,21 @@ pub(super) async fn prepare_on(
     Ok(prepared)
 }
 
-pub(super) fn knowledge_refusal(error: &AppError) -> Option<KnowledgeRefusal> {
+pub(super) fn release_refusal(error: &AppError) -> Option<ReleaseRefusal> {
     match error {
         AppError::KnowledgeRelease {
             content,
             destination,
-        } => Some(KnowledgeRefusal {
+        } => Some(ReleaseRefusal::Audience(KnowledgeRefusal {
             content: *content,
             destination: *destination,
-        }),
+        })),
+        AppError::RequestAboveLevel { content, limit } => {
+            Some(ReleaseRefusal::Request(KnowledgeRefusal {
+                content: *content,
+                destination: *limit,
+            }))
+        }
         _ => None,
     }
 }

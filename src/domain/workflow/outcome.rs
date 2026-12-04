@@ -10,6 +10,7 @@ const MAX_DIAGNOSTIC_BYTES: usize = 4096;
 
 /// A new pre-effect knowledge refusal terminates the run, including configured error routes.
 pub const KNOWLEDGE_AUDIENCE_BELOW_CONTENT: &str = "knowledge.audience_below_content";
+pub const REQUEST_ABOVE_LEVEL: &str = "request.above_level";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompletionRoute {
@@ -118,6 +119,16 @@ impl StepFailure {
         }
     }
 
+    pub fn from_request_above_level(refusal: KnowledgeRefusal) -> Self {
+        Self {
+            class: FailureClass::Terminal,
+            code: FailureCode::parse(REQUEST_ABOVE_LEVEL)
+                .expect("static request level failure code"),
+            diagnostic: None,
+            knowledge_refusal: Some(refusal),
+        }
+    }
+
     pub fn knowledge_refusal(&self) -> Option<KnowledgeRefusal> {
         self.knowledge_refusal
     }
@@ -151,7 +162,10 @@ impl StepFailure {
 
     /// This reserved policy failure cannot be recovered by workflow-authored branches.
     pub fn fails_run(&self) -> bool {
-        self.code.as_str() == KNOWLEDGE_AUDIENCE_BELOW_CONTENT
+        matches!(
+            self.code.as_str(),
+            KNOWLEDGE_AUDIENCE_BELOW_CONTENT | REQUEST_ABOVE_LEVEL
+        )
     }
 
     pub fn diagnostic(&self) -> Option<&str> {

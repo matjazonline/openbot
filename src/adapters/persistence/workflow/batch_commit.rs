@@ -31,8 +31,10 @@ pub(super) enum CompletionProgress {
     Refused,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn complete(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     request: ActivationRequest,
     step: CompletedStep<'_>,
     completion: &PureCompletion,
@@ -45,7 +47,7 @@ pub(super) async fn complete(
     let exact = step.output_exact(&completion.output)?;
     // Box the proposal/approval boundary: every completion family reaches this writer.
     let Some(final_reply) = Box::pin(channel_reply_refusal::prepare_on(
-        db, request, completion, owner, notices,
+        db, app_domain, request, completion, owner, notices,
     ))
     .await?
     else {

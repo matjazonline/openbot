@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "round": "12R-P02-B1-R1",
+  "artifact": "2c645825437478e321696fca7a051cbbd04f4ec10d779e54f0580aac7c79e032",
+  "checks": [
+    {
+      "criteria": [
+        "P02.1",
+        "P02.2",
+        "P02.3"
+      ],
+      "command": "TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p02_mac02_test CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --lib relay_level_ -- --list && cargo test --locked --offline --lib relay_level_ (3 consecutive runs)",
+      "fixture": "Fresh PostgreSQL database openbot_p12p02_mac02_test; all 15 relay_level_ tests (12 from p01 + 3 new p02 integration tests: every-reader agreement, channel.call vs relay allowance parity, README Sales->Finance end-to-end) passing 15/15 on 3 consecutive runs",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P02-B1-relay-level-list.txt",
+          "sha256": "32ae07b41f014cb6aba572fb117cd2415d78f62578beeff69932b9db6bf057a1"
+        },
+        {
+          "path": "logs/12R-P02-B1-relay-level.txt",
+          "sha256": "f0c786dec28257df45aabda26a2a0f0180ae7012e33070db1eec033d59c263c4"
+        },
+        {
+          "path": "logs/12R-P02-B1-integration-list.txt",
+          "sha256": "8fe9a2395a5568cb7e638a53b088e98d17b266ff0a31ea1b27941ddafc34a48d"
+        },
+        {
+          "path": "logs/12R-P02-B1-integration.txt",
+          "sha256": "05ac02fedcb1503758c1fc8997507236070001e78efe5a4926e8b3f2f79de766"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P02.4"
+      ],
+      "command": "cargo fmt --check && git diff --check && CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo check --locked --offline --all-targets && cargo clippy --locked --all-targets -- -D warnings && DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p02sqlx_mac02 sqlx migrate run && DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p02sqlx_mac02 SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Fresh PostgreSQL database openbot_p12p02sqlx_mac02 with updated init schema migration applied cleanly and zero SQLx offline drift",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P02-B1-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/12R-P02-B1-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/12R-P02-B1-check.txt",
+          "sha256": "150c85bf8aac3319f36fc6abc095f36fcca2ab7623c25443f315fa924936707c"
+        },
+        {
+          "path": "logs/12R-P02-B1-clippy.txt",
+          "sha256": "9f2fbec86f9df5bde042444f1b5d7c027485612f425e431fb1fc4045153ea645"
+        },
+        {
+          "path": "logs/12R-P02-B1-migrate.txt",
+          "sha256": "2e891c03f97a663c8eae6a03535a2200172d0d65a90e4fdf0a6cbc2ae876c0f0"
+        },
+        {
+          "path": "logs/12R-P02-B1-sqlx-prepare.txt",
+          "sha256": "d7e7ea2223e9457ee25f035e4564f16bc6e67c2d472cb4d3b780422cb2f1219f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P02.4"
+      ],
+      "command": "PATH=$SHIMDIR:/opt/homebrew/bin:$PATH TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p02_mac02_test CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline",
+      "fixture": "Fresh PostgreSQL database openbot_p12p02_mac02_test with native arm64 rg and Homebrew python3.13 on PATH; 5,706 lib + 6 bin + 8 source_modules passed, 0 failed, 39 #[ignore] live/external-infra tests skipped by default",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P02-B1-full-suite.txt",
+          "sha256": "b35fd364697b28d79ce0a8d7b61bf16e5a0bd9ef30de0eb6f6c013f2b7a45a77"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P02.4"
+      ],
+      "command": "PATH=$SHIMDIR:/opt/homebrew/bin:$PATH TEST_DATABASE_URL=postgres://mac02@localhost:5432/openbot_p12p02_mac02_test CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 bash scripts/stack-budget.sh && trail build",
+      "fixture": "Fresh PostgreSQL database openbot_p12p02_mac02_test at stock 2048 KiB thread stack (RUST_MIN_STACK=2097152); 5,706 lib tests passed, 0 failed, 39 ignored; trail graph rebuilt cleanly (39,638 nodes, 60,796 edges, 2,734 cards)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/12R-P02-B1-stack-budget.txt",
+          "sha256": "248ff6facc32a7f1029e4d79e880f2b3a1aa4c3996fec3279d766488308b10a4"
+        },
+        {
+          "path": "logs/12R-P02-B1-trail-build.txt",
+          "sha256": "ba6ddffa83d8cf767467782425ab5d1ecd5d9a297ebfb475f861e87bf323bef8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P02.4"
+      ],
+      "command": "39 #[ignore] live/external-infra tests (Doop container, external SMTP/IMAP/provider credentials, optional live memory/sandbox services)",
+      "fixture": "Local macOS workstation without disposable external Doop/provider images or live credentials",
+      "status": "NOT EXERCISED",
+      "reason": "The 39 pre-existing #[ignore] tests require external disposable containers/live credentials not provisioned in this local workspace; all 5,720 runnable tests in cargo test --locked --offline and all 5,706 runnable lib tests in scripts/stack-budget.sh passed."
+    }
+  ]
+}

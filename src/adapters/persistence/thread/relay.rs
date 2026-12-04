@@ -1,6 +1,7 @@
 //! Authenticate a relay from its frozen source, both before routing and under commit gates.
 use super::*;
 use crate::application::transport::ports::{AuthenticatedRelaySource, InternalRelayMail};
+use crate::entities::access_level::AccessLevel;
 use crate::entities::address::AddressTarget;
 use crate::entities::transport::PrincipalId;
 
@@ -67,6 +68,9 @@ impl<'a> RelayClaim<'a> {
 struct SourceRow {
     sender_principal_id: Option<Uuid>,
     asking_unit_id: Option<Uuid>,
+    content_level: Option<i16>,
+    content_exact: Option<bool>,
+    sender_ceiling: Option<i16>,
 }
 
 pub(super) async fn authenticate_on(
@@ -79,18 +83,55 @@ pub(super) async fn authenticate_on(
         .map(|value| value.as_str())
         .collect();
     let row = sqlx::query_as::<_, SourceRow>(
-        "SELECT sender_principal_id, asking_unit_id FROM internal_relay_source($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-    ).bind(claim.proof.company_id()).bind(claim.proof.delivery_id().as_uuid())
-        .bind(i32::from(claim.proof.part_index().get())).bind(claim.target.desk_id())
-        .bind(claim.target.principal_id().map(PrincipalId::as_uuid))
-        .bind(claim.from).bind(claim.to).bind(claim.message).bind(claim.subject).bind(claim.body)
-        .bind(claim.in_reply_to).bind(serde_json::to_value(references).map_err(|error| AppError::Internal(error.to_string()))?)
-        .fetch_optional(db).await?;
-    Ok(row.map(|row| AuthenticatedRelaySource {
+        "SELECT sender_principal_id, asking_unit_id, content_level, content_exact, sender_ceiling \
+         FROM internal_relay_source($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+    )
+    .bind(claim.proof.company_id())
+    .bind(claim.proof.delivery_id().as_uuid())
+    .bind(i32::from(claim.proof.part_index().get()))
+    .bind(claim.target.desk_id())
+    .bind(claim.target.principal_id().map(PrincipalId::as_uuid))
+    .bind(claim.from)
+    .bind(claim.to)
+    .bind(claim.message)
+    .bind(claim.subject)
+    .bind(claim.body)
+    .bind(claim.in_reply_to)
+    .bind(serde_json::to_value(references).map_err(|error| AppError::Internal(error.to_string()))?)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let (agent_principal, asking_unit, content_level, content_exact, sender_ceiling) = match (
+        row.sender_principal_id,
+        row.asking_unit_id,
+        row.content_level,
+        row.content_exact,
+        row.sender_ceiling,
+    ) {
+        (Some(principal), Some(asking), Some(level), Some(exact), Some(ceiling)) => (
+            Some(PrincipalId::new(principal)),
+            Some(asking),
+            Some(AccessLevel::try_from(level).map_err(|e| AppError::Internal(e.into()))?),
+            Some(exact),
+            Some(AccessLevel::try_from(ceiling).map_err(|e| AppError::Internal(e.into()))?),
+        ),
+        (None, None, None, None, None) => (None, None, None, None, None),
+        _ => {
+            return Err(AppError::Internal(
+                "Inconsistent internal_relay_source columns".into(),
+            ));
+        }
+    };
+    Ok(Some(AuthenticatedRelaySource {
         company_id: claim.proof.company_id(),
         source_target: claim.target,
-        agent_principal: row.sender_principal_id.map(PrincipalId::new),
-        asking_unit: row.asking_unit_id,
+        agent_principal,
+        asking_unit,
+        content_level,
+        content_exact,
+        sender_ceiling,
     }))
 }
 
@@ -119,11 +160,32 @@ pub(super) async fn target_admits_on(
     .await?)
 }
 
+/// The current request allowance for an agent relay toward one target (plan 12 01B).
+pub(super) async fn target_allowance_on(
+    db: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    writer: PrincipalId,
+    asking_unit: Option<Uuid>,
+    target: crate::entities::address::AddressTarget,
+) -> AppResult<Option<AccessLevel>> {
+    let allowance: Option<i16> =
+        sqlx::query_scalar("SELECT relay_target_allowance($1, $2, $3, $4, $5)")
+            .bind(company_id)
+            .bind(target.desk_id())
+            .bind(target.principal_id().map(PrincipalId::as_uuid))
+            .bind(writer.as_uuid())
+            .bind(asking_unit)
+            .fetch_one(db)
+            .await?;
+    allowance
+        .map(|level| AccessLevel::try_from(level).map_err(|e| AppError::Internal(e.into())))
+        .transpose()
+}
+
 pub(super) async fn validate_targets_on(
     db: &mut sqlx::PgConnection,
     request: &crate::transport::InboundCommitRequest,
-    actor: Option<PrincipalId>,
-    asking_unit: Option<Uuid>,
+    sender: super::inbound::RelaySender,
 ) -> AppResult<()> {
     let channels: Vec<_> = request
         .intents
@@ -139,7 +201,45 @@ pub(super) async fn validate_targets_on(
         "SELECT NOT EXISTS(SELECT 1 FROM unnest($2::uuid[],$3::uuid[]) AS target(channel_id,principal_id) \
          WHERE CASE WHEN target.channel_id IS NOT NULL THEN relay_desk_can_participate($1,target.channel_id,$4,$5) \
              ELSE principal_direct_can_participate($1,target.principal_id,$4,$5) END IS NOT TRUE)",
-    ).bind(request.company_id).bind(channels).bind(principals).bind(actor.map(PrincipalId::as_uuid)).bind(asking_unit)
-        .fetch_one(db).await?;
-    if allowed { Ok(()) } else { Err(refused()) }
+    )
+    .bind(request.company_id)
+    .bind(&channels)
+    .bind(&principals)
+    .bind(sender.principal().map(PrincipalId::as_uuid))
+    .bind(sender.asking_unit())
+    .fetch_one(&mut *db)
+    .await?;
+    if !allowed {
+        return Err(refused());
+    }
+    if let super::inbound::RelaySender::Agent {
+        principal,
+        asking_unit,
+        content_level,
+        sender_ceiling,
+        ..
+    } = sender
+    {
+        for intent in &request.intents {
+            let allowance = target_allowance_on(
+                db,
+                request.company_id,
+                principal,
+                Some(asking_unit),
+                intent.target,
+            )
+            .await?
+            .unwrap_or(AccessLevel::PUBLIC);
+            let limit = sender_ceiling.min(allowance);
+            if content_level > limit {
+                return Err(AppError::Forbidden(format!(
+                    "{}: content level {} exceeds relay allowance level {}",
+                    crate::app_error::REQUEST_ABOVE_LEVEL,
+                    content_level.as_i16(),
+                    limit.as_i16()
+                )));
+            }
+        }
+    }
+    Ok(())
 }

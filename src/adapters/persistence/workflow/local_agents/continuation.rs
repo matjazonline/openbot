@@ -78,6 +78,19 @@ pub(in crate::adapters::persistence::workflow) async fn resume_on(
             .await
             .map(Some);
         }
+        Err(AppError::RequestAboveLevel { content, limit }) => {
+            return refused_on(
+                tx,
+                scope,
+                wait,
+                &StepFailure::from_request_above_level(crate::domain::workflow::KnowledgeRefusal {
+                    content,
+                    destination: limit,
+                }),
+            )
+            .await
+            .map(Some);
+        }
         Err(error) => return Err(error),
     }
     let expiration = crate::adapters::persistence::local_agents::protocol::EXPIRATION_OUTCOME_SQL;

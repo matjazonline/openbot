@@ -22,6 +22,7 @@ struct FinalDeliveryLink {
 
 pub(super) async fn admission_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     delivery: Uuid,
 ) -> AppResult<Option<WorkflowDeliveryAdmission>> {
     let link: Option<FinalDeliveryLink> = sqlx::query_as(
@@ -58,7 +59,7 @@ pub(super) async fn admission_on(
     // No execution deadline is applied after valid success; this call still has its real
     // delivery lease checked by begin_part after the company/run/source checks.
     let authorized = Box::pin(channel_reply_publish_authority::validate_on(
-        db, &row, identity,
+        db, app_domain, &row, identity,
     ))
     .await?;
     if matches!(&authorized, FinalAuthority::Allowed(_)) {

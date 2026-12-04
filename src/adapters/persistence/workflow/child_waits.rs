@@ -58,6 +58,7 @@ pub(super) fn fact_on(
 
 pub(super) async fn resume_on(
     db: &mut PgConnection,
+    app_domain: Option<&str>,
     scope: ActivationRequest,
     run: waits::WaitRun,
     wait: Uuid,
@@ -87,6 +88,7 @@ pub(super) async fn resume_on(
                 wait,
                 &fact,
                 ChildResume {
+                    app_domain,
                     round,
                     purpose,
                     notices,
@@ -148,6 +150,7 @@ fn round(fact: &ChildFact) -> AppResult<ChildOrdinal> {
 }
 
 struct ChildResume<'a> {
+    app_domain: Option<&'a str>,
     round: ChildOrdinal,
     purpose: ResumePurpose,
     notices: Option<&'a crate::application::workflow::decisions::DecisionNotices>,
@@ -200,6 +203,7 @@ async fn succeeded(
         completion_plan::Outcome::Finished(completion) => {
             wait_commit::commit_wake(
                 db,
+                resume.app_domain,
                 scope,
                 run,
                 super::batch_commit::CompletedStep {

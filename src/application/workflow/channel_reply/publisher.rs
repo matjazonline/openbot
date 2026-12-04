@@ -242,6 +242,7 @@ fn retry_for(error: &AppError) -> ReplyPublicationRetry {
     use ReplyPublicationFailure as Failure;
     let terminal = match error {
         AppError::KnowledgeRelease { .. } => Failure::ReleaseDenied,
+        AppError::RequestAboveLevel { .. } => Failure::RequestAboveLevel,
         AppError::NotFound(_) | AppError::Forbidden(_) | AppError::InvalidCredentials => {
             Failure::AuthorityRevoked
         }

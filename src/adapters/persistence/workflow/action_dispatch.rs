@@ -276,7 +276,13 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> ActionDispatch for PostgresAction
                         (marker, result)
                     }
                     None => {
-                        super::knowledge_release::evaluate_on(&mut tx, &action, super::knowledge_release::MessageRecipients::Current).await?;
+                        super::knowledge_release::evaluate_on(
+                            &mut tx,
+                            self.persistence.app_domain(),
+                            &action,
+                            super::knowledge_release::MessageRecipients::Current,
+                        )
+                        .await?;
                         let marker = Uuid::new_v4();
                         Self::insert(&mut tx, request, marker, "local", policy).await?;
                         let window = EffectWindow { started: started.into_std(), locked, until: bound.attempt_until().into_std() };
@@ -629,7 +635,7 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
         let window = lease::live_window(tx, request.fence, bound.started())
             .await?
             .ok_or_else(conflict)?;
-        if !Self::release_permits(tx, request, &action).await? {
+        if !self.release_permits(tx, request, &action).await? {
             return Ok(End::Rollback(Reserving::Refused(
                 RemoteReservationResult::PossibleDispatchExists,
             )));
@@ -650,12 +656,14 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
     }
 
     async fn release_permits(
+        &self,
         tx: &mut Transaction<'_, Postgres>,
         request: &ActionDispatchRequest,
         action: &FrozenAction,
     ) -> AppResult<bool> {
         match super::knowledge_release::evaluate_on(
             tx,
+            self.persistence.app_domain(),
             action,
             super::knowledge_release::MessageRecipients::Current,
         )
@@ -663,8 +671,10 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
         {
             Ok(_) => Ok(true),
             Err(error) => {
-                if matches!(error, AppError::KnowledgeRelease { .. })
-                    && Self::existing(tx, request).await?
+                if matches!(
+                    error,
+                    AppError::KnowledgeRelease { .. } | AppError::RequestAboveLevel { .. }
+                ) && Self::existing(tx, request).await?
                 {
                     return Ok(false);
                 }

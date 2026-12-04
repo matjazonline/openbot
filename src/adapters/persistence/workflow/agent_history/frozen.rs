@@ -150,8 +150,15 @@ pub(in crate::adapters::persistence::workflow) async fn audience_on(
         thread_id: facts.thread_id,
     })?;
     let destination = match (facts.scope_kind.as_deref(), association) {
-        (Some("thread"), RelatedAssociation::Thread { .. }) => {
-            super::super::knowledge::thread_audience_on(db, scope.company, association).await?
+        (Some("thread"), RelatedAssociation::Thread { target, thread_id }) => {
+            super::super::knowledge::thread_destination_level_on(
+                db,
+                scope.company,
+                scope.run,
+                target,
+                thread_id,
+            )
+            .await?
         }
         (Some("private_session" | "child_branch"), _) => {
             super::super::knowledge::actor_level_on(db, scope.company, Some(facts.actor_id)).await?

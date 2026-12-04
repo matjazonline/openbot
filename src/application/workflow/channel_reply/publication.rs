@@ -47,6 +47,8 @@ pub enum ReplyPublicationFailure {
     SourceUnavailable,
     #[serde(rename = "knowledge.audience_below_content")]
     ReleaseDenied,
+    #[serde(rename = "request.above_level")]
+    RequestAboveLevel,
     InvalidProposal,
     PublicationFailed,
 }
@@ -58,6 +60,7 @@ impl ReplyPublicationFailure {
             Self::PolicyChanged => "policy_changed",
             Self::SourceUnavailable => "source_unavailable",
             Self::ReleaseDenied => crate::domain::workflow::KNOWLEDGE_AUDIENCE_BELOW_CONTENT,
+            Self::RequestAboveLevel => crate::domain::workflow::REQUEST_ABOVE_LEVEL,
             Self::InvalidProposal => "invalid_proposal",
             Self::PublicationFailed => "publication_failed",
         }
