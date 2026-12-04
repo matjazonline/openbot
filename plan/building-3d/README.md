@@ -57,7 +57,10 @@ shipped.
 4. **Movable and alive.** The plan pans by dragging and zooms in and out. It is not a fixed picture.
 5. **Low-poly 3D.** Floating islands at dusk, dark glass panels joined by glowing lines, after the
    reference image the user supplied. The design of the renders will be updated later. First
-   update, same day: the scenes are furnished with models from polyfork.dev.
+   update, same day: the scenes are furnished with models from polyfork.dev. Second update,
+   2026-12-04: the building exterior and interiors are styled after the Chrysler Building in Art
+   Deco limestone, dark granite, brushed brass and Nirosta stainless steel — with stepped setbacks,
+   corner eagle gargoyles, a terraced sunburst crown with glowing triangular windows, and a spire.
 6. **Seats.** Agents and desks are many-to-many, so an agent is drawn once at every desk that uses
    it: one seat per desk-and-agent pair, the same character each time. The floor shows the number
    of distinct agents and the number of seats as two separate counts.
