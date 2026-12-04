@@ -72,7 +72,7 @@ These are my recommendations. None was ruled on. Proposal 1 changes a contract d
 another plan and blocks the cross-unit part of [03](03-requests-between-units.md).
 
 1. **A call admitted by a request rule runs under the asked unit's authority.**
-   [agent-workflow-call](../../../agent-workflow-call/README.md) decides that `channel.call` runs as the
+   [agent-workflow-call](../../agent-workflow-call/README.md) decides that `channel.call` runs as the
    calling run's actor, who must hold operations authority, see the destination desk and be
    authorized for the destination's resources. That fits a caller with company-level authority.
    It does not fit decision 1: the person behind a Sales run has no authority in Finance, and
@@ -145,7 +145,7 @@ before proposing a rule.
 
 ## Effect on plans that are not implemented yet
 
-- [agent-workflow-call](../../../agent-workflow-call/README.md), 01 Batch B.2, B.3 and B.7: proposal 1
+- [agent-workflow-call](../../agent-workflow-call/README.md), 01 Batch B.2, B.3 and B.7: proposal 1
   and the ceiling rule of [03](03-requests-between-units.md). Record the outcome in that plan when
   proposal 1 is settled.
 - [09-rooms](../09-rooms/README.md), design 8: "an authorized desk call" from a room is checked

@@ -9,8 +9,8 @@
 All six implementation groups and the four file-access prerequisite groups are implemented.
 Operator instructions and repeatable checks are in the linked guides below; retained implementation
 review records are separate from the published source package.
-The [reusable local test runner](../../docs/doop-testing.md) reconstructs the
-[pinned managed-company source](../../integrations/doop/README.md) and exercises
+The [reusable local test runner](../../../docs/doop-testing.md) reconstructs the
+[pinned managed-company source](../../../integrations/doop/README.md) and exercises
 synthetic native/container compatibility, isolation, real PNG/PDF rendering and existing
 Openbot company connections. Later groups require accepted predecessor evidence.
 Confidential-use acceptance requires the separate file-access fix.
@@ -74,16 +74,16 @@ Recheck the actual deployed revision before implementation:
   `list_canvases`, `get_profile`, `create_canvas`, frame editing, screenshots, and PDF resources.
 - [Doop agent-key schema](https://github.com/kgoedecke/doop/blob/01584b34f6cadcf21767127280cc6e320a6d748a/server/db/schema.ts#L273):
   account identity rather than a workspace scope.
-- [Connection entity](../../src/domain/entities/mcp.rs):100–113 and
-  [credential/use-case ports](../../src/application/use_cases/mcp.rs):82–123 already qualify
+- [Connection entity](../../../src/domain/entities/mcp.rs):100–113 and
+  [credential/use-case ports](../../../src/application/use_cases/mcp.rs):82–123 already qualify
   connections and tokens by company.
-- [MCP transport](../../src/adapters/mcp/mod.rs):216–255, 274–294 owns calls, error envelopes,
+- [MCP transport](../../../src/adapters/mcp/mod.rs):216–255, 274–294 owns calls, error envelopes,
   resource content, and redaction. Its existing handling of resource content is not proof that
   downstream model/browser paths can safely consume a large screenshot or PDF.
-- [Workflow MCP authority](../../src/adapters/persistence/workflow/mcp.rs):26–37, 152–186 and
-  [operation contracts](../../src/application/workflow/mcp.rs):68–98 own live scoped dispatch.
+- [Workflow MCP authority](../../../src/adapters/persistence/workflow/mcp.rs):26–37, 152–186 and
+  [operation contracts](../../../src/application/workflow/mcp.rs):68–98 own live scoped dispatch.
 
-The proposed [vault/integrations plan](../.archive/vault-google/README.md) is not a prerequisite. Use the
+The proposed [vault/integrations plan](../vault-google/README.md) is not a prerequisite. Use the
 credential owner actually present when implementing; if that plan has landed, reuse its approved
 credential reference rather than introducing a second secret store.
 

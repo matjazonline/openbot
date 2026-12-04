@@ -140,13 +140,13 @@ the SSO choice and pilot assumptions before starting the batches that depend on 
 
 ## Current repository anchors and evidence discipline
 
-- [HTTP state](../../src/adapters/http/app_state.rs): current Openbot composition; do not extend it
+- [HTTP state](../../../src/adapters/http/app_state.rs): current Openbot composition; do not extend it
   with attribution stores, reporting queries, or tracking handlers.
-- [Session authority](../../src/adapters/http/session.rs): Openbot sessions and revocation; this
+- [Session authority](../../../src/adapters/http/session.rs): Openbot sessions and revocation; this
   is not evidence that an SSO issuer exists.
-- [Company routes](../../src/adapters/http/routes/company.rs): existing company management, reused
+- [Company routes](../../../src/adapters/http/routes/company.rs): existing company management, reused
   through its owning use cases when adding the narrowly scoped integration API.
-- [CI](../../.github/workflows/ci.yml) and [local checks](../../scripts/check.sh): current gates;
+- [CI](../../../.github/workflows/ci.yml) and [local checks](../../../scripts/check.sh): current gates;
   compare the live CI file at implementation time rather than assuming the local script is complete.
 
 All new test prefixes and service commands in this directory are future requirements. Per batch,

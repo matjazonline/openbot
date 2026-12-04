@@ -6,7 +6,7 @@
 
 Status: proposed implementation, 2026-11-08; amended 2026-11-09 with a closure envelope and a
 per-call deadline so department leads can use the call as their dispatch primitive
-([01-departments](../.archive/departments/01-departments/README.md)). These documents do not implement the feature.
+([01-departments](../departments/01-departments/README.md)). These documents do not implement the feature.
 
 ## Intended behavior
 
@@ -56,7 +56,7 @@ knowledge, and agent authority are checked on each invocation.
   relay from that agent already obeys; no actor is exempt. The child reads no higher than the
   lowest of the caller's ceiling, plan 11's allowance and the `run_as` person's level; until plan
   11 supplies the allowance it is level 0, so calls carry public data only (user, 2026-11-22).
-  This settles proposal 1 of [11-access-rules](../.archive/departments/11-access-rules/README.md), whose request rules
+  This settles proposal 1 of [11-access-rules](../departments/11-access-rules/README.md), whose request rules
   later replace the write rule as the gate. It replaces the earlier "preserve the caller's authority" decision; the
   authoritative text is gate AWC-P01-D1 r3 in `phases/p01/docs/logs/`.
 - **Snapshot once per saved call.** Resolve the current selection on first dispatch and freeze

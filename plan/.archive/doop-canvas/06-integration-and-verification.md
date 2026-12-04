@@ -52,7 +52,7 @@ Integrated acceptance must cover:
 ## Batch 06B — Final Openbot full-suite gate
 
 Run once after the whole implementation is integrated. Reconcile this inventory against
-[CI](../../.github/workflows/ci.yml) at implementation time. Provision locked dependencies,
+[CI](../../../.github/workflows/ci.yml) at implementation time. Provision locked dependencies,
 SQLx CLI, Chromium, and isolated PostgreSQL 18.6 with CI's query-statistics setup and parameter
 logging disabled; do not alter a shared server. Run frontend dependency install and `cargo fetch
 --locked` before offline/network-isolated checks.

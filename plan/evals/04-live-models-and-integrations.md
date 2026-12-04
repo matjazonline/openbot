@@ -68,8 +68,8 @@ results as integration evidence, with provenance distinguishing CI/operator evid
 user-imported claim. Do not add a public API that accepts arbitrary signed-off success blobs as
 authoritative release evidence. Attach only bounded redacted observations through trusted tooling.
 
-For [Doop](../doop-canvas/README.md), use disposable workspaces/accounts and complete the
-[private-file fix](../fix-file-access/README.md) before real confidential document acceptance.
+For [Doop](../.archive/doop-canvas/README.md), use disposable workspaces/accounts and complete the
+[private-file fix](../.archive/fix-file-access/README.md) before real confidential document acceptance.
 Other workflows use their own controlled service fixtures; there is no dependency on Doop for
 the general eval runner.
 

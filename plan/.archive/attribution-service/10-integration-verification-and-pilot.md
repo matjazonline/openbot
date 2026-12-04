@@ -49,8 +49,8 @@ cases; record exact commands, counts, fixtures, topology, outcomes and any sandb
 ## Batch 10B — Final full-suite gate
 
 Run once after the complete implementation is integrated. Reconcile commands against the current
-[Openbot CI](../../.github/workflows/ci.yml) and the service CI added in phase 02. The updated
-[local check script](../../scripts/check.sh) covers the required local CI families; also
+[Openbot CI](../../../.github/workflows/ci.yml) and the service CI added in phase 02. The updated
+[local check script](../../../scripts/check.sh) covers the required local CI families; also
 run the attribution topology job and reconcile new gates against both workflow files. Prepare locked
 dependencies, browser binaries and SQLx CLI before offline checks; use disposable PostgreSQL
 databases and CI's PostgreSQL/query-statistics setup. Never reset a development/customer database.

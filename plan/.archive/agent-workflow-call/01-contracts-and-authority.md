@@ -97,7 +97,7 @@ and `message.send` are unchanged: they carry subject and body only.
    The validated object is stored as part of the canonical source message and reaches the child as
    `/input/fields`, never merged into `params`.
 4. The agent learns the intake before calling. The agent directory entry
-   ([01-departments](../.archive/departments/01-departments/03-leads-and-coordination.md), Batch 03B item 1) carries each
+   ([01-departments](../departments/01-departments/03-leads-and-coordination.md), Batch 03B item 1) carries each
    desk's intake schema beside its address, and the `channel.call` tool description tells the model
    to read it there. `fields` never selects the procedure: the desk's selected binding does.
 5. The symmetric half. The `reply` step and `channel.deny` accept `fields`, validated at the step

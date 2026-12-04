@@ -6,7 +6,7 @@
 
 > **Re-baselined 2026-11-21 on main `a1cdb2d5` (decision UI-DEP-WS2-D1 revision 1).** These
 > documents were first written against `2df562d6`, before Plans 04–07 reached main. They now follow
-> main as [`docs/departments.md`](../../docs/departments.md) describes it: the company is its root
+> main as [`docs/departments.md`](../../../docs/departments.md) describes it: the company is its root
 > department, departments are administered by whoever *manages* them, and units own resources and
 > spend caps. The user's product choices of 2026-11-21 (managers see their subtree's attention,
 > spend on the detail page, direct-desk metrics, Plan08 integrated when it lands) are folded in.

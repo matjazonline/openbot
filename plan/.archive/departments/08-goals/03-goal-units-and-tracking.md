@@ -9,7 +9,7 @@
 A unit can be marked as a goal. Every run done on a goal's behalf, in any department, records the
 goal, and one page shows what is open, who it waits on and what it has cost. Starts after
 [02](02-unit-lifecycle.md) and after `channel.call` from
-[agent-workflow-call](../../../agent-workflow-call/README.md) is implemented: a `message.send` to another
+[agent-workflow-call](../../agent-workflow-call/README.md) is implemented: a `message.send` to another
 desk starts no run there (`docs/inter_channel_agent_communication.md`), so without the call a goal
 cannot start work in a department. Continues in
 [04](04-integration-and-final-verification.md).

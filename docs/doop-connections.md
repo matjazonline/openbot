@@ -2,7 +2,7 @@
 
 Use the pinned source/image in [the integration record](../integrations/doop/README.md).
 The current acceptance uses disposable synthetic data. Confidential use requires the separate
-[file-access acceptance](../plan/fix-file-access/README.md). For repeatable local instances,
+[file-access acceptance](../plan/.archive/fix-file-access/README.md). For repeatable local instances,
 credentials and teardown, use [the test runner](doop-testing.md).
 For rotation, disable/disconnect, backups and retention, use [the operations runbook](doop-operations.md).
 

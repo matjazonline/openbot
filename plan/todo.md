@@ -25,8 +25,7 @@ Left open when [workflow-foundation](.archive/workflow-foundation/README.md) was
 - Live reviewer reassignment for human decisions. Today an unavailable reviewer means cancel,
   publish corrected reviewers, and start replacement work.
 - Workflow memory: `memory.load`/`memory.save` are registered but unhandled (06-F032), and the
-  memory-provider infrastructure was deleted in phase 08 (P08-Q1). `memory_management/` and
-  `hydradb/` predate that deletion.
+  memory-provider infrastructure was deleted in phase 08 (P08-Q1).
 - If a run ever allows several live executions (e.g. parallel branches), add an owner-created
   duplicate-candidate fixture and real competing-worker coverage; keep the adversarial SQL test.
 - Add the missing historical reconciliation SQL diagnostic test (replay safety in the current

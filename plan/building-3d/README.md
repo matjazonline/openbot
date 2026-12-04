@@ -5,7 +5,7 @@
 > or staged rollouts for existing data.
 
 Status: proposed, 2026-11-29. This is an implementation plan; nothing in it is implemented. It
-adds a third view to the Departments workspace of [ui-department](../ui-department/README.md) and
+adds a third view to the Departments workspace of [ui-department](../.archive/ui-department/README.md) and
 depends on that workspace as it stands on main. To learn what has landed, read
 [`docs/departments.md`](../../docs/departments.md), not the status lines of other plans.
 
