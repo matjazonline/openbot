@@ -928,6 +928,10 @@ async fn protected_connection(fixture: &Fixture, origin: &str) -> HttpConnection
             actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from(format!(
+                    "protected-{}",
+                    &Uuid::new_v4().simple().to_string()[..12]
+                )),
                 origin: HttpOrigin::parse(origin).unwrap(),
                 bearer: true,
             },

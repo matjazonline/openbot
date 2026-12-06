@@ -1,0 +1,65 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_absent_or_settled_leaves_the_page_as_before: test
+adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_gate_is_open_protected_actions_the_viewer_may_read: test
+adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_groups_operations_by_unit_and_calls_out_grants_budgets_archives_run_as: test
+adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_not_permitted_disables_approve: test
+adapters::http::pages::workflow_decision::tests::blueprint_plan::blueprint_plan_stale_or_unavailable_disables_approve: test
+adapters::http::routes::department::tests::blueprint_routes::blueprint_plan_authorization_marks_what_the_viewer_cannot_do_and_hides_the_unit: test
+adapters::persistence::blueprint_plan::tests::blueprint_plan_bound_refuses_a_named_list_read_past_it: test
+adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_an_export_plans_back_to_nothing_through_the_database: test
+adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_refuses_an_archived_target_and_reads_only_stated_lists: test
+adapters::persistence::department::tests::blueprint_plan::blueprint_plan_references_reports_every_missing_name_and_resolves_by_reach: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_a_held_provisioning_tool_keeps_its_alias: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_accept_an_unchanged_restatement: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_change_to_the_runs_own_agents: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_a_target_outside_the_run_unit: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_granting_a_provisioning_tool: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_leading_a_new_unit_or_archiving_the_runs_unit: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_agent_rules_refuse_opening_a_unit_to_outsiders: test
+application::blueprint::plan::tests::agent_rules::blueprint_plan_an_archive_costs_its_subtree: test
+application::blueprint::plan::tests::blueprint_plan_a_decider_change_assigns_first_and_removes_the_decider_last: test
+application::blueprint::plan::tests::blueprint_plan_a_lead_change_is_one_assignment_that_replaces: test
+application::blueprint::plan::tests::blueprint_plan_a_model_outside_the_agents_reach_is_refused: test
+application::blueprint::plan::tests::blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools: test
+application::blueprint::plan::tests::blueprint_plan_a_role_holding_counts_as_a_placement_for_reach: test
+application::blueprint::plan::tests::blueprint_plan_a_stated_list_replaces_and_an_unstated_one_is_untouched: test
+application::blueprint::plan::tests::blueprint_plan_a_written_agent_joins_its_unit_whether_members_are_stated_or_not: test
+application::blueprint::plan::tests::blueprint_plan_an_older_mcp_version_re_plans_to_the_current_one: test
+application::blueprint::plan::tests::blueprint_plan_archive_is_last_and_a_re_plan_of_an_archived_unit_is_empty: test
+application::blueprint::plan::tests::blueprint_plan_binding_a_reply_change_names_no_person_and_its_digest_no_viewer: test
+application::blueprint::plan::tests::blueprint_plan_binding_refuses_an_edited_responder_an_ambiguous_key_and_a_held_run_as: test
+application::blueprint::plan::tests::blueprint_plan_collects_at_most_sixty_four_refusals: test
+application::blueprint::plan::tests::blueprint_plan_create_with_an_existing_lead_uses_the_create_with_lead: test
+application::blueprint::plan::tests::blueprint_plan_creates_a_new_child_with_its_contents_in_order: test
+application::blueprint::plan::tests::blueprint_plan_default_model_is_equal_updated_or_refused: test
+application::blueprint::plan::tests::blueprint_plan_digest_excludes_the_viewer_mark_and_skipped_units: test
+application::blueprint::plan::tests::blueprint_plan_digest_follows_a_binding_steps_stated_settings: test
+application::blueprint::plan::tests::blueprint_plan_digest_follows_touched_rows_and_the_document_only: test
+application::blueprint::plan::tests::blueprint_plan_every_unknown_reference_is_reported_together: test
+application::blueprint::plan::tests::blueprint_plan_names_list_what_the_document_uses_and_which_lists_it_states: test
+application::blueprint::plan::tests::blueprint_plan_no_operation_removes_an_unnamed_entity: test
+application::blueprint::plan::tests::blueprint_plan_places_the_root_at_the_target_a_child_or_a_new_child: test
+application::blueprint::plan::tests::blueprint_plan_reach_follows_the_placements_the_plan_adds_and_removes: test
+application::blueprint::plan::tests::blueprint_plan_refuses_a_desk_room_or_agent_at_a_units_own_desk_address: test
+application::blueprint::plan::tests::blueprint_plan_refuses_a_plan_over_the_cost_budget: test
+application::blueprint::plan::tests::blueprint_plan_refuses_outside_target_moves_and_kind_conflicts: test
+application::blueprint::plan::tests::blueprint_plan_refuses_sponsor_sets_the_owner_cannot_reach: test
+application::blueprint::plan::tests::blueprint_plan_refuses_two_tools_whose_defaulted_aliases_meet: test
+application::blueprint::plan::tests::blueprint_plan_requests_permitted_up_to_the_viewers_level: test
+application::blueprint::plan::tests::blueprint_plan_requests_refuse_missing_and_archived_units: test
+application::blueprint::plan::tests::blueprint_plan_requests_replace_the_live_rules: test
+application::blueprint::plan::tests::blueprint_plan_restores_parents_first_and_refuses_a_child_under_an_archived_parent: test
+application::blueprint::plan::tests::blueprint_plan_root_restrictions: test
+application::blueprint::plan::tests::blueprint_plan_roundtrip_carries_request_rules: test
+application::blueprint::plan::tests::blueprint_plan_roundtrip_of_a_goal_with_a_decider_and_informed_sponsors_is_empty: test
+application::blueprint::plan::tests::blueprint_plan_roundtrip_of_an_export_is_empty_at_the_unit_and_at_its_parent: test
+application::blueprint::plan::tests::blueprint_plan_three_hundred_live_members_against_a_stated_list_remove_every_one: test
+application::blueprint::plan::tests::blueprint_plan_updates_stated_fields_only_and_an_equal_document_is_empty: test
+
+56 tests, 0 benchmarks

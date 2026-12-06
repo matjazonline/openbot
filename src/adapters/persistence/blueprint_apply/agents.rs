@@ -282,6 +282,14 @@ async fn assignments(
                 )
                 .map_err(AppError::BadRequest)?,
             },
+            ResolvedTool::Http {
+                connection,
+                operation,
+                ..
+            } => AgentToolChoice::Http {
+                connection: *connection,
+                operation: operation.clone(),
+            },
             ResolvedTool::Kept { binding, .. } => {
                 let live = previous
                     .iter()

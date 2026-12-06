@@ -13,9 +13,7 @@ use super::document::{Blueprint, Omission, UnitSpec};
 pub fn normalize(blueprint: &mut Blueprint) {
     normalize_unit(&mut blueprint.unit);
     for omission in &mut blueprint.omitted {
-        if let Omission::HttpTool { aliases, .. } | Omission::WorkflowTool { aliases, .. } =
-            omission
-        {
+        if let Omission::WorkflowTool { aliases, .. } = omission {
             aliases.sort();
         }
     }
@@ -54,6 +52,11 @@ fn normalize_unit(unit: &mut UnitSpec) {
             if let Some(schedules) = binding.schedules.as_mut() {
                 schedules.sort_by(|a, b| a.name.cmp(&b.name));
             }
+        }
+    }
+    for procedure in &mut unit.procedures {
+        if let Some(operations) = procedure.operations.as_mut() {
+            operations.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
         }
     }
     unit.procedures.sort_by_key(|procedure| procedure.id);

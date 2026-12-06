@@ -261,6 +261,7 @@ pub(super) async fn provision_workflow_on(
         },
         draft,
         bundle,
+        Default::default(),
     )
     .map_err(lifecycle_error)?;
     let bundle = super::definitions::publish_on(tx, &publication).await?;

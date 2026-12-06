@@ -9,6 +9,7 @@ pub fn provisioned_publication(
     request: PublishDraft,
     draft: CompanyWorkflowDraft,
     bundle: Arc<PublishedBundle>,
+    selections: PublicationSelections,
 ) -> LifecycleResult<PreparedPublication> {
     if draft.company() != request.target.company || draft.workflow() != request.target.workflow {
         return Err(missing().into());
@@ -24,6 +25,7 @@ pub fn provisioned_publication(
             request,
             draft,
             bundle,
+            selections,
         },
     })
 }
@@ -245,20 +247,20 @@ fn next_state(revision: BindingStateRevision) -> LifecycleResult<BindingStateRev
         .ok_or_else(missing)?)
 }
 
-/// A configuration a blueprint states (plan 10 p04, gate `10B-P04-D1` D1.4, r2.2): the change
-/// `BindingService::configure` would prepare, for a caller that holds the company lock and writes
-/// it on its own transaction with `save_binding_on`.
+/// A configuration a blueprint states (plan 10 p04, gate `10B-P04-D1` D1.4, r2.2;
+/// `blueprint-integration-portability` p02): the change `BindingService::configure` would prepare,
+/// for a caller that holds the company lock and writes it on its own transaction with
+/// `save_binding_on`.
 ///
-/// - A new binding (`current` is `None`) is configured inactive at revision 1, with no resources
-///   and the default escalation; a bundle declaring resource slots is refused, as
-///   `provisioned_binding` refuses it.
-/// - An existing one keeps its resources, escalation and active flag; the version, parameters,
-///   trigger and run-as are the stated ones.
-/// - `ConfiguredBinding::new` checks the parameters against the workflow's schema, and
-///   `check_message_trigger` the trigger against the association. The run-as readiness
-///   `configure` adds has nothing new to check: a new binding holds no resources, and plan refuses
-///   a run-as change on one that does (r2.2). The selectable version and every check under the
-///   lock are `save_binding_on`'s and `selectable_version_on`'s.
+/// - A new binding (`current` is `None`) is configured inactive at revision 1, with the stated
+///   `resources` (empty when omitted) and the default escalation.
+/// - An existing one keeps its escalation and active flag; `resources` replaces the slot map when
+///   stated and preserves `current.configuration.resources()` when omitted; the version,
+///   parameters, trigger and run-as are the stated ones.
+/// - `ConfiguredBinding::new` checks parameters and exact slot coverage against the workflow's
+///   schema, and `check_message_trigger` checks the trigger against the association. Readiness,
+///   unit reach, and run-as checks under the lock are `save_binding_on`'s and
+///   `selectable_version_on`'s.
 pub fn prepared_configuration(
     target: BindingTarget,
     association: RelatedAssociation,
@@ -267,22 +269,14 @@ pub fn prepared_configuration(
     change: StatedConfiguration,
 ) -> LifecycleResult<PreparedBinding> {
     let (revision, expected, state, active, resources, escalation) = match current {
-        None => {
-            if !bundle.compiled().graph().definition().resources.is_empty() {
-                return Err(AppError::BadRequest(
-                    "binding.resources: a blueprint cannot fill resource slots".into(),
-                )
-                .into());
-            }
-            (
-                BindingRevision::new(1).expect("first configuration"),
-                None,
-                BindingStateRevision::new(1).expect("first state"),
-                false,
-                Default::default(),
-                None,
-            )
-        }
+        None => (
+            BindingRevision::new(1).expect("first configuration"),
+            None,
+            BindingStateRevision::new(1).expect("first state"),
+            false,
+            change.resources.unwrap_or_default(),
+            None,
+        ),
         Some(current) => (
             current
                 .configuration
@@ -294,7 +288,9 @@ pub fn prepared_configuration(
             Some(current.revision),
             next_state(current.revision)?,
             current.active,
-            current.configuration.resources().clone(),
+            change
+                .resources
+                .unwrap_or_else(|| current.configuration.resources().clone()),
             current.configuration.escalation(),
         ),
     };
@@ -328,6 +324,7 @@ pub fn prepared_configuration(
 /// What a blueprint states of a binding's configuration.
 pub struct StatedConfiguration {
     pub params: serde_json::Value,
+    pub resources: Option<std::collections::BTreeMap<ResourceName, RuntimeResourceId>>,
     pub run_as: WorkflowActor,
     pub message_trigger: Option<crate::domain::workflow::MessageTrigger>,
 }

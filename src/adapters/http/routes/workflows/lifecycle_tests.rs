@@ -327,6 +327,7 @@ async fn http_operation(f: &Fixture) -> Uuid {
             actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("tools-example"),
                 origin: HttpOrigin::parse("https://tools.example.test").unwrap(),
                 bearer: false,
             },

@@ -1,0 +1,15 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 20s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 2 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5784 filtered out; finished in 0.01s
+

@@ -169,3 +169,177 @@ fn blueprint_procedure_parse_refuses_duplicate_ids_empty_titles_and_oversized_so
         "{refused:?}"
     );
 }
+
+#[test]
+fn blueprint_doc_operations_parse_validate_and_canonicalize() {
+    let id = uuid::Uuid::new_v4();
+    let doc = |operations: Value| {
+        json!({
+            "format_version": 1,
+            "unit": {
+                "slug": "team",
+                "procedures": [{
+                    "id": id,
+                    "title": "Sync",
+                    "source": "format_version: 1\n",
+                    "operations": operations
+                }]
+            }
+        })
+    };
+    let at = "unit.procedures[0].operations";
+
+    // Valid YAML + JSON round-trip and canonical order independent of input order.
+    let a = json_doc(&doc(json!([
+        {"slot": "crm", "mcp": {"connection": "hubspot", "operation": "lookup_customer"}},
+        {"http": {"connection": "stripe-eu", "operation": "http.request"}},
+        {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}}
+    ])))
+    .unwrap();
+    let b = json_doc(&doc(json!([
+        {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}},
+        {"http": {"connection": "stripe-eu", "operation": "http.request"}},
+        {"slot": "crm", "mcp": {"connection": "hubspot", "operation": "lookup_customer"}}
+    ])))
+    .unwrap();
+    assert_eq!(document_digest(&a).unwrap(), document_digest(&b).unwrap());
+    let yaml = serde_yaml::to_string(&a).unwrap();
+    let reparsed = parse(yaml.as_bytes(), Encoding::Yaml).unwrap();
+    assert_eq!(
+        document_digest(&a).unwrap(),
+        document_digest(&reparsed).unwrap()
+    );
+
+    // Explicit null refused on operations and nested fields.
+    assert_invalid(json_doc(&doc(Value::Null)), at, "null");
+    assert_invalid(
+        json_doc(&doc(
+            json!([{"slot": null, "http": {"connection": "stripe-eu", "operation": "http.request"}}]),
+        )),
+        &format!("{at}[0].slot"),
+        "null",
+    );
+    assert_invalid(
+        json_doc(&doc(json!([{"slot": "api", "http": null}]))),
+        &format!("{at}[0].http"),
+        "null",
+    );
+    // Both http & mcp or neither refused.
+    assert_invalid(
+        json_doc(&doc(json!([{
+            "slot": "api",
+            "http": {"connection": "stripe-eu", "operation": "http.request"},
+            "mcp": {"connection": "hubspot", "operation": "lookup_customer"}
+        }]))),
+        &format!("{at}[0]"),
+        "exactly one",
+    );
+    assert_invalid(
+        json_doc(&doc(json!([{"slot": "api"}]))),
+        &format!("{at}[0]"),
+        "exactly one",
+    );
+    // MCP requires slot.
+    assert_invalid(
+        json_doc(&doc(
+            json!([{"mcp": {"connection": "hubspot", "operation": "lookup_customer"}}]),
+        )),
+        &format!("{at}[0]"),
+        "requires `slot`",
+    );
+    // Duplicate (slot, operation) refused.
+    assert_invalid(
+        json_doc(&doc(json!([
+            {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}},
+            {"slot": "billing", "http": {"connection": "stripe-us", "operation": "http.request"}}
+        ]))),
+        &format!("{at}[1]"),
+        "already states",
+    );
+    // Invalid HTTP slug refused.
+    assert_invalid(
+        json_doc(&doc(
+            json!([{"http": {"connection": "Bad_Slug", "operation": "http.request"}}]),
+        )),
+        &format!("{at}[0].http.connection"),
+        "",
+    );
+    // Bounds > 32 refused.
+    let over: Vec<Value> = (0..=crate::application::blueprint::parse::MAX_PROCEDURE_OPERATIONS)
+        .map(|i| json!({"slot": format!("s{i}"), "http": {"connection": "stripe-eu", "operation": "http.request"}}))
+        .collect();
+    assert_invalid(json_doc(&doc(json!(over))), at, "at most");
+}
+
+#[test]
+fn blueprint_doc_resources_parse_validate_and_canonicalize() {
+    let id = uuid::Uuid::new_v4();
+    let doc = |resources: Value| {
+        json!({
+            "format_version": 1,
+            "unit": {
+                "slug": "team",
+                "desks": [{
+                    "slug": "billing-eu",
+                    "bindings": [{
+                        "procedure": {"id": id},
+                        "resources": resources
+                    }]
+                }]
+            }
+        })
+    };
+    let at = "unit.desks[0].bindings[0].resources";
+
+    // Valid YAML + JSON round-trip and canonical digest stability.
+    let a = json_doc(&doc(json!({
+        "crm": {"mcp": "hubspot"},
+        "billing": {"http": "stripe-eu"}
+    })))
+    .unwrap();
+    let b = json_doc(&doc(json!({
+        "billing": {"http": "stripe-eu"},
+        "crm": {"mcp": "hubspot"}
+    })))
+    .unwrap();
+    assert_eq!(document_digest(&a).unwrap(), document_digest(&b).unwrap());
+    let yaml = serde_yaml::to_string(&a).unwrap();
+    let reparsed = parse(yaml.as_bytes(), Encoding::Yaml).unwrap();
+    assert_eq!(
+        document_digest(&a).unwrap(),
+        document_digest(&reparsed).unwrap()
+    );
+
+    // Explicit null refused.
+    assert_invalid(json_doc(&doc(Value::Null)), at, "null");
+    assert_invalid(
+        json_doc(&doc(json!({"billing": {"http": null}}))),
+        &format!("{at}.billing.http"),
+        "null",
+    );
+    // Both http & mcp or neither refused.
+    assert_invalid(
+        json_doc(&doc(
+            json!({"billing": {"http": "stripe-eu", "mcp": "hubspot"}}),
+        )),
+        &format!("{at}.billing"),
+        "exactly one",
+    );
+    assert_invalid(
+        json_doc(&doc(json!({"billing": {}}))),
+        &format!("{at}.billing"),
+        "exactly one",
+    );
+    // Invalid HTTP slug refused.
+    assert_invalid(
+        json_doc(&doc(json!({"billing": {"http": "Invalid Slug"}}))),
+        &format!("{at}.billing.http"),
+        "",
+    );
+    // Bounds > 16 refused.
+    let mut over = serde_json::Map::new();
+    for i in 0..=crate::application::blueprint::parse::MAX_BINDING_RESOURCES {
+        over.insert(format!("slot{i}"), json!({"http": "stripe-eu"}));
+    }
+    assert_invalid(json_doc(&doc(Value::Object(over))), at, "at most");
+}

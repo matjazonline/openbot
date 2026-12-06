@@ -16,8 +16,9 @@ fn live(id: Uuid, managing: DepartmentId) -> PlanProcedure {
             title: "Acknowledge".into(),
             description: String::new(),
             source: SOURCE.into(),
+            operations: Some(Vec::new()),
             requirements: Vec::new(),
-            resources: false,
+            resource_requirements: Vec::new(),
         }),
         unpublished_draft: false,
         managing_units: vec![managing],
@@ -46,6 +47,7 @@ fn blueprint_procedure_an_unchanged_entry_plans_nothing_even_when_its_compile_re
         compiled: Err(CarriedDiagnostic {
             code: "compile.step_kind".into(),
             message: "this deployment does not run memory steps".into(),
+            field: None,
             path: None,
         }),
     });

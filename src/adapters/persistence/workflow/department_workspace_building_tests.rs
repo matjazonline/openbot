@@ -463,8 +463,8 @@ async fn building_projection_caps_desks_seats_counts_agents_separately_and_keeps
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO workflow_http_connections (id, company_id, unit_id, origin, bearer) \
-         VALUES ($1, $2, $3, 'https://api.example.test', false)",
+        "INSERT INTO workflow_http_connections (id, company_id, unit_id, slug, origin, bearer) \
+         VALUES ($1, $2, $3, 'api-example', 'https://api.example.test', false)",
     )
     .bind(Uuid::new_v4())
     .bind(org.company)

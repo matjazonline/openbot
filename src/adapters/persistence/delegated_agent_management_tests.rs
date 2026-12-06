@@ -878,6 +878,9 @@ async fn unit_resource_selection_offers_follow_the_agent_reach() {
                 owner,
                 Some(unit),
                 HttpConnectionWrite {
+                    slug: crate::entities::value_objects::HttpConnectionSlug::suggest_from_origin(
+                        origin,
+                    ),
                     origin: HttpOrigin::parse(origin).unwrap(),
                     bearer: false,
                 },

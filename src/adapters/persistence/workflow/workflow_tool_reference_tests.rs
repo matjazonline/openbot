@@ -73,6 +73,7 @@ async fn autonomous_agent_workflow_reference_step_http_alias_cannot_redirect_age
             admin,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("tools-fixture"),
                 origin: HttpOrigin::parse("https://tools.fixture.test").unwrap(),
                 bearer: false,
             },

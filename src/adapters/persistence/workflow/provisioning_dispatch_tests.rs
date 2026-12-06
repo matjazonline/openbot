@@ -915,6 +915,7 @@ async fn provisioning_agent_reference_keeps_its_own_published_binding() {
                 ..Default::default()
             },
             children: vec![],
+            selections: Default::default(),
         };
         let mut tx = f.persistence().pool().begin().await.unwrap();
         let result = capture_agents_on(

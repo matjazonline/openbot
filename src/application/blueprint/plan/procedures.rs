@@ -17,12 +17,13 @@ use crate::application::ports::blueprint::{
     CarriedBundle, CarriedDiagnostic, CarriedProcedure, PlanProcedure, PublishedProcedure,
 };
 use crate::application::workflow::roles::RoleRequirement;
+use crate::domain::workflow::ResourceRequirement;
 
 /// What a binding of a carried procedure binds, and what that version needs of the desk's unit.
 pub(super) struct Carried {
     pub(super) version: ProcedureVersion,
     pub(super) requirements: Vec<RoleRequirement>,
-    pub(super) resources: bool,
+    pub(super) resource_requirements: Vec<ResourceRequirement>,
 }
 
 /// How a carried procedure meets the company.
@@ -38,12 +39,12 @@ enum Disposition<'i> {
     Refused {
         code: RefusalCode,
         /// Below the entry's path.
-        field: &'static str,
+        field: String,
         message: String,
     },
 }
 
-/// A source the read's compile refused, with the compiler's diagnostic.
+/// A source or operation selection the read's compile refused, with its diagnostic.
 fn invalid_source<'i>(diagnostic: &CarriedDiagnostic) -> Disposition<'i> {
     let place = diagnostic
         .path
@@ -51,15 +52,18 @@ fn invalid_source<'i>(diagnostic: &CarriedDiagnostic) -> Disposition<'i> {
         .map_or_else(String::new, |path| format!(" (at {path})"));
     Disposition::Refused {
         code: RefusalCode::Invalid,
-        field: ".source",
+        field: diagnostic
+            .field
+            .clone()
+            .unwrap_or_else(|| ".source".to_owned()),
         message: format!("{}: {}{place}", diagnostic.code, diagnostic.message),
     }
 }
 
-fn refused<'i>(code: RefusalCode, field: &'static str, message: &str) -> Disposition<'i> {
+fn refused<'i>(code: RefusalCode, field: &str, message: &str) -> Disposition<'i> {
     Disposition::Refused {
         code,
-        field,
+        field: field.to_owned(),
         message: message.to_owned(),
     }
 }
@@ -82,12 +86,12 @@ impl<'a> Planner<'a> {
                 Disposition::Create(bundle, _) | Disposition::Update { bundle, .. } => Carried {
                     version: ProcedureVersion::Carried,
                     requirements: bundle.requirements.clone(),
-                    resources: bundle.resources,
+                    resource_requirements: bundle.resource_requirements.clone(),
                 },
                 Disposition::Unchanged(published) => Carried {
                     version: ProcedureVersion::Published(published.version),
                     requirements: published.requirements.clone(),
-                    resources: published.resources,
+                    resource_requirements: published.resource_requirements.clone(),
                 },
                 Disposition::Refused { .. } => continue,
             };
@@ -155,10 +159,13 @@ impl<'a> Planner<'a> {
                 "the procedure was not read; plan again",
             );
         };
+        let mut operations = spec.operations.clone().unwrap_or_default();
+        operations.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
         let content = ProcedureContent {
             title: spec.title.clone(),
             description: spec.description.clone(),
             source: carried.source.clone(),
+            operations,
         };
         match inputs
             .procedures
@@ -211,6 +218,7 @@ impl<'a> Planner<'a> {
             title: Change::of(published.title.clone(), content.title),
             description: Change::of(published.description.clone(), content.description),
             source: Change::of(published.source.clone(), content.source),
+            operations: Change::of(published.operations.clone(), Some(content.operations)),
         };
         if changes.is_empty() {
             return Disposition::Unchanged(published);

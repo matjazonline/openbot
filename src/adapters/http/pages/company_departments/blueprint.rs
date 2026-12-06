@@ -101,8 +101,10 @@ pub fn omission_words(omission: &Omission) -> String {
         Omission::McpConnection { unit, connection } => format!(
             "the MCP connection {connection} of {unit}; a connection by that name must exist where the document is applied"
         ),
-        Omission::HttpConnection { unit, origin } => {
-            format!("the HTTP connection to {origin} of {unit}")
+        Omission::HttpConnection { unit, slug, origin } => {
+            format!(
+                "the HTTP connection {slug} ({origin}) of {unit}; a connection by that slug must exist where the document is applied"
+            )
         }
         Omission::ModelConnection {
             unit,
@@ -126,14 +128,6 @@ pub fn omission_words(omission: &Omission) -> String {
                 plural(*count, "attached file", "attached files")
             )
         }
-        Omission::HttpTool { agent, aliases } => format!(
-            "the HTTP tools of {agent} ({}); they stay where they are and do not travel",
-            aliases
-                .iter()
-                .map(|alias| alias.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
         Omission::WorkflowTool { agent, aliases } => format!(
             "the workflow tools of {agent} ({}); they stay where they are and do not travel",
             aliases
@@ -175,6 +169,16 @@ pub fn omission_words(omission: &Omission) -> String {
         Omission::ProcedureLeftOut { unit, .. } => format!(
             "a workflow of {unit} that does not fit in the document; its bindings still name it"
         ),
+        Omission::ProcedureOperation {
+            slot, operation, ..
+        } => match slot {
+            Some(slot) => format!(
+                "a workflow omitted because the connection captured for {operation} on slot {slot} no longer exists"
+            ),
+            None => format!(
+                "a workflow omitted because the connection captured for {operation} no longer exists"
+            ),
+        },
         Omission::Schedules { desk, count, .. } => format!(
             "{} of a binding on the desk {desk} that is not in the document",
             plural(*count, "schedule", "schedules")

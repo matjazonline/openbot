@@ -50,8 +50,8 @@ pub struct WorkflowTemplate {
     validation_identity: TemplateValidationIdentity,
     /// The roles its steps need filled from the desk's unit chain (plan 10 p04, gate r2.4).
     requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
-    /// Whether it declares resources a binding must supply.
-    resources: bool,
+    /// Resource slots declared by this template that a binding must supply.
+    resource_requirements: Vec<crate::domain::workflow::ResourceRequirement>,
 }
 /// Compiler-produced identity of the offered source plus its illustrative facts.
 /// This is never the compiled identity of a rebased company draft.
@@ -80,8 +80,8 @@ impl WorkflowTemplate {
     pub fn requirements(&self) -> &[crate::application::workflow::roles::RoleRequirement] {
         &self.requirements
     }
-    pub fn declares_resources(&self) -> bool {
-        self.resources
+    pub fn resource_requirements(&self) -> &[crate::domain::workflow::ResourceRequirement] {
+        &self.resource_requirements
     }
     pub fn source_identity(&self) -> &SourceIdentity {
         &self.source_identity
@@ -130,7 +130,7 @@ impl TemplateCatalogue {
                 validation_identity: TemplateValidationIdentity(compiled.content_hash().into()),
                 requirements: crate::application::workflow::roles::role_requirements(&compiled)
                     .collect(),
-                resources: !compiled.graph().definition().resources.is_empty(),
+                resource_requirements: compiled.graph().definition().resources.clone(),
             });
         }
         Ok(Self { entries })

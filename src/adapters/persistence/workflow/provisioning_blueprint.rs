@@ -291,6 +291,7 @@ pub(super) async fn publish_draft_on(
         },
         draft.clone(),
         bundle,
+        Default::default(),
     )
     .map_err(lifecycle_error)?;
     Ok(Ok(super::definitions::publish_on(tx, &publication).await?))
@@ -375,14 +376,15 @@ pub(in crate::adapters::persistence) async fn binding_state_on(
         .ok_or_else(missing)
 }
 
-/// A carried procedure as the plan read sees it (plan 10 p04 B2): its source rebased to its id
-/// (D1.4), compiled as [`procedure_bundle_on`] compiles it, with a preview version. An agent in
-/// `assumed` that the company does not have is one the document creates, which apply publishes
-/// before it compiles (B2-F2).
+/// A carried procedure as the plan read sees it (plan 10 p04 B2;
+/// `blueprint-integration-portability` p02): its source rebased to its id (D1.4), compiled as
+/// [`procedure_bundle_on`] compiles it with its stated HTTP/MCP operations captured under
+/// `CaptureLockMode::ReadOnly` against `managing_unit`.
 pub(in crate::adapters::persistence) async fn carried_procedure_on(
     db: &mut sqlx::PgConnection,
     company: CompanyId,
     carried: &crate::application::ports::blueprint::CarriedSource,
+    managing_unit: DepartmentId,
     refused_kinds: &[&str],
     assumed: &BTreeSet<AgentKey>,
 ) -> AppResult<crate::application::ports::blueprint::CarriedProcedure> {
@@ -407,11 +409,16 @@ pub(in crate::adapters::persistence) async fn carried_procedure_on(
         VersionId::new(Uuid::nil()),
         refused_kinds,
         assumed,
+        &carried.operations,
+        crate::adapters::persistence::unit_resources::DefinitionReachTarget::ExplicitUnit(
+            managing_unit,
+        ),
+        super::CaptureLockMode::ReadOnly,
     )
     .await?
-    .map(|bundle| CarriedBundle {
+    .map(|(bundle, _)| CarriedBundle {
         requirements: crate::application::workflow::roles::bundle_role_requirements(&bundle),
-        resources: !bundle.compiled().graph().definition().resources.is_empty(),
+        resource_requirements: bundle.compiled().graph().definition().resources.clone(),
     });
     Ok(CarriedProcedure {
         id: carried.id,
@@ -506,19 +513,43 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
         }
     };
     super::definitions::save_draft_on(tx, &draft, actor, expected, false, managing).await?;
+    let managing_unit = match managing {
+        Some(unit) => unit,
+        None => sqlx::query_scalar::<_, Uuid>(
+            "SELECT managing_department_id FROM workflow_definitions \
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company.as_uuid())
+        .bind(workflow.as_uuid())
+        .fetch_one(&mut **tx)
+        .await
+        .map(DepartmentId::new)?,
+    };
     publish_created_agents_on(tx, &draft, &carried).await?;
     let version = VersionId::new(Uuid::new_v4());
     let assumed = BTreeSet::new();
-    let bundle =
-        match procedure_bundle_on(tx, &draft, version, carried.refused_kinds, &assumed).await? {
-            Ok(bundle) => Arc::new(bundle),
-            Err(diagnostic) => {
-                return Err(AppError::BadRequest(format!(
-                    "{}: {}",
-                    diagnostic.code, diagnostic.message
-                )));
-            }
-        };
+    let (bundle, selections) = match procedure_bundle_on(
+        tx,
+        &draft,
+        version,
+        carried.refused_kinds,
+        &assumed,
+        &carried.content.operations,
+        crate::adapters::persistence::unit_resources::DefinitionReachTarget::ExplicitUnit(
+            managing_unit,
+        ),
+        super::CaptureLockMode::ForShare,
+    )
+    .await?
+    {
+        Ok((bundle, selections)) => (Arc::new(bundle), selections),
+        Err(diagnostic) => {
+            return Err(AppError::BadRequest(format!(
+                "{}: {}",
+                diagnostic.code, diagnostic.message
+            )));
+        }
+    };
     let key = IdempotencyKey::parse(format!("blueprint:{}", version.as_uuid()))?;
     let publication = provisioned_publication(
         PublishDraft {
@@ -533,6 +564,7 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
         },
         draft,
         bundle,
+        selections,
     )
     .map_err(lifecycle_error)?;
     super::definitions::publish_on(tx, &publication).await?;
@@ -566,22 +598,38 @@ async fn publish_created_agents_on(
 }
 
 /// Compile `draft` as the editor's publication compiles it (`DefinitionService::compile` with
-/// the production directory): the trusted step built-ins, the agents it names, its pinned
-/// children, and the deployment's refused step kinds. It selects no HTTP or MCP operation, which
-/// a document cannot state, so a source that needs one is refused with the compiler's diagnostic.
+/// the production directory): trusted step built-ins, stated HTTP/MCP operations captured by slug,
+/// named agents, pinned children, and the deployment's refused step kinds.
+#[allow(clippy::too_many_arguments)]
 async fn procedure_bundle_on(
     db: &mut sqlx::PgConnection,
     draft: &CompanyWorkflowDraft,
     version: VersionId,
     refused_kinds: &[&str],
     assumed: &BTreeSet<AgentKey>,
-) -> AppResult<Result<PublishedBundle, crate::application::ports::blueprint::CarriedDiagnostic>> {
+    operations: &[crate::application::blueprint::document::ProcedureOperationSpec],
+    reach: crate::adapters::persistence::unit_resources::DefinitionReachTarget,
+    locks: super::CaptureLockMode,
+) -> AppResult<
+    Result<
+        (
+            PublishedBundle,
+            crate::application::workflow::lifecycle::PublicationSelections,
+        ),
+        crate::application::ports::blueprint::CarriedDiagnostic,
+    >,
+> {
     let decoder = crate::adapters::workflow_source::WorkflowSourceDecoder;
     let decoded = match decoder.decode(draft.source()) {
         Ok(decoded) => decoded,
         Err(diagnostic) => return Ok(Err(carried_diagnostic(&diagnostic))),
     };
     let mut captured = super::step_builtins::dependencies(draft.company())?;
+    if let Err(diagnostic) =
+        capture_procedure_operations_on(db, draft, operations, reach, locks, &mut captured).await?
+    {
+        return Ok(Err(diagnostic));
+    }
     let agents = match super::agent_publication::agent_selection(draft) {
         Ok(selection) => selection,
         Err(AppError::BadRequest(message)) => return Ok(Err(publication_refusal(message))),
@@ -603,10 +651,188 @@ async fn procedure_bundle_on(
         }
     }
     let captured = super::child_publication::capture_on(db, draft, captured).await?;
+    let selections = captured.selections.clone();
     match compile_bundle(decoded, draft, version, captured, refused_kinds) {
-        Ok(bundle) => Ok(Ok(bundle)),
+        Ok(bundle) => Ok(Ok((bundle, selections))),
         Err(LifecycleError::Validation(diagnostic)) => Ok(Err(carried_diagnostic(&diagnostic))),
         Err(LifecycleError::Application(error)) => Err(error),
+    }
+}
+
+async fn capture_procedure_operations_on(
+    db: &mut sqlx::PgConnection,
+    draft: &CompanyWorkflowDraft,
+    operations: &[crate::application::blueprint::document::ProcedureOperationSpec],
+    reach: crate::adapters::persistence::unit_resources::DefinitionReachTarget,
+    locks: super::CaptureLockMode,
+    captured: &mut crate::application::workflow::lifecycle::PublicationDependencies,
+) -> AppResult<Result<(), crate::application::ports::blueprint::CarriedDiagnostic>> {
+    use crate::application::blueprint::document::ProcedureOperationTarget;
+    let company = draft.company();
+    for (index, operation) in operations.iter().enumerate() {
+        match &operation.target {
+            ProcedureOperationTarget::Http(http) => {
+                let id: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM workflow_http_connections \
+                     WHERE company_id = $1 AND slug = $2",
+                )
+                .bind(company.as_uuid())
+                .bind(http.connection.as_str())
+                .fetch_optional(&mut *db)
+                .await?;
+                let Some(connection) = id else {
+                    return Ok(Err(operation_diagnostic(
+                        index,
+                        ".http.connection",
+                        "procedure.unknown_connection",
+                        format!("no HTTP connection has slug `{}`", http.connection),
+                    )));
+                };
+                let selection = super::http::HttpPublicationSelection {
+                    connection,
+                    slot: operation.slot.clone(),
+                    operation: http.operation.clone(),
+                };
+                match super::http::capture_publication_on(
+                    db,
+                    company,
+                    reach,
+                    draft.source(),
+                    &[selection],
+                    locks,
+                )
+                .await
+                {
+                    Ok((tools, published)) => {
+                        captured.snapshots.tools.extend(tools);
+                        captured.selections.http.extend(published);
+                    }
+                    Err(AppError::NotFound(_)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            "",
+                            "procedure.operation_unavailable",
+                            format!(
+                                "HTTP connection `{}` or operation `{}` is disabled, unready, or revoked",
+                                http.connection, http.operation
+                            ),
+                        )));
+                    }
+                    Err(AppError::ResourceOutsideUnit(outside)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            ".http.connection",
+                            "procedure.outside_unit",
+                            format!(
+                                "HTTP connection `{}` is outside the procedure's managing unit reach ({})",
+                                http.connection, outside.name
+                            ),
+                        )));
+                    }
+                    Err(AppError::BadRequest(message)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            "",
+                            "procedure.invalid_operation",
+                            message,
+                        )));
+                    }
+                    Err(other) => return Err(other),
+                }
+            }
+            ProcedureOperationTarget::Mcp(mcp) => {
+                let Some(slot) = &operation.slot else {
+                    return Ok(Err(operation_diagnostic(
+                        index,
+                        ".slot",
+                        "procedure.invalid_operation",
+                        "an MCP procedure operation requires `slot`".into(),
+                    )));
+                };
+                let id: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM company_mcp_connections \
+                     WHERE company_id = $1 AND slug = $2 AND deleted_at IS NULL",
+                )
+                .bind(company.as_uuid())
+                .bind(mcp.connection.as_str())
+                .fetch_optional(&mut *db)
+                .await?;
+                let Some(connection) = id else {
+                    return Ok(Err(operation_diagnostic(
+                        index,
+                        ".mcp.connection",
+                        "procedure.unknown_connection",
+                        format!("no MCP connection has slug `{}`", mcp.connection),
+                    )));
+                };
+                let selection = super::mcp::McpPublicationSelection {
+                    connection,
+                    slot: slot.clone(),
+                    tool: mcp.operation.clone(),
+                };
+                match super::mcp::capture_publication_on(
+                    db,
+                    company,
+                    reach,
+                    draft.source(),
+                    &[selection],
+                    locks,
+                )
+                .await
+                {
+                    Ok((tools, published)) => {
+                        captured.snapshots.tools.extend(tools);
+                        captured.selections.mcp.extend(published);
+                    }
+                    Err(AppError::NotFound(_)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            "",
+                            "procedure.operation_unavailable",
+                            format!(
+                                "MCP connection `{}` or tool `{}` is disabled, unready, ungranted, or revoked",
+                                mcp.connection, mcp.operation
+                            ),
+                        )));
+                    }
+                    Err(AppError::ResourceOutsideUnit(outside)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            ".mcp.connection",
+                            "procedure.outside_unit",
+                            format!(
+                                "MCP connection `{}` is outside the procedure's managing unit reach ({})",
+                                mcp.connection, outside.name
+                            ),
+                        )));
+                    }
+                    Err(AppError::BadRequest(message)) => {
+                        return Ok(Err(operation_diagnostic(
+                            index,
+                            "",
+                            "procedure.invalid_operation",
+                            message,
+                        )));
+                    }
+                    Err(other) => return Err(other),
+                }
+            }
+        }
+    }
+    Ok(Ok(()))
+}
+
+fn operation_diagnostic(
+    index: usize,
+    subpath: &str,
+    code: &str,
+    message: String,
+) -> crate::application::ports::blueprint::CarriedDiagnostic {
+    crate::application::ports::blueprint::CarriedDiagnostic {
+        code: code.to_owned(),
+        message,
+        field: Some(format!(".operations[{index}]{subpath}")),
+        path: None,
     }
 }
 
@@ -639,6 +865,7 @@ fn carried_diagnostic(
     crate::application::ports::blueprint::CarriedDiagnostic {
         code: diagnostic.code.to_owned(),
         message: diagnostic.message.to_string(),
+        field: None,
         path: (!diagnostic.field_path.is_empty()).then(|| diagnostic.field_path.to_string()),
     }
 }
@@ -649,6 +876,7 @@ fn publication_refusal(message: String) -> crate::application::ports::blueprint:
     crate::application::ports::blueprint::CarriedDiagnostic {
         code: "publication.dependency".into(),
         message,
+        field: None,
         path: None,
     }
 }

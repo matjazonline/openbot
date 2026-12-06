@@ -9,7 +9,7 @@
 //!
 //! What export builds must re-import: it is checked by the parser's own validation and byte bound,
 //! and a state the format cannot hold is refused with `blueprint.too_large`, never truncated.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use super::operation::LiveCadence;
 use crate::app_error::{AppError, AppResult};
@@ -26,8 +26,8 @@ use crate::entities::value_objects::{ChannelSlug, DepartmentSlug, PrincipalSlug}
 use super::canonical;
 use super::document::{
     AgentModel, AgentSpec, BindingOmission, BindingSpec, Blueprint, BudgetSpec, BuiltinName,
-    DeskAccess, DeskSpec, EscalationSpec, FormatVersion, GrantSource, Holder, McpGrant, Omission,
-    PinnedModel, ProcedureBindingSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
+    DeskAccess, DeskSpec, EscalationSpec, FormatVersion, GrantSource, Holder, HttpGrant, McpGrant,
+    Omission, PinnedModel, ProcedureBindingSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
     ScheduleSpec, SkillSpec, SponsorsSpec, TargetDate, TemplateBindingSpec, ToolGrant, UnitSpec,
 };
 use super::parse::{
@@ -457,6 +457,16 @@ impl<'a> Context<'a> {
         omitted: &mut Vec<Omission>,
     ) {
         for procedure in self.procedures.get(&unit_id).into_iter().flatten() {
+            if !procedure.missing_operations.is_empty() {
+                for missing in &procedure.missing_operations {
+                    omitted.push(Omission::ProcedureOperation {
+                        procedure: procedure.id,
+                        slot: missing.slot.clone(),
+                        operation: missing.operation.clone(),
+                    });
+                }
+                continue;
+            }
             match &procedure.published {
                 Some(_) if !self.write_procedures => omitted.push(Omission::ProcedureLeftOut {
                     unit: unit.slug.clone(),
@@ -521,6 +531,7 @@ impl<'a> Context<'a> {
             active: Some(binding.active),
             run_as: None,
             schedules: None,
+            resources: None,
         };
         match &binding.form {
             LiveBindingForm::EditedResponder { .. } => {
@@ -563,7 +574,37 @@ impl<'a> Context<'a> {
         }
         spec.schedules = self.binding_schedules(desk, binding.desk, binding.id, omitted);
         spec.run_as = self.address(binding.run_as).cloned();
-        held_settings(desk, binding, spec.run_as.is_none(), omitted);
+        let mut resources = std::collections::BTreeMap::new();
+        let mut has_opaque_resources = false;
+        for (slot, resource) in &binding.resources {
+            match resource {
+                crate::application::ports::blueprint::LiveBindingResource::Http {
+                    slug, ..
+                } => {
+                    resources.insert(
+                        slot.clone(),
+                        super::document::ConnectionRef::Http(slug.clone()),
+                    );
+                }
+                crate::application::ports::blueprint::LiveBindingResource::Mcp { slug, .. } => {
+                    resources.insert(
+                        slot.clone(),
+                        super::document::ConnectionRef::Mcp(slug.clone()),
+                    );
+                }
+                crate::application::ports::blueprint::LiveBindingResource::Opaque { .. } => {
+                    has_opaque_resources = true;
+                }
+            }
+        }
+        spec.resources = (!has_opaque_resources && !resources.is_empty()).then_some(resources);
+        held_settings(
+            desk,
+            binding,
+            spec.run_as.is_none(),
+            has_opaque_resources,
+            omitted,
+        );
         Some(spec)
     }
 
@@ -596,10 +637,11 @@ impl<'a> Context<'a> {
                 connection: connection.clone(),
             });
         }
-        for origin in &record.http_connections {
+        for connection in &record.http_connections {
             omitted.push(Omission::HttpConnection {
                 unit: slug.clone(),
-                origin: origin.clone(),
+                slug: connection.slug.clone(),
+                origin: connection.origin.clone(),
             });
         }
         for connection in &record.model_connections {
@@ -706,7 +748,7 @@ pub(super) fn desk(record: &ChannelRecord) -> DeskSpec {
 }
 
 fn agent_spec(agent: &AgentRecord, omitted: &mut Vec<Omission>) -> AgentSpec {
-    let mut kept: BTreeMap<&'static str, Vec<AgentToolAlias>> = BTreeMap::new();
+    let mut kept_workflows: Vec<AgentToolAlias> = Vec::new();
     let tools: Vec<ToolGrant> = agent
         .bindings
         .iter()
@@ -727,12 +769,20 @@ fn agent_spec(agent: &AgentRecord, omitted: &mut Vec<Omission>) -> AgentSpec {
                 }),
                 alias: Some(alias.clone()),
             },
-            BindingRecord::Http { alias, .. } | BindingRecord::Workflow { alias, .. } => {
-                let kind = match binding {
-                    BindingRecord::Http { .. } => "http",
-                    _ => "workflow",
-                };
-                kept.entry(kind).or_default().push(alias.clone());
+            BindingRecord::Http {
+                alias,
+                connection,
+                operation,
+                ..
+            } => ToolGrant {
+                source: GrantSource::Http(HttpGrant {
+                    connection: connection.clone(),
+                    operation: operation.clone(),
+                }),
+                alias: Some(alias.clone()),
+            },
+            BindingRecord::Workflow { alias, .. } => {
+                kept_workflows.push(alias.clone());
                 ToolGrant {
                     source: GrantSource::Existing(alias.clone()),
                     alias: None,
@@ -740,11 +790,10 @@ fn agent_spec(agent: &AgentRecord, omitted: &mut Vec<Omission>) -> AgentSpec {
             }
         })
         .collect();
-    for (kind, aliases) in kept {
-        let agent = agent.slug.clone();
-        omitted.push(match kind {
-            "http" => Omission::HttpTool { agent, aliases },
-            _ => Omission::WorkflowTool { agent, aliases },
+    if !kept_workflows.is_empty() {
+        omitted.push(Omission::WorkflowTool {
+            agent: agent.slug.clone(),
+            aliases: kept_workflows,
         });
     }
     AgentSpec {
@@ -798,6 +847,7 @@ fn held_settings(
     desk: &ChannelSlug,
     binding: &PlanBinding,
     unaddressed_run_as: bool,
+    has_opaque_resources: bool,
     omitted: &mut Vec<Omission>,
 ) {
     let held = |make: fn(ChannelSlug, uuid::Uuid) -> Omission| make(desk.clone(), binding.id);
@@ -807,7 +857,7 @@ fn held_settings(
             binding,
         }));
     }
-    if binding.resources {
+    if has_opaque_resources {
         omitted.push(held(|desk, binding| Omission::BindingResources {
             desk,
             binding,

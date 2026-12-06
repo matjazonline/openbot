@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "round": "BIP-P01-B1-R2",
+  "artifact": "85dfccfae52f6e89a84ede1ba41981302b2b064c37b22e194a9d903b88b8f406",
+  "checks": [
+    {
+      "criteria": [
+        "01A-3",
+        "BIP-P01-B1-R1-F1"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "local-cargo-offline",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-clippy.txt",
+          "sha256": "410241b53bf5cffb80972c4191938ff1bd99edff325f6427e07d26af680b697c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3",
+        "BIP-P01-B1-R1-F1"
+      ],
+      "command": "cargo test --locked --offline --lib http_slug_",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-list-http_slug_.txt",
+          "sha256": "8e60f98a7a9f9f822a3bf0dadc7b0291b6392486f0b3d630190f3b074ec20e16"
+        },
+        {
+          "path": "logs/p01-r2-test-http_slug_.txt",
+          "sha256": "a50b452e0a92b218bdc9a6f8c4fcb3f13bfbf994bd7be5d27e3fb3ad1dcf81fe"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-3",
+        "BIP-P01-B1-R1-F1"
+      ],
+      "command": "cargo test --locked --offline --lib connection_level",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-list-connection_level.txt",
+          "sha256": "71f8332a6231d8faa30f260279301bf58abe9190a3919b6862699986bc3263ef"
+        },
+        {
+          "path": "logs/p01-r2-test-connection_level.txt",
+          "sha256": "a202e3ee535267e31055ec94bba57d31c542034a34902845efaff1f671226ad2"
+        }
+      ]
+    }
+  ]
+}

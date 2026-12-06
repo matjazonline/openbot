@@ -141,7 +141,7 @@ pub(super) async fn connections_with(
     .unwrap();
     exec(
         f,
-        "INSERT INTO workflow_http_connections(company_id,id,origin,bearer,unit_id) VALUES($1,$2,'https://weather.example',true,$3)",
+        "INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,$2,'weather','https://weather.example',true,$3)",
         &[f.company, http, unit.as_uuid()],
     )
     .await;
@@ -431,8 +431,9 @@ async fn blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out
     );
     assert_eq!(tools[1].alias.as_ref().unwrap().as_str(), "crm_lookup");
     assert!(
-        matches!(&tools[2].source, GrantSource::Existing(alias) if alias.as_str() == "weather")
+        matches!(&tools[2].source, GrantSource::Http(http) if http.connection.as_str() == "weather" && http.operation.as_str() == "lookup")
     );
+    assert_eq!(tools[2].alias.as_ref().unwrap().as_str(), "weather");
     assert_eq!(
         helper
             .skills
@@ -485,6 +486,7 @@ async fn blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out
         },
         Omission::HttpConnection {
             unit: "launch".into(),
+            slug: "weather".into(),
             origin: "https://weather.example".into(),
         },
         Omission::ModelConnection {
@@ -499,12 +501,6 @@ async fn blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out
         Omission::SkillFiles {
             skill: "launch-checklist".into(),
             count: 1,
-        },
-        Omission::HttpTool {
-            agent: "helper".into(),
-            aliases: vec![
-                crate::entities::agent_capability::AgentToolAlias::parse("weather").unwrap(),
-            ],
         },
     ] {
         assert!(
@@ -617,4 +613,291 @@ async fn blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit() {
         export(&f, f.owner, DepartmentId::new(foreign_root), Encoding::Json).await,
         Err(AppError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn blueprint_http_grant_export_plan_apply_round_trip_and_enforcement() {
+    use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
+    use crate::application::blueprint::operation::RefusalCode;
+    use crate::application::workflow::WorkflowActor;
+    use crate::application::workflow::connection_level::ConnectionLevelCommand;
+    use crate::application::workflow::http::{
+        HttpConnectionWrite, HttpConnections, HttpOperation, HttpOrigin,
+    };
+    use crate::application::workflow::publication::ToolSnapshot;
+    use crate::application::workflow::registry::ToolContract;
+    use crate::domain::workflow::CompanyId;
+    use crate::entities::access_level::AccessLevel;
+    use crate::entities::value_objects::HttpConnectionSlug;
+
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let root = f.root_id().await;
+    let billing = f.create("Billing", Some(root)).await.id;
+    let legal = f.create("Legal", Some(root)).await.id;
+    let company = CompanyId::new(f.company);
+    let actor = WorkflowActor::authenticated(f.owner).unwrap();
+
+    // Seed a ready model on root so agents can be created.
+    exec(
+        &f,
+        "INSERT INTO company_model_connections(id, company_id, provider, api_key, models, unit_id, default_for_unit) \
+         VALUES (gen_random_uuid(), $1, 'openai', 'enc:v2:fixture', ARRAY['gpt-4o'], $2, true) \
+         ON CONFLICT DO NOTHING",
+        &[f.company, root.as_uuid()],
+    )
+    .await;
+
+    let make_op = |name: &str| HttpOperation {
+        tool: ToolSnapshot {
+            workflow: None,
+            company_id: company,
+            contract: ToolContract {
+                name: TypeName::parse(name).unwrap(),
+                connection: None,
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {"id": {"type": "string"}},
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+                output_schema: serde_json::json!(true),
+            },
+            policy: ApprovedActionPolicy {
+                capability: TypeName::parse("http.request").unwrap(),
+                policy_revision: 1,
+                effect: ActionEffect::Read,
+                recovery: ActionRecovery::Reconcile,
+            },
+        },
+        approval_required: false,
+    };
+
+    let stripe = f
+        .persistence
+        .create_http(
+            company,
+            actor,
+            Some(billing),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-eu").unwrap(),
+                origin: HttpOrigin::parse("https://eu.stripe.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    let stripe = f
+        .persistence
+        .set_http_level(ConnectionLevelCommand {
+            company,
+            actor,
+            connection: stripe.id,
+            expected_revision: stripe.revision,
+            access_level: AccessLevel::L2,
+        })
+        .await
+        .unwrap();
+    let stripe = f
+        .persistence
+        .register_http_operation(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            make_op("invoices.get"),
+        )
+        .await
+        .unwrap();
+
+    let legal_conn = f
+        .persistence
+        .create_http(
+            company,
+            actor,
+            Some(legal),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("legal-api").unwrap(),
+                origin: HttpOrigin::parse("https://legal.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    f.persistence
+        .register_http_operation(
+            company,
+            actor,
+            legal_conn.id,
+            legal_conn.revision,
+            make_op("contracts.get"),
+        )
+        .await
+        .unwrap();
+
+    let source = br#"
+format_version: 1
+unit:
+  slug: billing
+  agents:
+    - slug: billing-bot
+      name: Billing Bot
+      model: { provider: openai, model: gpt-4o }
+      tools:
+        - http: { connection: stripe-eu, operation: invoices.get }
+          alias: get_invoice
+"#;
+    let cases = blueprints(&f);
+    let preview = cases
+        .preview(f.owner, f.company, billing, source, Encoding::Yaml)
+        .await
+        .unwrap();
+    assert!(preview.refusals.is_empty(), "{:?}", preview.refusals);
+    let digest = preview.plan_digest.clone().expect("plan digest");
+    let has_callout = preview.operations.iter().any(|op| {
+        op["callouts"].as_array().is_some_and(|notes| {
+            notes.iter().any(|n| {
+                let text = n.as_str().unwrap_or("");
+                text.contains("stripe-eu")
+                    && text.contains("access level 2")
+                    && text.contains("invoices.get")
+            })
+        })
+    });
+    assert!(
+        has_callout,
+        "expected HTTP grant callout: {:?}",
+        preview.operations
+    );
+
+    // Apply, export, and verify round-trip re-plans to 0 operations.
+    cases
+        .apply(
+            f.owner,
+            f.company,
+            billing,
+            source,
+            Encoding::Yaml,
+            digest,
+            "http-grant-apply-1".into(),
+        )
+        .await
+        .unwrap()
+        .expect("apply succeeds");
+    let exported_bytes = export(&f, f.owner, billing, Encoding::Yaml).await.unwrap();
+    let exported_doc = document(&exported_bytes, Encoding::Yaml);
+    let bot = exported_doc
+        .unit
+        .agents
+        .iter()
+        .find(|a| a.slug.as_str() == "billing-bot")
+        .expect("exported agent");
+    let tools = bot.tools.as_ref().unwrap();
+    assert_eq!(tools.len(), 1);
+    assert!(
+        matches!(&tools[0].source, GrantSource::Http(h) if h.connection.as_str() == "stripe-eu" && h.operation.as_str() == "invoices.get")
+    );
+    assert_eq!(tools[0].alias.as_ref().unwrap().as_str(), "get_invoice");
+    assert!(exported_doc.omitted.contains(&Omission::HttpConnection {
+        unit: "billing".into(),
+        slug: "stripe-eu".into(),
+        origin: "https://eu.stripe.test".into(),
+    }));
+    let replanned = cases
+        .preview(f.owner, f.company, billing, &exported_bytes, Encoding::Yaml)
+        .await
+        .unwrap();
+    assert!(replanned.refusals.is_empty(), "{:?}", replanned.refusals);
+    assert!(
+        replanned.operations.is_empty(),
+        "round-trip must plan 0 operations: {:?}",
+        replanned.operations
+    );
+
+    // Out-of-unit HTTP connection refused.
+    let out_of_unit = br#"
+format_version: 1
+unit:
+  slug: billing
+  agents:
+    - slug: billing-bot
+      tools:
+        - http: { connection: legal-api, operation: contracts.get }
+"#;
+    let refused_reach = cases
+        .preview(f.owner, f.company, billing, out_of_unit, Encoding::Yaml)
+        .await
+        .unwrap();
+    assert_eq!(
+        refused_reach
+            .refusals
+            .iter()
+            .map(|r| (r.code, r.path.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[billing-bot].tools[0].connection"
+        )]
+    );
+
+    // Revoked operation refused.
+    let stripe = f
+        .persistence
+        .revoke_http_operation(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            TypeName::parse("invoices.get").unwrap(),
+        )
+        .await
+        .unwrap();
+    let refused_revoked = cases
+        .preview(f.owner, f.company, billing, source, Encoding::Yaml)
+        .await
+        .unwrap();
+    assert_eq!(
+        refused_revoked
+            .refusals
+            .iter()
+            .map(|r| (r.code, r.path.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[billing-bot].tools[0].operation"
+        )]
+    );
+
+    // Disabled connection refused.
+    let stripe = f
+        .persistence
+        .register_http_operation(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            make_op("invoices.get"),
+        )
+        .await
+        .unwrap();
+    f.persistence
+        .set_http_enabled(company, actor, stripe.id, stripe.revision, false)
+        .await
+        .unwrap();
+    let refused_disabled = cases
+        .preview(f.owner, f.company, billing, source, Encoding::Yaml)
+        .await
+        .unwrap();
+    assert_eq!(
+        refused_disabled
+            .refusals
+            .iter()
+            .map(|r| (r.code, r.path.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[billing-bot].tools[0].connection"
+        )]
+    );
 }

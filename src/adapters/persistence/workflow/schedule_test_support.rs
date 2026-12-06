@@ -16,6 +16,7 @@ impl PublicationDirectory for NoDependencies {
         Ok(PublicationDependencies {
             snapshots: DependencySnapshots::default(),
             children: vec![],
+            selections: Default::default(),
         })
     }
 }

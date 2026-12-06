@@ -5581,6 +5581,7 @@ CREATE TABLE public.workflow_http_connections (
     access_level public.access_level DEFAULT 0 NOT NULL,
     company_id uuid NOT NULL,
     id uuid NOT NULL,
+    slug text NOT NULL,
     origin text NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
     bearer boolean NOT NULL,
@@ -5589,7 +5590,8 @@ CREATE TABLE public.workflow_http_connections (
     -- The owning unit (Plan07).
     unit_id uuid NOT NULL,
     CONSTRAINT workflow_http_connections_origin_check CHECK (((octet_length(origin) >= 8) AND (octet_length(origin) <= 2048))),
-    CONSTRAINT workflow_http_connections_revision_check CHECK ((revision > 0))
+    CONSTRAINT workflow_http_connections_revision_check CHECK ((revision > 0)),
+    CONSTRAINT workflow_http_connections_slug_check CHECK (((length(slug) >= 1) AND (length(slug) <= 100) AND (slug = lower(slug)) AND (slug ~ '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'::text)))
 );
 
 
@@ -6147,6 +6149,40 @@ CREATE TABLE public.workflow_versions (
 --
 
 COMMENT ON COLUMN public.workflow_versions.agent_ids IS 'Display index only: the distinct agents frozen in this version''s bundle and its pinned children, written once with the row. Read only by the Used-by listing and the run list''s agent filter; no execution, admission or authorization path reads it.';
+
+
+--
+-- Name: workflow_version_http_selections; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workflow_version_http_selections (
+    company_id uuid NOT NULL,
+    version_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    slot_name text,
+    connection_id uuid,
+    operation_name text NOT NULL,
+    CONSTRAINT workflow_version_http_selections_operation_name_check CHECK (((octet_length(operation_name) >= 1) AND (octet_length(operation_name) <= 128))),
+    CONSTRAINT workflow_version_http_selections_position_check CHECK ((("position" >= 0) AND ("position" < 256))),
+    CONSTRAINT workflow_version_http_selections_slot_name_check CHECK (((slot_name IS NULL) OR ((octet_length(slot_name) >= 1) AND (octet_length(slot_name) <= 128))))
+);
+
+
+--
+-- Name: workflow_version_mcp_selections; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workflow_version_mcp_selections (
+    company_id uuid NOT NULL,
+    version_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    slot_name text NOT NULL,
+    connection_id uuid,
+    tool_name text NOT NULL,
+    CONSTRAINT workflow_version_mcp_selections_position_check CHECK ((("position" >= 0) AND ("position" < 256))),
+    CONSTRAINT workflow_version_mcp_selections_slot_name_check CHECK (((octet_length(slot_name) >= 1) AND (octet_length(slot_name) <= 128))),
+    CONSTRAINT workflow_version_mcp_selections_tool_name_check CHECK (((octet_length(tool_name) >= 1) AND (octet_length(tool_name) <= 128)))
+);
 
 
 --
@@ -7602,6 +7638,14 @@ ALTER TABLE ONLY public.workflow_http_connections
 
 
 --
+-- Name: workflow_http_connections workflow_http_connections_company_id_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_http_connections
+    ADD CONSTRAINT workflow_http_connections_company_id_slug_key UNIQUE (company_id, slug);
+
+
+--
 -- Name: workflow_http_credentials workflow_http_credentials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7923,6 +7967,22 @@ ALTER TABLE ONLY public.workflow_versions
 
 ALTER TABLE ONLY public.workflow_versions
     ADD CONSTRAINT workflow_versions_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: workflow_version_http_selections workflow_version_http_selections_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_http_selections
+    ADD CONSTRAINT workflow_version_http_selections_pkey PRIMARY KEY (company_id, version_id, "position");
+
+
+--
+-- Name: workflow_version_mcp_selections workflow_version_mcp_selections_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_mcp_selections
+    ADD CONSTRAINT workflow_version_mcp_selections_pkey PRIMARY KEY (company_id, version_id, "position");
 
 
 --
@@ -11433,6 +11493,38 @@ ALTER TABLE ONLY public.workflow_executions
 
 ALTER TABLE ONLY public.workflow_versions
     ADD CONSTRAINT workflow_versions_company_id_workflow_id_fkey FOREIGN KEY (company_id, workflow_id) REFERENCES public.workflow_definitions(company_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_version_http_selections workflow_version_http_selections_company_id_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_http_selections
+    ADD CONSTRAINT workflow_version_http_selections_company_id_version_id_fkey FOREIGN KEY (company_id, version_id) REFERENCES public.workflow_versions(company_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_version_http_selections workflow_version_http_selections_company_id_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_http_selections
+    ADD CONSTRAINT workflow_version_http_selections_company_id_connection_id_fkey FOREIGN KEY (company_id, connection_id) REFERENCES public.workflow_http_connections(company_id, id) ON DELETE SET NULL (connection_id);
+
+
+--
+-- Name: workflow_version_mcp_selections workflow_version_mcp_selections_company_id_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_mcp_selections
+    ADD CONSTRAINT workflow_version_mcp_selections_company_id_version_id_fkey FOREIGN KEY (company_id, version_id) REFERENCES public.workflow_versions(company_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_version_mcp_selections workflow_version_mcp_selections_company_id_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_version_mcp_selections
+    ADD CONSTRAINT workflow_version_mcp_selections_company_id_connection_id_fkey FOREIGN KEY (company_id, connection_id) REFERENCES public.company_mcp_connections(company_id, id) ON DELETE SET NULL (connection_id);
 
 
 --

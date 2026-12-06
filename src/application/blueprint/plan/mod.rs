@@ -25,7 +25,10 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::canonical;
-use super::document::{BindingForm, Blueprint, GrantSource, PinnedModel, UnitSpec};
+use super::document::{
+    BindingForm, Blueprint, ConnectionRef, GrantSource, PinnedModel, ProcedureOperationTarget,
+    UnitSpec,
+};
 use super::operation::{
     Authority, ChangePlan, MAX_PLAN_COST, Origin, PrincipalRef, RefusalCode, Refusals, SkillRef,
     Skipped, Step, UnitRef,
@@ -42,7 +45,8 @@ use crate::entities::value_objects::{DepartmentSlug, PrincipalSlug};
 /// Every name `blueprint` defines or references: the key of the plan read.
 pub fn names(blueprint: &Blueprint) -> PlanNames {
     let mut names = PlanNames::default();
-    collect(&blueprint.unit, &mut names);
+    let mut ancestors = Vec::new();
+    collect(&blueprint.unit, &mut ancestors, &mut names);
     names.addresses.sort();
     names.addresses.dedup();
     names.skills.sort();
@@ -51,6 +55,10 @@ pub fn names(blueprint: &Blueprint) -> PlanNames {
     names.mcp_connections.dedup();
     names.mcp_operations.sort();
     names.mcp_operations.dedup();
+    names.http_connections.sort();
+    names.http_connections.dedup();
+    names.http_operations.sort();
+    names.http_operations.dedup();
     names.procedures.sort();
     names.procedures.dedup();
     names.run_as.sort();
@@ -60,7 +68,7 @@ pub fn names(blueprint: &Blueprint) -> PlanNames {
     names
 }
 
-fn collect(unit: &UnitSpec, names: &mut PlanNames) {
+fn collect(unit: &UnitSpec, ancestors: &mut Vec<DepartmentSlug>, names: &mut PlanNames) {
     names.request_units.extend(
         unit.requests
             .iter()
@@ -116,16 +124,38 @@ fn collect(unit: &UnitSpec, names: &mut PlanNames) {
             BindingForm::Procedure(procedure) => names.procedures.push(procedure.id),
             BindingForm::Template(_) => {}
         }
+        for target in binding.resources.iter().flatten().map(|(_, target)| target) {
+            match target {
+                ConnectionRef::Http(slug) => names.http_connections.push(slug.clone()),
+                ConnectionRef::Mcp(slug) => names.mcp_connections.push(slug.clone()),
+            }
+        }
     }
+    let mut unit_chain = Vec::with_capacity(ancestors.len() + 1);
+    unit_chain.push(unit.slug.clone());
+    unit_chain.extend(ancestors.iter().rev().cloned());
     for procedure in &unit.procedures {
         names.procedures.push(procedure.id);
+        let operations = procedure.operations.clone().unwrap_or_default();
+        for operation in &operations {
+            match &operation.target {
+                ProcedureOperationTarget::Http(http) => {
+                    names.http_connections.push(http.connection.clone());
+                }
+                ProcedureOperationTarget::Mcp(mcp) => {
+                    names.mcp_connections.push(mcp.connection.clone());
+                }
+            }
+        }
         names
             .carried
             .push(crate::application::ports::blueprint::CarriedSource {
                 id: procedure.id,
+                unit_chain: unit_chain.clone(),
                 title: procedure.title.clone(),
                 description: procedure.description.clone(),
                 source: procedure.source.clone(),
+                operations,
             });
     }
     names
@@ -136,15 +166,24 @@ fn collect(unit: &UnitSpec, names: &mut PlanNames) {
         names.agents.push(agent.slug.to_string());
         names.skills.extend(agent.skills.iter().flatten().cloned());
         for grant in agent.tools.iter().flatten() {
-            if let GrantSource::Mcp(mcp) = &grant.source {
-                names.mcp_connections.push(mcp.connection.clone());
-                names.mcp_operations.push(mcp.operation.to_string());
+            match &grant.source {
+                GrantSource::Mcp(mcp) => {
+                    names.mcp_connections.push(mcp.connection.clone());
+                    names.mcp_operations.push(mcp.operation.to_string());
+                }
+                GrantSource::Http(http) => {
+                    names.http_connections.push(http.connection.clone());
+                    names.http_operations.push(http.operation.to_string());
+                }
+                GrantSource::Builtin(_) | GrantSource::Existing(_) => {}
             }
         }
     }
+    ancestors.push(unit.slug.clone());
     for child in &unit.units {
-        collect(child, names);
+        collect(child, ancestors, names);
     }
+    ancestors.pop();
 }
 
 /// 02A.1: the plan of `blueprint` against the live rows in `inputs`, or every refusal (at most
@@ -323,6 +362,8 @@ struct Index<'a> {
     listed_agents: HashSet<PrincipalId>,
     mcp: HashMap<&'a str, &'a McpConnectionRecord>,
     mcp_by_id: HashMap<Uuid, &'a McpConnectionRecord>,
+    http: HashMap<&'a str, &'a crate::application::ports::blueprint::HttpConnectionRecord>,
+    http_by_id: HashMap<Uuid, &'a crate::application::ports::blueprint::HttpConnectionRecord>,
     models: &'a [ReadyModel],
     chains: HashMap<DepartmentId, &'a [DepartmentId]>,
     defaults: HashMap<DepartmentId, Option<PinnedModel>>,
@@ -391,6 +432,16 @@ impl<'a> Index<'a> {
                 .collect(),
             mcp_by_id: inputs
                 .mcp_connections
+                .iter()
+                .map(|connection| (connection.id, connection))
+                .collect(),
+            http: inputs
+                .http_connections
+                .iter()
+                .map(|connection| (connection.slug.as_str(), connection))
+                .collect(),
+            http_by_id: inputs
+                .http_connections
                 .iter()
                 .map(|connection| (connection.id, connection))
                 .collect(),

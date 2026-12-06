@@ -131,6 +131,10 @@ pub(in crate::adapters::persistence::workflow::tests) async fn configured(
             actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from(format!(
+                    "http-{}",
+                    &Uuid::new_v4().simple().to_string()[..12]
+                )),
                 origin: HttpOrigin::parse(origin).unwrap(),
                 bearer: true,
             },

@@ -20,10 +20,11 @@ A company administrator can create an HTTP connection with an authenticated,
 same-origin JSON `POST /api/companies/{company}/http-connections`:
 
 ```json
-{"origin":"https://gmail.googleapis.com"}
+{"slug":"gmail","origin":"https://gmail.googleapis.com"}
 ```
 
-The response includes its `id` and `revision`. Register a deterministic operation
+The response includes its `id`, `slug`, and `revision`. You can rename its slug later
+with `PUT /api/companies/{company}/http-connections/{id}/slug` (`{"slug":"gmail-primary","expected_revision":1}`). Register a deterministic operation
 with `POST /api/companies/{company}/http-connections/{id}/operations`. For sending,
 use the current revision and keep native action approval enabled:
 

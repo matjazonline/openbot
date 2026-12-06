@@ -94,6 +94,7 @@ async fn connections(
             WorkflowActor::authenticated(owner).unwrap(),
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("example-http"),
                 origin: HttpOrigin::parse("https://example.test").unwrap(),
                 bearer: false,
             },
@@ -499,4 +500,303 @@ async fn knowledge_run_level_connection_form_parses_integer_strings_and_rejects_
         let result = Form::<LevelDraft>::from_request(request, &()).await;
         assert_eq!(result.is_ok(), !body.contains("role="));
     }
+}
+
+#[tokio::test]
+async fn http_slug_settings_form_api_pickers_and_unit_messages_round_trip() {
+    use crate::application::agent::{AgentAuthoringReads, AgentPublicationScope, AgentToolKind};
+    use crate::application::workflow::reads::AuthoringReads;
+    use crate::entities::agent_capability::AgentId;
+    use crate::entities::value_objects::HttpConnectionSlug;
+    use crate::use_cases::agent::{AgentPersistence, AgentWrite};
+
+    let f = Fixture::new().await;
+    let auth = AuthenticatedUser { id: f.owner };
+
+    // Catalog page renders existing slug+origin and the create form with hostname slug suggestion hooks.
+    let catalog_html = http_catalog(State(f.s.clone()), auth.clone(), Path(f.company))
+        .await
+        .unwrap()
+        .0;
+    assert!(catalog_html.contains("example-http"), "{catalog_html}");
+    assert!(
+        catalog_html.contains("https://example.test"),
+        "{catalog_html}"
+    );
+    assert!(
+        catalog_html.contains(r#"data-input="origin-slugify""#),
+        "{catalog_html}"
+    );
+    assert!(
+        catalog_html.contains(r#"data-input="slug-edited""#),
+        "{catalog_html}"
+    );
+
+    // UI form POST creates a new HTTP connection with slug and redirects to detail page.
+    let created_res = http_create_form(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(f.company),
+        Form(pages::connection_levels::HttpConnectionDraft {
+            slug: "stripe-eu".into(),
+            origin: "https://eu.stripe.test".into(),
+            bearer: None,
+            unit_id: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created_res.status(), StatusCode::SEE_OTHER);
+    let location = created_res
+        .headers()
+        .get(axum::http::header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let created_id: Uuid = location.rsplit('/').next().unwrap().parse().unwrap();
+
+    // Duplicate slug on UI form POST returns 409 Conflict with feedback.
+    let dup_res = http_create_form(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(f.company),
+        Form(pages::connection_levels::HttpConnectionDraft {
+            slug: "stripe-eu".into(),
+            origin: "https://other.stripe.test".into(),
+            bearer: None,
+            unit_id: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(dup_res.status(), StatusCode::CONFLICT);
+
+    // Detail page shows slug, origin, and slug rename form; POST renames slug.
+    let detail_html = http_detail(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(ConnectionPath {
+            company: f.company,
+            id: created_id,
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(detail_html.contains("stripe-eu") && detail_html.contains("https://eu.stripe.test"));
+    let rename_res = http_rename_slug_form(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(ConnectionPath {
+            company: f.company,
+            id: created_id,
+        }),
+        Form(SlugDraft {
+            expected_revision: 1,
+            slug: "stripe-europe".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rename_res.status(), StatusCode::OK);
+
+    // Stale revision on rename form returns 409 Conflict.
+    let stale_res = http_rename_slug_form(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(ConnectionPath {
+            company: f.company,
+            id: created_id,
+        }),
+        Form(SlugDraft {
+            expected_revision: 1,
+            slug: "stripe-stale".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale_res.status(), StatusCode::CONFLICT);
+
+    // JSON API create & rename round-trip and return 409 on duplicate slug.
+    let api_created = authoring::create(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(f.company),
+        Json(
+            serde_json::from_value(json!({
+                "slug": "stripe-us",
+                "origin": "https://us.stripe.test"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(api_created.slug, HttpConnectionSlug::from("stripe-us"));
+    let api_dup = authoring::create(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(f.company),
+        Json(
+            serde_json::from_value(json!({
+                "slug": "stripe-us",
+                "origin": "https://us2.stripe.test"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await;
+    assert!(matches!(api_dup, Err(AppError::Conflict(_))));
+    let api_renamed = authoring::rename_slug(
+        State(f.s.clone()),
+        auth.clone(),
+        Path(ConnectionPath {
+            company: f.company,
+            id: api_created.id,
+        }),
+        Json(
+            serde_json::from_value(json!({
+                "expected_revision": api_created.revision,
+                "slug": "stripe-america"
+            }))
+            .unwrap(),
+        ),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert_eq!(api_renamed.slug.as_str(), "stripe-america");
+
+    // Pickers and unit_resources messages display slug alongside origin.
+    let agent = AgentPersistence::create(
+        &f.p,
+        f.company,
+        AgentWrite {
+            name: "Picker Agent".into(),
+            slug: "picker-agent".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let page =
+        f.p.tool_connections(
+            AgentPublicationScope {
+                company: CompanyId::new(f.company),
+                agent: AgentId::new(agent.id),
+                actor: WorkflowActor::authenticated(f.owner).unwrap(),
+            },
+            AgentToolKind::Http,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        page.items
+            .iter()
+            .any(|item| item.name == "stripe-europe (https://eu.stripe.test)"),
+        "{:?}",
+        page.items
+    );
+    let binding_opts =
+        f.p.binding_options(CompanyId::new(f.company), f.owner)
+            .await
+            .unwrap();
+    assert!(
+        binding_opts
+            .http
+            .iter()
+            .any(|opt| opt.label == "stripe-europe (https://eu.stripe.test)"),
+        "{:?}",
+        binding_opts.http
+    );
+    let root = f.p.test_root_unit(f.company).await;
+    let mut tx = f.p.pool().begin().await.unwrap();
+    let (owned, _) = crate::adapters::persistence::unit_resources::owned_resources_on(
+        &mut tx, f.company, root, 20,
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(
+        owned
+            .iter()
+            .any(|msg| msg == "HTTP connection stripe-europe (https://eu.stripe.test)"),
+        "{owned:?}"
+    );
+}
+
+#[tokio::test]
+async fn http_slug_cross_tenant_mutations_fail_closed_with_unchanged_snapshot() {
+    let f = Fixture::new().await;
+    let before = f.snapshot().await;
+
+    // 1. POST /ui/companies/{foreign}/http-connections
+    let ui_create = http_create_form(
+        State(f.s.clone()),
+        f.user(),
+        Path(f.foreign),
+        Form(pages::connection_levels::HttpConnectionDraft {
+            slug: "stolen-ui".into(),
+            origin: "https://stolen.example.test".into(),
+            bearer: None,
+            unit_id: None,
+        }),
+    )
+    .await;
+    assert!(
+        matches!(ui_create, Err(AppError::NotFound(_))),
+        "expected NotFound for foreign company UI create, got {ui_create:?}"
+    );
+
+    // 2. POST /ui/companies/{company}/http-connections/{id}/slug across all cross-tenant pairs.
+    for (company, id, revision) in [
+        (f.company, f.foreign_http.id, f.foreign_http.revision),
+        (f.foreign, f.foreign_http.id, f.foreign_http.revision),
+        (f.foreign, f.http.id, f.http.revision),
+    ] {
+        let ui_rename = http_rename_slug_form(
+            State(f.s.clone()),
+            f.user(),
+            Path(ConnectionPath { company, id }),
+            Form(SlugDraft {
+                expected_revision: revision,
+                slug: "stolen-slug".into(),
+            }),
+        )
+        .await;
+        assert!(
+            matches!(ui_rename, Err(AppError::NotFound(_))),
+            "expected NotFound for UI rename ({company}, {id}), got {ui_rename:?}"
+        );
+    }
+
+    // 3. PUT /api/companies/{company}/http-connections/{id}/slug across all cross-tenant pairs.
+    for (company, id, revision) in [
+        (f.company, f.foreign_http.id, f.foreign_http.revision),
+        (f.foreign, f.foreign_http.id, f.foreign_http.revision),
+        (f.foreign, f.http.id, f.http.revision),
+    ] {
+        let api_rename = authoring::rename_slug(
+            State(f.s.clone()),
+            f.user(),
+            Path(ConnectionPath { company, id }),
+            Json(
+                serde_json::from_value(json!({
+                    "expected_revision": revision,
+                    "slug": "stolen-api-slug"
+                }))
+                .unwrap(),
+            ),
+        )
+        .await;
+        assert!(
+            matches!(api_rename, Err(AppError::NotFound(_))),
+            "expected NotFound for API rename ({company}, {id}), got {api_rename:?}"
+        );
+    }
+
+    assert_eq!(f.snapshot().await, before);
 }

@@ -2,22 +2,28 @@
 //! binding is matched to the desk's live binding of the same key, created when there is none, and
 //! changed field by field when there is. A binding the list does not name is left as it is
 //! (r2.7). The role check runs once every role step is planned.
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{Phase, Planner};
 use crate::application::blueprint::document::{
-    BindingForm, BindingSpec, DeskSpec, ProcedureBindingSpec,
+    BindingForm, BindingSpec, ConnectionRef, DeskSpec, ProcedureBindingSpec,
 };
 use crate::application::blueprint::operation::{
     Authority, BindingChanges, BindingRef, BindingTarget, Change, ChannelRef, Operation,
-    PrincipalRef, ProcedureVersion, RefusalCode, ResponderShape, UnitRef,
+    PrincipalRef, ProcedureVersion, RefusalCode, ResolvedBindingResource, ResponderShape, UnitRef,
 };
-use crate::application::ports::blueprint::{AddressTarget, LiveBindingForm, PlanBinding};
+use crate::application::ports::blueprint::{
+    AddressTarget, LiveBindingForm, LiveBindingResource, PlanBinding,
+};
 use crate::application::workflow::roles::{
     RoleDepartment, RoleHolder, RoleRequirement, resolve_role,
 };
-use crate::domain::workflow::MessageTrigger;
+use crate::domain::workflow::{
+    MessageTrigger, ResourceName, ResourceRequirement, RuntimeResourceId,
+};
 use crate::entities::department::{DepartmentId, DepartmentRole};
 use crate::entities::participant::PrincipalKind;
 use crate::entities::transport::PrincipalId;
@@ -43,7 +49,7 @@ struct Resolved {
     key: Key,
     target: BindingTarget,
     requirements: Vec<RoleRequirement>,
-    resources: bool,
+    resource_requirements: Vec<ResourceRequirement>,
 }
 
 #[derive(PartialEq)]
@@ -144,7 +150,7 @@ impl<'a> Planner<'a> {
                         steps: responder.steps.clone().unwrap_or_default(),
                     },
                     requirements: Vec::new(),
-                    resources: false,
+                    resource_requirements: Vec::new(),
                 })
             }
             BindingForm::Template(template) => {
@@ -163,7 +169,7 @@ impl<'a> Planner<'a> {
                         revision: shipped.revision().get(),
                     },
                     requirements: shipped.requirements().to_vec(),
-                    resources: shipped.declares_resources(),
+                    resource_requirements: shipped.resource_requirements().to_vec(),
                 })
             }
             BindingForm::Procedure(procedure) => self.resolve_procedure(procedure, at),
@@ -186,7 +192,7 @@ impl<'a> Planner<'a> {
                     version: carried.version,
                 },
                 requirements: carried.requirements.clone(),
-                resources: carried.resources,
+                resource_requirements: carried.resource_requirements.clone(),
             });
         }
         let at = format!("{at}.procedure.id");
@@ -221,7 +227,7 @@ impl<'a> Planner<'a> {
                 version: ProcedureVersion::Published(published.version),
             },
             requirements: published.requirements.clone(),
-            resources: published.resources,
+            resource_requirements: published.resource_requirements.clone(),
         })
     }
 
@@ -273,14 +279,13 @@ impl<'a> Planner<'a> {
         run_as: Option<PrincipalId>,
         at: &str,
     ) -> bool {
-        if resolved.resources {
-            self.refuse(
-                RefusalCode::BindingResources,
-                at,
-                "this workflow needs resources a document cannot state; bind it in the product",
-            );
+        let empty = BTreeMap::new();
+        let stated = spec.resources.as_ref().unwrap_or(&empty);
+        let Some(resources) =
+            self.validate_stated_resources(stated, &resolved.resource_requirements, desk.unit, at)
+        else {
             return false;
-        }
+        };
         let (params, trigger) = match spec.form() {
             // A responder's parameters are its reply mode's, which apply derives as desk
             // provisioning does: the plan names no person for them (F3).
@@ -305,6 +310,7 @@ impl<'a> Planner<'a> {
                 desk: desk.reference.clone(),
                 target: resolved.target,
                 params,
+                resources,
                 trigger,
                 run_as,
                 active: spec.active.unwrap_or(true),
@@ -327,9 +333,30 @@ impl<'a> Planner<'a> {
         let Some(mut changes) = self.form_changes(spec, &resolved, live, at) else {
             return;
         };
+        if let Some(stated) = &spec.resources {
+            let Some(to) = self.validate_stated_resources(
+                stated,
+                &resolved.resource_requirements,
+                desk.unit,
+                at,
+            ) else {
+                return;
+            };
+            let from = live_binding_resources(&live.resources);
+            if from != to {
+                changes.resources = Some(Change { from, to });
+            }
+        } else if !live_resources_satisfy(&live.resources, &resolved.resource_requirements) {
+            self.refuse(
+                RefusalCode::BindingResources,
+                format!("{at}.resources"),
+                "this workflow's resource slots do not match the live binding; state `resources`",
+            );
+            return;
+        }
         let chosen = run_as.filter(|principal| *principal != live.run_as);
         if let Some(principal) = chosen {
-            if live.resources {
+            if spec.resources.is_none() && !live.resources.is_empty() {
                 self.refuse(
                     RefusalCode::BindingResources,
                     format!("{at}.run_as"),
@@ -367,6 +394,160 @@ impl<'a> Planner<'a> {
                 Authority::Unit(desk.unit.clone()),
             );
         }
+    }
+
+    /// Validate stated `BindingSpec.resources` against `requirements` and the desk's unit reach.
+    fn validate_stated_resources(
+        &mut self,
+        stated: &BTreeMap<ResourceName, ConnectionRef>,
+        requirements: &[ResourceRequirement],
+        desk_unit: &UnitRef,
+        at: &str,
+    ) -> Option<BTreeMap<ResourceName, ResolvedBindingResource>> {
+        let mut ok = true;
+        for slot in stated.keys() {
+            if !requirements.iter().any(|req| &req.slot == slot) {
+                self.refuse(
+                    RefusalCode::Invalid,
+                    format!("{at}.resources.{slot}"),
+                    format!("this workflow does not declare a resource slot `{slot}`"),
+                );
+                ok = false;
+            }
+        }
+        let chain = self.chain_of(desk_unit);
+        let in_reach = |unit: DepartmentId| {
+            chain
+                .iter()
+                .any(|entry| matches!(entry, UnitRef::Existing(id) if *id == unit.as_uuid()))
+        };
+        let mut resolved = BTreeMap::new();
+        for req in requirements {
+            let kind = req.kind.as_str();
+            if kind != "http" && kind != "mcp" {
+                self.refuse(
+                    RefusalCode::BindingResources,
+                    at,
+                    format!(
+                        "this workflow needs a `{kind}` resource slot `{}` a document cannot state; bind it in the product",
+                        req.slot
+                    ),
+                );
+                ok = false;
+                continue;
+            }
+            let slot_path = format!("{at}.resources.{}", req.slot);
+            let Some(reference) = stated.get(&req.slot) else {
+                self.refuse(
+                    RefusalCode::BindingResources,
+                    slot_path,
+                    format!(
+                        "this workflow requires resource slot `{}` ({kind})",
+                        req.slot
+                    ),
+                );
+                ok = false;
+                continue;
+            };
+            if reference.kind_str() != kind {
+                self.refuse(
+                    RefusalCode::Invalid,
+                    slot_path,
+                    format!(
+                        "resource slot `{}` requires a `{kind}` connection, not `{}`",
+                        req.slot,
+                        reference.kind_str()
+                    ),
+                );
+                ok = false;
+                continue;
+            }
+            match reference {
+                ConnectionRef::Http(slug) => {
+                    let Some(connection) = self
+                        .inputs
+                        .http_connections
+                        .iter()
+                        .find(|connection| &connection.slug == slug)
+                    else {
+                        self.refuse(
+                            RefusalCode::UnknownReference,
+                            slot_path,
+                            format!("no enabled HTTP connection has slug `{slug}`"),
+                        );
+                        ok = false;
+                        continue;
+                    };
+                    if !connection.ready {
+                        self.refuse(
+                            RefusalCode::Invalid,
+                            slot_path,
+                            format!("HTTP connection `{slug}` is not ready"),
+                        );
+                        ok = false;
+                        continue;
+                    }
+                    if !in_reach(connection.unit) {
+                        self.refuse(
+                            RefusalCode::Invalid,
+                            slot_path,
+                            format!("HTTP connection `{slug}` is outside the desk's unit reach"),
+                        );
+                        ok = false;
+                        continue;
+                    }
+                    resolved.insert(
+                        req.slot.clone(),
+                        ResolvedBindingResource::Http {
+                            id: RuntimeResourceId::new(connection.id),
+                            slug: connection.slug.clone(),
+                        },
+                    );
+                }
+                ConnectionRef::Mcp(slug) => {
+                    let Some(connection) = self
+                        .inputs
+                        .mcp_connections
+                        .iter()
+                        .find(|connection| &connection.slug == slug)
+                    else {
+                        self.refuse(
+                            RefusalCode::UnknownReference,
+                            slot_path,
+                            format!("no enabled MCP connection has slug `{slug}`"),
+                        );
+                        ok = false;
+                        continue;
+                    };
+                    if !connection.ready {
+                        self.refuse(
+                            RefusalCode::Invalid,
+                            slot_path,
+                            format!("MCP connection `{slug}` is not ready"),
+                        );
+                        ok = false;
+                        continue;
+                    }
+                    if !in_reach(connection.unit) {
+                        self.refuse(
+                            RefusalCode::Invalid,
+                            slot_path,
+                            format!("MCP connection `{slug}` is outside the desk's unit reach"),
+                        );
+                        ok = false;
+                        continue;
+                    }
+                    resolved.insert(
+                        req.slot.clone(),
+                        ResolvedBindingResource::Mcp {
+                            id: RuntimeResourceId::new(connection.id),
+                            slug: connection.slug.clone(),
+                        },
+                    );
+                }
+            }
+        }
+        ok.then_some(resolved)
     }
 
     /// What the stated form changes of the live binding's configuration; `None` when the live
@@ -587,6 +768,45 @@ impl<'a> Planner<'a> {
             }
         }
     }
+}
+
+fn live_binding_resources(
+    resources: &BTreeMap<ResourceName, LiveBindingResource>,
+) -> BTreeMap<ResourceName, ResolvedBindingResource> {
+    resources
+        .iter()
+        .map(|(slot, resource)| {
+            let mapped = match resource {
+                LiveBindingResource::Http { id, slug } => ResolvedBindingResource::Http {
+                    id: RuntimeResourceId::new(*id),
+                    slug: slug.clone(),
+                },
+                LiveBindingResource::Mcp { id, slug } => ResolvedBindingResource::Mcp {
+                    id: RuntimeResourceId::new(*id),
+                    slug: slug.clone(),
+                },
+                LiveBindingResource::Opaque { id } => ResolvedBindingResource::Opaque {
+                    id: RuntimeResourceId::new(*id),
+                },
+            };
+            (slot.clone(), mapped)
+        })
+        .collect()
+}
+
+fn live_resources_satisfy(
+    live: &BTreeMap<ResourceName, LiveBindingResource>,
+    requirements: &[ResourceRequirement],
+) -> bool {
+    if live.len() != requirements.len() {
+        return false;
+    }
+    requirements.iter().all(|req| match live.get(&req.slot) {
+        Some(LiveBindingResource::Http { .. }) => req.kind.as_str() == "http",
+        Some(LiveBindingResource::Mcp { .. }) => req.kind.as_str() == "mcp",
+        Some(LiveBindingResource::Opaque { .. }) => true,
+        None => false,
+    })
 }
 
 fn binding_authority(unit: &UnitRef, run_as: Option<PrincipalId>) -> Authority {

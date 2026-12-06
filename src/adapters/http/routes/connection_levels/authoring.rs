@@ -9,11 +9,13 @@ use crate::application::{
     },
 };
 use crate::domain::workflow::TypeName;
+use crate::entities::value_objects::HttpConnectionSlug;
 use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Create {
+    slug: HttpConnectionSlug,
     origin: HttpOrigin,
     /// The owning unit (Plan07); absent, the creator's default unit.
     #[serde(default)]
@@ -35,9 +37,36 @@ pub(super) async fn create(
                     .unit_id
                     .map(crate::entities::department::DepartmentId::new),
                 HttpConnectionWrite {
+                    slug: draft.slug,
                     origin: draft.origin,
                     bearer: false,
                 },
+            )
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RenameSlug {
+    expected_revision: i64,
+    slug: HttpConnectionSlug,
+}
+pub(super) async fn rename_slug(
+    State(s): State<ConnectionServices>,
+    user: AuthenticatedUser,
+    Path(ConnectionPath { company, id }): Path<ConnectionPath>,
+    Json(draft): Json<RenameSlug>,
+) -> AppResult<Json<HttpConnection>> {
+    Ok(Json(
+        s.workflow
+            .http_connections()
+            .rename_http_slug(
+                CompanyId::new(company),
+                WorkflowActor::authenticated(user.id)?,
+                id,
+                draft.expected_revision,
+                draft.slug,
             )
             .await?,
     ))

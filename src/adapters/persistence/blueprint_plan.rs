@@ -18,15 +18,18 @@ use super::department::{DEPARTMENT_COLUMNS, DepartmentDb};
 use crate::app_error::AppResult;
 use crate::application::blueprint::parse::too_large;
 use crate::application::ports::blueprint::{
-    AddressRecord, AddressTarget, BindingRecord, ChannelRecord, MAX_PLAN_AGENT_ROWS,
-    MAX_PLAN_LIST_ROWS, McpConnectionRecord, McpOperationRecord, Placement, PlanAgent, PlanInputs,
-    PlanNames, PlanSkill, PlanUnit, ReadyModel, UnitChain, UnitDefaultModel,
+    AddressRecord, AddressTarget, BindingRecord, ChannelRecord, HttpConnectionRecord,
+    MAX_PLAN_AGENT_ROWS, MAX_PLAN_LIST_ROWS, McpConnectionRecord, McpOperationRecord, Placement,
+    PlanAgent, PlanInputs, PlanNames, PlanSkill, PlanUnit, ReadyModel, UnitChain, UnitDefaultModel,
 };
 use crate::domain::workflow::TypeName;
+use crate::entities::access_level::AccessLevel;
 use crate::entities::channel::MAX_ROOM_MEMBERS;
 use crate::entities::department::{Department, DepartmentId, DepartmentRole};
 use crate::entities::transport::PrincipalId;
-use crate::entities::value_objects::{McpConnectionSlug, ModelName, ModelProvider};
+use crate::entities::value_objects::{
+    HttpConnectionSlug, McpConnectionSlug, ModelName, ModelProvider,
+};
 
 /// Units are nested at most this deep (`unit_reaches` walks 8); the chain read stops here.
 const MAX_CHAIN_DEPTH: i32 = 16;
@@ -69,6 +72,8 @@ pub(super) async fn read(
     let principals =
         super::blueprint::addresses(db, company, &listed_principals(&units, &channels)).await?;
     let mcp_connections = mcp_connections(db, company, names, &bound_connections(&agents)).await?;
+    let http_connections =
+        http_connections(db, company, names, &bound_http_connections(&agents)).await?;
     let models = ready_models(db, company).await?;
     let mut chains_read = chains(
         db,
@@ -83,7 +88,7 @@ pub(super) async fn read(
         .collect();
     defaults_for.push(target.as_uuid());
     let default_models = default_models(db, company, &defaults_for).await?;
-    let workflows = workflows(db, scope, names, &channels, &chains_read).await?;
+    let workflows = workflows(db, scope, names, &units, &channels, &chains_read).await?;
     let request_units = request_units(db, company, &names.request_units).await?;
     let actor_level = super::workflow::knowledge::actor_level_on(
         db,
@@ -102,6 +107,7 @@ pub(super) async fn read(
         channels,
         principals,
         mcp_connections,
+        http_connections,
         models,
         chains: chains_read,
         default_models,
@@ -175,6 +181,7 @@ async fn workflows(
     db: &mut PgConnection,
     scope: &Scope<'_>,
     names: &PlanNames,
+    plan_units: &[PlanUnit],
     channels: &[ChannelRecord],
     chains: &[UnitChain],
 ) -> AppResult<Workflows> {
@@ -201,7 +208,7 @@ async fn workflows(
     let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *db)
         .await?;
-    let carried = carried_procedures(db, company, names, scope).await?;
+    let carried = carried_procedures(db, company, names, plan_units, scope).await?;
     Ok(Workflows {
         holders: bindings::holders(db, company, &units).await?,
         bindings: bindings::desk_bindings(db, company, &desks, scope.catalogue).await?,
@@ -215,11 +222,13 @@ async fn workflows(
 }
 
 /// Each carried procedure compiled as the editor's publication compiles it (B2), assuming the
-/// agents the document creates (B2-F2).
+/// agents the document creates (B2-F2), and checking HTTP/MCP operation reach against the
+/// existing definition's managing department or the nearest existing ancestor in `unit_chain`.
 async fn carried_procedures(
     db: &mut sqlx::PgConnection,
     company: Uuid,
     names: &PlanNames,
+    plan_units: &[PlanUnit],
     scope: &Scope<'_>,
 ) -> AppResult<Vec<crate::application::ports::blueprint::CarriedProcedure>> {
     let assumed: std::collections::BTreeSet<_> = names
@@ -227,14 +236,45 @@ async fn carried_procedures(
         .iter()
         .filter_map(crate::application::agent::AgentKey::parse)
         .collect();
+    let ids: Vec<Uuid> = names.carried.iter().map(|source| source.id).collect();
+    let existing_managing: HashMap<Uuid, DepartmentId> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT id, managing_department_id FROM workflow_definitions \
+             WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company)
+        .bind(&ids)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|(id, unit)| (id, DepartmentId::new(unit)))
+        .collect()
+    };
+    let unit_by_slug: HashMap<&str, DepartmentId> = plan_units
+        .iter()
+        .map(|unit| (unit.department.slug.as_str(), unit.department.id))
+        .collect();
     let mut carried = Vec::with_capacity(names.carried.len());
     for source in &names.carried {
+        let managing_unit = existing_managing
+            .get(&source.id)
+            .copied()
+            .or_else(|| {
+                source
+                    .unit_chain
+                    .iter()
+                    .find_map(|slug| unit_by_slug.get(slug.as_str()).copied())
+            })
+            .unwrap_or(scope.target);
         // Boxed: each compiles a workflow, as the editor's publication does.
         carried.push(
             Box::pin(super::workflow::provisioning::carried_procedure_on(
                 db,
                 crate::domain::workflow::CompanyId::new(company),
                 source,
+                managing_unit,
                 scope.refused_kinds,
                 &assumed,
             ))
@@ -310,6 +350,17 @@ fn bound_connections(agents: &[PlanAgent]) -> Vec<Uuid> {
         .flat_map(|agent| &agent.record.bindings)
         .filter_map(|binding| match binding {
             BindingRecord::Mcp { connection_id, .. } => Some(*connection_id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bound_http_connections(agents: &[PlanAgent]) -> Vec<Uuid> {
+    agents
+        .iter()
+        .flat_map(|agent| &agent.record.bindings)
+        .filter_map(|binding| match binding {
+            BindingRecord::Http { connection_id, .. } => Some(*connection_id),
             _ => None,
         })
         .collect()
@@ -761,10 +812,21 @@ async fn mcp_connections(
         .iter()
         .map(ToString::to_string)
         .collect();
-    let rows: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
-        "SELECT id, slug, unit_id FROM company_mcp_connections \
-          WHERE company_id = $1 AND enabled AND deleted_at IS NULL AND unit_id IS NOT NULL \
-            AND (slug = ANY($2) OR id = ANY($3))",
+    let rows: Vec<(Uuid, String, Uuid, bool)> = sqlx::query_as(
+        "SELECT connection.id, connection.slug, connection.unit_id, \
+                (connection.enabled \
+                 AND EXISTS(SELECT 1 FROM company_mcp_tool_grants AS grant_row \
+                             WHERE grant_row.company_id = connection.company_id \
+                               AND grant_row.connection_id = connection.id \
+                               AND grant_row.revoked_at IS NULL) \
+                 AND (connection.auth_type <> 'bearer' \
+                      OR EXISTS(SELECT 1 FROM company_mcp_credentials AS credential \
+                                 WHERE credential.company_id = connection.company_id \
+                                   AND credential.connection_id = connection.id))) AS ready \
+           FROM company_mcp_connections AS connection \
+          WHERE connection.company_id = $1 AND connection.enabled AND connection.deleted_at IS NULL \
+            AND connection.unit_id IS NOT NULL \
+            AND (connection.slug = ANY($2) OR connection.id = ANY($3))",
     )
     .bind(company)
     .bind(&slugs)
@@ -803,13 +865,86 @@ async fn mcp_connections(
     }
     Ok(rows
         .into_iter()
-        .map(|(id, slug, unit)| McpConnectionRecord {
+        .map(|(id, slug, unit, ready)| McpConnectionRecord {
             id,
             slug: McpConnectionSlug::from(slug),
             unit: DepartmentId::new(unit),
+            ready,
             operations: by_connection.remove(&id).unwrap_or_default(),
         })
         .collect())
+}
+
+/// The named HTTP connections and those the named agents' bindings use, that a binding may name
+/// now (enabled), with their active (non-revoked) registered operations.
+async fn http_connections(
+    db: &mut PgConnection,
+    company: Uuid,
+    names: &PlanNames,
+    bound: &[Uuid],
+) -> AppResult<Vec<HttpConnectionRecord>> {
+    if names.http_connections.is_empty() && bound.is_empty() {
+        return Ok(Vec::new());
+    }
+    let slugs: Vec<String> = names
+        .http_connections
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let rows: Vec<(Uuid, String, Uuid, i16, bool)> = sqlx::query_as(
+        "SELECT connection.id, connection.slug, connection.unit_id, \
+                connection.access_level::smallint, \
+                (connection.enabled \
+                 AND (NOT (connection.bearer AND connection.integration_grant_id IS NULL) \
+                      OR EXISTS(SELECT 1 FROM workflow_http_credentials AS credential \
+                                 WHERE credential.company_id = connection.company_id \
+                                   AND credential.connection_id = connection.id))) AS ready \
+           FROM workflow_http_connections AS connection \
+          WHERE connection.company_id = $1 AND connection.enabled \
+            AND (connection.slug = ANY($2) OR connection.id = ANY($3))",
+    )
+    .bind(company)
+    .bind(&slugs)
+    .bind(bound)
+    .fetch_all(&mut *db)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let operations: Vec<(Uuid, String)> = if ids.is_empty() || names.http_operations.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT operation.connection_id, operation.name \
+             FROM workflow_http_operations AS operation \
+             WHERE operation.company_id = $1 AND operation.connection_id = ANY($2) \
+               AND operation.revoked_at IS NULL AND operation.name = ANY($3) \
+             ORDER BY operation.connection_id, operation.name",
+        )
+        .bind(company)
+        .bind(&ids)
+        .bind(&names.http_operations)
+        .fetch_all(&mut *db)
+        .await?
+    };
+    let mut by_connection: HashMap<Uuid, Vec<TypeName>> = HashMap::new();
+    for (connection, name) in operations {
+        by_connection
+            .entry(connection)
+            .or_default()
+            .push(TypeName::parse(name).map_err(|_| malformed("HTTP operation"))?);
+    }
+    rows.into_iter()
+        .map(|(id, slug, unit, access_level, ready)| {
+            Ok(HttpConnectionRecord {
+                id,
+                slug: HttpConnectionSlug::from(slug),
+                unit: DepartmentId::new(unit),
+                access_level: AccessLevel::try_from(access_level)
+                    .map_err(|_| malformed("HTTP connection access level"))?,
+                ready,
+                operations: by_connection.remove(&id).unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 /// `ready_models_on` with each connection's unit.

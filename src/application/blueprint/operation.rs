@@ -4,20 +4,25 @@
 //!
 //! Values are the document's own types, so a field compares exactly as export writes it and the
 //! round trip of an unedited export is empty by construction.
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::document::{BudgetPeriod, Cadence, DeskAccess, PinnedModel, ReplySpec, TriggerSpec};
+use super::document::{
+    BudgetPeriod, Cadence, DeskAccess, PinnedModel, ProcedureOperationSpec, ReplySpec, TriggerSpec,
+};
 use crate::application::workflow::templates::CustomStep;
 use crate::domain::entities::schedule::ScheduleTimezone;
 use crate::domain::local_agents::LocalPermissions;
-use crate::domain::workflow::TypeName;
+use crate::domain::workflow::{ResourceName, RuntimeResourceId, TypeName};
 use crate::entities::agent_capability::{AgentBuiltinTool, AgentId, AgentToolAlias};
 use crate::entities::department::{DepartmentKind, DepartmentRole};
 use crate::entities::transport::PrincipalId;
 use crate::entities::value_objects::{
-    ChannelSlug, DepartmentSlug, EmailAddress, PrincipalSlug, SkillSlug,
+    ChannelSlug, DepartmentSlug, EmailAddress, HttpConnectionSlug, McpConnectionSlug,
+    PrincipalSlug, SkillSlug,
 };
 use crate::entities::workflow_escalation::EscalationPolicy;
 
@@ -143,7 +148,13 @@ pub enum ResolvedTool {
         reviewed_version: Uuid,
         remote_name: String,
     },
-    /// A live binding a document cannot describe (HTTP, workflow), kept by its alias.
+    /// A registered HTTP operation on a company HTTP connection.
+    Http {
+        alias: AgentToolAlias,
+        connection: Uuid,
+        operation: TypeName,
+    },
+    /// A live binding a document cannot describe (workflow), kept by its alias.
     Kept {
         alias: AgentToolAlias,
         binding: Uuid,
@@ -153,9 +164,10 @@ pub enum ResolvedTool {
 impl ResolvedTool {
     pub fn alias(&self) -> &AgentToolAlias {
         match self {
-            Self::Builtin { alias, .. } | Self::Mcp { alias, .. } | Self::Kept { alias, .. } => {
-                alias
-            }
+            Self::Builtin { alias, .. }
+            | Self::Mcp { alias, .. }
+            | Self::Http { alias, .. }
+            | Self::Kept { alias, .. } => alias,
         }
     }
 }
@@ -428,6 +440,8 @@ pub enum Operation {
         desk: ChannelRef,
         target: BindingTarget,
         params: serde_json::Value,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        resources: BTreeMap<ResourceName, ResolvedBindingResource>,
         trigger: Option<TriggerSpec>,
         /// A chosen run-as; unstated, the applying person.
         run_as: Option<PrincipalId>,
@@ -489,6 +503,9 @@ pub struct ProcedureContent {
     pub description: String,
     /// The stored text: the document's, with its `workflow_id` rebased to `id` (D1.4).
     pub source: String,
+    /// Canonical publish-time HTTP and MCP operation selections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<ProcedureOperationSpec>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -500,11 +517,18 @@ pub struct ProcedureChanges {
     /// Before and after, which the preview shows as a text diff (04C.4).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Change<String>>,
+    /// Canonical operation selections before (`None` when a prior captured connection was deleted)
+    /// and after (`Some(canonical_ops)`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operations: Option<Change<Option<Vec<ProcedureOperationSpec>>>>,
 }
 
 impl ProcedureChanges {
     pub fn is_empty(&self) -> bool {
-        self.title.is_none() && self.description.is_none() && self.source.is_none()
+        self.title.is_none()
+            && self.description.is_none()
+            && self.source.is_none()
+            && self.operations.is_none()
     }
 }
 
@@ -573,10 +597,37 @@ pub enum BindingTarget {
     Procedure { id: Uuid, version: ProcedureVersion },
 }
 
+/// A resolved runtime resource slot assignment on a planned binding operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ResolvedBindingResource {
+    Http {
+        id: RuntimeResourceId,
+        slug: HttpConnectionSlug,
+    },
+    Mcp {
+        id: RuntimeResourceId,
+        slug: McpConnectionSlug,
+    },
+    /// Only appears in `BindingChanges.resources.from` when replacing a previously opaque or
+    /// deleted connection.
+    Opaque { id: RuntimeResourceId },
+}
+
+impl ResolvedBindingResource {
+    pub fn id(&self) -> RuntimeResourceId {
+        match self {
+            Self::Http { id, .. } | Self::Mcp { id, .. } | Self::Opaque { id } => *id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BindingChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub params: Option<Change<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Change<BTreeMap<ResourceName, ResolvedBindingResource>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger: Option<Change<Option<TriggerSpec>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -592,6 +643,7 @@ pub struct BindingChanges {
 impl BindingChanges {
     pub fn is_empty(&self) -> bool {
         self.params.is_none()
+            && self.resources.is_none()
             && self.trigger.is_none()
             && self.run_as.is_none()
             && self.version.is_none()

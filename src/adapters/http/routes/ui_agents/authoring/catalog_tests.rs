@@ -8,7 +8,7 @@ async fn autonomous_agent_authoring_catalog_connection_pages_are_scoped_bounded_
         return;
     };
     let mut ids = Vec::new();
-    for _ in 0..51 {
+    for i in 0..51 {
         ids.push(
             f.f.persistence
                 .create_http(
@@ -16,6 +16,9 @@ async fn autonomous_agent_authoring_catalog_connection_pages_are_scoped_bounded_
                     f.scope().actor,
                     None,
                     HttpConnectionWrite {
+                        slug: crate::entities::value_objects::HttpConnectionSlug::from(format!(
+                            "http-{i:02}"
+                        )),
                         origin: HttpOrigin::parse("http://127.0.0.1:9").unwrap(),
                         bearer: false,
                     },

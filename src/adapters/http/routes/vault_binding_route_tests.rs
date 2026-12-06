@@ -76,6 +76,7 @@ impl Fixture {
                 WorkflowActor::authenticated(user).unwrap(),
                 None,
                 HttpConnectionWrite {
+                    slug: crate::entities::value_objects::HttpConnectionSlug::from("api-example"),
                     origin: HttpOrigin::parse("https://api.example.test").unwrap(),
                     bearer: false,
                 },

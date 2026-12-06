@@ -66,6 +66,10 @@ pub(super) async fn update(
             .source
             .as_ref()
             .map_or_else(|| live.source.clone(), |change| change.to.clone()),
+        operations: changes.operations.as_ref().map_or_else(
+            || live.operations.clone().unwrap_or_default(),
+            |change| change.to.clone().unwrap_or_default(),
+        ),
     };
     let version = publish_procedure_on(
         tx,

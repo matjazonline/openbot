@@ -412,19 +412,50 @@ async fn available_on(
     .bind(limit)
     .fetch_all(&mut *db)
     .await?;
-    let connections: Vec<(String, String, Vec<String>)> = sqlx::query_as(
-        "SELECT connection.slug::text, unit.slug::text, ARRAY(SELECT operation.name \
-             FROM workflow_mcp_operations AS operation \
-             JOIN company_mcp_tool_grants AS grant_row ON grant_row.company_id=operation.company_id \
-               AND grant_row.connection_id=operation.connection_id \
-               AND grant_row.tool_name=operation.snapshot -> 'contract' ->> 'name' \
-               AND grant_row.revoked_at IS NULL \
-             WHERE operation.company_id=connection.company_id \
-               AND operation.connection_id=connection.id AND operation.revoked_at IS NULL \
-             ORDER BY operation.name LIMIT 50) \
+    let mcp_rows: Vec<(String, String, i16, Value, Value)> = sqlx::query_as(
+        "SELECT connection.slug::text, unit.slug::text, connection.access_level::smallint, \
+                connection.discovery_json, \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object( \
+                    'name', op.name, \
+                    'snapshot', op.snapshot \
+                  ) ORDER BY op.name) \
+                  FROM (SELECT operation.name, operation.snapshot \
+                        FROM workflow_mcp_operations AS operation \
+                        JOIN company_mcp_tool_grants AS grant_row \
+                          ON grant_row.company_id=operation.company_id \
+                         AND grant_row.connection_id=operation.connection_id \
+                         AND grant_row.tool_name=operation.snapshot -> 'contract' ->> 'name' \
+                         AND grant_row.revoked_at IS NULL \
+                        WHERE operation.company_id=connection.company_id \
+                          AND operation.connection_id=connection.id \
+                          AND operation.revoked_at IS NULL \
+                        ORDER BY operation.name LIMIT 50) AS op), '[]'::jsonb) \
          FROM company_mcp_connections AS connection \
          JOIN departments AS unit ON unit.company_id=connection.company_id AND unit.id=connection.unit_id \
          WHERE connection.company_id=$1 AND connection.enabled AND connection.deleted_at IS NULL \
+           AND connection.unit_id = ANY($2) ORDER BY connection.slug LIMIT $3",
+    )
+    .bind(company)
+    .bind(&chain)
+    .bind(limit)
+    .fetch_all(&mut *db)
+    .await?;
+    let http_rows: Vec<(String, String, String, i16, Value)> = sqlx::query_as(
+        "SELECT connection.slug::text, unit.slug::text, connection.origin, \
+                connection.access_level::smallint, \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object( \
+                    'name', op.name, \
+                    'snapshot', op.snapshot \
+                  ) ORDER BY op.name) \
+                  FROM (SELECT operation.name, operation.snapshot \
+                        FROM workflow_http_operations AS operation \
+                        WHERE operation.company_id=connection.company_id \
+                          AND operation.connection_id=connection.id \
+                          AND operation.revoked_at IS NULL \
+                        ORDER BY operation.name LIMIT 50) AS op), '[]'::jsonb) \
+         FROM workflow_http_connections AS connection \
+         JOIN departments AS unit ON unit.company_id=connection.company_id AND unit.id=connection.unit_id \
+         WHERE connection.company_id=$1 AND connection.enabled \
            AND connection.unit_id = ANY($2) ORDER BY connection.slug LIMIT $3",
     )
     .bind(company)
@@ -471,12 +502,34 @@ async fn available_on(
             .map(|(slug, name, unit)| json!({"slug": slug, "name": name, "unit": unit}))
             .collect(),
     );
-    let connections = bounded(
+    let mcp_connections = bounded(
         "mcp_connections",
-        connections
+        mcp_rows
             .into_iter()
-            .map(|(slug, unit, operations)| {
-                json!({"slug": slug, "unit": unit, "operations": operations})
+            .map(|(slug, unit, access_level, discovery, ops)| {
+                let operations = summarize_operations(&ops, Some(&discovery));
+                json!({
+                    "slug": slug,
+                    "unit": unit,
+                    "access_level": access_level,
+                    "operations": operations,
+                })
+            })
+            .collect(),
+    );
+    let http_connections = bounded(
+        "http_connections",
+        http_rows
+            .into_iter()
+            .map(|(slug, unit, origin, access_level, ops)| {
+                let operations = summarize_operations(&ops, None);
+                json!({
+                    "slug": slug,
+                    "unit": unit,
+                    "origin": origin,
+                    "access_level": access_level,
+                    "operations": operations,
+                })
             })
             .collect(),
     );
@@ -499,12 +552,91 @@ async fn available_on(
     Ok(json!({
         "models": models,
         "skills": skills,
-        "mcp_connections": connections,
+        "mcp_connections": mcp_connections,
+        "http_connections": http_connections,
         "templates": templates,
         "procedures": procedures,
         "roles": DepartmentRole::ALL.map(DepartmentRole::as_str),
         "truncated": truncated,
     }))
+}
+
+const MAX_OPERATION_SUMMARY_CHARS: usize = 200;
+
+/// Concise `{name, summary}` entries for available HTTP and MCP operations, without secrets.
+fn summarize_operations(ops: &Value, discovery: Option<&Value>) -> Vec<Value> {
+    let descriptions: std::collections::HashMap<&str, &str> = discovery
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| {
+            let name = tool.get("name")?.as_str()?;
+            let desc = tool.get("description")?.as_str()?.trim();
+            (!desc.is_empty()).then_some((name, desc))
+        })
+        .collect();
+    ops.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.get("name")?.as_str()?;
+            let snapshot = entry.get("snapshot").unwrap_or(&Value::Null);
+            let contract_name = snapshot
+                .pointer("/contract/name")
+                .and_then(Value::as_str)
+                .unwrap_or(name);
+            let description = descriptions
+                .get(contract_name)
+                .or_else(|| descriptions.get(name))
+                .copied();
+            let summary = operation_summary(description, snapshot);
+            Some(json!({"name": name, "summary": summary}))
+        })
+        .collect()
+}
+
+fn operation_summary(description: Option<&str>, snapshot: &Value) -> String {
+    let mut parts = Vec::new();
+    if let Some(desc) = description.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(desc.to_owned());
+    }
+    if let Some(effect) = snapshot.pointer("/policy/effect").and_then(Value::as_str) {
+        parts.push(format!("effect: {effect}"));
+    }
+    if let Some(props) = snapshot
+        .pointer("/contract/input_schema/properties")
+        .and_then(Value::as_object)
+        && !props.is_empty()
+    {
+        let required: std::collections::HashSet<&str> = snapshot
+            .pointer("/contract/input_schema/required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut keys: Vec<String> = props
+            .keys()
+            .take(12)
+            .map(|key| {
+                if required.contains(key.as_str()) {
+                    format!("{key}*")
+                } else {
+                    key.clone()
+                }
+            })
+            .collect();
+        if props.len() > 12 {
+            keys.push("…".into());
+        }
+        parts.push(format!("inputs: {}", keys.join(", ")));
+    }
+    let joined = parts.join(" · ");
+    let mut summary: String = joined.chars().take(MAX_OPERATION_SUMMARY_CHARS).collect();
+    if joined.chars().count() > MAX_OPERATION_SUMMARY_CHARS {
+        summary.push('…');
+    }
+    summary
 }
 
 /// `apply_blueprint` (05B.4–05B.8): as the approver, under the company row this transaction

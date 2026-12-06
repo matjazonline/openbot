@@ -1,0 +1,24 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 12 tests
+test application::blueprint::export_tests::blueprint_export_of_a_root_states_no_members ... ok
+test application::blueprint::export_tests::blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel ... ok
+test application::blueprint::export_tests::blueprint_export_writes_each_stated_field_and_places_agents_once ... ok
+test application::blueprint::export_tests::blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_state ... ok
+test application::blueprint::export_tests::blueprint_export_is_deterministic_and_reimports_in_both_encodings ... ok
+test application::blueprint::export_tests::blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_yaml_over_the_bound_while_its_json_fits ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 5773 filtered out; finished in 2.45s
+

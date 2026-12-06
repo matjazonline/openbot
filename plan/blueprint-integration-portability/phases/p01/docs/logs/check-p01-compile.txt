@@ -1,0 +1,76 @@
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: unused import: `BTreeMap`
+  --> src/application/blueprint/export.rs:12:24
+   |
+12 | use std::collections::{BTreeMap, HashMap, HashSet};
+   |                        ^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+   --> src/adapters/http/routes/connection_levels.rs:255:17
+    |
+252 |             .create_http(
+    |              ----------- arguments to this method are incorrect
+...
+255 |                 unit,
+    |                 ^^^^ expected `Option<DepartmentId>`, found `Option<Uuid>`
+    |
+    = note: expected enum `Option<domain::entities::department::DepartmentId>`
+               found enum `Option<uuid::Uuid>`
+note: method defined here
+   --> src/application/workflow/http.rs:128:14
+    |
+128 |     async fn create_http(
+    |              ^^^^^^^^^^^
+...
+132 |         unit: Option<crate::entities::department::DepartmentId>,
+    |         ----
+
+warning: unused variable: `agent`
+   --> src/application/blueprint/plan/agents.rs:569:9
+    |
+569 |         agent: &PlanAgent,
+    |         ^^^^^ help: if this is intentional, prefix it with an underscore: `_agent`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `open_bots` (lib) generated 2 warnings
+error: could not compile `open_bots` (lib) due to 1 previous error; 2 warnings emitted
+warning: build failed, waiting for other jobs to finish...
+error[E0063]: missing field `slug` in initializer of `application::workflow::http::HttpConnection`
+ --> src/adapters/workflow_http/tests.rs:9:5
+  |
+9 |     HttpConnection {
+  |     ^^^^^^^^^^^^^^ missing `slug`
+
+error[E0599]: no variant, associated function, or constant named `MIN` found for enum `access_level::AccessLevel` in the current scope
+   --> src/application/blueprint/plan/../plan_tests.rs:542:91
+    |
+542 | ...cess_level::AccessLevel::MIN,
+    |                             ^^^ variant, associated function, or constant not found in `access_level::AccessLevel`
+    |
+   ::: src/domain/entities/access_level.rs:8:1
+    |
+  8 | pub enum AccessLevel {
+    | -------------------- variant, associated function, or constant `MIN` not found for this enum
+    |
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following traits define an item `MIN`, perhaps you need to implement one of them:
+            candidate #1: `libm::math::support::float_traits::Float`
+            candidate #2: `libm::math::support::int_traits::MinInt`
+            candidate #3: `tokio_rustls::rustls::msgs::base::Cardinality`
+
+error[E0559]: variant `application::ports::blueprint::BindingRecord::Http` has no field named `binding`
+    --> src/application/blueprint/plan/../plan_tests.rs:1843:13
+     |
+1843 |             binding: weather,
+     |             ^^^^^^^ `application::ports::blueprint::BindingRecord::Http` does not have this field
+     |
+     = note: available fields are: `connection`, `operation`, `connection_id`
+
+Some errors have detailed explanations: E0063, E0308, E0559, E0599.
+For more information about an error, try `rustc --explain E0063`.
+warning: `open_bots` (lib test) generated 2 warnings (2 duplicates)
+error: could not compile `open_bots` (lib test) due to 4 previous errors; 2 warnings emitted

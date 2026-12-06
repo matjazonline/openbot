@@ -1,0 +1,47 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::http::routes::ui_agents::authoring::publication::tests::unit_resource_selection_agent_publish_form_shows_the_out_of_reach_refusal: test
+adapters::http::routes::ui_companies::skills_tests::unit_resource_skills_tab_renders_editable_for_unit_managers_and_read_only_for_members: test
+adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::unit_resource_selection_binding_form_shows_the_out_of_reach_refusal: test
+adapters::persistence::department::tests::delegated_administration::agents::unit_resource_library_agent_copies_skills_into_its_placement_or_the_root: test
+adapters::persistence::department::tests::delegated_administration::agents::unit_resource_move_counts_but_does_not_name_unmanaged_uses: test
+adapters::persistence::department::tests::delegated_administration::agents::unit_resource_move_lists_the_agents_whose_active_revision_uses_a_skill: test
+adapters::persistence::department::tests::delegated_administration::agents::unit_resource_selection_offers_follow_the_agent_reach: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_authority_each_write_follows_the_resource_unit: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_authority_root_lead_level_ceiling_refresh_and_placed_defaults: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_move_needs_both_units_and_changes_only_the_unit: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_schema_delete_names_what_to_move_and_teardown_keeps_working: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_schema_keys_checks_and_default_unit: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_skills_tab_and_agent_authoring_reads: test
+adapters::persistence::local_agents::management::tests::native_mcp_tests::unit_resource_selection_native_session_and_mcp_call_refuse_a_moved_connection: test
+adapters::persistence::local_agents::management::tests::native_tests::unit_resource_selection_native_queued_command_after_a_reach_loss_is_cancelled: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_resource_selection_agent_builder_skills_follow_the_placement_reach: test
+adapters::persistence::workflow::tests::binding_tests::unit_resource_move_lists_active_bindings_of_the_current_configuration: test
+adapters::persistence::workflow::tests::binding_tests::unit_resource_selection_binding_and_admission_refuse_a_slot_connection_out_of_reach: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_admission::unit_resource_competing_move_and_agent_publication_in_both_orders: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_admission::unit_resource_selection_admission_agent_model_only_use_is_unaffected: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_admission::unit_resource_selection_admission_agent_two_placements_reach_both_on_any_desk: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_admission::unit_resource_selection_admission_agent_uses_current_units_and_placement: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_admission::unit_resource_selection_publication_agent_refuses_out_of_reach_resources: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::unit_resource_selection_admission_workflow_agent_tool_bundle_out_of_reach_is_refused: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_authority_http_operation_register_needs_the_connection_unit: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_admission_workflow_child_bundle_out_of_reach_is_refused: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_agent_builder_tool_names_follow_the_placement_reach: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_desk_routes_an_unslotted_operation_within_its_reach: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_desk_slot_connection_follows_desk_reach_and_is_shared_below: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_offers_follow_definition_and_author_reach: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_publication_workflow_refuses_an_http_selection_out_of_reach: test
+adapters::persistence::workflow::tests::http_tests::unit_resource_selection_unslotted_http_resolution_is_judged_within_reach: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::bindings::unit_resource_authority_vault_binding_needs_the_connection_unit: test
+adapters::persistence::workflow::tests::local_agent_tests::unit_resource_selection_native_workflow_step_refuses_a_moved_skill_terminally: test
+adapters::persistence::workflow::tests::mcp_tests::catalog_tests::unit_resource_authority_mcp_operation_register_needs_the_connection_unit: test
+adapters::persistence::workflow::tests::mcp_tests::unit_resource_selection_publication_workflow_refuses_an_mcp_selection_out_of_reach: test
+adapters::persistence::workflow::tests::schedule_tests::unit_resource_selection_refusal_of_a_scheduled_run_settles_its_occurrence: test
+adapters::persistence::workflow::tests::schedule_tests::unit_resource_selection_refusal_settles_a_schedule_occurrence: test
+
+38 tests, 0 benchmarks

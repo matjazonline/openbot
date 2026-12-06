@@ -412,6 +412,20 @@ pub(crate) const LEGACY_FORMS_SCRIPT: &str = r##"        function slugifyValue(v
             }
         }
 
+        // Suggest an HTTP connection slug from a typed origin's hostname until edited manually.
+        function syncOriginSlugField(input) {
+            var slug = input.dataset.slugTarget
+                ? document.getElementById(input.dataset.slugTarget)
+                : (input.form ? input.form.slug : null);
+            if (!slug || slug.dataset.edited === 'true') return;
+            var host = input.value;
+            try {
+                var parsed = new URL(input.value.trim());
+                if (parsed.hostname) host = parsed.hostname;
+            } catch (_) {}
+            slug.value = slugifyValue(host).slice(0, 100).replace(/-+$/, '');
+        }
+
         function toggleFormCard(button) {
             var card = document.getElementById(button.dataset.card);
             if (!card) return;

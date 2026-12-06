@@ -194,14 +194,15 @@ An agent change is saved and published as a new revision, as the agent editor sa
 
 #### Tool grant <!-- blueprint-fields: tool -->
 
-Each grant states exactly one of `builtin`, `mcp` and `existing`.
+Each grant states exactly one of `builtin`, `mcp`, `http` and `existing`.
 
 | Field | Value |
 | --- | --- |
 | `builtin` | A built-in tool by the name the agent sees, such as `message.send`. |
 | `mcp` | An MCP operation, `{connection, operation}` (below), at the connection's currently reviewed version. |
-| `existing` | The alias of a binding the agent already has, kept as it is at this position. It is how a document keeps an HTTP or workflow tool, which v1 cannot state; plan refuses an alias the agent does not have. |
-| `alias` | The name the agent knows a `builtin` or `mcp` grant by. Not stated with `existing`. |
+| `http` | An HTTP operation, `{connection, operation}` (below), on a company HTTP connection named by slug. |
+| `existing` | The alias of a binding the agent already has, kept as it is at this position. It is how a document keeps a workflow tool, which v1 cannot state; plan refuses an alias the agent does not have. |
+| `alias` | The name the agent knows a `builtin`, `mcp` or `http` grant by. Not stated with `existing`. |
 
 A document cannot grant the Agent Builder's provisioning tools to an agent: the preview refuses a
 new grant with `blueprint.provisioning_grant`, and so does apply. An agent that already holds them
@@ -213,6 +214,13 @@ keeps them (see [The Agent Builder](#the-agent-builder)).
 | --- | --- |
 | `connection` | **Required.** The slug of an MCP connection, which must exist where the document is applied. |
 | `operation` | **Required.** The operation's name. |
+
+#### HTTP operation <!-- blueprint-fields: http -->
+
+| Field | Value |
+| --- | --- |
+| `connection` | **Required.** The slug of an HTTP connection, which must exist where the document is applied. |
+| `operation` | **Required.** The registered operation's name. |
 
 #### Skill <!-- blueprint-fields: skill -->
 
@@ -265,9 +273,19 @@ Each binding states exactly one of `responder`, `template` and `procedure`.
 | `active` | `false` switches the binding off. Unstated on a new binding, it is active. |
 | `run_as` | The address of the person the binding's runs act as. Unstated on a new binding, the person who applies the document. Naming another person needs the company owner, or that person themselves. |
 | `schedules` | The binding's schedules (below). |
+| `resources` | Runtime resource slot assignments, keyed by slot name: each value names an HTTP or MCP connection by slug (`{http}` or `{mcp}`, below). Absent leaves existing resources unchanged on update and empty on create. |
 
-A binding's resources and its escalation are not carried: export lists them in `omitted`
-(`binding_resources`, `binding_escalation`), and a document cannot state them.
+A binding's opaque resources (non-HTTP/MCP kinds or deleted connections) and its escalation are not
+carried: export lists them in `omitted` (`binding_resources`, `binding_escalation`).
+
+#### Binding resource <!-- blueprint-fields: binding_resource -->
+
+Each slot entry states exactly one of `http` and `mcp`.
+
+| Field | Value |
+| --- | --- |
+| `http` | The slug of an HTTP connection reachable from the desk's department. |
+| `mcp` | The slug of an MCP connection reachable from the desk's department. |
 
 #### Responder <!-- blueprint-fields: responder -->
 
@@ -316,14 +334,28 @@ Each schedule states exactly one of `every` and `at`.
 | `title` | **Required.** Text. |
 | `description` | Text. |
 | `source` | **Required.** The workflow's YAML source (see [the workflow language](workflow-language-v1.md)). |
+| `operations` | Publish-time HTTP and MCP operation selections frozen into the published bundle (below). |
 
-A carried workflow equal to its live publication plans nothing. A new or changed one is compiled
-when it is applied, publishing a new version; it may run an agent the same document creates. It is
-compiled without HTTP or MCP operation selections and without the steps this deployment does not
-run (memory steps where memory is not configured), and the child workflows it calls are pinned by
+#### Carried workflow operation (`operations`) <!-- blueprint-fields: procedure_operation -->
+
+Each entry states exactly one of `http` and `mcp`.
+
+| Field | Value |
+| --- | --- |
+| `slot` | The workflow resource slot name; optional for `http`, required for `mcp`. |
+| `http` | An HTTP operation, `{connection, operation}` (above), captured from a reachable company HTTP connection. |
+| `mcp` | An MCP operation, `{connection, operation}` (above), captured from a reachable company MCP connection. |
+
+A carried workflow equal to its live publication (including its canonical `operations`) plans
+nothing. A new or changed one is compiled when it is applied, publishing a new version; it may run
+an agent the same document creates and capture registered HTTP and MCP operations listed in
+`operations` by connection slug. It is compiled without the steps this deployment does not run
+(memory steps where memory is not configured), and the child workflows it calls are pinned by
 version id, which exists in one company only. Such a source is refused `blueprint.invalid` at
 `unit.procedures[…].source` with the compiler's message: make it in the editor and bind it by id.
-A workflow whose draft is newer than its publication is not exported (`procedure_draft`).
+A workflow whose draft is newer than its publication is not exported (`procedure_draft`), and a
+workflow whose captured operation connection was deleted or soft-deleted is omitted with
+`procedure_operation`.
 
 ### What is left out
 
@@ -334,20 +366,20 @@ setup recreated from it lacks exactly these. Each entry has a `kind`: <!-- bluep
 | --- | --- |
 | `archived_unit` | An archived department below, with everything under it. |
 | `mcp_connection` | An MCP connection the department owns; one with that slug must exist where the document is applied. |
-| `http_connection` | An HTTP connection the department owns, named by its origin. |
+| `http_connection` | An HTTP connection the department owns, named by its slug and origin; one with that slug must exist where the document is applied. |
 | `model_connection` | A model connection the department owns, and whether it sets the department's default model. |
 | `knowledge_documents` | The department's knowledge documents (a count). |
 | `skill_files` | A skill's attached files (a count). |
-| `http_tool` | An agent's HTTP tools, kept in the document as `existing` grants: they stay where they are and do not travel. |
-| `workflow_tool` | An agent's workflow tools, kept the same way. |
+| `workflow_tool` | An agent's workflow tools, kept in the document as `existing` grants: they stay where they are and do not travel. |
 | `unaddressed_member` | Members without an address in the company, whom a document cannot name. |
 | `ambiguous_bindings` | A desk's bindings when one workflow is bound twice: none of that desk's bindings is written. |
 | `binding` | A binding the format cannot state: a responder edited in the product, a responder whose agent has no address, or a binding pinned to an older version of its workflow. |
-| `binding_resources` | A written binding's resources. |
+| `binding_resources` | A written binding's opaque resources (non-HTTP/MCP kinds or deleted connections). |
 | `binding_escalation` | A written binding's escalation, when it is not the default. |
 | `binding_run_as` | Who a written binding runs as, when they have no address. |
 | `procedure_draft` | A workflow whose draft is newer than its publication, or that was never published. |
 | `procedure_left_out` | A workflow that does not fit the document's bounds; its bindings still name it by id. |
+| `procedure_operation` | A published workflow's captured HTTP or MCP operation whose connection was deleted or soft-deleted; the workflow is omitted while its bindings still name it by id. |
 | `schedules` | The schedules of a binding that is not written. |
 | `ambiguous_schedules` | A binding's schedules when two share a name. |
 | `spent_schedule` | A one-off schedule that has already run. |
@@ -358,8 +390,8 @@ setup recreated from it lacks exactly these. Each entry has a `kind`: <!-- bluep
 Import shows the plan of the document against the department, computed in one read of the
 company, and changes nothing. Its operations are grouped by the department each belongs to, in the
 order apply runs them. A replaced long text (a prompt, a charter, a skill's instructions) is shown
-as a line diff; every tool grant, budget, request rule, public or desk access change, archive and
-run-as identity is called out. An operation you could not perform yourself is marked, and applying the plan is
+as a line diff; every tool grant, captured procedure operation, binding resource slot, budget,
+request rule, public or desk access change, archive and run-as identity is called out. An operation you could not perform yourself is marked, and applying the plan is
 then refused at it. If the document cannot be applied, the preview lists every refusal with its
 code and its path in the document (`units[0].agents[1].skills[0]`), and offers no Apply.
 
@@ -449,7 +481,8 @@ you apply one you did not write:
 
 - read every prompt in the preview's diffs: a prompt is an instruction your agent will follow;
 - check the called-out tool grants, public access and allowlists, run-as identities and budgets;
-- check `existing` and `mcp` grants name connections and tools you expect;
+- check `existing`, `mcp`, and `http` grants, procedure `operations`, and binding `resources` name
+  connections and tools you expect;
 - remember that people are named by address: an address that exists in your company refers to
   whoever holds it here.
 

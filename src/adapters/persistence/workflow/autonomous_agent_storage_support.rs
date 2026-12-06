@@ -228,8 +228,8 @@ pub(super) async fn attach_run(
 }
 
 pub(super) async fn native_http(f: &AdmissionFixture, connection: Uuid) {
-    sqlx::query("INSERT INTO workflow_http_connections(company_id,id,origin,bearer,unit_id) VALUES($1,$2,'https://fixture.test',false,(SELECT id FROM departments WHERE company_id=$1 AND is_root))")
-        .bind(f.binding.target.company.as_uuid()).bind(connection).execute(f.persistence().pool()).await.unwrap();
+    sqlx::query("INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,$2,$3,'https://fixture.test',false,(SELECT id FROM departments WHERE company_id=$1 AND is_root))")
+        .bind(f.binding.target.company.as_uuid()).bind(connection).bind(format!("fixture-{}", connection.simple())).execute(f.persistence().pool()).await.unwrap();
     sqlx::query("INSERT INTO workflow_http_operations(company_id,connection_id,name,snapshot,approval_required) VALUES($1,$2,'lookup',$3,false)")
         .bind(f.binding.target.company.as_uuid()).bind(connection).bind(operation_snapshot(f)).execute(f.persistence().pool()).await.unwrap();
 }

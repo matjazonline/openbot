@@ -1,5 +1,7 @@
 use super::*;
 use crate::application::workflow::templates::{MAX_DESCRIPTION_BYTES, MAX_TITLE_BYTES};
+use crate::domain::workflow::TypeName;
+use uuid::Uuid;
 
 pub type LifecycleResult<T> = Result<T, LifecycleError>;
 
@@ -78,6 +80,64 @@ impl PublishDraft {
     }
 }
 
+/// One publish-time HTTP operation selection persisted alongside its `workflow_versions` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishedHttpSelection {
+    pub slot: Option<ResourceName>,
+    pub connection_id: Uuid,
+    pub operation_name: TypeName,
+}
+
+/// One publish-time MCP tool selection persisted alongside its `workflow_versions` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishedMcpSelection {
+    pub slot: ResourceName,
+    pub connection_id: Uuid,
+    pub tool_name: TypeName,
+}
+
+/// Publish-time HTTP and MCP selections captured into one `workflow_versions` row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublicationSelections {
+    pub http: Vec<PublishedHttpSelection>,
+    pub mcp: Vec<PublishedMcpSelection>,
+}
+
+impl PublicationSelections {
+    pub fn extend(&mut self, other: Self) {
+        self.http.extend(other.http);
+        self.mcp.extend(other.mcp);
+    }
+
+    /// Sort selections into deterministic canonical order for persistence (`position = 0..N`).
+    pub fn sort_canonical(&mut self) {
+        self.http.sort_by(|left, right| {
+            (
+                left.slot.as_ref().map_or("", ResourceName::as_str),
+                left.connection_id,
+                left.operation_name.as_str(),
+            )
+                .cmp(&(
+                    right.slot.as_ref().map_or("", ResourceName::as_str),
+                    right.connection_id,
+                    right.operation_name.as_str(),
+                ))
+        });
+        self.mcp.sort_by(|left, right| {
+            (
+                left.slot.as_str(),
+                left.connection_id,
+                left.tool_name.as_str(),
+            )
+                .cmp(&(
+                    right.slot.as_str(),
+                    right.connection_id,
+                    right.tool_name.as_str(),
+                ))
+        });
+    }
+}
+
 #[derive(Clone)]
 pub struct PublishedCommand {
     pub request: PublishDraft,
@@ -85,11 +145,13 @@ pub struct PublishedCommand {
     /// of subsequent draft edits and archive state.
     pub draft: CompanyWorkflowDraft,
     pub bundle: Arc<PublishedBundle>,
+    pub selections: PublicationSelections,
 }
 
 pub struct PublicationDependencies {
     pub snapshots: publication::DependencySnapshots,
     pub children: Vec<Arc<PublishedBundle>>,
+    pub selections: PublicationSelections,
 }
 
 pub struct PreparedDraft {

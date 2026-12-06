@@ -1,0 +1,37 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 25 tests
+test adapters::persistence::blueprint_apply::hold::tests::blueprint_apply_hold_a_late_cancel_spares_the_next_transaction ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_late_refusal_leaves_nothing_behind ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_apply_authorization_route_applies_answers_stale_and_hides_the_unit ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_role_removed_while_waiting_refuses_the_apply_whole ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_product_edit_between_plan_and_apply_is_stale_unless_untouched ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_idempotent_replays_the_same_document_and_refuses_another ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_each_step_needs_its_owners_manager ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_creates_every_kind_in_one_operation_and_replans_to_nothing ... ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_requests_through_the_rule_writer ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_an_archive_racing_the_apply_refuses_the_apply ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_one_key_twice_makes_one_application_both_callers_see ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_holder_past_the_lock_bound_answers_busy_then_the_retry_applies ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_keeps_a_kept_tools_binding_row ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_past_the_deadline_refuses_before_the_next_step ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_a_public_desk_needs_spam_scanning_like_the_product ... ok
+test adapters::persistence::department::tests::blueprint_apply_origin::blueprint_apply_origin_a_run_outside_the_target_is_refused_under_the_lock ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_two_creates_of_one_slug_commit_once ... ok
+test adapters::persistence::department::tests::blueprint_apply_origin::blueprint_apply_origin_an_agents_apply_records_its_run_and_proposer ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_by_a_person_cannot_grant_apply_blueprint ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+
+test result: ok. 20 passed; 0 failed; 5 ignored; 0 measured; 5760 filtered out; finished in 20.19s
+

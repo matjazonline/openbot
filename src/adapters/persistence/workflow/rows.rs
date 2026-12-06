@@ -135,6 +135,7 @@ impl VersionRow {
             },
             draft,
             bundle,
+            selections: Default::default(),
         })
     }
 }

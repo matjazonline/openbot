@@ -1143,6 +1143,8 @@ mod blueprint_hold;
 mod blueprint_journey_documents;
 #[path = "blueprint_plan_tests.rs"]
 mod blueprint_plan;
+#[path = "blueprint_portability_tests.rs"]
+mod blueprint_portability;
 #[path = "blueprint_samples_tests.rs"]
 mod blueprint_samples;
 #[path = "delegated_administration_tests.rs"]

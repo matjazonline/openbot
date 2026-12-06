@@ -51,6 +51,7 @@ async fn autonomous_agent_admission_checks_resources_of_agent_owned_child_workfl
             setup.fixture.target.actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("child-fixture"),
                 origin: HttpOrigin::parse("https://child.fixture.test").unwrap(),
                 bearer: false,
             },

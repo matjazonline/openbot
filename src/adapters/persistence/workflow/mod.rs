@@ -174,6 +174,15 @@ fn write_error(error: sqlx::Error) -> AppError {
     }
 }
 
+/// Locking discipline for publish-time HTTP/MCP capture: `ReadOnly` omits `FOR SHARE` so
+/// blueprint planning can run inside its `REPEATABLE READ, READ ONLY` transaction, while
+/// `ForShare` row-locks connections and operations during real publications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::adapters::persistence::workflow) enum CaptureLockMode {
+    ReadOnly,
+    ForShare,
+}
+
 mod polling;
 
 mod recovery;

@@ -8,9 +8,10 @@ use std::collections::BTreeSet;
 use serde::de::DeserializeOwned;
 
 use super::document::{
-    AgentSpec, BindingSpec, Blueprint, BudgetSpec, DeskSpec, McpGrant, Omission, PinnedModel,
-    ProcedureBindingSpec, ProcedureSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
-    ScheduleSpec, SkillSpec, SponsorsSpec, TemplateBindingSpec, ToolGrant, UnitSpec,
+    AgentSpec, BindingSpec, Blueprint, BudgetSpec, ConnectionRef, DeskSpec, HttpGrant, McpGrant,
+    Omission, PinnedModel, ProcedureBindingSpec, ProcedureOperationSpec, ProcedureSpec,
+    RequestSpec, ResponderSpec, RolesSpec, RoomSpec, ScheduleSpec, SkillSpec, SponsorsSpec,
+    TemplateBindingSpec, ToolGrant, UnitSpec,
 };
 use crate::entities::workflow_escalation::EscalationPolicy;
 
@@ -71,15 +72,18 @@ fn tables() -> Vec<(&'static str, BTreeSet<String>)> {
         ("model", accepted::<PinnedModel>()),
         ("tool", accepted::<ToolGrant>()),
         ("mcp", accepted::<McpGrant>()),
+        ("http", accepted::<HttpGrant>()),
         ("skill", accepted::<SkillSpec>()),
         ("desk", accepted::<DeskSpec>()),
         ("room", accepted::<RoomSpec>()),
         ("binding", accepted::<BindingSpec>()),
+        ("binding_resource", accepted::<ConnectionRef>()),
         ("responder", accepted::<ResponderSpec>()),
         ("template", accepted::<TemplateBindingSpec>()),
         ("procedure_binding", accepted::<ProcedureBindingSpec>()),
         ("schedule", accepted::<ScheduleSpec>()),
         ("procedure", accepted::<ProcedureSpec>()),
+        ("procedure_operation", accepted::<ProcedureOperationSpec>()),
     ]
 }
 

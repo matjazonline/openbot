@@ -57,6 +57,7 @@ pub struct HttpConnection {
     pub id: Uuid,
     /// The owning unit (Plan07).
     pub unit_id: Uuid,
+    pub slug: crate::entities::value_objects::HttpConnectionSlug,
     pub origin: HttpOrigin,
     pub enabled: bool,
     pub credential_source: crate::domain::integrations::authority::CredentialSource,
@@ -66,6 +67,7 @@ pub struct HttpConnection {
 }
 
 pub struct HttpConnectionWrite {
+    pub slug: crate::entities::value_objects::HttpConnectionSlug,
     pub origin: HttpOrigin,
     pub bearer: bool,
 }
@@ -145,6 +147,14 @@ pub trait HttpConnections: Send + Sync {
         id: Uuid,
         revision: i64,
         enabled: bool,
+    ) -> AppResult<HttpConnection>;
+    async fn rename_http_slug(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        id: Uuid,
+        revision: i64,
+        slug: crate::entities::value_objects::HttpConnectionSlug,
     ) -> AppResult<HttpConnection>;
     async fn replace_http_secret(
         &self,

@@ -1,9 +1,12 @@
 //! A desk's bindings, their schedules, and carried procedures (plan 10 p04, 04A–04C; gate
 //! `10B-P04-D1` D1.1). Split from the document types when the module crossed its length bound.
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use super::present;
-use crate::entities::value_objects::PrincipalSlug;
+use super::{HttpGrant, McpGrant, present};
+use crate::domain::workflow::{ResourceName, TypeName};
+use crate::entities::value_objects::{HttpConnectionSlug, McpConnectionSlug, PrincipalSlug};
 
 /// One workflow bound to a desk: exactly one of `responder`, `template` and `procedure`, and the
 /// binding's own settings (04A, gate 10B-P04-D1 D1.1).
@@ -50,6 +53,81 @@ pub struct BindingSpec {
         skip_serializing_if = "Option::is_none"
     )]
     pub schedules: Option<Vec<ScheduleSpec>>,
+    /// Runtime resource slot assignments keyed by slot name: each slot names an HTTP or MCP
+    /// connection by slug. Absent means unchanged on update and empty on create.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub resources: Option<BTreeMap<ResourceName, ConnectionRef>>,
+}
+
+/// A portable reference to an HTTP or MCP connection by its company slug.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "RawConnectionRef", into = "RawConnectionRef")]
+pub enum ConnectionRef {
+    Http(HttpConnectionSlug),
+    Mcp(McpConnectionSlug),
+}
+
+impl ConnectionRef {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Http(_) => "http",
+            Self::Mcp(_) => "mcp",
+        }
+    }
+
+    pub fn slug_str(&self) -> &str {
+        match self {
+            Self::Http(slug) => slug.as_str(),
+            Self::Mcp(slug) => slug.as_str(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConnectionRef {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    http: Option<HttpConnectionSlug>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    mcp: Option<McpConnectionSlug>,
+}
+
+impl TryFrom<RawConnectionRef> for ConnectionRef {
+    type Error = String;
+    fn try_from(raw: RawConnectionRef) -> Result<Self, String> {
+        match (raw.http, raw.mcp) {
+            (Some(slug), None) => Ok(Self::Http(slug)),
+            (None, Some(slug)) => Ok(Self::Mcp(slug)),
+            _ => Err("a binding resource states exactly one of `http` or `mcp`".into()),
+        }
+    }
+}
+
+impl From<ConnectionRef> for RawConnectionRef {
+    fn from(value: ConnectionRef) -> Self {
+        match value {
+            ConnectionRef::Http(slug) => Self {
+                http: Some(slug),
+                mcp: None,
+            },
+            ConnectionRef::Mcp(slug) => Self {
+                http: None,
+                mcp: Some(slug),
+            },
+        }
+    }
 }
 
 impl BindingSpec {
@@ -222,4 +300,128 @@ pub struct ProcedureSpec {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub source: String,
+    /// Publish-time HTTP and MCP operation selections frozen into the procedure's published bundle.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub operations: Option<Vec<ProcedureOperationSpec>>,
+}
+
+/// Target of a publish-time procedure operation selection: either HTTP or MCP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProcedureOperationTarget {
+    Http(HttpGrant),
+    Mcp(McpGrant),
+}
+
+/// One publish-time HTTP or MCP operation captured when compiling a carried procedure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawProcedureOperation", into = "RawProcedureOperation")]
+pub struct ProcedureOperationSpec {
+    pub slot: Option<ResourceName>,
+    pub target: ProcedureOperationTarget,
+}
+
+impl ProcedureOperationSpec {
+    pub fn kind_rank(&self) -> u8 {
+        match self.target {
+            ProcedureOperationTarget::Http(_) => 0,
+            ProcedureOperationTarget::Mcp(_) => 1,
+        }
+    }
+
+    pub fn kind_str(&self) -> &'static str {
+        match self.target {
+            ProcedureOperationTarget::Http(_) => "http",
+            ProcedureOperationTarget::Mcp(_) => "mcp",
+        }
+    }
+
+    pub fn connection_str(&self) -> &str {
+        match &self.target {
+            ProcedureOperationTarget::Http(http) => http.connection.as_str(),
+            ProcedureOperationTarget::Mcp(mcp) => mcp.connection.as_str(),
+        }
+    }
+
+    pub fn operation(&self) -> &TypeName {
+        match &self.target {
+            ProcedureOperationTarget::Http(http) => &http.operation,
+            ProcedureOperationTarget::Mcp(mcp) => &mcp.operation,
+        }
+    }
+
+    /// Canonical sort key independent of input ordering.
+    pub fn sort_key(&self) -> (&str, u8, &str, &str) {
+        (
+            self.slot.as_ref().map_or("", ResourceName::as_str),
+            self.kind_rank(),
+            self.connection_str(),
+            self.operation().as_str(),
+        )
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProcedureOperation {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    slot: Option<ResourceName>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    http: Option<HttpGrant>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    mcp: Option<McpGrant>,
+}
+
+impl TryFrom<RawProcedureOperation> for ProcedureOperationSpec {
+    type Error = String;
+    fn try_from(raw: RawProcedureOperation) -> Result<Self, String> {
+        let target = match (raw.http, raw.mcp) {
+            (Some(http), None) => ProcedureOperationTarget::Http(http),
+            (None, Some(mcp)) => {
+                if raw.slot.is_none() {
+                    return Err("an `mcp` procedure operation requires `slot`".into());
+                }
+                ProcedureOperationTarget::Mcp(mcp)
+            }
+            _ => {
+                return Err("a procedure operation states exactly one of `http` or `mcp`".into());
+            }
+        };
+        Ok(Self {
+            slot: raw.slot,
+            target,
+        })
+    }
+}
+
+impl From<ProcedureOperationSpec> for RawProcedureOperation {
+    fn from(spec: ProcedureOperationSpec) -> Self {
+        match spec.target {
+            ProcedureOperationTarget::Http(http) => Self {
+                slot: spec.slot,
+                http: Some(http),
+                mcp: None,
+            },
+            ProcedureOperationTarget::Mcp(mcp) => Self {
+                slot: spec.slot,
+                http: None,
+                mcp: Some(mcp),
+            },
+        }
+    }
 }

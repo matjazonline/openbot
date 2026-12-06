@@ -31,6 +31,7 @@ async fn http_connection(f: &Fixture) -> Uuid {
                 f.scope().actor,
                 None,
                 HttpConnectionWrite {
+                    slug: crate::entities::value_objects::HttpConnectionSlug::from("local-http"),
                     origin: HttpOrigin::parse("http://127.0.0.1:9").unwrap(),
                     bearer: false,
                 },

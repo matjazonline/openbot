@@ -36,5 +36,6 @@ pub(super) fn dependencies(company: CompanyId) -> AppResult<PublicationDependenc
             ..Default::default()
         },
         children: vec![],
+        selections: Default::default(),
     })
 }

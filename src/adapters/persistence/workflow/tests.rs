@@ -123,6 +123,7 @@ impl PublicationDirectory for Preflight {
         Ok(PublicationDependencies {
             snapshots: DependencySnapshots::default(),
             children: vec![],
+            selections: Default::default(),
         })
     }
 }

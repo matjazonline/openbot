@@ -10,7 +10,8 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State},
-    response::Html,
+    http::StatusCode,
+    response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post, put},
 };
 use axum_extra::extract::Form;
@@ -52,6 +53,10 @@ pub(super) fn router() -> Router<AppState> {
             put(http_set),
         )
         .route(
+            "/api/companies/{company}/http-connections/{id}/slug",
+            put(authoring::rename_slug),
+        )
+        .route(
             "/api/companies/{company}/http-connections/{id}/move",
             post(http_move),
         )
@@ -61,11 +66,15 @@ pub(super) fn router() -> Router<AppState> {
         )
         .route(
             "/ui/companies/{company}/http-connections",
-            get(http_catalog),
+            get(http_catalog).post(http_create_form),
         )
         .route(
             "/ui/companies/{company}/http-connections/{id}",
             get(http_detail),
+        )
+        .route(
+            "/ui/companies/{company}/http-connections/{id}/slug",
+            post(http_rename_slug_form),
         )
         .route(
             "/ui/companies/{company}/http-connections/{id}/access-level",
@@ -108,15 +117,27 @@ impl LevelDraft {
 fn missing() -> AppError {
     AppError::NotFound("Company connection".into())
 }
-fn feedback(result: AppResult<()>) -> String {
+fn feedback_with(ok_message: &str, result: AppResult<()>) -> String {
     match result {
-        Ok(()) => "Access level saved.".into(),
+        Ok(()) => ok_message.into(),
         Err(
             AppError::BadRequest(message)
             | AppError::Conflict(message)
             | AppError::Forbidden(message),
         ) => message,
         Err(_) => "Connection could not be updated. Reload and try again.".into(),
+    }
+}
+fn feedback(result: AppResult<()>) -> String {
+    feedback_with("Access level saved.", result)
+}
+fn form_error_status(error: &AppError) -> StatusCode {
+    match error {
+        AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
+        AppError::Conflict(_) => StatusCode::CONFLICT,
+        AppError::Forbidden(_) => StatusCode::FORBIDDEN,
+        AppError::NotFound(_) => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 async fn http_list(
@@ -189,19 +210,143 @@ async fn http_catalog(
             WorkflowActor::authenticated(user.id)?,
         )
         .await?;
+    let (units, default_unit) = s.mcp_use_cases.unit_choices(user.id, company).await?;
+    let unit_field = pages::unit_picker(&units, default_unit);
     Ok(Html(pages::mcp::shell(
         "HTTP connections",
         company,
-        &pages::connection_levels::http_catalog(company, &rows),
+        &pages::connection_levels::http_catalog(
+            company,
+            &rows,
+            &pages::connection_levels::HttpConnectionDraft::default(),
+            &unit_field,
+        ),
         None,
     )))
+}
+async fn http_create_form(
+    State(s): State<ConnectionServices>,
+    user: AuthenticatedUser,
+    Path(company): Path<Uuid>,
+    Form(draft): Form<pages::connection_levels::HttpConnectionDraft>,
+) -> AppResult<Response> {
+    let rows = s
+        .workflow
+        .http_connections()
+        .list_http(
+            CompanyId::new(company),
+            WorkflowActor::authenticated(user.id)?,
+        )
+        .await?;
+    let result = async {
+        let origin = crate::application::workflow::http::HttpOrigin::parse(draft.origin.trim())?;
+        let slug = if draft.slug.trim().is_empty() {
+            crate::entities::value_objects::HttpConnectionSlug::suggest_from_origin(origin.as_str())
+        } else {
+            crate::entities::value_objects::HttpConnectionSlug::parse(&draft.slug)
+                .map_err(AppError::BadRequest)?
+        };
+        let unit = super::skill_library::form_unit(draft.unit_id.as_deref())?
+            .map(crate::entities::department::DepartmentId::new);
+        s.workflow
+            .http_connections()
+            .create_http(
+                CompanyId::new(company),
+                WorkflowActor::authenticated(user.id)?,
+                unit,
+                crate::application::workflow::http::HttpConnectionWrite {
+                    slug,
+                    origin,
+                    bearer: draft.bearer.is_some(),
+                },
+            )
+            .await
+    }
+    .await;
+    match result {
+        Ok(connection) => Ok(Redirect::to(&format!(
+            "/ui/companies/{company}/http-connections/{}",
+            connection.id
+        ))
+        .into_response()),
+        Err(error) => {
+            let status = form_error_status(&error);
+            let message = feedback_with("", Err(error));
+            let (units, _) = s.mcp_use_cases.unit_choices(user.id, company).await?;
+            let unit_field = pages::unit_picker(
+                &units,
+                super::skill_library::form_unit(draft.unit_id.as_deref())
+                    .ok()
+                    .flatten(),
+            );
+            Ok((
+                status,
+                Html(pages::mcp::shell(
+                    "HTTP connections",
+                    company,
+                    &pages::connection_levels::http_catalog(company, &rows, &draft, &unit_field),
+                    Some(&message),
+                )),
+            )
+                .into_response())
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlugDraft {
+    expected_revision: i64,
+    slug: String,
+}
+async fn http_rename_slug_form(
+    State(s): State<ConnectionServices>,
+    user: AuthenticatedUser,
+    Path(ConnectionPath { company, id }): Path<ConnectionPath>,
+    Form(draft): Form<SlugDraft>,
+) -> AppResult<Response> {
+    let rows = s
+        .workflow
+        .http_connections()
+        .list_http(
+            CompanyId::new(company),
+            WorkflowActor::authenticated(user.id)?,
+        )
+        .await?;
+    if !rows.iter().any(|c| c.id == id) {
+        return Err(missing());
+    }
+    let result = async {
+        let slug = crate::entities::value_objects::HttpConnectionSlug::parse(&draft.slug)
+            .map_err(AppError::BadRequest)?;
+        s.workflow
+            .http_connections()
+            .rename_http_slug(
+                CompanyId::new(company),
+                WorkflowActor::authenticated(user.id)?,
+                id,
+                draft.expected_revision,
+                slug,
+            )
+            .await
+            .map(|_| ())
+    }
+    .await;
+    let status = result
+        .as_ref()
+        .err()
+        .map(form_error_status)
+        .unwrap_or(StatusCode::OK);
+    let draft_slug = result.is_err().then_some(draft.slug.as_str());
+    let message = feedback_with("Slug saved.", result);
+    let page = http_detail_page(&s, user.id, company, id, None, draft_slug, Some(&message)).await?;
+    Ok((status, page).into_response())
 }
 async fn http_detail(
     State(s): State<ConnectionServices>,
     user: AuthenticatedUser,
     Path(ConnectionPath { company, id }): Path<ConnectionPath>,
 ) -> AppResult<Html<String>> {
-    http_detail_page(&s, user.id, company, id, None, None).await
+    http_detail_page(&s, user.id, company, id, None, None, None).await
 }
 /// The connection's level form and unit (Plan07), for whoever manages its unit.
 async fn http_detail_page(
@@ -210,6 +355,7 @@ async fn http_detail_page(
     company: Uuid,
     id: Uuid,
     requested: Option<i16>,
+    draft_slug: Option<&str>,
     message: Option<&str>,
 ) -> AppResult<Html<String>> {
     let rows = s
@@ -232,7 +378,7 @@ async fn http_detail_page(
         company,
         &format!(
             "{}{unit_move}",
-            pages::connection_levels::http_detail(&current, actor, requested)
+            pages::connection_levels::http_detail(&current, actor, requested, draft_slug)
         ),
         message,
     )))
@@ -279,7 +425,7 @@ async fn http_move_form(
         )
         .await?;
     let notice = pages::moved_notice(&moved);
-    http_detail_page(&s, user.id, company, id, None, Some(&notice)).await
+    http_detail_page(&s, user.id, company, id, None, None, Some(&notice)).await
 }
 async fn http_save(
     State(s): State<ConnectionServices>,
@@ -314,6 +460,7 @@ async fn http_save(
         company,
         id,
         Some(draft.access_level),
+        None,
         Some(&message),
     )
     .await

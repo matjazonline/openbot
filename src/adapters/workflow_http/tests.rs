@@ -11,6 +11,7 @@ fn connection(origin: &str) -> HttpConnection {
         access_level: crate::entities::access_level::AccessLevel::PUBLIC,
         company: CompanyId::new(Uuid::new_v4()),
         id: Uuid::new_v4(),
+        slug: crate::entities::value_objects::HttpConnectionSlug::from("test-http"),
         origin: HttpOrigin::parse(origin).unwrap(),
         enabled: true,
         credential_source: crate::domain::integrations::authority::CredentialSource::None,

@@ -398,7 +398,8 @@ async fn run_on(
                 error @ (AppError::BadRequest(_)
                 | AppError::Conflict(_)
                 | AppError::Forbidden(_)
-                | AppError::NotFound(_)),
+                | AppError::NotFound(_)
+                | AppError::ResourceOutsideUnit(_)),
             ) => {
                 return Ok(Err(ApplyRefusal::Operation {
                     index,
@@ -513,6 +514,7 @@ fn apply_step<'a>(
             desk,
             target,
             params,
+            resources,
             trigger,
             run_as,
             active,
@@ -521,6 +523,7 @@ fn apply_step<'a>(
                 desk,
                 target,
                 params,
+                resources,
                 trigger: *trigger,
                 run_as: *run_as,
                 active: *active,

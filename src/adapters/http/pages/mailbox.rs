@@ -1036,6 +1036,8 @@ document.addEventListener('input', function (event) {
     if (!control) return;
     switch (control.dataset.input) {
         case 'slugify': syncSlugField(control); break;
+        case 'origin-slugify': syncOriginSlugField(control); break;
+        case 'slug-edited': control.dataset.edited = control.value.trim() ? 'true' : ''; break;
         case 'agent-address-preview': updateAgentAddressPreview(control); break;
         case 'agent-simple-address-preview': updateSimpleAgentAddressPreview(control); break;
         case 'channel-spam-confirm': toggleChannelSpamConfirm(control); break;

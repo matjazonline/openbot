@@ -92,6 +92,7 @@ async fn http(
             actor(user),
             unit,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::parse(host).unwrap(),
                 origin: HttpOrigin::parse(&format!("https://{host}.example.test")).unwrap(),
                 bearer: false,
             },
@@ -151,11 +152,11 @@ async fn unit_resource_schema_keys_checks_and_default_unit() {
         "23514"
     );
     assert_eq!(
-        sql_error(pool, "INSERT INTO workflow_http_connections(company_id,id,origin,bearer) VALUES($1,gen_random_uuid(),'https://x.test',false)", &[company]).await,
+        sql_error(pool, "INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer) VALUES($1,gen_random_uuid(),'x','https://x.test',false)", &[company]).await,
         "23502"
     );
     assert_eq!(
-        sql_error(pool, "INSERT INTO workflow_http_connections(company_id,id,origin,bearer,unit_id) VALUES($1,gen_random_uuid(),'https://x.test',false,$2)", &[company, foreign_root]).await,
+        sql_error(pool, "INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,gen_random_uuid(),'x','https://x.test',false,$2)", &[company, foreign_root]).await,
         "23503"
     );
 
@@ -701,7 +702,7 @@ async fn unit_resource_schema_delete_names_what_to_move_and_teardown_keeps_worki
             for name in [
                 "skill field-guide",
                 "MCP connection field-crm",
-                "HTTP connection https://field-api.example.test",
+                "HTTP connection field-api (https://field-api.example.test)",
             ] {
                 assert!(message.contains(name), "{message}");
             }

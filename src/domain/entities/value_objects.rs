@@ -194,6 +194,68 @@ string_newtype!(DepartmentSlug);
 // A company MCP catalog identifier, distinct from a mail channel address.
 string_newtype!(McpConnectionSlug);
 
+// A company HTTP connection identifier, unique within its company and usable by blueprints.
+string_newtype!(HttpConnectionSlug);
+
+impl HttpConnectionSlug {
+    /// The longest slug the column stores (matching `company_mcp_connections_slug_check`).
+    pub const MAX_CHARS: usize = 100;
+
+    /// Lowercase ASCII letters, digits and inner hyphens, neither leading nor trailing.
+    ///
+    /// Mirrored by `workflow_http_connections_slug_check`, so a value that parses always stores.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err("An HTTP connection slug is required.".to_string());
+        }
+        if trimmed.chars().count() > Self::MAX_CHARS {
+            return Err(format!(
+                "An HTTP connection slug may be at most {} characters.",
+                Self::MAX_CHARS
+            ));
+        }
+        let charset_ok = trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+        if !charset_ok || trimmed.starts_with('-') || trimmed.ends_with('-') {
+            return Err(
+                "An HTTP connection slug uses lowercase letters, digits and hyphens, such as stripe-eu."
+                    .to_string(),
+            );
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+
+    /// Suggest a valid lowercase hyphenated slug from an HTTP origin's hostname.
+    pub fn suggest_from_origin(origin: &str) -> Self {
+        let host = url::Url::parse(origin)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| origin.to_owned());
+        let mut slug = String::new();
+        let mut last_hyphen = true;
+        for ch in host.chars() {
+            if ch.is_ascii_alphanumeric() {
+                slug.push(ch.to_ascii_lowercase());
+                last_hyphen = false;
+            } else if !last_hyphen {
+                slug.push('-');
+                last_hyphen = true;
+            }
+            if slug.len() >= Self::MAX_CHARS {
+                break;
+            }
+        }
+        let trimmed = slug.trim_matches('-');
+        if trimmed.is_empty() {
+            Self("http-connection".to_string())
+        } else {
+            Self(trimmed.to_string())
+        }
+    }
+}
+
 // A person's or an agent's address in the company namespace (plan 10 blueprints): what a document
 // names a member, a role holder or a room's roster entry by. Distinct from the desk and unit slugs
 // it sits beside in one document, so a swapped reference does not compile.
@@ -691,5 +753,43 @@ mod tests {
 
         assert!(SkillSlug::parse(&"a".repeat(SkillSlug::MAX_CHARS)).is_ok());
         assert!(SkillSlug::parse(&"a".repeat(SkillSlug::MAX_CHARS + 1)).is_err());
+    }
+
+    #[test]
+    fn http_slug_parse_and_suggest_match_column_bounds() {
+        for accepted in ["stripe-eu", "a", "v2", "billing-api-2"] {
+            assert_eq!(
+                HttpConnectionSlug::parse(accepted)
+                    .expect(accepted)
+                    .as_str(),
+                accepted
+            );
+        }
+        assert_eq!(HttpConnectionSlug::parse("  stripe  ").unwrap(), "stripe");
+        for refused in [
+            "",
+            "   ",
+            "-stripe",
+            "stripe-",
+            "Stripe",
+            "stripe eu",
+            "stripe_eu",
+            "stripe.eu",
+        ] {
+            assert!(
+                HttpConnectionSlug::parse(refused).is_err(),
+                "{refused:?} must be refused"
+            );
+        }
+        assert!(HttpConnectionSlug::parse(&"a".repeat(HttpConnectionSlug::MAX_CHARS)).is_ok());
+        assert!(HttpConnectionSlug::parse(&"a".repeat(HttpConnectionSlug::MAX_CHARS + 1)).is_err());
+        assert_eq!(
+            HttpConnectionSlug::suggest_from_origin("https://api.stripe.com").as_str(),
+            "api-stripe-com"
+        );
+        assert_eq!(
+            HttpConnectionSlug::suggest_from_origin("http://127.0.0.1:8080").as_str(),
+            "127-0-0-1"
+        );
     }
 }

@@ -49,16 +49,22 @@ const DEFINITION_REACH: &str = "unit_reaches($1, COALESCE((SELECT managing_depar
     public.default_unit($5, $1)), connection.unit_id)";
 
 /// Each needed name's first [`MAX_CONNECTIONS_PER_TOOL`] connections, one past the bound so a
-/// cut name is known. `{operations}`/`{connections}`/`{label}`/`{live}` name the kind's tables.
-fn options_sql(operations: &str, connections: &str, label: &str, live: &str) -> String {
+/// cut name is known. `{operations}`/`{connections}`/`{label}`/`{order}`/`{live}` name the kind's tables.
+fn options_sql(
+    operations: &str,
+    connections: &str,
+    label: &str,
+    order: &str,
+    live: &str,
+) -> String {
     format!(
         "SELECT connection_id, connection_label, connection_enabled, name, snapshot, \
                 approval_required, rank FROM ( \
-           SELECT operation.connection_id, connection.{label} AS connection_label, \
+           SELECT operation.connection_id, {label} AS connection_label, \
                   connection.enabled AS connection_enabled, operation.name, operation.snapshot, \
                   operation.approval_required, \
                   row_number() OVER (PARTITION BY operation.name \
-                                     ORDER BY connection.{label}, operation.connection_id) AS rank \
+                                     ORDER BY {order}, operation.connection_id) AS rank \
              FROM {operations} AS operation \
              JOIN {connections} AS connection ON connection.company_id = operation.company_id \
               AND connection.id = operation.connection_id{live} \
@@ -421,11 +427,11 @@ impl AuthoringReads for PostgresPersistence {
         );
         let (http, http_cut) = choices(
             read(
-                "SELECT id, origin, enabled, '' FROM workflow_http_connections AS connection \
+                "SELECT id, slug || ' (' || origin || ')', enabled, '' FROM workflow_http_connections AS connection \
                  WHERE company_id = $1 AND EXISTS (SELECT 1 FROM departments AS unit \
                      WHERE unit.company_id = $1 AND unit_management_role($3, $1, unit.id) \
                      IS NOT NULL AND unit_reaches($1, unit.id, connection.unit_id)) \
-                 ORDER BY origin, id LIMIT $2",
+                 ORDER BY slug, id LIMIT $2",
             )
             .await?,
         );
@@ -526,7 +532,8 @@ impl AuthoringReads for PostgresPersistence {
                 &options_sql(
                     "workflow_mcp_operations",
                     "company_mcp_connections",
-                    "slug",
+                    "connection.slug",
+                    "connection.slug",
                     " AND connection.deleted_at IS NULL",
                 ),
                 company,
@@ -540,7 +547,8 @@ impl AuthoringReads for PostgresPersistence {
                 &options_sql(
                     "workflow_http_operations",
                     "workflow_http_connections",
-                    "origin",
+                    "connection.slug || ' (' || connection.origin || ')'",
+                    "connection.slug",
                     "",
                 ),
                 company,

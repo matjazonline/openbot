@@ -374,6 +374,7 @@ async fn workflow_http_foreign_credential_fk_and_nonadmin_authority_fail_closed(
             foreign.target.actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("foreign-example"),
                 origin: HttpOrigin::parse("https://example.test").unwrap(),
                 bearer: true,
             },
@@ -393,9 +394,10 @@ async fn workflow_http_foreign_credential_fk_and_nonadmin_authority_fail_closed(
             foreign.target.actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("denied-example"),
                 origin: HttpOrigin::parse("https://example.test").unwrap(),
-                bearer: false
-            }
+                bearer: false,
+            },
         )
         .await
         .is_err()
@@ -446,6 +448,7 @@ impl PublicationDirectory for ForgedDirectory {
                 ..Default::default()
             },
             children: vec![],
+            selections: Default::default(),
         })
     }
 }
@@ -1406,4 +1409,230 @@ async fn unit_resource_selection_admission_workflow_child_bundle_out_of_reach_is
     .unwrap();
     assert!(service.admit(admit("child-out-of-reach")).await.is_err());
     assert_eq!(runs().await, before, "refused before any run row");
+}
+
+#[tokio::test]
+async fn http_slug_company_uniqueness_competing_renames_and_unit_authority() {
+    use crate::entities::department::DepartmentId;
+    use crate::entities::value_objects::HttpConnectionSlug;
+
+    let setup = Box::pin(setup("http://127.0.0.1:1", Entrance::Http)).await;
+    let p = &setup.fixture.persistence;
+    let company = setup.fixture.target.company;
+    let owner = setup.fixture.target.actor;
+
+    // Create with explicit slug persists and reads back.
+    let first = p
+        .create_http(
+            company,
+            owner,
+            None,
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-eu").unwrap(),
+                origin: HttpOrigin::parse("https://eu.stripe.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.slug.as_str(), "stripe-eu");
+
+    // Duplicate slug in same company returns 409 Conflict.
+    let duplicate = p
+        .create_http(
+            company,
+            owner,
+            None,
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-eu").unwrap(),
+                origin: HttpOrigin::parse("https://other.stripe.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await;
+    assert!(
+        matches!(duplicate, Err(AppError::Conflict(_))),
+        "{duplicate:?}"
+    );
+
+    // Same slug in another company succeeds.
+    let foreign = Fixture::in_database(setup.fixture._db.clone(), "foreign-slug").await;
+    let foreign_conn = foreign
+        .persistence
+        .create_http(
+            foreign.target.company,
+            foreign.target.actor,
+            None,
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-eu").unwrap(),
+                origin: HttpOrigin::parse("https://eu.stripe.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(foreign_conn.slug.as_str(), "stripe-eu");
+
+    // Invalid slug refused by DB CHECK constraint too.
+    let mut tx = p.pool().begin().await.unwrap();
+    let bad_db = sqlx::query(
+        "INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) \
+         VALUES($1,$2,'Bad_Slug','https://bad.test',false,$3)",
+    )
+    .bind(company.as_uuid())
+    .bind(Uuid::new_v4())
+    .bind(first.unit_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        bad_db.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
+
+    // Competing concurrent slug renames on the same revision: exactly one wins, one conflicts.
+    let p_a = p.clone();
+    let p_b = p.clone();
+    let (res_a, res_b) = tokio::join!(
+        p_a.rename_http_slug(
+            company,
+            owner,
+            first.id,
+            first.revision,
+            HttpConnectionSlug::parse("stripe-west").unwrap(),
+        ),
+        p_b.rename_http_slug(
+            company,
+            owner,
+            first.id,
+            first.revision,
+            HttpConnectionSlug::parse("stripe-east").unwrap(),
+        ),
+    );
+    let (winner, loser) = match (res_a, res_b) {
+        (Ok(w), Err(l)) | (Err(l), Ok(w)) => (w, l),
+        other => panic!("expected exactly one winner and one conflict: {other:?}"),
+    };
+    assert!(matches!(loser, AppError::Conflict(_)), "{loser:?}");
+    assert_eq!(winner.revision, first.revision + 1);
+    let listed = p.list_http(company, owner).await.unwrap();
+    let reloaded = listed.iter().find(|c| c.id == first.id).unwrap();
+    assert_eq!(reloaded.slug, winner.slug);
+    assert_eq!(reloaded.revision, winner.revision);
+
+    // Renaming onto an already-taken slug in the same company returns Conflict without bumping revision.
+    let second = p
+        .create_http(
+            company,
+            owner,
+            None,
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-us").unwrap(),
+                origin: HttpOrigin::parse("https://us.stripe.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    let dup_rename = p
+        .rename_http_slug(
+            company,
+            owner,
+            second.id,
+            second.revision,
+            winner.slug.clone(),
+        )
+        .await;
+    assert!(
+        matches!(dup_rename, Err(AppError::Conflict(_))),
+        "{dup_rename:?}"
+    );
+
+    // Unit-reach authority: a manager of unit A cannot create in or rename unit B's connection.
+    let unit_a = DepartmentId::new(p.test_unit(company.as_uuid(), "unit-a").await);
+    let unit_b = DepartmentId::new(p.test_unit(company.as_uuid(), "unit-b").await);
+    let lead_a = foreign.target.actor.user_id();
+    let lead_a_principal = crate::adapters::persistence::test_support::insert_root_member(
+        p.pool(),
+        company,
+        lead_a,
+        crate::entities::company_member::CompanyAccessRole::Member,
+        crate::entities::access_level::AccessLevel::PUBLIC,
+    )
+    .await
+    .as_uuid();
+    sqlx::query(
+        "INSERT INTO department_roles(company_id, department_id, principal_id, role, decider) \
+         VALUES($1, $2, $3, 'lead', false)",
+    )
+    .bind(company.as_uuid())
+    .bind(unit_a.as_uuid())
+    .bind(lead_a_principal)
+    .execute(p.pool())
+    .await
+    .unwrap();
+    let actor_a = WorkflowActor::authenticated(lead_a).unwrap();
+    let conn_b = p
+        .create_http(
+            company,
+            owner,
+            Some(unit_b),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("billing-b").unwrap(),
+                origin: HttpOrigin::parse("https://b.billing.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        p.create_http(
+            company,
+            actor_a,
+            Some(unit_b),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("unauthorized-b").unwrap(),
+                origin: HttpOrigin::parse("https://unauth.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        p.rename_http_slug(
+            company,
+            actor_a,
+            conn_b.id,
+            conn_b.revision,
+            HttpConnectionSlug::parse("stolen-b").unwrap(),
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+    let conn_a = p
+        .create_http(
+            company,
+            actor_a,
+            Some(unit_a),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("billing-a").unwrap(),
+                origin: HttpOrigin::parse("https://a.billing.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    let renamed_a = p
+        .rename_http_slug(
+            company,
+            actor_a,
+            conn_a.id,
+            conn_a.revision,
+            HttpConnectionSlug::parse("billing-a-v2").unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed_a.slug.as_str(), "billing-a-v2");
 }

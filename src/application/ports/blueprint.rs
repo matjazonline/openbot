@@ -4,21 +4,26 @@
 //!
 //! Every collection is read with a bound one past the document's, so the pure export can refuse
 //! an over-bound subtree with `blueprint.too_large` instead of reading it whole or truncating it.
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     app_error::AppResult,
-    application::blueprint::document::BudgetPeriod,
+    application::blueprint::document::{BudgetPeriod, ProcedureOperationSpec},
     domain::local_agents::LocalPermissions,
-    domain::workflow::{CompanyId, TypeName},
+    domain::workflow::{CompanyId, ResourceName, ResourceRequirement, TypeName},
     entities::{
         agent_capability::{AgentBuiltinTool, AgentId, AgentToolAlias},
         channel::Channel,
         department::{Department, DepartmentId, DepartmentRole},
         transport::PrincipalId,
-        value_objects::{McpConnectionSlug, ModelName, ModelProvider, PrincipalSlug, SkillSlug},
+        value_objects::{
+            HttpConnectionSlug, McpConnectionSlug, ModelName, ModelProvider, PrincipalSlug,
+            SkillSlug,
+        },
     },
 };
 
@@ -102,6 +107,9 @@ pub struct PlanNames {
     pub mcp_connections: Vec<McpConnectionSlug>,
     /// Operation names the document's MCP grants name.
     pub mcp_operations: Vec<String>,
+    pub http_connections: Vec<HttpConnectionSlug>,
+    /// Operation names the document's HTTP grants name.
+    pub http_operations: Vec<String>,
     /// Definition ids the document's `procedure` bindings name (04A).
     pub procedures: Vec<Uuid>,
     /// Address slugs bindings name as `run_as`: whose management plan reads (r2.3).
@@ -118,13 +126,17 @@ pub struct PlanNames {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedSource {
     pub id: Uuid,
+    /// Stating unit first, up to the blueprint root unit, for resolving the effective managing
+    /// department when the procedure or stating unit does not exist yet.
+    pub unit_chain: Vec<crate::entities::value_objects::DepartmentSlug>,
     pub title: String,
     pub description: String,
     pub source: String,
+    pub operations: Vec<ProcedureOperationSpec>,
 }
 
-/// A carried procedure compiled as the editor's publication compiles it, without HTTP or MCP
-/// selections (B2).
+/// A carried procedure compiled as the editor's publication compiles it, with its stated HTTP and
+/// MCP operation selections captured by slug.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CarriedProcedure {
     pub id: Uuid,
@@ -136,14 +148,17 @@ pub struct CarriedProcedure {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CarriedBundle {
     pub requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
-    pub resources: bool,
+    pub resource_requirements: Vec<ResourceRequirement>,
 }
 
-/// Why a carried source does not compile: the compiler's diagnostic.
+/// Why a carried source or its operations do not compile: the compiler or capture diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedDiagnostic {
     pub code: String,
     pub message: String,
+    /// Field path suffix under the procedure entry (e.g. `".operations[0].http.connection"`).
+    /// `None` defaults to `".source"`.
+    pub field: Option<String>,
     /// Where in the source, when the compiler names a place.
     pub path: Option<String>,
 }
@@ -189,6 +204,8 @@ pub struct PlanInputs {
     pub principals: Vec<PrincipalRecord>,
     /// The named MCP connections an agent may bind: enabled, not deleted.
     pub mcp_connections: Vec<McpConnectionRecord>,
+    /// The named HTTP connections an agent may bind: enabled.
+    pub http_connections: Vec<HttpConnectionRecord>,
     /// Ready models: a keyed connection's models, with the connection's unit.
     pub models: Vec<ReadyModel>,
     /// The ancestor chain (self first) of every unit the read names or reaches.
@@ -228,6 +245,24 @@ pub struct UnitHolder {
     pub decider: bool,
 }
 
+/// One resource slot assignment read from a live desk binding, resolved in SQL against live
+/// HTTP and non-deleted MCP connections.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveBindingResource {
+    Http {
+        id: Uuid,
+        slug: HttpConnectionSlug,
+    },
+    Mcp {
+        id: Uuid,
+        slug: McpConnectionSlug,
+    },
+    /// Non-HTTP/MCP resource kind or a deleted/soft-deleted connection.
+    Opaque {
+        id: Uuid,
+    },
+}
+
 /// A live desk binding plan may configure (D1.2 classes 2 to 4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlanBinding {
@@ -243,8 +278,8 @@ pub struct PlanBinding {
     pub trigger: Option<crate::domain::workflow::MessageTrigger>,
     /// The run-as person's principal in the company.
     pub run_as: PrincipalId,
-    /// Whether the configuration holds resources (r2.2).
-    pub resources: bool,
+    /// The binding's configured resource slots, resolved to live HTTP/MCP slugs or `Opaque`.
+    pub resources: BTreeMap<ResourceName, LiveBindingResource>,
     /// Whether the escalation is not the default (r2.2).
     pub escalation: bool,
     /// Whether its definition has published a version after the pinned one (D1.6).
@@ -297,8 +332,11 @@ pub struct PublishedProcedure {
     pub title: String,
     pub description: String,
     pub source: String,
+    /// Canonical publish-time HTTP/MCP selections when every captured connection is still live
+    /// (not deleted or soft-deleted); `None` when any captured connection is missing.
+    pub operations: Option<Vec<ProcedureOperationSpec>>,
     pub requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
-    pub resources: bool,
+    pub resource_requirements: Vec<ResourceRequirement>,
 }
 
 /// The units a person manages, for a `run_as` that names them.
@@ -386,6 +424,9 @@ pub struct McpConnectionRecord {
     pub id: Uuid,
     pub slug: McpConnectionSlug,
     pub unit: DepartmentId,
+    /// Matches `mcp::status_on`: enabled, at least one live tool grant, and bearer secret set when
+    /// bearer auth is selected.
+    pub ready: bool,
     /// The operations a binding may name now: not revoked, with a live grant.
     pub operations: Vec<McpOperationRecord>,
 }
@@ -395,6 +436,24 @@ pub struct McpOperationRecord {
     pub name: TypeName,
     pub version: Uuid,
     pub remote_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct HttpConnectionRecord {
+    pub id: Uuid,
+    pub slug: HttpConnectionSlug,
+    pub unit: DepartmentId,
+    pub access_level: crate::entities::access_level::AccessLevel,
+    /// Matches `http::status_on`: enabled and owned-bearer secret present when required.
+    pub ready: bool,
+    /// Active (non-revoked) registered HTTP operations on this connection.
+    pub operations: Vec<TypeName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpConnectionSummary {
+    pub slug: HttpConnectionSlug,
+    pub origin: String,
 }
 
 #[derive(Debug, Clone)]
@@ -440,13 +499,24 @@ pub struct UnitState {
     pub procedures: Vec<UnitProcedure>,
 }
 
+/// A publish-time selection whose captured connection was deleted or soft-deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingProcedureOperation {
+    pub slot: Option<ResourceName>,
+    pub operation: TypeName,
+}
+
 /// A procedure a unit of the subtree manages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitProcedure {
     pub unit: DepartmentId,
     pub id: Uuid,
-    /// Its current publication, when it has no newer draft; `None` is omitted (04C.5).
+    /// Its current publication, when it has no newer draft and every captured connection is live;
+    /// `None` is omitted (`ProcedureDraft` or `ProcedureOperation`).
     pub published: Option<crate::application::blueprint::document::ProcedureSpec>,
+    /// Missing/deleted capture connections on its latest published version; when non-empty, export
+    /// omits the procedure and emits `Omission::ProcedureOperation` for each entry.
+    pub missing_operations: Vec<MissingProcedureOperation>,
 }
 
 #[derive(Debug, Clone)]
@@ -459,8 +529,8 @@ pub struct UnitRecord {
     /// The desk the unit's provisioning record names (`department:{id}`); the root has none.
     pub own_desk: Option<Uuid>,
     pub mcp_connections: Vec<McpConnectionSlug>,
-    /// HTTP connections by origin: they have no name a document could reference.
-    pub http_connections: Vec<String>,
+    /// HTTP connections owned by this unit (slug + origin).
+    pub http_connections: Vec<HttpConnectionSummary>,
     pub model_connections: Vec<ModelConnectionRecord>,
     pub knowledge_documents: u64,
 }
@@ -552,9 +622,9 @@ pub enum BindingRecord {
     },
     Http {
         alias: AgentToolAlias,
-        binding: Uuid,
-        /// The unit owning the HTTP connection; `None` when the connection is disabled.
-        connection_unit: Option<DepartmentId>,
+        connection: HttpConnectionSlug,
+        operation: TypeName,
+        connection_id: Uuid,
     },
     Workflow {
         alias: AgentToolAlias,

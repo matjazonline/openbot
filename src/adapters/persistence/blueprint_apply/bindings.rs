@@ -1,6 +1,8 @@
 //! Binding steps (plan 10 p04, gate `10B-P04-D1` D1.4): a responder through desk provisioning's
 //! path, a template through a per-binding copy, a procedure at its published version; each then
 //! configured through the lifecycle's prepared change and the binding owner.
+use std::collections::BTreeMap;
+
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -17,12 +19,14 @@ use crate::app_error::{AppError, AppResult};
 use crate::application::agent::AgentPublicationScope;
 use crate::application::blueprint::document::TriggerSpec;
 use crate::application::blueprint::operation::{
-    BindingChanges, BindingTarget, ChannelRef, PrincipalRef,
+    BindingChanges, BindingTarget, ChannelRef, PrincipalRef, ResolvedBindingResource,
 };
 use crate::application::ports::blueprint::LiveBindingForm;
 use crate::application::workflow::WorkflowActor;
 use crate::application::workflow::lifecycle::StatedConfiguration;
-use crate::domain::workflow::{CompanyId, MessageTrigger, VersionId, WorkflowBindingId};
+use crate::domain::workflow::{
+    CompanyId, MessageTrigger, ResourceName, RuntimeResourceId, VersionId, WorkflowBindingId,
+};
 use crate::entities::agent_capability::AgentId;
 use crate::entities::department::DepartmentId;
 use crate::entities::transport::PrincipalId;
@@ -32,6 +36,7 @@ pub(super) struct NewBinding<'a> {
     pub desk: &'a ChannelRef,
     pub target: &'a BindingTarget,
     pub params: &'a serde_json::Value,
+    pub resources: &'a BTreeMap<ResourceName, ResolvedBindingResource>,
     pub trigger: Option<TriggerSpec>,
     pub run_as: Option<PrincipalId>,
     pub active: bool,
@@ -57,7 +62,7 @@ pub(super) async fn create(
             // `direct` trigger the plan states, run as the actor.
             let id = responder_on(tx, context, bound, desk, agent, *reply, steps).await?;
             bound.bindings.push((id.as_uuid(), desk));
-            if binding.run_as.is_none() {
+            if binding.run_as.is_none() && binding.resources.is_empty() {
                 return set_binding_active_on(
                     tx,
                     context.company(),
@@ -103,6 +108,7 @@ pub(super) async fn create(
             version,
             stated: StatedConfiguration {
                 params,
+                resources: Some(resource_ids(binding.resources)),
                 run_as,
                 message_trigger,
             },
@@ -167,6 +173,10 @@ pub(super) async fn update(
             (None, Some(params)) => params,
             (None, None) => state.configuration.params().clone(),
         },
+        resources: changes
+            .resources
+            .as_ref()
+            .map(|change| resource_ids(&change.to)),
         run_as,
         message_trigger: changes.trigger.as_ref().map_or_else(
             || state.configuration.message_trigger(),
@@ -336,6 +346,15 @@ async fn run_as_on(
     .await?
     .ok_or_else(|| AppError::Conflict("a binding's run-as changed; plan again".into()))?;
     WorkflowActor::authenticated(user)
+}
+
+fn resource_ids(
+    resources: &BTreeMap<ResourceName, ResolvedBindingResource>,
+) -> BTreeMap<ResourceName, RuntimeResourceId> {
+    resources
+        .iter()
+        .map(|(slot, resource)| (slot.clone(), resource.id()))
+        .collect()
 }
 
 fn bound_version(state: &crate::application::workflow::lifecycle::BindingState) -> VersionId {

@@ -60,6 +60,7 @@ impl World {
                 channels: Vec::new(),
                 principals: Vec::new(),
                 mcp_connections: Vec::new(),
+                http_connections: Vec::new(),
                 models: vec![ReadyModel {
                     provider: gpt().provider,
                     model: gpt().model,
@@ -284,6 +285,7 @@ impl World {
             id,
             slug: McpConnectionSlug::from(slug),
             unit,
+            ready: true,
             operations: vec![McpOperationRecord {
                 name: TypeName::parse(operation).unwrap(),
                 version,
@@ -446,6 +448,8 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
         }
     }
     let mut mcp_connections = Vec::new();
+    let mut http_connections: Vec<crate::application::ports::blueprint::HttpConnectionRecord> =
+        Vec::new();
     let mut agents = Vec::new();
     for record in &state.agents {
         let mut placements = Vec::new();
@@ -495,25 +499,55 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
             rows.push(row);
         }
         for binding in &record.bindings {
-            if let BindingRecord::Mcp {
-                connection,
-                operation,
-                connection_id,
-                reviewed_version,
-                remote_name,
-                ..
-            } = binding
-            {
-                mcp_connections.push(McpConnectionRecord {
-                    id: *connection_id,
-                    slug: connection.clone(),
-                    unit: state.units[0].department.id,
-                    operations: vec![McpOperationRecord {
-                        name: operation.clone(),
-                        version: *reviewed_version,
-                        remote_name: remote_name.clone(),
-                    }],
-                });
+            match binding {
+                BindingRecord::Mcp {
+                    connection,
+                    operation,
+                    connection_id,
+                    reviewed_version,
+                    remote_name,
+                    ..
+                } => {
+                    mcp_connections.push(McpConnectionRecord {
+                        id: *connection_id,
+                        slug: connection.clone(),
+                        unit: state.units[0].department.id,
+                        ready: true,
+                        operations: vec![McpOperationRecord {
+                            name: operation.clone(),
+                            version: *reviewed_version,
+                            remote_name: remote_name.clone(),
+                        }],
+                    });
+                }
+                BindingRecord::Http {
+                    connection,
+                    operation,
+                    connection_id,
+                    ..
+                } => {
+                    let unit = state.units[0].department.id;
+                    if let Some(existing) = http_connections
+                        .iter_mut()
+                        .find(|row| row.id == *connection_id)
+                    {
+                        if !existing.operations.contains(operation) {
+                            existing.operations.push(operation.clone());
+                        }
+                    } else {
+                        http_connections.push(
+                            crate::application::ports::blueprint::HttpConnectionRecord {
+                                id: *connection_id,
+                                slug: connection.clone(),
+                                unit,
+                                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+                                ready: true,
+                                operations: vec![operation.clone()],
+                            },
+                        );
+                    }
+                }
+                _ => {}
             }
         }
         agents.push(PlanAgent {
@@ -561,6 +595,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
         channels: state.channels.clone(),
         principals: state.principals.clone(),
         mcp_connections,
+        http_connections,
         models,
         chains: all
             .iter()
@@ -1802,13 +1837,24 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
         unit: sibling,
     });
     let weather = Uuid::new_v4();
+    world.inputs.http_connections.push(
+        crate::application::ports::blueprint::HttpConnectionRecord {
+            id: weather,
+            slug: crate::entities::value_objects::HttpConnectionSlug::from("weather"),
+            unit: sibling,
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            ready: true,
+            operations: vec![TypeName::parse("weather.get").unwrap()],
+        },
+    );
     let record = &mut world.agent_mut(helper).record;
     record.model = Some((ModelProvider::from("anthropic"), ModelName::from("claude")));
     record.bindings = vec![
         BindingRecord::Http {
             alias: alias("weather"),
-            binding: weather,
-            connection_unit: Some(sibling),
+            connection: crate::entities::value_objects::HttpConnectionSlug::from("weather"),
+            operation: TypeName::parse("weather.get").unwrap(),
+            connection_id: weather,
         },
         // A workflow tool is reached company-wide: never outside the reach.
         BindingRecord::Workflow {
@@ -1845,14 +1891,8 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
     // Without the move both are reached, and nothing changes.
     let stays = "format_version: 1\nunit:\n  slug: sibling\n  agents: [{slug: helper, tools: [{existing: weather}, {existing: summarize}]}]\n";
     assert_eq!(operations(stays, &world.against(sibling)), Vec::new());
-    // A disabled HTTP connection cannot be kept.
-    let Some(BindingRecord::Http {
-        connection_unit, ..
-    }) = world.agent_mut(helper).record.bindings.first_mut()
-    else {
-        unreachable!()
-    };
-    *connection_unit = None;
+    // A disabled HTTP connection is absent from PlanInputs.http_connections and cannot be kept.
+    world.inputs.http_connections.clear();
     assert_eq!(
         refusals(stays, &world.against(sibling)),
         [(
@@ -1996,7 +2036,12 @@ fn blueprint_plan_binding_refuses_an_edited_responder_an_ambiguous_key_and_a_hel
     let held = binding_world(|world, desk, _, ana| {
         world.person("bob");
         let mut binding = live_binding(desk, template(), ana);
-        binding.resources = true;
+        binding.resources.insert(
+            crate::domain::workflow::ResourceName::parse("api").unwrap(),
+            crate::application::ports::blueprint::LiveBindingResource::Opaque {
+                id: Uuid::new_v4(),
+            },
+        );
         vec![binding]
     });
     let mut held = held;
@@ -2397,4 +2442,153 @@ fn blueprint_plan_roundtrip_carries_request_rules() {
     let team = state.units[0].department.id;
     let inputs = state_inputs(&state, std::slice::from_ref(&root), team);
     assert_eq!(steps(&yaml, &inputs), Vec::new());
+}
+
+#[test]
+fn blueprint_http_grant_parse_plan_callouts_and_refusals() {
+    use crate::application::blueprint::preview;
+    use crate::application::ports::blueprint::HttpConnectionRecord;
+    use crate::entities::access_level::AccessLevel;
+    use crate::entities::value_objects::HttpConnectionSlug;
+
+    let mut world = World::new();
+    let team = world.team;
+    let other = world.unit("other", world.root);
+    let stripe_id = Uuid::new_v4();
+    let other_id = Uuid::new_v4();
+    world.inputs.http_connections.push(HttpConnectionRecord {
+        id: stripe_id,
+        slug: HttpConnectionSlug::from("stripe-eu"),
+        unit: team,
+        access_level: AccessLevel::L2,
+        ready: true,
+        operations: vec![TypeName::parse("invoices.get").unwrap()],
+    });
+    world.inputs.http_connections.push(HttpConnectionRecord {
+        id: other_id,
+        slug: HttpConnectionSlug::from("other-api"),
+        unit: other,
+        access_level: AccessLevel::L1,
+        ready: true,
+        operations: vec![TypeName::parse("records.get").unwrap()],
+    });
+    let inputs = world.inputs();
+
+    // Valid HTTP grant plans ResolvedTool::Http and calls out slug, access level, and operation.
+    let valid = r#"
+format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: billing-bot
+      name: Billing Bot
+      tools:
+        - http: { connection: stripe-eu, operation: invoices.get }
+          alias: get_invoice
+"#;
+    let plan = planned(valid, &inputs).unwrap();
+    let create_step = plan
+        .steps
+        .iter()
+        .find(|step| matches!(step.operation, Operation::CreateAgent(_)))
+        .expect("create_agent step");
+    let Operation::CreateAgent(agent) = &create_step.operation else {
+        unreachable!();
+    };
+    assert_eq!(
+        agent.tools,
+        vec![ResolvedTool::Http {
+            alias: alias("get_invoice"),
+            connection: stripe_id,
+            operation: TypeName::parse("invoices.get").unwrap(),
+        }]
+    );
+    let notes = preview::callouts(&create_step.operation, &inputs, None);
+    assert!(
+        notes.iter().any(|note| note.contains("stripe-eu")
+            && note.contains("access level 2")
+            && note.contains("invoices.get")),
+        "expected HTTP tool callout with slug, access level, and operation: {notes:?}"
+    );
+
+    // Invalid slug and combined http+mcp refused at parse.
+    assert!(
+        parse(
+            br#"format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: bad
+      name: Bad
+      tools: [{http: {connection: "Bad_Slug", operation: invoices.get}}]"#,
+            Encoding::Yaml,
+        )
+        .is_err()
+    );
+    assert!(parse(
+        br#"format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: bad
+      name: Bad
+      tools: [{http: {connection: stripe-eu, operation: invoices.get}, mcp: {connection: crm, operation: lookup}}]"#,
+        Encoding::Yaml,
+    )
+    .is_err());
+
+    // Unknown slug, unknown/revoked operation, and out-of-unit connection refused at plan.
+    let bad_slug = r#"
+format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: bot
+      name: Bot
+      tools:
+        - http: { connection: missing-api, operation: invoices.get }
+"#;
+    assert_eq!(
+        refusals(bad_slug, &inputs),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[bot].tools[0].connection".into()
+        )]
+    );
+
+    let bad_op = r#"
+format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: bot
+      name: Bot
+      tools:
+        - http: { connection: stripe-eu, operation: invoices.delete }
+"#;
+    assert_eq!(
+        refusals(bad_op, &inputs),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[bot].tools[0].operation".into()
+        )]
+    );
+
+    let out_of_unit = r#"
+format_version: 1
+unit:
+  slug: team
+  agents:
+    - slug: bot
+      name: Bot
+      tools:
+        - http: { connection: other-api, operation: records.get }
+"#;
+    assert_eq!(
+        refusals(out_of_unit, &inputs),
+        [(
+            RefusalCode::UnknownReference,
+            "unit.agents[bot].tools[0].connection".into()
+        )]
+    );
 }

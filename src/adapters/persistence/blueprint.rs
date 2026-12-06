@@ -17,8 +17,8 @@ use crate::application::blueprint::parse::{
 };
 use crate::application::ports::blueprint::{
     AgentRecord, AgentSkillRow, ArchivedUnit, BindingRecord, BlueprintReads, BudgetRecord,
-    ChannelRecord, LiveBindingForm, ModelConnectionRecord, PlanBinding, PlanInputs, PlanNames,
-    PrincipalRecord, RoleRecord, SkillRecord, UnitRecord, UnitState,
+    ChannelRecord, HttpConnectionSummary, LiveBindingForm, ModelConnectionRecord, PlanBinding,
+    PlanInputs, PlanNames, PrincipalRecord, RoleRecord, SkillRecord, UnitRecord, UnitState,
 };
 use crate::domain::local_agents::LocalPermissions;
 use crate::domain::workflow::{CompanyId, TypeName};
@@ -27,7 +27,8 @@ use crate::entities::channel::{Channel, ChannelKind};
 use crate::entities::department::{Department, DepartmentId, DepartmentRole};
 use crate::entities::transport::PrincipalId;
 use crate::entities::value_objects::{
-    DepartmentSlug, McpConnectionSlug, ModelName, ModelProvider, PrincipalSlug, SkillSlug,
+    DepartmentSlug, HttpConnectionSlug, McpConnectionSlug, ModelName, ModelProvider, PrincipalSlug,
+    SkillSlug,
 };
 
 pub(super) fn malformed(what: &str) -> AppError {
@@ -152,8 +153,8 @@ pub(super) async fn read(
     for (unit, slug) in mcp_connections(db, company, &ids).await? {
         records[at(unit)?].mcp_connections.push(slug);
     }
-    for (unit, origin) in http_connections(db, company, &ids).await? {
-        records[at(unit)?].http_connections.push(origin);
+    for (unit, connection) in http_connections(db, company, &ids).await? {
+        records[at(unit)?].http_connections.push(connection);
     }
     for (unit, connection) in model_connections(db, company, &ids).await? {
         records[at(unit)?].model_connections.push(connection);
@@ -486,16 +487,28 @@ async fn http_connections(
     db: &mut PgConnection,
     company: Uuid,
     ids: &[Uuid],
-) -> AppResult<Vec<(Uuid, String)>> {
-    Ok(sqlx::query_as(
-        "SELECT unit_id, origin FROM workflow_http_connections \
-         WHERE company_id = $1 AND unit_id = ANY($2) ORDER BY unit_id, origin, id LIMIT $3",
+) -> AppResult<Vec<(Uuid, HttpConnectionSummary)>> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT unit_id, slug, origin FROM workflow_http_connections \
+         WHERE company_id = $1 AND unit_id = ANY($2) ORDER BY unit_id, slug, id LIMIT $3",
     )
     .bind(company)
     .bind(ids)
     .bind(past(MAX_OMITTED))
     .fetch_all(&mut *db)
-    .await?)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(unit, slug, origin)| {
+            (
+                unit,
+                HttpConnectionSummary {
+                    slug: HttpConnectionSlug::from(slug),
+                    origin,
+                },
+            )
+        })
+        .collect())
 }
 
 async fn model_connections(
@@ -662,7 +675,8 @@ struct BindingRow {
     operation_name: Option<String>,
     reviewed_version: Option<Uuid>,
     remote_name: Option<String>,
-    http_unit: Option<Uuid>,
+    http_slug: Option<String>,
+    http_connection_id: Option<Uuid>,
 }
 #[derive(sqlx::FromRow)]
 struct SkillRow {
@@ -693,7 +707,7 @@ async fn bindings(
             "SELECT assigned.agent_id, binding.id, binding.alias, binding.kind, binding.builtin, \
                     connection.slug AS connection_slug, binding.mcp_connection_id, \
                     binding.operation_name, binding.reviewed_version, binding.remote_name, \
-                    CASE WHEN http.enabled THEN http.unit_id END AS http_unit \
+                    http.slug AS http_slug, binding.http_connection_id \
              FROM agent_draft_bindings AS assigned \
              JOIN agent_capability_bindings AS binding \
                ON binding.company_id = assigned.company_id AND binding.id = assigned.binding_id \
@@ -734,11 +748,16 @@ async fn bindings(
                     reviewed_version: row.reviewed_version.ok_or_else(mcp)?,
                     remote_name: row.remote_name.ok_or_else(mcp)?,
                 },
-                "http" => BindingRecord::Http {
-                    alias,
-                    binding: row.id,
-                    connection_unit: row.http_unit.map(DepartmentId::new),
-                },
+                "http" => {
+                    let http = || malformed("HTTP binding");
+                    BindingRecord::Http {
+                        alias,
+                        connection: HttpConnectionSlug::from(row.http_slug.ok_or_else(http)?),
+                        operation: TypeName::parse(row.operation_name.ok_or_else(http)?)
+                            .map_err(|_| http())?,
+                        connection_id: row.http_connection_id.ok_or_else(http)?,
+                    }
+                }
                 "workflow" => BindingRecord::Workflow {
                     alias,
                     binding: row.id,

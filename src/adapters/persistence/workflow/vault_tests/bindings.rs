@@ -396,6 +396,7 @@ async fn vault_binding_company_teardown_preserves_other_real_company_grants_and_
             setup.fixture.target.actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("other-example"),
                 origin: HttpOrigin::parse("https://other.example.test").unwrap(),
                 bearer: false,
             },

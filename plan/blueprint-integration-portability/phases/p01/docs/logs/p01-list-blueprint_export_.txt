@@ -1,0 +1,21 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else: test
+adapters::persistence::department::tests::blueprint_export::blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret: test
+adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit: test
+adapters::persistence::department::tests::blueprint_export::blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out: test
+application::blueprint::export_tests::blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_state: test
+application::blueprint::export_tests::blueprint_export_is_deterministic_and_reimports_in_both_encodings: test
+application::blueprint::export_tests::blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel: test
+application::blueprint::export_tests::blueprint_export_of_a_root_states_no_members: test
+application::blueprint::export_tests::blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports: test
+application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating: test
+application::blueprint::export_tests::blueprint_export_refuses_yaml_over_the_bound_while_its_json_fits: test
+application::blueprint::export_tests::blueprint_export_writes_each_stated_field_and_places_agents_once: test
+
+12 tests, 0 benchmarks

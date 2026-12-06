@@ -1,0 +1,21 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::http::routes::connection_levels::tests::authoring_tests::vault_authoring_http_setup_rejects_credentials_and_unrecognized_fields: test
+adapters::http::routes::connection_levels::tests::authoring_tests::vault_authoring_http_setup_scopes_connection_and_registration_and_checks_revision: test
+adapters::http::routes::connection_levels::tests::http_slug_cross_tenant_mutations_fail_closed_with_unchanged_snapshot: test
+adapters::http::routes::connection_levels::tests::http_slug_settings_form_api_pickers_and_unit_messages_round_trip: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_all_four_connection_level_write_routes_scope_valid_foreign_resources: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_commands_enforce_caps_and_preserve_other_settings: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_form_parses_integer_strings_and_rejects_injected_fields: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_payloads_are_strict_bounded_and_forms_keep_progress: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_http_new_read_routes_hide_valid_foreign_company_and_resource_ids: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_race_connection_revision_writers_have_one_winner: test
+adapters::http::routes::connection_levels::tests::knowledge_run_level_race_live_admin_demotion_precedes_connection_level_write: test
+adapters::persistence::workflow::tests::http_tests::knowledge_http_tests::knowledge_run_level_http_current_connection_level_allows_classified_dispatch: test
+
+12 tests, 0 benchmarks

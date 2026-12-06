@@ -1,5 +1,8 @@
 use super::*;
-use crate::application::workflow::lifecycle::{PublicationDependencies, PublicationDirectory};
+use crate::adapters::persistence::unit_resources::DefinitionReachTarget;
+use crate::application::workflow::lifecycle::{
+    PublicationDependencies, PublicationDirectory, PublicationSelections, PublishedMcpSelection,
+};
 use crate::application::workflow::templates::CompanyWorkflowDraft;
 use crate::domain::workflow::ResourceName;
 
@@ -29,12 +32,13 @@ impl PublicationDirectory for McpPublicationDirectory {
             workflow: draft.workflow(),
             author: actor.user_id(),
         };
-        let tools = capture_on(
+        let (tools, mcp_selections) = capture_on(
             &mut tx,
             draft.company(),
-            reach,
+            DefinitionReachTarget::Workflow(reach),
             draft.source(),
             &self.selections,
+            CaptureLockMode::ForShare,
         )
         .await?;
         tx.commit().await?;
@@ -44,32 +48,38 @@ impl PublicationDirectory for McpPublicationDirectory {
                 ..Default::default()
             },
             children: vec![],
+            selections: PublicationSelections {
+                http: vec![],
+                mcp: mcp_selections,
+            },
         })
     }
 }
 
 pub(in crate::adapters::persistence::workflow) async fn capture_on(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &mut PgConnection,
     company: CompanyId,
-    reach: crate::application::workflow::reads::PublicationReach,
+    target: DefinitionReachTarget,
     source: &str,
     selections: &[McpPublicationSelection],
-) -> AppResult<Vec<publication::ToolSnapshot>> {
+    locks: CaptureLockMode,
+) -> AppResult<(Vec<publication::ToolSnapshot>, Vec<PublishedMcpSelection>)> {
     if selections.len() > MAX_MCP_OPERATIONS {
         return Err(crate::application::workflow::mcp::invalid());
     }
-    let mut tools = Vec::new();
+    let mut tools = Vec::with_capacity(selections.len());
+    let mut published = Vec::with_capacity(selections.len());
     for selection in selections {
-        let connection = connection_on(tx, company, selection.connection)
+        let connection = connection_for_capture_on(db, company, selection.connection, locks)
             .await?
             .ok_or_else(missing)?;
-        if status_on(tx, &connection).await?.readiness != ResourceReadiness::Ready {
+        if status_on(db, &connection).await?.readiness != ResourceReadiness::Ready {
             return Err(missing());
         }
         crate::adapters::persistence::unit_resources::check_definition_reach_on(
-            tx,
+            db,
             company,
-            reach,
+            target,
             crate::application::ports::unit_resources::UnitResourceKind::McpConnection,
             connection.id,
             connection.unit_id,
@@ -87,13 +97,18 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
         )
         .await?;
         let snapshot: Value = sqlx::query_scalar("SELECT snapshot FROM workflow_mcp_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3")
-                .bind(company.as_uuid()).bind(connection.id).bind(selection.tool.as_str()).fetch_optional(&mut **tx).await?.ok_or_else(missing)?;
+                .bind(company.as_uuid()).bind(connection.id).bind(selection.tool.as_str()).fetch_optional(&mut *db).await?.ok_or_else(missing)?;
         let mut tool: publication::ToolSnapshot =
             serde_json::from_value(snapshot).map_err(|_| invalid())?;
-        let current = policy_on(tx, &connection, &tool).await?;
+        let current = policy_for_capture_on(db, &connection, &tool, locks).await?;
         tool = current.tool;
         tool.contract.connection = Some(selection.slot.clone());
         tools.push(tool);
+        published.push(PublishedMcpSelection {
+            slot: selection.slot.clone(),
+            connection_id: connection.id,
+            tool_name: selection.tool.clone(),
+        });
     }
-    Ok(tools)
+    Ok((tools, published))
 }

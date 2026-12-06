@@ -83,6 +83,7 @@ impl PublicationDirectory for Store {
         Ok(PublicationDependencies {
             snapshots: Default::default(),
             children: vec![],
+            selections: Default::default(),
         })
     }
 }

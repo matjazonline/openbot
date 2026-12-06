@@ -20,8 +20,8 @@ use crate::domain::workflow::TypeName;
 use crate::entities::agent_capability::{AgentBuiltinTool, AgentToolAlias};
 use crate::entities::department::DepartmentKind;
 use crate::entities::value_objects::{
-    ChannelSlug, DepartmentSlug, EmailAddress, McpConnectionSlug, ModelName, ModelProvider,
-    PrincipalSlug, SkillSlug,
+    ChannelSlug, DepartmentSlug, EmailAddress, HttpConnectionSlug, McpConnectionSlug, ModelName,
+    ModelProvider, PrincipalSlug, SkillSlug,
 };
 use crate::entities::workflow_escalation::EscalationPolicy;
 
@@ -477,20 +477,30 @@ pub struct McpGrant {
     pub operation: TypeName,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpGrant {
+    pub connection: HttpConnectionSlug,
+    pub operation: TypeName,
+}
+
 /// What one tool grant binds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GrantSource {
     Builtin(BuiltinName),
     /// The connection's currently reviewed version of the operation, as the editor binds it.
     Mcp(McpGrant),
+    /// A registered HTTP operation on a company HTTP connection, named by connection slug.
+    Http(HttpGrant),
     /// The agent's live binding with this alias, unchanged, at this position. It is how a
-    /// document keeps a binding v1 cannot express (HTTP and workflow tools); plan refuses one
-    /// the target agent does not have.
+    /// document keeps a binding v1 cannot express (workflow tools); plan refuses one the target
+    /// agent does not have.
     Existing(AgentToolAlias),
 }
 
-/// One tool grant: `{builtin: <tool>}`, `{mcp: {connection, operation}}` or `{existing: <alias>}`,
-/// the first two with an optional `alias`.
+/// One tool grant: `{builtin: <tool>}`, `{mcp: {connection, operation}}`,
+/// `{http: {connection, operation}}` or `{existing: <alias>}`, the first three with an optional
+/// `alias`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawGrant", into = "RawGrant")]
 pub struct ToolGrant {
@@ -518,6 +528,12 @@ struct RawGrant {
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    http: Option<HttpGrant>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     existing: Option<AgentToolAlias>,
     #[serde(
         default,
@@ -530,10 +546,11 @@ struct RawGrant {
 impl TryFrom<RawGrant> for ToolGrant {
     type Error = String;
     fn try_from(raw: RawGrant) -> Result<Self, String> {
-        let source = match (raw.builtin, raw.mcp, raw.existing) {
-            (Some(tool), None, None) => GrantSource::Builtin(tool),
-            (None, Some(mcp), None) => GrantSource::Mcp(mcp),
-            (None, None, Some(alias)) => {
+        let source = match (raw.builtin, raw.mcp, raw.http, raw.existing) {
+            (Some(tool), None, None, None) => GrantSource::Builtin(tool),
+            (None, Some(mcp), None, None) => GrantSource::Mcp(mcp),
+            (None, None, Some(http), None) => GrantSource::Http(http),
+            (None, None, None, Some(alias)) => {
                 if raw.alias.is_some() {
                     return Err(
                         "an `existing` grant is named by its alias; state no `alias`".into(),
@@ -543,7 +560,8 @@ impl TryFrom<RawGrant> for ToolGrant {
             }
             _ => {
                 return Err(
-                    "a tool grant states exactly one of `builtin`, `mcp` or `existing`".into(),
+                    "a tool grant states exactly one of `builtin`, `mcp`, `http` or `existing`"
+                        .into(),
                 );
             }
         };
@@ -559,12 +577,14 @@ impl From<ToolGrant> for RawGrant {
         let mut raw = RawGrant {
             builtin: None,
             mcp: None,
+            http: None,
             existing: None,
             alias: grant.alias,
         };
         match grant.source {
             GrantSource::Builtin(tool) => raw.builtin = Some(tool),
             GrantSource::Mcp(mcp) => raw.mcp = Some(mcp),
+            GrantSource::Http(http) => raw.http = Some(http),
             GrantSource::Existing(alias) => raw.existing = Some(alias),
         }
         raw
@@ -578,7 +598,7 @@ impl ToolGrant {
             (Some(alias), _) => Some(alias.as_str()),
             (None, GrantSource::Existing(alias)) => Some(alias.as_str()),
             (None, GrantSource::Builtin(tool)) => Some(tool.0.name()),
-            (None, GrantSource::Mcp(_)) => None,
+            (None, GrantSource::Mcp(_) | GrantSource::Http(_)) => None,
         }
     }
 }
@@ -759,9 +779,11 @@ pub enum Omission {
         unit: DepartmentSlug,
         connection: McpConnectionSlug,
     },
-    /// An HTTP connection the unit owns, named by its origin.
+    /// An HTTP connection the unit owns, named by its slug and origin; it must exist, by this
+    /// slug, where the document is applied.
     HttpConnection {
         unit: DepartmentSlug,
+        slug: HttpConnectionSlug,
         origin: String,
     },
     /// A model connection the unit owns. `default` says the unit's default model comes from it,
@@ -778,12 +800,6 @@ pub enum Omission {
     SkillFiles {
         skill: SkillSlug,
         count: u64,
-    },
-    /// An agent's HTTP tool bindings, written as `existing` grants: they stay where they are and
-    /// do not travel.
-    HttpTool {
-        agent: PrincipalSlug,
-        aliases: Vec<AgentToolAlias>,
     },
     /// An agent's workflow tool bindings, written as `existing` grants (plan 10, 04 owns them).
     WorkflowTool {
@@ -805,7 +821,8 @@ pub enum Omission {
         binding: uuid::Uuid,
         reason: BindingOmission,
     },
-    /// A written binding's resources, which a document does not carry (r2.2).
+    /// A written binding's opaque resources (non-HTTP/MCP or missing/deleted connections) that a
+    /// document cannot express by slug.
     BindingResources {
         desk: ChannelSlug,
         binding: uuid::Uuid,
@@ -832,6 +849,15 @@ pub enum Omission {
     ProcedureLeftOut {
         unit: DepartmentSlug,
         procedure: uuid::Uuid,
+    },
+    /// A published procedure's captured HTTP or MCP operation whose connection was deleted or
+    /// soft-deleted; the procedure is omitted from `unit.procedures` while its bindings still name
+    /// it by id.
+    ProcedureOperation {
+        procedure: uuid::Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<crate::domain::workflow::ResourceName>,
+        operation: TypeName,
     },
     /// Schedules of a binding that is not written (D1.6), or that the format cannot nest.
     Schedules {

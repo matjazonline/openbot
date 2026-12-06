@@ -1521,3 +1521,308 @@ async fn blueprint_apply_by_a_person_cannot_grant_apply_blueprint() {
         0
     );
 }
+
+#[tokio::test]
+async fn blueprint_available_http_catalog_reach_bounds_and_zero_secrets() {
+    use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
+    use crate::application::workflow::connection_level::ConnectionLevelCommand;
+    use crate::application::workflow::http::{
+        HttpConnectionWrite, HttpConnections, HttpOperation, HttpOrigin,
+    };
+    use crate::application::workflow::mcp::{McpOperation, McpOperationWrite, McpOperations};
+    use crate::application::workflow::publication::ToolSnapshot;
+    use crate::application::workflow::registry::ToolContract;
+    use crate::domain::workflow::TypeName;
+    use crate::entities::access_level::AccessLevel;
+    use crate::entities::mcp::{McpAuth, McpDiscoveredTool};
+    use crate::entities::value_objects::HttpConnectionSlug;
+    use crate::use_cases::mcp::{McpConnectionWrite, McpCredentialPersistence, McpPersistence};
+    use secrecy::SecretString;
+
+    let setup = Box::pin(builder_setup()).await;
+    let p = &setup.fixture.persistence;
+    let company = setup.fixture.target.company;
+    let actor = setup.fixture.target.actor;
+    let (root_id, _root_slug) = root(&setup).await;
+    let child = DepartmentId::new(p.test_unit(company.as_uuid(), "billing").await);
+    let sibling = DepartmentId::new(p.test_unit(company.as_uuid(), "legal").await);
+
+    let secret_token = "super-secret-http-bearer-999";
+    let mcp_secret = "super-secret-mcp-bearer-888";
+
+    // Reachable enabled HTTP connection in root with bearer secret + active & revoked operations.
+    let stripe = p
+        .create_http(
+            company,
+            actor,
+            Some(root_id),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("stripe-eu").unwrap(),
+                origin: HttpOrigin::parse("https://eu.stripe.test").unwrap(),
+                bearer: true,
+            },
+        )
+        .await
+        .unwrap();
+    let stripe = p
+        .replace_http_secret(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            Some(SecretString::from(secret_token)),
+        )
+        .await
+        .unwrap();
+    let stripe = p
+        .set_http_level(ConnectionLevelCommand {
+            company,
+            actor,
+            connection: stripe.id,
+            expected_revision: stripe.revision,
+            access_level: AccessLevel::L2,
+        })
+        .await
+        .unwrap();
+    let make_op = |name: &str| HttpOperation {
+        tool: ToolSnapshot {
+            workflow: None,
+            company_id: company,
+            contract: ToolContract {
+                name: TypeName::parse(name).unwrap(),
+                connection: None,
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {"invoice_id": {"type": "string"}, "expand": {"type": "boolean"}},
+                    "required": ["invoice_id"],
+                    "additionalProperties": false
+                }),
+                output_schema: json!(true),
+            },
+            policy: ApprovedActionPolicy {
+                capability: TypeName::parse("http.request").unwrap(),
+                policy_revision: 1,
+                effect: ActionEffect::Read,
+                recovery: ActionRecovery::Reconcile,
+            },
+        },
+        approval_required: false,
+    };
+    let stripe = p
+        .register_http_operation(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            make_op("invoices.get"),
+        )
+        .await
+        .unwrap();
+    let stripe = p
+        .register_http_operation(
+            company,
+            actor,
+            stripe.id,
+            stripe.revision,
+            make_op("invoices.old"),
+        )
+        .await
+        .unwrap();
+    p.revoke_http_operation(
+        company,
+        actor,
+        stripe.id,
+        stripe.revision,
+        TypeName::parse("invoices.old").unwrap(),
+    )
+    .await
+    .unwrap();
+
+    // Disabled HTTP connection in child and enabled connection in sibling: neither should appear.
+    let disabled = p
+        .create_http(
+            company,
+            actor,
+            Some(child),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("disabled-api").unwrap(),
+                origin: HttpOrigin::parse("https://disabled.test").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .unwrap();
+    p.set_http_enabled(company, actor, disabled.id, disabled.revision, false)
+        .await
+        .unwrap();
+    p.create_http(
+        company,
+        actor,
+        Some(sibling),
+        HttpConnectionWrite {
+            slug: HttpConnectionSlug::parse("legal-api").unwrap(),
+            origin: HttpOrigin::parse("https://legal.test").unwrap(),
+            bearer: false,
+        },
+    )
+    .await
+    .unwrap();
+
+    // Enabled MCP connection with secret, access level, and granted tool.
+    let discovered_tool = McpDiscoveredTool {
+        name: "contacts.lookup".to_string().try_into().unwrap(),
+        description: "Look up a CRM contact".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {"email": {"type": "string"}},
+            "required": ["email"]
+        }),
+        output_schema: None,
+    };
+    let mcp = p
+        .create_mcp_connection(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            McpConnectionWrite {
+                slug: "hubspot".into(),
+                endpoint: "https://hubspot.test/mcp".to_string().try_into().unwrap(),
+                enabled: true,
+                auth: McpAuth::Bearer,
+                discovered_tools: vec![discovered_tool.clone()],
+                tool_grants: vec!["contacts.lookup".to_string().try_into().unwrap()],
+            },
+        )
+        .await
+        .unwrap();
+    let rev = p
+        .replace_mcp_token(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            mcp.id,
+            mcp.revision,
+            Some(SecretString::from(mcp_secret)),
+        )
+        .await
+        .unwrap();
+    let mcp = p
+        .set_mcp_level(ConnectionLevelCommand {
+            company,
+            actor,
+            connection: mcp.id,
+            expected_revision: rev,
+            access_level: AccessLevel::L3,
+        })
+        .await
+        .unwrap();
+    p.register_mcp_operation(
+        company,
+        actor,
+        McpOperationWrite {
+            connection: mcp.id,
+            catalog_revision: mcp.revision,
+            expected_version: None,
+            operation: McpOperation::review(
+                company,
+                &discovered_tool,
+                ActionEffect::Read,
+                false,
+                1,
+            )
+            .unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // Execute `read_unit_blueprint` on child unit `billing`.
+    let llm = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": "billing"})),
+        LlmTurn::text("\"read\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm.base_url);
+    let outcome = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    assert!(matches!(outcome, WorkflowHandlerOutcome::Completed(_)));
+    let list = receipts(&setup).await;
+    let payload = &list[0];
+    let serialized = payload.to_string();
+    assert!(!serialized.contains(secret_token), "HTTP secret leaked!");
+    assert!(!serialized.contains(mcp_secret), "MCP secret leaked!");
+    assert!(
+        !serialized.contains("enc:v2:"),
+        "ciphertext envelope leaked!"
+    );
+
+    let http_conns = payload["available"]["http_connections"].as_array().unwrap();
+    let entry = http_conns
+        .iter()
+        .find(|item| item["slug"] == "stripe-eu")
+        .expect("stripe-eu present in available.http_connections");
+    assert!(!http_conns.iter().any(|item| item["slug"] == "disabled-api"));
+    assert!(!http_conns.iter().any(|item| item["slug"] == "legal-api"));
+    assert_eq!(entry["origin"], "https://eu.stripe.test");
+    assert_eq!(entry["access_level"], 2);
+    let ops = entry["operations"].as_array().unwrap();
+    assert_eq!(ops.len(), 1, "revoked operation must be excluded: {ops:?}");
+    assert_eq!(ops[0]["name"], "invoices.get");
+    let summary = ops[0]["summary"].as_str().unwrap();
+    assert!(summary.contains("invoice_id*"), "{summary}");
+
+    let mcp_conns = payload["available"]["mcp_connections"].as_array().unwrap();
+    assert_eq!(mcp_conns.len(), 1, "{mcp_conns:?}");
+    assert_eq!(mcp_conns[0]["slug"], "hubspot");
+    assert_eq!(mcp_conns[0]["access_level"], 3);
+    let mcp_ops = mcp_conns[0]["operations"].as_array().unwrap();
+    assert_eq!(mcp_ops.len(), 1, "{mcp_ops:?}");
+    assert_eq!(mcp_ops[0]["name"], "contacts.lookup");
+    let mcp_summary = mcp_ops[0]["summary"].as_str().unwrap();
+    assert!(
+        mcp_summary.contains("Look up a CRM contact") && mcp_summary.contains("email*"),
+        "{mcp_summary}"
+    );
+    llm.finish().await.unwrap();
+
+    // Truncation bound: MAX_AVAILABLE_ENTRIES + 1 enabled HTTP connections truncates cleanly.
+    let setup2 = Box::pin(builder_setup()).await;
+    let p2 = &setup2.fixture.persistence;
+    let company2 = setup2.fixture.target.company;
+    let child2 = DepartmentId::new(p2.test_unit(company2.as_uuid(), "bulk").await);
+    for i in 0..crate::application::workflow::provisioning::blueprint::MAX_AVAILABLE_ENTRIES {
+        sqlx::query(
+            "INSERT INTO workflow_http_connections(company_id,id,slug,origin,enabled,bearer,unit_id) \
+             VALUES($1,$2,$3,$4,true,false,$5)",
+        )
+        .bind(company2.as_uuid())
+        .bind(Uuid::new_v4())
+        .bind(format!("bulk-http-{i:03}"))
+        .bind(format!("https://bulk-{i}.example.test"))
+        .bind(child2.as_uuid())
+        .execute(p2.pool())
+        .await
+        .unwrap();
+    }
+    let llm2 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": "bulk"})),
+        LlmTurn::text("\"read-bulk\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup2.agent, &llm2.base_url);
+    let outcome2 = Box::pin(runtime(&setup2).execute(&kind(), &setup2.claim)).await;
+    assert!(matches!(outcome2, WorkflowHandlerOutcome::Completed(_)));
+    let list2 = receipts(&setup2).await;
+    let available = &list2[0]["available"];
+    assert_eq!(
+        available["http_connections"].as_array().unwrap().len(),
+        crate::application::workflow::provisioning::blueprint::MAX_AVAILABLE_ENTRIES
+    );
+    assert!(
+        available["truncated"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "http_connections"),
+        "{:?}",
+        available["truncated"]
+    );
+    llm2.finish().await.unwrap();
+}

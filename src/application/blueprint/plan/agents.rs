@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use super::{AgentJob, Phase, PlacementKey, Planner, text};
 use crate::application::blueprint::document::{
-    AgentModel, AgentSpec, GrantSource, McpGrant, PinnedModel, ToolGrant,
+    AgentModel, AgentSpec, GrantSource, HttpGrant, McpGrant, PinnedModel, ToolGrant,
 };
 use crate::application::blueprint::operation::{
     AgentChanges, AgentKey, Authority, Change, NewAgent, Operation, PrincipalRef, RefusalCode,
@@ -318,8 +318,63 @@ impl<'a> Planner<'a> {
                 })
             }
             GrantSource::Mcp(mcp) => self.mcp_tool(mcp, grant.alias.as_ref(), reach, at),
+            GrantSource::Http(http) => self.http_tool(http, grant.alias.as_ref(), reach, at),
             GrantSource::Existing(alias) => self.kept_tool(alias, existing, reach, at),
         }
+    }
+
+    /// An `http` grant: a registered non-revoked operation on an enabled HTTP connection in reach.
+    fn http_tool(
+        &mut self,
+        http: &HttpGrant,
+        alias: Option<&AgentToolAlias>,
+        reach: &Reach,
+        at: &str,
+    ) -> Option<ResolvedTool> {
+        let Some(connection) = self.index.http.get(http.connection.as_str()).copied() else {
+            self.refuse(
+                RefusalCode::UnknownReference,
+                format!("{at}.connection"),
+                format!(
+                    "no enabled HTTP connection `{}` this unit may use",
+                    http.connection
+                ),
+            );
+            return None;
+        };
+        let Some(operation) = connection
+            .operations
+            .iter()
+            .find(|operation| **operation == http.operation)
+        else {
+            self.refuse(
+                RefusalCode::UnknownReference,
+                format!("{at}.operation"),
+                format!(
+                    "`{}` has no registered HTTP operation `{}`",
+                    http.connection, http.operation
+                ),
+            );
+            return None;
+        };
+        let owner = UnitRef::Existing(connection.unit.as_uuid());
+        if !self.reached(
+            &owner,
+            reach,
+            &format!("{at}.connection"),
+            "HTTP connection",
+        ) {
+            return None;
+        }
+        let alias = match alias {
+            Some(alias) => alias.clone(),
+            None => self.alias(operation.as_str(), at)?,
+        };
+        Some(ResolvedTool::Http {
+            alias,
+            connection: connection.id,
+            operation: operation.clone(),
+        })
     }
 
     /// An `mcp` grant: the connection's currently reviewed operation (01A.5, r2.7).
@@ -396,8 +451,7 @@ impl<'a> Planner<'a> {
             return None;
         };
         // A workflow tool is reached company-wide, as the owner checks it (no unit).
-        let Some((owner, what)) = existing.and_then(|agent| self.connection_unit(agent, &tool))
-        else {
+        let Some((owner, what)) = self.connection_unit(&tool) else {
             return Some(tool);
         };
         let Some(owner) = owner else {
@@ -470,7 +524,7 @@ impl<'a> Planner<'a> {
     ) {
         if tools {
             for tool in live_tools(agent) {
-                if let Some((Some(owner), what)) = self.connection_unit(agent, &tool)
+                if let Some((Some(owner), what)) = self.connection_unit(&tool)
                     && !reach.end.contains(&UnitRef::Existing(owner.as_uuid()))
                 {
                     self.refuse(
@@ -514,31 +568,17 @@ impl<'a> Planner<'a> {
 
     /// The unit owning the connection behind a live MCP or HTTP tool (`None` inside when it is
     /// deleted or disabled) and what it is; `None` for a tool no unit owns.
-    fn connection_unit(
-        &self,
-        agent: &PlanAgent,
-        tool: &ResolvedTool,
-    ) -> Option<(Option<DepartmentId>, &'static str)> {
+    fn connection_unit(&self, tool: &ResolvedTool) -> Option<(Option<DepartmentId>, &'static str)> {
         match tool {
             ResolvedTool::Mcp { connection, .. } => Some((
                 self.index.mcp_by_id.get(connection).map(|row| row.unit),
                 "MCP connection",
             )),
-            ResolvedTool::Kept { binding, .. } => {
-                agent
-                    .record
-                    .bindings
-                    .iter()
-                    .find_map(|record| match record {
-                        BindingRecord::Http {
-                            binding: id,
-                            connection_unit,
-                            ..
-                        } if id == binding => Some((*connection_unit, "HTTP connection")),
-                        _ => None,
-                    })
-            }
-            ResolvedTool::Builtin { .. } => None,
+            ResolvedTool::Http { connection, .. } => Some((
+                self.index.http_by_id.get(connection).map(|row| row.unit),
+                "HTTP connection",
+            )),
+            ResolvedTool::Kept { .. } | ResolvedTool::Builtin { .. } => None,
         }
     }
 
@@ -631,8 +671,17 @@ fn live_tools(agent: &PlanAgent) -> Vec<ResolvedTool> {
                 reviewed_version: *reviewed_version,
                 remote_name: remote_name.clone(),
             },
-            BindingRecord::Http { alias, binding, .. }
-            | BindingRecord::Workflow { alias, binding } => ResolvedTool::Kept {
+            BindingRecord::Http {
+                alias,
+                operation,
+                connection_id,
+                ..
+            } => ResolvedTool::Http {
+                alias: alias.clone(),
+                connection: *connection_id,
+                operation: operation.clone(),
+            },
+            BindingRecord::Workflow { alias, binding } => ResolvedTool::Kept {
                 alias: alias.clone(),
                 binding: *binding,
             },

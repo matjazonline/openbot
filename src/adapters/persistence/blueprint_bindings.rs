@@ -2,20 +2,28 @@
 //! bindings classified as the format states them (D1.2, r2.1, B1 refinement 1), the role holders
 //! of the units a binding's roles resolve through (r2.4), the procedures bindings name, and the
 //! units a `run_as` person manages (r2.3). Export and plan read the same rows.
+use std::collections::{BTreeMap, HashMap};
+
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::app_error::{AppError, AppResult};
-use crate::application::blueprint::document::ReplySpec;
+use crate::application::blueprint::document::{
+    HttpGrant, McpGrant, ProcedureOperationSpec, ProcedureOperationTarget, ReplySpec,
+};
 use crate::application::ports::blueprint::{
-    LiveBindingForm, PersonManagement, PlanBinding, PlanProcedure, PublishedProcedure, UnitHolder,
+    LiveBindingForm, LiveBindingResource, MissingProcedureOperation, PersonManagement, PlanBinding,
+    PlanProcedure, PublishedProcedure, UnitHolder,
 };
 use crate::application::workflow::provisioning::ReplyMode;
 use crate::application::workflow::templates::{CustomStep, TemplateCatalogue};
-use crate::domain::workflow::{CompanyId, MessageTrigger, VersionId, WorkflowId};
+use crate::domain::workflow::{
+    CompanyId, MessageTrigger, ResourceName, TypeName, VersionId, WorkflowId,
+};
 use crate::entities::department::{DepartmentId, DepartmentRole};
 use crate::entities::participant::PrincipalKind;
 use crate::entities::transport::PrincipalId;
+use crate::entities::value_objects::{HttpConnectionSlug, McpConnectionSlug};
 
 /// Bindings read per desk are bounded by the product's cap; more desks than this is refused.
 const MAX_DESKS: usize = crate::application::ports::blueprint::MAX_PLAN_LIST_ROWS;
@@ -107,14 +115,97 @@ pub(super) async fn desk_bindings(
     .bind(desks)
     .fetch_all(&mut *db)
     .await?;
+    let resource_lookup = resolve_binding_resources(db, company, &rows).await?;
     rows.into_iter()
-        .map(|row| binding(row, catalogue))
+        .map(|row| binding(row, catalogue, &resource_lookup))
         .collect()
 }
 
-fn binding(row: BindingRow, catalogue: &TemplateCatalogue) -> AppResult<PlanBinding> {
+struct BindingResourceLookup {
+    http: HashMap<Uuid, HttpConnectionSlug>,
+    mcp: HashMap<Uuid, McpConnectionSlug>,
+}
+
+async fn resolve_binding_resources(
+    db: &mut PgConnection,
+    company: Uuid,
+    rows: &[BindingRow],
+) -> AppResult<BindingResourceLookup> {
+    let mut ids: Vec<Uuid> = rows
+        .iter()
+        .filter_map(|row| row.resources.as_object())
+        .flat_map(|map| map.values())
+        .filter_map(|value| value.as_str().and_then(|s| Uuid::parse_str(s).ok()))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(BindingResourceLookup {
+            http: HashMap::new(),
+            mcp: HashMap::new(),
+        });
+    }
+    let http_rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, slug FROM workflow_http_connections \
+         WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company)
+    .bind(&ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let mcp_rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, slug FROM company_mcp_connections \
+         WHERE company_id = $1 AND deleted_at IS NULL AND id = ANY($2)",
+    )
+    .bind(company)
+    .bind(&ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut http = HashMap::with_capacity(http_rows.len());
+    for (id, slug) in http_rows {
+        let slug = HttpConnectionSlug::parse(&slug)
+            .map_err(|_| super::blueprint::malformed("HTTP connection slug"))?;
+        http.insert(id, slug);
+    }
+    let mcp = mcp_rows
+        .into_iter()
+        .map(|(id, slug)| (id, McpConnectionSlug::from(slug)))
+        .collect();
+    Ok(BindingResourceLookup { http, mcp })
+}
+
+fn binding(
+    row: BindingRow,
+    catalogue: &TemplateCatalogue,
+    lookup: &BindingResourceLookup,
+) -> AppResult<PlanBinding> {
     let form = form(&row, catalogue)?;
     let trigger = row.message_trigger.as_deref().map(trigger).transpose()?;
+    let mut resources = BTreeMap::new();
+    if let Some(map) = row.resources.as_object() {
+        for (slot_key, value) in map {
+            let slot = ResourceName::parse(slot_key.clone())
+                .map_err(|_| super::blueprint::malformed("binding resource slot"))?;
+            let id = value
+                .as_str()
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| super::blueprint::malformed("binding resource id"))?;
+            let resolved = if let Some(slug) = lookup.http.get(&id) {
+                LiveBindingResource::Http {
+                    id,
+                    slug: slug.clone(),
+                }
+            } else if let Some(slug) = lookup.mcp.get(&id) {
+                LiveBindingResource::Mcp {
+                    id,
+                    slug: slug.clone(),
+                }
+            } else {
+                LiveBindingResource::Opaque { id }
+            };
+            resources.insert(slot, resolved);
+        }
+    }
     Ok(PlanBinding {
         desk: row.desk,
         id: row.id,
@@ -128,10 +219,7 @@ fn binding(row: BindingRow, catalogue: &TemplateCatalogue) -> AppResult<PlanBind
         // A run-as who is no longer a person of the company reads as the nil principal: plan
         // treats any stated run-as as a change from it.
         run_as: PrincipalId::new(row.run_as.unwrap_or_default()),
-        resources: row
-            .resources
-            .as_object()
-            .is_some_and(|resources| !resources.is_empty()),
+        resources,
         escalation: row
             .escalation
             .as_ref()
@@ -311,6 +399,8 @@ pub(super) async fn procedures(
     .bind(ids)
     .fetch_all(&mut *db)
     .await?;
+    let version_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.version).collect();
+    let mut selections_by_version = version_selections_on(db, company, &version_ids).await?;
     let mut procedures = Vec::with_capacity(rows.len());
     for ProcedureRow {
         id,
@@ -333,16 +423,22 @@ pub(super) async fn procedures(
                     VersionId::new(version),
                 )
                 .await?;
+                let selections = selections_by_version.remove(&version).unwrap_or_default();
+                let operations = selections
+                    .missing
+                    .is_empty()
+                    .then_some(selections.operations);
                 bundle.map(|bundle| PublishedProcedure {
                     version,
                     content_hash,
                     title,
                     description,
                     source,
+                    operations,
                     requirements: crate::application::workflow::roles::bundle_role_requirements(
                         &bundle,
                     ),
-                    resources: !bundle.compiled().graph().definition().resources.is_empty(),
+                    resource_requirements: bundle.compiled().graph().definition().resources.clone(),
                 })
             }
             _ => None,
@@ -513,11 +609,109 @@ pub(super) async fn desk_schedules(
         .collect()
 }
 
+#[derive(Default)]
+struct VersionSelections {
+    operations: Vec<ProcedureOperationSpec>,
+    missing: Vec<MissingProcedureOperation>,
+}
+
+/// Shared batched reader for normalized publish-time HTTP and MCP selections of `version_ids`,
+/// joining live HTTP connections and non-deleted (`deleted_at IS NULL`) MCP connections.
+async fn version_selections_on(
+    db: &mut PgConnection,
+    company: Uuid,
+    version_ids: &[Uuid],
+) -> AppResult<HashMap<Uuid, VersionSelections>> {
+    if version_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let http_rows: Vec<(Uuid, Option<String>, Option<String>, String)> = sqlx::query_as(
+        "SELECT selection.version_id, selection.slot_name, connection.slug, selection.operation_name \
+         FROM workflow_version_http_selections AS selection \
+         LEFT JOIN workflow_http_connections AS connection \
+           ON connection.company_id = selection.company_id AND connection.id = selection.connection_id \
+         WHERE selection.company_id = $1 AND selection.version_id = ANY($2) \
+         ORDER BY selection.version_id, selection.\"position\"",
+    )
+    .bind(company)
+    .bind(version_ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let mcp_rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT selection.version_id, selection.slot_name, connection.slug, selection.tool_name \
+         FROM workflow_version_mcp_selections AS selection \
+         LEFT JOIN company_mcp_connections AS connection \
+           ON connection.company_id = selection.company_id AND connection.id = selection.connection_id \
+          AND connection.deleted_at IS NULL \
+         WHERE selection.company_id = $1 AND selection.version_id = ANY($2) \
+         ORDER BY selection.version_id, selection.\"position\"",
+    )
+    .bind(company)
+    .bind(version_ids)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut by_version: HashMap<Uuid, VersionSelections> = HashMap::new();
+    for (version_id, slot_name, slug, operation_name) in http_rows {
+        let slot = slot_name
+            .map(|name| {
+                ResourceName::parse(name)
+                    .map_err(|_| super::blueprint::malformed("HTTP selection slot"))
+            })
+            .transpose()?;
+        let operation = TypeName::parse(operation_name)
+            .map_err(|_| super::blueprint::malformed("HTTP selection operation"))?;
+        let entry = by_version.entry(version_id).or_default();
+        if let Some(slug) = slug {
+            let connection = HttpConnectionSlug::parse(&slug)
+                .map_err(|_| super::blueprint::malformed("HTTP connection slug"))?;
+            entry.operations.push(ProcedureOperationSpec {
+                slot,
+                target: ProcedureOperationTarget::Http(HttpGrant {
+                    connection,
+                    operation,
+                }),
+            });
+        } else {
+            entry
+                .missing
+                .push(MissingProcedureOperation { slot, operation });
+        }
+    }
+    for (version_id, slot_name, slug, tool_name) in mcp_rows {
+        let slot = ResourceName::parse(slot_name)
+            .map_err(|_| super::blueprint::malformed("MCP selection slot"))?;
+        let operation = TypeName::parse(tool_name)
+            .map_err(|_| super::blueprint::malformed("MCP selection tool"))?;
+        let entry = by_version.entry(version_id).or_default();
+        if let Some(slug) = slug {
+            entry.operations.push(ProcedureOperationSpec {
+                slot: Some(slot),
+                target: ProcedureOperationTarget::Mcp(McpGrant {
+                    connection: McpConnectionSlug::from(slug),
+                    operation,
+                }),
+            });
+        } else {
+            entry.missing.push(MissingProcedureOperation {
+                slot: Some(slot),
+                operation,
+            });
+        }
+    }
+    for selections in by_version.values_mut() {
+        selections
+            .operations
+            .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+    }
+    Ok(by_version)
+}
+
 #[derive(sqlx::FromRow)]
 struct UnitProcedureRow {
     id: Uuid,
     unit: Uuid,
     revision: i64,
+    version: Option<Uuid>,
     draft_revision: Option<i64>,
     title: Option<String>,
     description: Option<String>,
@@ -526,7 +720,8 @@ struct UnitProcedureRow {
 
 /// The procedures `units` manage that a document carries (D1.6): not archived, not an agent's
 /// own, not a template copy, not a desk provisioning's or a native broker's definition. Each
-/// with its latest publication, which is `None` when a newer draft exists or none was published.
+/// with its latest publication, which is `None` when a newer draft exists, none was published, or
+/// a captured operation connection was deleted / soft-deleted.
 pub(super) async fn unit_procedures(
     db: &mut PgConnection,
     company: Uuid,
@@ -537,10 +732,12 @@ pub(super) async fn unit_procedures(
     use crate::application::ports::blueprint::UnitProcedure;
     let rows: Vec<UnitProcedureRow> = sqlx::query_as(
         "SELECT definition.id, definition.managing_department_id AS unit, definition.revision, \
-                latest.draft_revision, latest.title, latest.description, latest.source \
+                latest.id AS version, latest.draft_revision, latest.title, latest.description, \
+                latest.source \
          FROM workflow_definitions AS definition \
          LEFT JOIN LATERAL ( \
-             SELECT version.draft_revision, version.title, version.description, version.source \
+             SELECT version.id, version.draft_revision, version.title, version.description, \
+                    version.source \
              FROM workflow_versions AS version \
              WHERE version.company_id = definition.company_id \
                AND version.workflow_id = definition.id \
@@ -562,25 +759,46 @@ pub(super) async fn unit_procedures(
     .bind(MAX_PROCEDURES as i64 + 1)
     .fetch_all(&mut *db)
     .await?;
+    let current_versions: Vec<Uuid> = rows
+        .iter()
+        .filter(|row| row.draft_revision == Some(row.revision))
+        .filter_map(|row| row.version)
+        .collect();
+    let mut selections_by_version = version_selections_on(db, company, &current_versions).await?;
     // One past the bound tells export the procedures do not fit; it lists them as left out
     // (B2-F4).
     Ok(rows
         .into_iter()
         .map(|row| {
             let current = row.draft_revision == Some(row.revision);
-            let published = match (current, row.title, row.description, row.source) {
-                (true, Some(title), Some(description), Some(source)) => Some(ProcedureSpec {
-                    id: row.id,
-                    title,
-                    description,
-                    source,
-                }),
-                _ => None,
-            };
+            let (published, missing_operations) =
+                match (current, row.version, row.title, row.description, row.source) {
+                    (true, Some(version), Some(title), Some(description), Some(source)) => {
+                        let selections = selections_by_version.remove(&version).unwrap_or_default();
+                        if !selections.missing.is_empty() {
+                            (None, selections.missing)
+                        } else {
+                            let operations = (!selections.operations.is_empty())
+                                .then_some(selections.operations);
+                            (
+                                Some(ProcedureSpec {
+                                    id: row.id,
+                                    title,
+                                    description,
+                                    source,
+                                    operations,
+                                }),
+                                Vec::new(),
+                            )
+                        }
+                    }
+                    _ => (None, Vec::new()),
+                };
             UnitProcedure {
                 unit: crate::entities::department::DepartmentId::new(row.unit),
                 id: row.id,
                 published,
+                missing_operations,
             }
         })
         .collect())

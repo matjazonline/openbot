@@ -1,0 +1,74 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+error[E0277]: the trait bound `Preflight: WorkflowAuthorization` is not satisfied
+   --> src/adapters/persistence/blueprint_portability_tests.rs:419:86
+    |
+419 | ... = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
+    |       -------------------- required by a bound introduced by this call ^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `application::workflow::authorization::WorkflowAuthorization` is not implemented for `blueprint_portability::Preflight`
+   --> src/adapters/persistence/blueprint_portability_tests.rs:374:1
+    |
+374 | struct Preflight;
+    | ^^^^^^^^^^^^^^^^
+help: the trait `WorkflowAuthorization` is implemented for `LifecycleAuthorizer<P, C, T>`
+   --> src/application/workflow/authorization.rs:225:1
+    |
+225 | / impl<P, C, T> WorkflowAuthorization for LifecycleAuthorizer<P, C, T>
+226 | | where
+227 | |     P: PrincipalAccessPersistence,
+228 | |     C: WorkflowChannelReader,
+229 | |     T: WorkflowThreadReader,
+    | |____________________________^
+note: required by a bound in `application::workflow::service::WorkflowService::<D, A, T, I, H>::new`
+   --> src/application/workflow/service.rs:30:8
+    |
+ 30 |     H: WorkflowAuthorization,
+    |        ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorkflowService::<D, A, T, I, H>::new`
+ 31 | {
+ 32 |     pub fn new(bindings: D, admission: A, transitions: T, inspection: I...
+    |            --- required by a bound in this associated function
+    = note: the full name for the type has been written to '/Users/mac02/dev/openbot/target/debug/deps/open_bots-f2b4b533029475d8.long-type-11344710297968825801.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+error[E0599]: the method `admit` exists for struct `WorkflowService<_, _, _, _, _>`, but its trait bounds were not satisfied
+   --> src/adapters/persistence/blueprint_portability_tests.rs:420:10
+    |
+374 |   struct Preflight;
+    |   ---------------- doesn't satisfy `_: WorkflowAuthorization`
+...
+419 |       let admission = WorkflowService::new(p.clone(), p.clone(), p.clon...
+    |  _____________________-
+420 | |         .admit(AdmitWorkflowRequest {
+    | |         -^^^^^ method cannot be called on `WorkflowService<_, _, _, _, _>` due to unsatisfied trait bounds
+    | |_________|
+    |
+    |
+   ::: src/application/workflow/service.rs:16:1
+    |
+ 16 |   pub struct WorkflowService<D, A, T, I, H> {
+    |   ----------------------------------------- method `admit` not found for this struct
+    |
+note: trait bound `blueprint_portability::Preflight: application::workflow::authorization::WorkflowAuthorization` was not satisfied
+   --> src/application/workflow/service.rs:30:8
+    |
+ 24 | impl<D, A, T, I, H> WorkflowService<D, A, T, I, H>
+    |                     ------------------------------
+...
+ 30 |     H: WorkflowAuthorization,
+    |        ^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound introduced here
+note: the trait `application::workflow::authorization::WorkflowAuthorization` must be implemented
+   --> src/application/workflow/authorization.rs:166:1
+    |
+166 | pub trait WorkflowAuthorization: Send + Sync {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following traits define an item `admit`, perhaps you need to implement one of them:
+            candidate #1: `RoomTurnAdmitter`
+            candidate #2: `application::workflow::ports::WorkflowAdmission`
+            candidate #3: `message_admission::WorkflowAdmitter`
+    = note: the full name for the type has been written to '/Users/mac02/dev/openbot/target/debug/deps/open_bots-f2b4b533029475d8.long-type-10585956801751562409.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0277, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `open_bots` (lib test) due to 2 previous errors

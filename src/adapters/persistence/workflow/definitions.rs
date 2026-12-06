@@ -237,6 +237,7 @@ pub(super) async fn publish_on(
     // Agent/skill snapshots are compared with their durable rows at publish only (06-D5).
     super::agent_publication::verify_on(tx, &command.bundle).await?;
     verify_children(tx, &command.bundle).await?;
+    verify_selections_on(tx, command).await?;
     insert_version(tx, command).await?;
     event(
         tx,
@@ -332,6 +333,87 @@ async fn verify_children(
     }
     Ok(())
 }
+async fn verify_selections_on(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PublishedCommand,
+) -> AppResult<()> {
+    if command.selections.http.is_empty() && command.selections.mcp.is_empty() {
+        return Ok(());
+    }
+    let company = command.draft.company();
+    let reach = crate::adapters::persistence::unit_resources::DefinitionReachTarget::Workflow(
+        crate::application::workflow::reads::PublicationReach {
+            workflow: command.draft.workflow(),
+            author: command.request.target.actor.user_id(),
+        },
+    );
+    let http_requests: Vec<super::http::HttpPublicationSelection> = command
+        .selections
+        .http
+        .iter()
+        .map(|sel| super::http::HttpPublicationSelection {
+            connection: sel.connection_id,
+            slot: sel.slot.clone(),
+            operation: sel.operation_name.clone(),
+        })
+        .collect();
+    let mcp_requests: Vec<super::mcp::McpPublicationSelection> = command
+        .selections
+        .mcp
+        .iter()
+        .map(|sel| super::mcp::McpPublicationSelection {
+            connection: sel.connection_id,
+            slot: sel.slot.clone(),
+            tool: sel.tool_name.clone(),
+        })
+        .collect();
+    let map_drift = |error: AppError| match error {
+        AppError::NotFound(_)
+        | AppError::BadRequest(_)
+        | AppError::Conflict(_)
+        | AppError::ResourceOutsideUnit(_) => {
+            AppError::Conflict("Workflow publication selections changed during publication".into())
+        }
+        other => other,
+    };
+    let (http_tools, _) = super::http::capture_publication_on(
+        tx,
+        company,
+        reach,
+        command.draft.source(),
+        &http_requests,
+        super::CaptureLockMode::ForShare,
+    )
+    .await
+    .map_err(map_drift)?;
+    let (mcp_tools, _) = super::mcp::capture_publication_on(
+        tx,
+        company,
+        reach,
+        command.draft.source(),
+        &mcp_requests,
+        super::CaptureLockMode::ForShare,
+    )
+    .await
+    .map_err(map_drift)?;
+    let frozen: Vec<serde_json::Value> = command
+        .bundle
+        .snapshots()
+        .tools
+        .iter()
+        .map(|tool| serde_json::to_value(tool).map_err(|_| invalid()))
+        .collect::<AppResult<_>>()?;
+    for current in http_tools.into_iter().chain(mcp_tools) {
+        let value = serde_json::to_value(&current).map_err(|_| invalid())?;
+        if !frozen.iter().any(|tool| tool == &value) {
+            return Err(AppError::Conflict(
+                "Workflow publication selections changed during publication".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     command: &PublishedCommand,
@@ -365,6 +447,42 @@ async fn insert_version(
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
+    let mut selections = command.selections.clone();
+    selections.sort_canonical();
+    for (index, selection) in selections.http.iter().enumerate() {
+        let position = i16::try_from(index).map_err(|_| invalid())?;
+        sqlx::query(
+            "INSERT INTO workflow_version_http_selections \
+             (company_id, version_id, \"position\", slot_name, connection_id, operation_name) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(draft.company().as_uuid())
+        .bind(request.version.as_uuid())
+        .bind(position)
+        .bind(selection.slot.as_ref().map(|slot| slot.as_str()))
+        .bind(selection.connection_id)
+        .bind(selection.operation_name.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(write_error)?;
+    }
+    for (index, selection) in selections.mcp.iter().enumerate() {
+        let position = i16::try_from(index).map_err(|_| invalid())?;
+        sqlx::query(
+            "INSERT INTO workflow_version_mcp_selections \
+             (company_id, version_id, \"position\", slot_name, connection_id, tool_name) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(draft.company().as_uuid())
+        .bind(request.version.as_uuid())
+        .bind(position)
+        .bind(selection.slot.as_str())
+        .bind(selection.connection_id)
+        .bind(selection.tool_name.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(write_error)?;
+    }
     Ok(())
 }
 

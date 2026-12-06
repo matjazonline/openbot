@@ -63,12 +63,14 @@ impl<
             .ok_or_else(missing)?;
         check_draft(&state, target, expected)?;
         // This identity is a preview only and is never persisted or selectable.
-        self.compile(
-            &state.draft,
-            target.actor,
-            VersionId::new(uuid::Uuid::nil()),
-        )
-        .await
+        let (bundle, _) = self
+            .compile(
+                &state.draft,
+                target.actor,
+                VersionId::new(uuid::Uuid::nil()),
+            )
+            .await?;
+        Ok(bundle)
     }
 
     pub async fn publish(&self, request: PublishDraft) -> LifecycleResult<Arc<PublishedBundle>> {
@@ -103,6 +105,7 @@ impl<
                         request: request.clone(),
                         draft: existing.draft,
                         bundle: existing.bundle,
+                        selections: existing.selections,
                     },
                 })
                 .await?;
@@ -120,7 +123,7 @@ impl<
             .await?
             .ok_or_else(missing)?;
         check_draft(&state, request.target, request.expected)?;
-        let bundle = self
+        let (bundle, selections) = self
             .compile(&state.draft, request.target.actor, request.version)
             .await?;
         let result = self
@@ -130,6 +133,7 @@ impl<
                     request: request.clone(),
                     draft: state.draft,
                     bundle,
+                    selections,
                 },
             })
             .await?;
@@ -205,9 +209,10 @@ impl<
         draft: &CompanyWorkflowDraft,
         actor: WorkflowActor,
         version: VersionId,
-    ) -> LifecycleResult<Arc<PublishedBundle>> {
+    ) -> LifecycleResult<(Arc<PublishedBundle>, PublicationSelections)> {
         let decoded = self.decoder.decode(draft.source())?;
         let captured = self.directory.capture(actor, draft).await?;
+        let selections = captured.selections.clone();
         let bundle = compile_bundle(decoded, draft, version, captured, self.refused_kinds)?;
         if let Some(gate) = &self.memory_gate
             && let Some(path) = memory_step_path(&bundle)
@@ -221,7 +226,7 @@ impl<
             )
             .into());
         }
-        Ok(Arc::new(bundle))
+        Ok((Arc::new(bundle), selections))
     }
 }
 

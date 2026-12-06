@@ -22,8 +22,9 @@ use crate::use_cases::channel::{SlugKind, is_address_slug, validate_slug};
 
 use super::canonical;
 use super::document::{
-    AgentModel, AgentSpec, BindingForm, BindingSpec, Blueprint, DeskSpec, GrantSource, Holder,
-    PinnedModel, ProcedureSpec, RoomSpec, ScheduleSpec, SkillSpec, TargetDate, UnitSpec,
+    AgentModel, AgentSpec, BindingForm, BindingSpec, Blueprint, ConnectionRef, DeskSpec,
+    GrantSource, Holder, PinnedModel, ProcedureOperationSpec, ProcedureOperationTarget,
+    ProcedureSpec, RoomSpec, ScheduleSpec, SkillSpec, TargetDate, UnitSpec,
 };
 use super::yaml_scan::{self, YamlRefusal};
 
@@ -55,6 +56,10 @@ pub const MAX_RESPONDER_STEPS_BYTES: usize = 2048;
 pub const MAX_BINDING_SCHEDULES: usize = 32;
 /// Carried procedures in one document; their sources share the document bound (C9).
 pub const MAX_PROCEDURES: usize = 64;
+/// Publish-time HTTP/MCP operation selections per carried procedure.
+pub const MAX_PROCEDURE_OPERATIONS: usize = 32;
+/// Runtime resource slot assignments per desk binding.
+pub const MAX_BINDING_RESOURCES: usize = 16;
 /// The schedule use case's interval bounds (`validate_write`), so a parsed `every` is one apply
 /// can write.
 pub const MIN_SCHEDULE_INTERVAL_SECONDS: u64 =
@@ -521,6 +526,40 @@ fn validate_procedure(procedure: &ProcedureSpec, path: &str, totals: &mut Totals
             format!("workflow source of 1 to {bound} bytes"),
         ));
     }
+    if let Some(operations) = &procedure.operations {
+        validate_procedure_operations(operations, &format!("{path}.operations"))?;
+    }
+    Ok(())
+}
+
+fn validate_procedure_operations(
+    operations: &[ProcedureOperationSpec],
+    path: &str,
+) -> AppResult<()> {
+    if operations.len() > MAX_PROCEDURE_OPERATIONS {
+        return Err(invalid(
+            path,
+            format!("at most {MAX_PROCEDURE_OPERATIONS} operations on a procedure"),
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for (index, operation) in operations.iter().enumerate() {
+        let at = format!("{path}[{index}]");
+        if let ProcedureOperationTarget::Http(http) = &operation.target {
+            crate::entities::value_objects::HttpConnectionSlug::parse(http.connection.as_str())
+                .map_err(|error| invalid(&format!("{at}.http.connection"), error))?;
+        }
+        let key = (
+            operation.slot.as_ref().map(|slot| slot.as_str()),
+            operation.operation().as_str(),
+        );
+        if !seen.insert(key) {
+            return Err(invalid(
+                &at,
+                "this procedure already states that slot and operation pair",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -716,6 +755,10 @@ fn validate_agent(agent: &AgentSpec, path: &str, totals: &mut Totals) -> AppResu
         let mut aliases = BTreeSet::new();
         for (index, grant) in tools.iter().enumerate() {
             let at = format!("{at}[{index}]");
+            if let GrantSource::Http(http) = &grant.source {
+                crate::entities::value_objects::HttpConnectionSlug::parse(http.connection.as_str())
+                    .map_err(|error| invalid(&format!("{at}.connection"), error))?;
+            }
             if let Some(alias) = &grant.alias {
                 // The rule `AgentToolBinding::validate` applies: a reserved alias names exactly
                 // its own built-in.
@@ -895,11 +938,33 @@ fn validate_bindings(bindings: &[BindingSpec], path: &str) -> AppResult<()> {
         if let Some(schedules) = &binding.schedules {
             validate_schedules(schedules, &format!("{at}.schedules"))?;
         }
+        if let Some(resources) = &binding.resources {
+            validate_binding_resources(resources, &format!("{at}.resources"))?;
+        }
         if !keys.insert(key) {
             return Err(ambiguous(
                 &at,
                 "this desk already states a binding of the same agent, template or procedure",
             ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_binding_resources(
+    resources: &std::collections::BTreeMap<crate::domain::workflow::ResourceName, ConnectionRef>,
+    path: &str,
+) -> AppResult<()> {
+    if resources.len() > MAX_BINDING_RESOURCES {
+        return Err(invalid(
+            path,
+            format!("at most {MAX_BINDING_RESOURCES} resource slots on a binding"),
+        ));
+    }
+    for (slot, target) in resources {
+        if let ConnectionRef::Http(slug) = target {
+            crate::entities::value_objects::HttpConnectionSlug::parse(slug.as_str())
+                .map_err(|error| invalid(&format!("{path}.{slot}.http"), error))?;
         }
     }
     Ok(())

@@ -312,6 +312,7 @@ async fn blueprint_journey_recreate_a_company_from_its_root() {
         },
         Omission::HttpConnection {
             unit: root_slug_a.as_str().into(),
+            slug: "weather".into(),
             origin: "https://weather.example".into(),
         },
         Omission::ModelConnection {

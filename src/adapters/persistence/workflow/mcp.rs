@@ -31,20 +31,36 @@ pub(super) async fn connection_on(
     company: CompanyId,
     id: Uuid,
 ) -> AppResult<Option<CompanyMcpConnection>> {
-    let locked: Option<Uuid> = sqlx::query_scalar("SELECT id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE")
-        .bind(company.as_uuid()).bind(id).fetch_optional(&mut **tx).await?;
-    if locked.is_none() {
-        return Ok(None);
+    connection_for_capture_on(tx, company, id, CaptureLockMode::ForShare).await
+}
+
+pub(super) async fn connection_for_capture_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    id: Uuid,
+    locks: CaptureLockMode,
+) -> AppResult<Option<CompanyMcpConnection>> {
+    if locks == CaptureLockMode::ForShare {
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE",
+        )
+        .bind(company.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?;
+        if locked.is_none() {
+            return Ok(None);
+        }
     }
-    crate::adapters::persistence::mcp::connection_on(tx, company.as_uuid(), id).await
+    crate::adapters::persistence::mcp::connection_on(db, company.as_uuid(), id).await
 }
 
 pub(super) async fn status_on(
-    tx: &mut Transaction<'_, Postgres>,
+    db: &mut PgConnection,
     connection: &CompanyMcpConnection,
 ) -> AppResult<ResourceStatus> {
     let names: Vec<String> = sqlx::query_scalar("SELECT name FROM workflow_mcp_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 ORDER BY name LIMIT 257")
-        .bind(connection.company_id).bind(connection.id).fetch_all(&mut **tx).await?;
+        .bind(connection.company_id).bind(connection.id).fetch_all(&mut *db).await?;
     if names.len() > MAX_MCP_OPERATIONS {
         return Err(invalid());
     }
@@ -100,8 +116,30 @@ pub(super) async fn policy_on(
     connection: &CompanyMcpConnection,
     wanted: &publication::ToolSnapshot,
 ) -> AppResult<CurrentActionPolicy> {
-    let (snapshot, approval_required): (Value, bool) = sqlx::query_as("SELECT snapshot,approval_required FROM workflow_mcp_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3 FOR SHARE")
-        .bind(connection.company_id).bind(connection.id).bind(wanted.contract.name.as_str()).fetch_optional(&mut **tx).await?.ok_or_else(missing)?;
+    policy_for_capture_on(tx, connection, wanted, CaptureLockMode::ForShare).await
+}
+
+pub(super) async fn policy_for_capture_on(
+    db: &mut PgConnection,
+    connection: &CompanyMcpConnection,
+    wanted: &publication::ToolSnapshot,
+    locks: CaptureLockMode,
+) -> AppResult<CurrentActionPolicy> {
+    let query = match locks {
+        CaptureLockMode::ForShare => {
+            "SELECT snapshot,approval_required FROM workflow_mcp_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3 FOR SHARE"
+        }
+        CaptureLockMode::ReadOnly => {
+            "SELECT snapshot,approval_required FROM workflow_mcp_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3"
+        }
+    };
+    let (snapshot, approval_required): (Value, bool) = sqlx::query_as(query)
+        .bind(connection.company_id)
+        .bind(connection.id)
+        .bind(wanted.contract.name.as_str())
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(missing)?;
     let mut tool: publication::ToolSnapshot =
         serde_json::from_value(snapshot).map_err(|_| invalid())?;
     approved(connection, &tool, approval_required)?;

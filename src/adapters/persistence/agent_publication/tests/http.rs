@@ -35,6 +35,10 @@ async fn source_at(f: &Fixture, bearer: bool, origin: &str) -> HttpConnection {
             f.scope.actor,
             None,
             HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from(format!(
+                    "http-{}",
+                    &Uuid::new_v4().simple().to_string()[..12]
+                )),
                 origin: HttpOrigin::parse(origin).unwrap(),
                 bearer,
             },

@@ -75,6 +75,7 @@ struct ConnectionRow {
     company_id: Uuid,
     id: Uuid,
     unit_id: Uuid,
+    slug: String,
     origin: String,
     enabled: bool,
     bearer: bool,
@@ -89,6 +90,8 @@ impl ConnectionRow {
             company: CompanyId::new(self.company_id),
             id: self.id,
             unit_id: self.unit_id,
+            slug: crate::entities::value_objects::HttpConnectionSlug::parse(&self.slug)
+                .map_err(|_| invalid())?,
             origin: HttpOrigin::parse(&self.origin)?,
             enabled: self.enabled,
             credential_source: match self.integration {
@@ -109,6 +112,8 @@ impl ConnectionRow {
         })
     }
 }
+const CONNECTION_SELECT: &str = "SELECT connection.company_id, connection.id, connection.unit_id, connection.slug, connection.origin, connection.enabled, connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration, connection.revision, connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND connection.id=$2";
+
 pub(in crate::adapters::persistence) async fn connection_on(
     tx: &mut PgConnection,
     company: CompanyId,
@@ -123,8 +128,32 @@ pub(in crate::adapters::persistence) async fn connection_with_locks_on(
     id: Uuid,
     locks: super::row_locks::RowLocks,
 ) -> AppResult<Option<HttpConnection>> {
-    sqlx::query_as::<_, ConnectionRow>(&locks.sql("SELECT connection.company_id, connection.id, connection.unit_id, connection.origin, connection.enabled, connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration, connection.revision, connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND connection.id=$2 FOR SHARE OF connection"))
-        .bind(company.as_uuid()).bind(id).fetch_optional(&mut *tx).await?.map(ConnectionRow::decode).transpose()
+    let sql = format!("{CONNECTION_SELECT} FOR SHARE OF connection");
+    sqlx::query_as::<_, ConnectionRow>(&locks.sql(&sql))
+        .bind(company.as_uuid())
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(ConnectionRow::decode)
+        .transpose()
+}
+
+pub(super) async fn connection_for_capture_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    id: Uuid,
+    locks: CaptureLockMode,
+) -> AppResult<Option<HttpConnection>> {
+    match locks {
+        CaptureLockMode::ForShare => connection_on(db, company, id).await,
+        CaptureLockMode::ReadOnly => sqlx::query_as::<_, ConnectionRow>(CONNECTION_SELECT)
+            .bind(company.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut *db)
+            .await?
+            .map(ConnectionRow::decode)
+            .transpose(),
+    }
 }
 async fn edit_on(
     tx: &mut Transaction<'_, Postgres>,
@@ -186,6 +215,18 @@ async fn revised(
     connection_on(tx, company, id).await?.ok_or_else(missing)
 }
 
+fn map_http_slug_conflict(error: sqlx::Error) -> AppError {
+    if let sqlx::Error::Database(db) = &error
+        && db.code().as_deref() == Some("23505")
+        && db.constraint() == Some("workflow_http_connections_company_id_slug_key")
+    {
+        return AppError::Conflict(
+            "An HTTP connection with that slug already exists in this company.".into(),
+        );
+    }
+    error.into()
+}
+
 #[async_trait]
 impl HttpConnections for PostgresPersistence {
     async fn list_http(
@@ -210,7 +251,7 @@ impl HttpConnections for PostgresPersistence {
         .await?
         .ok_or_else(missing)?;
         // Only connections of units this person manages (Plan07).
-        let rows=sqlx::query_as::<_,ConnectionRow>("SELECT connection.company_id,connection.id,connection.unit_id,connection.origin,connection.enabled,connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration,connection.revision,connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND unit_management_role($2,$1,connection.unit_id) IS NOT NULL ORDER BY connection.id LIMIT 257")
+        let rows=sqlx::query_as::<_,ConnectionRow>("SELECT connection.company_id,connection.id,connection.unit_id,connection.slug,connection.origin,connection.enabled,connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration,connection.revision,connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND unit_management_role($2,$1,connection.unit_id) IS NOT NULL ORDER BY connection.slug, connection.id LIMIT 257")
             .bind(company.as_uuid()).bind(actor.user_id()).fetch_all(&mut *tx).await?;
         if rows.len() > 256 {
             return Err(AppError::BadRequest(
@@ -292,6 +333,8 @@ impl HttpConnections for PostgresPersistence {
         )
         .await?
         .ok_or_else(missing)?;
+        let slug = crate::entities::value_objects::HttpConnectionSlug::parse(write.slug.as_str())
+            .map_err(AppError::BadRequest)?;
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM workflow_http_connections WHERE company_id=$1",
         )
@@ -302,7 +345,16 @@ impl HttpConnections for PostgresPersistence {
             return Err(invalid());
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO workflow_http_connections(company_id,id,origin,bearer,unit_id) VALUES($1,$2,$3,$4,$5)").bind(company.as_uuid()).bind(id).bind(write.origin.as_str()).bind(write.bearer).bind(unit.as_uuid()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,$2,$3,$4,$5,$6)")
+            .bind(company.as_uuid())
+            .bind(id)
+            .bind(slug.as_str())
+            .bind(write.origin.as_str())
+            .bind(write.bearer)
+            .bind(unit.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_http_slug_conflict)?;
         let connection = connection_on(&mut tx, company, id)
             .await?
             .ok_or_else(missing)?;
@@ -347,6 +399,29 @@ impl HttpConnections for PostgresPersistence {
         .bind(enabled)
         .execute(&mut *tx)
         .await?;
+        let result = revised(&mut tx, company, id).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+    async fn rename_http_slug(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        id: Uuid,
+        revision: i64,
+        slug: crate::entities::value_objects::HttpConnectionSlug,
+    ) -> AppResult<HttpConnection> {
+        let slug = crate::entities::value_objects::HttpConnectionSlug::parse(slug.as_str())
+            .map_err(AppError::BadRequest)?;
+        let mut tx = begin_http(self).await?;
+        edit_on(&mut tx, company, actor, id, revision).await?;
+        sqlx::query("UPDATE workflow_http_connections SET slug=$3 WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(id)
+            .bind(slug.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_http_slug_conflict)?;
         let result = revised(&mut tx, company, id).await?;
         tx.commit().await?;
         Ok(result)

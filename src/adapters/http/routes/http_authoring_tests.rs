@@ -4,8 +4,12 @@ use super::*;
 #[tokio::test]
 async fn vault_authoring_http_setup_scopes_connection_and_registration_and_checks_revision() {
     let f = Fixture::new().await;
-    let create =
-        || Json(serde_json::from_value(json!({"origin":"https://gmail.googleapis.com"})).unwrap());
+    let create = || {
+        Json(
+            serde_json::from_value(json!({"slug":"gmail","origin":"https://gmail.googleapis.com"}))
+                .unwrap(),
+        )
+    };
     assert!(
         authoring::create(State(f.s.clone()), f.user(), Path(f.foreign), create())
             .await
@@ -74,7 +78,7 @@ async fn vault_authoring_http_setup_scopes_connection_and_registration_and_check
 fn vault_authoring_http_setup_rejects_credentials_and_unrecognized_fields() {
     assert!(
         serde_json::from_value::<authoring::Create>(
-            json!({"origin":"https://gmail.googleapis.com","token":"never"})
+            json!({"slug":"gmail","origin":"https://gmail.googleapis.com","token":"never"})
         )
         .is_err()
     );

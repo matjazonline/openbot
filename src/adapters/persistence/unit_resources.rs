@@ -303,7 +303,7 @@ pub(crate) async fn owned_resources_on(
             SELECT 'skill ' || slug::text AS name FROM skills WHERE company_id=$1 AND unit_id=$2
             UNION ALL SELECT 'MCP connection ' || slug FROM company_mcp_connections
                 WHERE company_id=$1 AND unit_id=$2
-            UNION ALL SELECT 'HTTP connection ' || origin FROM workflow_http_connections
+            UNION ALL SELECT 'HTTP connection ' || slug || ' (' || origin || ')' FROM workflow_http_connections
                 WHERE company_id=$1 AND unit_id=$2
             UNION ALL SELECT 'model connection ' || provider FROM company_model_connections
                 WHERE company_id=$1 AND unit_id=$2
@@ -436,12 +436,21 @@ pub(crate) async fn check_agent_reach_on(
     Ok(())
 }
 
+/// Target department for publish-time reach checks: either a workflow definition (falling back to
+/// the author's creating department before it exists) or an explicit managing department (used by
+/// blueprint planning/apply so new procedures never fall back to the author's default unit).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum DefinitionReachTarget {
+    Workflow(crate::application::workflow::reads::PublicationReach),
+    ExplicitUnit(DepartmentId),
+}
+
 /// A workflow publication may select only connections in reach of its definition's managing
 /// department, or of the author's creating department before it exists (Plan07 01B.2).
 pub(crate) async fn check_definition_reach_on(
     db: &mut PgConnection,
     company: CompanyId,
-    reach: crate::application::workflow::reads::PublicationReach,
+    target: DefinitionReachTarget,
     kind: UnitResourceKind,
     id: Uuid,
     unit: Option<Uuid>,
@@ -450,17 +459,29 @@ pub(crate) async fn check_definition_reach_on(
     let Some(unit) = unit else {
         return Ok(());
     };
-    let reached: bool = sqlx::query_scalar(
-        "SELECT unit_reaches($1, COALESCE((SELECT managing_department_id FROM \
-         workflow_definitions WHERE company_id=$1 AND id=$2), \
-         public.default_unit($3,$1)), $4)",
-    )
-    .bind(company.as_uuid())
-    .bind(reach.workflow.as_uuid())
-    .bind(reach.author)
-    .bind(unit)
-    .fetch_one(&mut *db)
-    .await?;
+    let reached: bool = match target {
+        DefinitionReachTarget::Workflow(reach) => {
+            sqlx::query_scalar(
+                "SELECT unit_reaches($1, COALESCE((SELECT managing_department_id FROM \
+                 workflow_definitions WHERE company_id=$1 AND id=$2), \
+                 public.default_unit($3,$1)), $4)",
+            )
+            .bind(company.as_uuid())
+            .bind(reach.workflow.as_uuid())
+            .bind(reach.author)
+            .bind(unit)
+            .fetch_one(&mut *db)
+            .await?
+        }
+        DefinitionReachTarget::ExplicitUnit(managing_unit) => {
+            sqlx::query_scalar("SELECT unit_reaches($1, $2, $3)")
+                .bind(company.as_uuid())
+                .bind(managing_unit.as_uuid())
+                .bind(unit)
+                .fetch_one(&mut *db)
+                .await?
+        }
+    };
     if reached {
         return Ok(());
     }

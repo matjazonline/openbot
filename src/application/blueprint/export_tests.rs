@@ -120,6 +120,7 @@ pub(super) fn built() -> Built {
         SkillSlug::from("team-skill"),
         SkillSlug::from("company-style"),
     ];
+    let weather_id = Uuid::new_v4();
     helper.bindings = vec![
         BindingRecord::Workflow {
             alias: alias("summarize"),
@@ -131,8 +132,9 @@ pub(super) fn built() -> Built {
         },
         BindingRecord::Http {
             alias: alias("weather"),
-            binding: Uuid::new_v4(),
-            connection_unit: Some(team.id),
+            connection: crate::entities::value_objects::HttpConnectionSlug::from("weather"),
+            operation: TypeName::parse("weather.get").unwrap(),
+            connection_id: weather_id,
         },
         BindingRecord::Mcp {
             alias: alias("crm_lookup"),
@@ -144,8 +146,9 @@ pub(super) fn built() -> Built {
         },
         BindingRecord::Http {
             alias: alias("forecast"),
-            binding: Uuid::new_v4(),
-            connection_unit: Some(team.id),
+            connection: crate::entities::value_objects::HttpConnectionSlug::from("weather"),
+            operation: TypeName::parse("weather.forecast").unwrap(),
+            connection_id: weather_id,
         },
     ];
     let helper_principal = helper.principal;
@@ -172,7 +175,12 @@ pub(super) fn built() -> Built {
     let desk = channel("team", team.id, ChannelKind::Desk);
     team_record.own_desk = Some(desk.id);
     team_record.mcp_connections = vec![McpConnectionSlug::from("crm")];
-    team_record.http_connections = vec!["https://weather.example".into()];
+    team_record.http_connections = vec![
+        crate::application::ports::blueprint::HttpConnectionSummary {
+            slug: "weather".into(),
+            origin: "https://weather.example".into(),
+        },
+    ];
     team_record.model_connections = vec![ModelConnectionRecord {
         provider: ModelProvider::from("openai"),
         default: true,
@@ -330,6 +338,7 @@ fn blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel(
         .map(|grant| match &grant.source {
             GrantSource::Builtin(tool) => format!("builtin:{}", tool.0.name()),
             GrantSource::Mcp(mcp) => format!("mcp:{}/{}", mcp.connection, mcp.operation),
+            GrantSource::Http(http) => format!("http:{}/{}", http.connection, http.operation),
             GrantSource::Existing(alias) => format!("existing:{}", alias.as_str()),
         })
         .collect();
@@ -338,9 +347,9 @@ fn blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel(
         [
             "existing:summarize",
             "builtin:message.send",
-            "existing:weather",
+            "http:weather/weather.get",
             "mcp:crm/lookup",
-            "existing:forecast"
+            "http:weather/weather.forecast"
         ]
     );
     assert_eq!(
@@ -359,6 +368,7 @@ fn blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel(
         },
         Omission::HttpConnection {
             unit: "team".into(),
+            slug: "weather".into(),
             origin: "https://weather.example".into(),
         },
         Omission::ModelConnection {
@@ -373,10 +383,6 @@ fn blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel(
         Omission::SkillFiles {
             skill: "team-skill".into(),
             count: 2,
-        },
-        Omission::HttpTool {
-            agent: "helper".into(),
-            aliases: vec![alias("forecast"), alias("weather")],
         },
         Omission::WorkflowTool {
             agent: "helper".into(),
@@ -396,7 +402,7 @@ fn blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel(
             "missing {expected:?} in {omitted:?}"
         );
     }
-    assert_eq!(omitted.len(), 10);
+    assert_eq!(omitted.len(), 9);
 }
 
 #[test]
@@ -548,7 +554,7 @@ pub(super) fn live_binding(desk: Uuid, form: LiveBindingForm, run_as: PrincipalI
         params: serde_json::json!({}),
         trigger: None,
         run_as,
-        resources: false,
+        resources: Default::default(),
         escalation: false,
         superseded: false,
     }
@@ -583,7 +589,19 @@ fn blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_sta
     );
     template.params = serde_json::json!({"tone": "brief"});
     template.trigger = Some(crate::domain::workflow::MessageTrigger::Any);
-    template.resources = true;
+    template.resources.insert(
+        crate::domain::workflow::ResourceName::parse("api").unwrap(),
+        crate::application::ports::blueprint::LiveBindingResource::Opaque { id: Uuid::new_v4() },
+    );
+    // Mixing a live HTTP slot with an opaque slot must still omit `resources` whole rather than
+    // emitting a partial slot map (BIP-P02-B1-R1-F1).
+    template.resources.insert(
+        crate::domain::workflow::ResourceName::parse("billing").unwrap(),
+        crate::application::ports::blueprint::LiveBindingResource::Http {
+            id: Uuid::new_v4(),
+            slug: crate::entities::value_objects::HttpConnectionSlug::from("stripe-eu"),
+        },
+    );
     template.active = false;
     let mut procedure = live_binding(help.id, LiveBindingForm::Procedure, ghost);
     procedure.escalation = true;
@@ -742,7 +760,9 @@ fn blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports
             title: "Acknowledge".into(),
             description: String::new(),
             source,
+            operations: None,
         }),
+        missing_operations: Vec::new(),
     };
     let with = |procedures: Vec<UnitProcedure>| {
         let mut state = state.clone();

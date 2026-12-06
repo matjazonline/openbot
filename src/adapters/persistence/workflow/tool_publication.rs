@@ -38,12 +38,16 @@ impl PublicationDirectory for ToolPublicationDirectory {
         .capture(actor, draft)
         .await?;
         let mut snapshots = builtins.snapshots;
+        let mut selections =
+            crate::application::workflow::lifecycle::PublicationSelections::default();
         for captured in [http, mcp] {
             snapshots.tools.extend(captured.snapshots.tools);
+            selections.extend(captured.selections);
         }
         Ok(PublicationDependencies {
             snapshots,
             children: Vec::new(),
+            selections,
         })
     }
 }

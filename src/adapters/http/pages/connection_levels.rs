@@ -48,15 +48,59 @@ pub(crate) fn level_form(
     )
 }
 
-pub(crate) fn http_catalog(company: Uuid, connections: &[HttpConnection]) -> String {
-    let rows=connections.iter().map(|c|format!(r#"<li><a class="link" href="/ui/companies/{company}/http-connections/{}">{}</a> · access level {}</li>"#,c.id,escape_html_text(c.origin.as_str()),c.access_level.as_i16())).collect::<String>();
-    format!("<p>HTTP connections used by workflow actions.</p><ul>{rows}</ul>")
+#[derive(Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HttpConnectionDraft {
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub bearer: Option<String>,
+    #[serde(default)]
+    pub unit_id: Option<String>,
+}
+
+pub(crate) fn http_catalog(
+    company: Uuid,
+    connections: &[HttpConnection],
+    draft: &HttpConnectionDraft,
+    unit_field: &str,
+) -> String {
+    let rows = connections
+        .iter()
+        .map(|c| {
+            format!(
+                r#"<li><a class="link" href="/ui/companies/{company}/http-connections/{}">{}</a> · {} · access level {}</li>"#,
+                c.id,
+                escape_html_text(c.slug.as_str()),
+                escape_html_text(c.origin.as_str()),
+                c.access_level.as_i16()
+            )
+        })
+        .collect::<String>();
+    let bearer_checked = if draft.bearer.is_some() {
+        " checked"
+    } else {
+        ""
+    };
+    let slug_edited = if draft.slug.trim().is_empty() {
+        ""
+    } else {
+        r#" data-edited="true""#
+    };
+    format!(
+        r#"<p>HTTP connections used by workflow actions.</p><ul>{rows}</ul><h2 class="text-xl">Add HTTP connection</h2><form data-submit="busy-once" data-pending-label="Saving…" method="post" action="/ui/companies/{company}/http-connections" class="space-y-3"><label class="block">Origin URL<input class="input w-full" type="url" name="origin" required maxlength="2048" data-input="origin-slugify" value="{origin}"></label><label class="block">Slug<input class="input w-full" name="slug" required maxlength="100" data-input="slug-edited"{slug_edited} value="{slug}"></label>{unit_field}<label class="flex gap-2"><input class="checkbox" type="checkbox" name="bearer"{bearer_checked}>Bearer token</label><button class="btn btn-primary" type="submit">Add HTTP connection</button></form>"#,
+        origin = escape_html_attr(&draft.origin),
+        slug = escape_html_attr(&draft.slug),
+    )
 }
 
 pub(crate) fn http_detail(
     connection: &HttpConnection,
     actor: LevelActor,
     draft: Option<i16>,
+    draft_slug: Option<&str>,
 ) -> String {
     let company = connection.company.as_uuid();
     let id = connection.id;
@@ -67,8 +111,15 @@ pub(crate) fn http_detail(
     } else {
         "<p>Vault credentials require an HTTPS destination.</p>".into()
     };
+    let slug_value = draft_slug.unwrap_or(connection.slug.as_str());
+    let slug_form = format!(
+        r#"<form method="post" action="/ui/companies/{company}/http-connections/{id}/slug" data-submit="busy-once" data-pending-label="Saving…" class="space-y-3"><h2 class="text-xl">Connection slug</h2><input type="hidden" name="expected_revision" value="{revision}"><label class="block">Slug<input class="input w-full" name="slug" required maxlength="100" value="{slug}"></label><button class="btn btn-primary" type="submit">Save slug</button></form>"#,
+        revision = connection.revision,
+        slug = escape_html_attr(slug_value),
+    );
     format!(
-        "<p>{}</p>{}{source}",
+        r#"<a class="link" href="/ui/companies/{company}/http-connections">All HTTP connections</a><p><strong>{}</strong> · {}</p>{slug_form}{}{source}"#,
+        escape_html_text(connection.slug.as_str()),
         escape_html_text(connection.origin.as_str()),
         level_form(
             &format!("/ui/companies/{company}/http-connections/{id}/access-level"),

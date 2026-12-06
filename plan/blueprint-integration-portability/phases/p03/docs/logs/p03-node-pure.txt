@@ -1,0 +1,26 @@
+=== Pure Node tests (no Playwright dependency) ===
+✔ library payload carries the agent's own fields and no retired runtime fields (1.57125ms)
+✔ accepted library writes show progress, prevent duplicate submits, and restore on failure (0.944833ms)
+(node:42156) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/dev/openbot/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/dev/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (5.375833ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (0.361042ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (0.31725ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.67925ms)
+✔ stream_reconnect_backoff_doubles_from_one_second_to_a_thirty_second_cap (0.093834ms)
+✔ ordinary page links release every stream before navigation (1.916583ms)
+✔ HTMX/prevented clicks, modified clicks, downloads and new tabs keep streams (1.8485ms)
+✔ anchors and non-document protocols keep streams (0.865334ms)
+✔ native filter submissions release all streams on every navigation (4.636125ms)
+✔ cancelled, HTMX, dialog and other-window submissions retain streams (1.379208ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 158.65575
+PASS: pure node tests

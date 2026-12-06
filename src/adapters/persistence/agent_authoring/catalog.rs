@@ -19,7 +19,7 @@ pub(super) async fn connections(
 ) -> AppResult<AgentConnectionPage> {
     let mut query = QueryBuilder::<Postgres>::new(match kind {
         AgentToolKind::Http => {
-            "SELECT id,origin AS name FROM workflow_http_connections WHERE enabled AND company_id="
+            "SELECT id, slug || ' (' || origin || ')' AS name FROM workflow_http_connections WHERE enabled AND company_id="
         }
         AgentToolKind::Mcp => {
             "SELECT id,slug AS name FROM company_mcp_connections WHERE enabled AND deleted_at IS NULL AND company_id="

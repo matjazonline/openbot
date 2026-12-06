@@ -158,31 +158,47 @@ pub fn callouts(
     inputs: &PlanInputs,
     archived: Option<&BTreeMap<Uuid, Vec<String>>>,
 ) -> Vec<String> {
-    let tools = |names: &mut dyn Iterator<Item = String>| {
-        let names: Vec<String> = names.collect();
-        (!names.is_empty()).then(|| format!("Grants tools: {}", names.join(", ")))
+    let tools = |granted: &[super::operation::ResolvedTool]| {
+        let mut items = Vec::new();
+        let names: Vec<String> = granted
+            .iter()
+            .map(|tool| tool.alias().as_str().to_owned())
+            .collect();
+        if !names.is_empty() {
+            items.push(format!("Grants tools: {}", names.join(", ")));
+        }
+        for tool in granted {
+            if let super::operation::ResolvedTool::Http {
+                alias,
+                connection,
+                operation,
+            } = tool
+            {
+                let (slug, level) = inputs
+                    .http_connections
+                    .iter()
+                    .find(|row| row.id == *connection)
+                    .map(|row| (row.slug.to_string(), row.access_level.as_i16().to_string()))
+                    .unwrap_or_else(|| (connection.to_string(), "unknown".to_owned()));
+                items.push(format!(
+                    "HTTP tool `{}`: connection `{slug}` (access level {level}), operation `{operation}`",
+                    alias.as_str()
+                ));
+            }
+        }
+        items
     };
     let mut notes = Vec::new();
     match operation {
         Operation::CreateAgent(agent) => {
-            notes.extend(tools(
-                &mut agent
-                    .tools
-                    .iter()
-                    .map(|tool| tool.alias().as_str().to_owned()),
-            ));
+            notes.extend(tools(&agent.tools));
             if agent.open_to_public == Some(true) {
                 notes.push("Opens the agent to the public".into());
             }
         }
         Operation::UpdateAgent { changes, .. } => {
             if let Some(change) = &changes.tools {
-                notes.extend(tools(
-                    &mut change
-                        .to
-                        .iter()
-                        .map(|tool| tool.alias().as_str().to_owned()),
-                ));
+                notes.extend(tools(&change.to));
             }
             if changes
                 .open_to_public
@@ -236,10 +252,20 @@ pub fn callouts(
                     .map(|change| change.to.as_slice()),
                 changes.third_parties.as_ref().map(|change| change.to),
             )),
-        Operation::CreateBinding { run_as, .. } => notes.push(match run_as {
-            Some(principal) => format!("Runs as {}", principal_label(*principal, inputs)),
-            None => "Runs as the approving person".into(),
-        }),
+        Operation::CreateBinding {
+            run_as, resources, ..
+        } => {
+            notes.push(match run_as {
+                Some(principal) => format!("Runs as {}", principal_label(*principal, inputs)),
+                None => "Runs as the approving person".into(),
+            });
+            for (slot, resource) in resources {
+                notes.push(format!(
+                    "Binds resource slot `{slot}` to {}",
+                    binding_resource_label(resource, inputs)
+                ));
+            }
+        }
         Operation::UpdateBinding { changes, .. } => {
             if let Some(change) = &changes.run_as {
                 notes.push(format!(
@@ -248,10 +274,84 @@ pub fn callouts(
                     principal_label(change.from, inputs)
                 ));
             }
+            if let Some(change) = &changes.resources {
+                for (slot, resource) in &change.to {
+                    if change.from.get(slot) != Some(resource) {
+                        notes.push(format!(
+                            "Binds resource slot `{slot}` to {}",
+                            binding_resource_label(resource, inputs)
+                        ));
+                    }
+                }
+            }
+        }
+        Operation::CreateProcedure { content, .. } => {
+            notes.extend(procedure_operation_callouts(&content.operations, inputs));
+        }
+        Operation::UpdateProcedure { changes, .. } => {
+            if let Some(change) = &changes.operations
+                && let Some(operations) = &change.to
+            {
+                notes.extend(procedure_operation_callouts(operations, inputs));
+            }
         }
         _ => {}
     }
     notes
+}
+
+fn binding_resource_label(
+    resource: &super::operation::ResolvedBindingResource,
+    inputs: &PlanInputs,
+) -> String {
+    use super::operation::ResolvedBindingResource;
+    match resource {
+        ResolvedBindingResource::Http { id, slug } => {
+            let level = inputs
+                .http_connections
+                .iter()
+                .find(|row| row.id == id.as_uuid())
+                .map(|row| format!(" (access level {})", row.access_level.as_i16()))
+                .unwrap_or_default();
+            format!("HTTP connection `{slug}`{level}")
+        }
+        ResolvedBindingResource::Mcp { slug, .. } => format!("MCP connection `{slug}`"),
+        ResolvedBindingResource::Opaque { id } => format!("resource `{}`", id.as_uuid()),
+    }
+}
+
+fn procedure_operation_callouts(
+    operations: &[super::document::ProcedureOperationSpec],
+    inputs: &PlanInputs,
+) -> Vec<String> {
+    use super::document::ProcedureOperationTarget;
+    operations
+        .iter()
+        .map(|entry| {
+            let slot = entry
+                .slot
+                .as_ref()
+                .map_or_else(String::new, |slot| format!(" on slot `{slot}`"));
+            match &entry.target {
+                ProcedureOperationTarget::Http(http) => {
+                    let level = inputs
+                        .http_connections
+                        .iter()
+                        .find(|row| row.slug == http.connection)
+                        .map(|row| format!(" (access level {})", row.access_level.as_i16()))
+                        .unwrap_or_default();
+                    format!(
+                        "Captures HTTP operation `{}` from `{}`{level}{slot}",
+                        http.operation, http.connection
+                    )
+                }
+                ProcedureOperationTarget::Mcp(mcp) => format!(
+                    "Captures MCP operation `{}` from `{}`{slot}",
+                    mcp.operation, mcp.connection
+                ),
+            }
+        })
+        .collect()
 }
 
 fn principal_label(

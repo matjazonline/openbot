@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "round": "BIP-P01-B1-R1",
+  "artifact": "86ade06e5c62b5920041e43f5968bd74c403af0a49d796d7a207e14e01b00197",
+  "checks": [
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3",
+        "01B-1",
+        "01B-2",
+        "01B-3"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "local-postgres:open_bots_openbot",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-sqlx-check.txt",
+          "sha256": "ed9af7d0fdd262228160ee2d80026846bf3de1f153ec3b39b52ee6782c8d2f8e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3",
+        "01B-1",
+        "01B-2",
+        "01B-3"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "local-cargo-offline",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-clippy.txt",
+          "sha256": "f51736f88befdd0481061fccac769e1a840cf98ae8ac9d0b9b86c0894882225c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3"
+      ],
+      "command": "cargo test --locked --offline --lib http_slug_",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-list-http_slug_.txt",
+          "sha256": "275f1c0ee0d11aca548977d13f1f454eb764c530dfdd40efd2a92e562b93f05e"
+        },
+        {
+          "path": "logs/p01-test-http_slug_.txt",
+          "sha256": "4dee3af269ff42764c1a4262a344709da45c2d4a35abdd06147ddd01e950f469"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B-1",
+        "01B-2"
+      ],
+      "command": "cargo test --locked --offline --lib blueprint_http_grant_",
+      "fixture": "local-postgres:open_bots_openbot_test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-list-blueprint_http_grant_.txt",
+          "sha256": "04df8ddbdf5404a24d320d01fa18756c650cccae459dcb5fcaca90255bbf9d20"
+        },
+        {
+          "path": "logs/p01-test-blueprint_http_grant_.txt",
+          "sha256": "7fc3a3b0d972eca5a955ce06329dfe5c13e173b128930cda823fdc7d1a409227"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B-3"
+      ],
+      "command": "cargo test --locked --offline --lib blueprint_available_http_",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-list-blueprint_available_http_.txt",
+          "sha256": "76330a8ea73e2d6579884d516e5a51fe90058d800befbf7ed579e994e8f68f63"
+        },
+        {
+          "path": "logs/p01-test-blueprint_available_http_.txt",
+          "sha256": "8ac1a62476f7957f2df26d810bcc768a9ff2807f4795d959e7a29aac01d6de57"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B-1",
+        "01B-2"
+      ],
+      "command": "cargo test --locked --offline --lib blueprint_export_ && blueprint_plan_ && blueprint_apply_ && blueprint_journey",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-test-blueprint_export_.txt",
+          "sha256": "365c3b91b7c7b554ac6bb64d58b406fe89f16e1675f7665cd451599871f8d1f1"
+        },
+        {
+          "path": "logs/p01-test-blueprint_plan_.txt",
+          "sha256": "1c38414de84321116eecbfdebdc383b67ed87956b4bb31b8e334f965817da8f6"
+        },
+        {
+          "path": "logs/p01-test-blueprint_apply_.txt",
+          "sha256": "b39e576fd69761eee1fb64d4f24d8a874e23fafe949915704a6fa41fe6faa53c"
+        },
+        {
+          "path": "logs/p01-test-blueprint_journey.txt",
+          "sha256": "26493242cb91590b9725b4cff157fdb6b143bb789a68a37883d2c74c5f2fcb69"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3"
+      ],
+      "command": "cargo test --locked --offline --lib unit_resource_ && connection_level && workflow_http_",
+      "fixture": "local-postgres:open_bots_openbot_test + own_database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-test-unit_resource_.txt",
+          "sha256": "a0cb0faeec90715955f7c5459616dc7eb696558928c927088dab1a3413f400db"
+        },
+        {
+          "path": "logs/p01-test-connection_level.txt",
+          "sha256": "e3729699a02b7075f1c38168a9d56b667d1be757f6a464f89fcacdd9ee7ede22"
+        },
+        {
+          "path": "logs/p01-test-workflow_http_.txt",
+          "sha256": "67e0cb207358ada58fcff0e521dcae59517b8372409a2ef3a6ba96e481a3b5a2"
+        }
+      ]
+    }
+  ]
+}
