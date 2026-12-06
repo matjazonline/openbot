@@ -456,6 +456,41 @@ def workspace_variant(workspace: list, variant: str) -> str:
     return "".join(sql)
 
 
+BUILDING_ERRAND_SEED = r"""
+INSERT INTO workflow_runs
+    (company_id, id, binding_id, binding_revision, workflow_id, version_id, actor_id, trigger_id,
+     correlation_id, bundle_digest, input, params, resources, max_steps, max_context_bytes, deadline,
+     created_at, state, parent_run_id, parent_execution_id, channel_id, knowledge_ceiling, content_exact)
+SELECT md5('company1')::uuid, md5('b3d-errand-' || k)::uuid, md5('binding1-' || (k % 8))::uuid, 1,
+       md5('workflow1-' || (k % 8))::uuid, md5('version1-' || (k % 8) || '-19')::uuid,
+       md5('actor1')::uuid, md5('b3d-trigger-' || k)::uuid, md5('b3d-corr-' || k)::uuid,
+       sha256('\x00'::bytea), '{}', '{}', '{}', 100, 65536, now() + interval '1 day', now(),
+       'running', md5('run1-' || ((k % 8) * 40))::uuid, md5('b3d-exec-' || k)::uuid,
+       md5('channel1-' || (k % 8))::uuid, 9, true
+FROM generate_series(0, 23) AS errand(k);
+ANALYZE workflow_runs;
+"""
+
+
+def building_measurements(shapes: list) -> str:
+    """The Building view's open-run statements under shipped indexes, in both plan modes."""
+    sql = [BUILDING_ERRAND_SEED, WORKSPACE_VISIBLE]
+    building = [shape for shape in shapes if shape["family"] == "building"]
+    for shape in building:
+        name = shape["name"]
+        for mode in ("auto", "force_generic_plan"):
+            sql.append(f"SET plan_cache_mode = {mode};\n")
+            sql.append(f"DEALLOCATE ALL;\nPREPARE {name} AS {shape['sql']};\n")
+            for label, desks in ACTIVITY_DESKS.items():
+                # Every desk on one floor: the per-floor statement reads the same runs either way.
+                values = dict(VALUES, channels=desks, origin_channels=desks,
+                              floors=f"array_fill(1::bigint, ARRAY[cardinality({desks})])")
+                arguments = ", ".join(values[role] for role in shape["parameters"])
+                sql.append(f"\\echo '== {name} {label} [shipped indexes] (plan_cache_mode = {mode})'\n")
+                sql.append(f"EXPLAIN (ANALYZE, BUFFERS) EXECUTE {name}({arguments});\n")
+    return "".join(sql)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("database_url")
@@ -464,15 +499,20 @@ def main() -> int:
     parser.add_argument("--board-out", help="write the run-board section here, not to --out")
     parser.add_argument("--workspace-only", action="store_true",
                         help="seed the runs and measure only the Departments workspace")
+    parser.add_argument("--building-only", action="store_true",
+                        help="seed the runs and measure only the Building view open-run statements")
     args = parser.parse_args()
     shapes = json.loads(pathlib.Path(args.shapes).read_text()) if args.shapes else dump_shapes()
     # The board runs before the child-only history, which changes the data.
     seed = "SET statement_timeout = '120s';\n" + SEED + "SET statement_timeout = '15s';\n"
-    if args.workspace_only:
+    if args.building_only:
+        script = seed + building_measurements(shapes)
+    elif args.workspace_only:
         script = seed + workspace_measurements(shapes)
     else:
         script = (seed + measurements(shapes) + board_measurements(shapes)
-                  + workspace_measurements(shapes) + child_history(shapes))
+                  + workspace_measurements(shapes) + building_measurements(shapes)
+                  + child_history(shapes))
     result = subprocess.run(["psql", args.database_url, "-X", "-q", "-v", "ON_ERROR_STOP=1"],
                             input=script, text=True, capture_output=True)
     # psql pads its column headers; strip the padding so the committed evidence passes

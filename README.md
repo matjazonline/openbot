@@ -261,6 +261,48 @@ cargo install sqlx-cli --no-default-features --features postgres
 sqlx migrate run
 ```
 
+### Building View (3D) Development & Dependencies
+
+The Departments workspace's Building view (`/ui/departments?view=building`) splits its browser
+code into two ES modules under `assets/building/`, both embedded into the binary by
+`src/adapters/http/routes/building_assets.rs` and dynamically loaded only when the Building view
+is open (Map and Directory fetch zero Building assets):
+
+- **`assets/building/scene-kit.js`**: the single place for visual appearance — model inventory
+  (`SCENE_MODELS`), Chrysler-inspired Art Deco geometry, light/dark palettes, lights, sizes, and
+  actor poses. Revising the visual look touches this file alone.
+- **`assets/building/building-view.js`**: JSON data reader, WebGL lifecycle and fallback, camera
+  pan/zoom/clamping, raycast picking, SSE client (`/ui/departments/building/events`), grid
+  path-finding (`scripts/tests/building-pathfinding.test.mjs`), and movement.
+
+**Re-rendering the plan's reference images.** The concept renders under `plan/building-3d/renders/`
+can be regenerated from the repository root with Playwright and pinned Three.js:
+
+```bash
+npm install --no-save three@0.170.0
+node plan/building-3d/renders/shoot.cjs
+```
+
+**Local development HTTP/1.1 connection limit.** The Building view keeps two SSE streams open
+(`/ui/run-counts/events` in the shell and `/ui/departments/building/events` for the open floor).
+The application's own HTTP listener stays on HTTP/1.1 for local development, where browsers cap
+connections at roughly six per origin across all open tabs. Production deployments terminate TLS
+at an HTTP/2-capable proxy so multiple tabs multiplex over one connection; operators can verify
+HTTP/2 against their production hostname with
+`curl -sI -o /dev/null -w '%{http_version}\n' https://<host>/` (expecting `2`).
+
+**Vendored Building view dependencies:**
+
+- **Three.js `0.170.0`** (MIT Licence): vendored ES modules under `assets/building/` —
+  `three-0.170.0.module.min.js`, `GLTFLoader-0.170.0.js`, `BufferGeometryUtils-0.170.0.js`, and
+  `SkeletonUtils-0.170.0.js` — with bare `'three'` imports rewritten to relative paths so no inline
+  import map or CSP relaxation is required. Loaded exclusively on the Building view.
+- **Polyfork 3D models** (32 `.glb` files, ~6.46 MiB total, under `assets/building/models/`,
+  checked 1-to-1 against `SCENE_MODELS` and bounded to 64 files / 16 MiB by
+  `building_model_inventory_matches_scene_kit_and_limits`): licensed under **CC BY 4.0**
+  (`https://creativecommons.org/licenses/by/4.0/`). Credit: *3D models by Polyfork (polyfork.dev),
+  licensed under CC BY 4.0.*
+
 ### Running Checks
 
 `scripts/check.sh` runs the required local equivalents of the CI suites: root Rust and script

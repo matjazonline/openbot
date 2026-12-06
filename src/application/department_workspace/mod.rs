@@ -44,6 +44,8 @@ use crate::{
 
 pub mod request;
 pub use request::*;
+mod building;
+pub use building::*;
 mod cursor;
 pub use cursor::*;
 mod detail;
@@ -164,9 +166,11 @@ pub struct WorkspaceScope {
     viewer: Viewer,
     inspection: InspectionContext,
     visible: Vec<Department>,
-    /// The inspectable desks of visible departments, with their department. An archived unit's
+    /// Visible departments including archived ones, for the Building view (`plan/building-3d/01A.4`).
+    building_visible: Vec<Department>,
+    /// The inspectable desks of visible departments, each with its department. An archived unit's
     /// desks can stay inspectable, but it has no card, so its work is counted nowhere here.
-    inspectable: Vec<(Uuid, DepartmentId)>,
+    inspectable: HashMap<Uuid, DepartmentId>,
     as_of: DateTime<Utc>,
     cutoff: DateTime<Utc>,
     window: CompletionWindow,
@@ -203,9 +207,22 @@ impl WorkspaceScope {
         &self.visible
     }
 
+    /// Every department the reader may see, including archived units (for the Building view).
+    pub fn building_visible(&self) -> &[Department] {
+        &self.building_visible
+    }
+
     /// A visible department; any other is not found.
     pub fn department(&self, id: DepartmentId) -> AppResult<&Department> {
         self.visible
+            .iter()
+            .find(|department| department.id == id)
+            .ok_or_else(department_not_found)
+    }
+
+    /// A visible department in the Building view (active or archived); any other is not found.
+    pub fn building_department(&self, id: DepartmentId) -> AppResult<&Department> {
+        self.building_visible
             .iter()
             .find(|department| department.id == id)
             .ok_or_else(department_not_found)
@@ -230,28 +247,32 @@ impl WorkspaceScope {
 
     /// Whether the reader inspects any of `department`'s desks.
     pub fn inspects(&self, department: DepartmentId) -> bool {
-        self.inspectable
-            .iter()
-            .any(|(_, owner)| *owner == department)
+        self.inspectable.values().any(|owner| *owner == department)
     }
 
     fn inspectable_department(&self, desk: Uuid) -> Option<DepartmentId> {
-        self.inspectable
-            .iter()
-            .find(|(inspectable, _)| *inspectable == desk)
-            .map(|(_, owner)| *owner)
+        self.inspectable.get(&desk).copied()
     }
 
     fn inspectable_desks(&self, department: DepartmentId) -> Vec<Uuid> {
         self.inspectable
             .iter()
-            .filter(|(_, owner)| *owner == department)
+            .filter(|(_, owner)| **owner == department)
             .map(|(desk, _)| *desk)
             .collect()
     }
 
     fn readable(&self, desk: Uuid) -> bool {
         self.inspection.read().visible_channel_ids.contains(&desk)
+    }
+
+    pub(crate) fn is_inspectable_desk(&self, desk: Uuid) -> bool {
+        self.inspectable.contains_key(&desk)
+    }
+
+    /// Every inspectable desk of a visible department, with that department.
+    pub(crate) fn inspectable_all(&self) -> &HashMap<Uuid, DepartmentId> {
+        &self.inspectable
     }
 }
 
@@ -265,6 +286,7 @@ pub struct DepartmentWorkspace {
     runs: Arc<dyn WorkflowReads>,
     titles: Arc<dyn RunViews>,
     budgets: Arc<crate::use_cases::company::CompanyUseCases>,
+    building: Arc<dyn crate::application::ports::building::BuildingReads>,
 }
 
 impl DepartmentWorkspace {
@@ -275,6 +297,7 @@ impl DepartmentWorkspace {
         runs: Arc<dyn WorkflowReads>,
         titles: Arc<dyn RunViews>,
         budgets: Arc<crate::use_cases::company::CompanyUseCases>,
+        building: Arc<dyn crate::application::ports::building::BuildingReads>,
     ) -> Self {
         Self {
             departments,
@@ -283,6 +306,7 @@ impl DepartmentWorkspace {
             runs,
             titles,
             budgets,
+            building,
         }
     }
 
@@ -297,10 +321,15 @@ impl DepartmentWorkspace {
         window: CompletionWindow,
     ) -> AppResult<WorkspaceScope> {
         let inspection = self.attention.inspection(viewer, company).await?;
-        let visible = self
+        let building_visible = self
             .departments
-            .visible_departments(viewer.user_id, company, ArchivedUnits::Exclude)
+            .visible_departments(viewer.user_id, company, ArchivedUnits::Include)
             .await?;
+        let visible: Vec<Department> = building_visible
+            .iter()
+            .filter(|department| !department.is_archived())
+            .cloned()
+            .collect();
         let visible_ids: HashSet<DepartmentId> =
             visible.iter().map(|department| department.id).collect();
         let inspectable = inspection
@@ -314,6 +343,7 @@ impl DepartmentWorkspace {
             viewer: viewer.clone(),
             inspection,
             visible,
+            building_visible,
             inspectable,
             as_of,
             cutoff: window.cutoff(as_of),
@@ -432,23 +462,42 @@ impl DepartmentWorkspace {
         department: DepartmentId,
     ) -> AppResult<DepartmentSnapshot> {
         let selected = scope.department(department)?;
+        self.snapshot_of(scope, selected).await
+    }
+
+    /// The inspector body for a department the caller has resolved. An archived unit
+    /// (`plan/building-3d/01A.4`) has no card on the map, so it is read without metrics,
+    /// attention or work.
+    async fn snapshot_of(
+        &self,
+        scope: &WorkspaceScope,
+        selected: &Department,
+    ) -> AppResult<DepartmentSnapshot> {
+        let department = selected.id;
         let started = Instant::now();
-        let metrics = self.metrics(scope).await?;
+        let archived = selected.is_archived();
+        let metrics = match archived {
+            false => self.metrics(scope).await?,
+            true => DepartmentMetrics::new(),
+        };
         let counted = started.elapsed();
         let summaries = self.summaries(scope, &[department]).await?;
-        let card = build_card(
-            scope,
-            selected,
-            0,
-            parent_unavailable(scope, selected),
-            &summaries,
-            &metrics,
-        )?;
+        let card = match archived {
+            false => build_card(
+                scope,
+                selected,
+                0,
+                parent_unavailable(scope, selected),
+                &summaries,
+                &metrics,
+            )?,
+            true => archived_card(scope, selected, &summaries),
+        };
         let members = self
-            .members(scope, department, &PageInput::first(MEMBER_PREVIEW))
+            .member_page(scope, department, &PageInput::first(MEMBER_PREVIEW))
             .await?;
         let desks = self
-            .desks(scope, department, &PageInput::first(DESK_PREVIEW))
+            .desk_page(scope, department, &PageInput::first(DESK_PREVIEW))
             .await?;
         // The card's rule: a manager of a department that owns no desks sees its honest, empty
         // work rather than the restricted state.
@@ -482,6 +531,15 @@ impl DepartmentWorkspace {
         page: &PageInput,
     ) -> AppResult<WorkspacePage<MemberRow>> {
         scope.department(department)?;
+        self.member_page(scope, department, page).await
+    }
+
+    async fn member_page(
+        &self,
+        scope: &WorkspaceScope,
+        department: DepartmentId,
+        page: &PageInput,
+    ) -> AppResult<WorkspacePage<MemberRow>> {
         let key = scope.cursor_scope(&format!("members:{department}"));
         let after = roster_position(page, &key)?;
         let rows = self
@@ -511,6 +569,15 @@ impl DepartmentWorkspace {
         page: &PageInput,
     ) -> AppResult<WorkspacePage<WorkspaceDesk>> {
         scope.department(department)?;
+        self.desk_page(scope, department, page).await
+    }
+
+    async fn desk_page(
+        &self,
+        scope: &WorkspaceScope,
+        department: DepartmentId,
+        page: &PageInput,
+    ) -> AppResult<WorkspacePage<WorkspaceDesk>> {
         let key = scope.cursor_scope(&format!("desks:{department}"));
         let after = roster_position(page, &key)?;
         let rows = self
@@ -715,6 +782,32 @@ fn has_numbers(
         || summaries
             .values()
             .any(|(summary, _)| summary.desks == 0 && scope.capabilities().manages(summary.id))
+}
+
+/// An archived unit's card: its structure only, never numbers.
+fn archived_card(
+    scope: &WorkspaceScope,
+    department: &Department,
+    summaries: &HashMap<DepartmentId, (DepartmentSummary, Option<DepartmentPrincipal>)>,
+) -> DepartmentCard {
+    let (summary, lead) = summaries.get(&department.id).cloned().unwrap_or((
+        DepartmentSummary {
+            id: department.id,
+            people: 0,
+            agents: 0,
+            desks: 0,
+            lead: None,
+        },
+        None,
+    ));
+    DepartmentCard {
+        department: department.clone(),
+        summary,
+        lead,
+        metrics: None,
+        depth: 0,
+        parent_unavailable: parent_unavailable(scope, department),
+    }
 }
 
 fn parent_unavailable(scope: &WorkspaceScope, department: &Department) -> bool {

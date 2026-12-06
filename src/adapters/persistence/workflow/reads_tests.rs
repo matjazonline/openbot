@@ -554,6 +554,36 @@ fn dump_run_list_query_shapes() {
             "sql": super::CHANNEL_ACTIVITY_SQL,
             "parameters": ["company", "channels", "after_at", "after_run", "after_sequence", "limit"],
         })));
-    let shapes: Vec<Value> = lists.chain(boards).chain(workspace).collect();
+    let building = [
+        serde_json::json!({
+            "family": "building",
+            "name": "building_open_run_counts",
+            "sql": crate::adapters::persistence::building::BUILDING_OPEN_RUN_COUNTS_SQL,
+            "parameters": ["company", "channels"],
+        }),
+        serde_json::json!({
+            "family": "building",
+            "name": "building_active_seats",
+            "sql": crate::adapters::persistence::building::BUILDING_ACTIVE_SEATS_SQL,
+            "parameters": ["company", "channels"],
+        }),
+        serde_json::json!({
+            "family": "building",
+            "name": "building_errand_origins",
+            "sql": crate::adapters::persistence::building::BUILDING_ERRAND_ORIGINS_SQL,
+            "parameters": ["company", "channels", "origin_channels"],
+        }),
+        serde_json::json!({
+            "family": "building",
+            "name": "building_open_work_by_floor",
+            "sql": crate::adapters::persistence::building::BUILDING_OPEN_WORK_BY_FLOOR_SQL,
+            "parameters": ["company", "channels", "floors"],
+        }),
+    ];
+    let shapes: Vec<Value> = lists
+        .chain(boards)
+        .chain(workspace)
+        .chain(building)
+        .collect();
     std::fs::write(path, serde_json::to_string_pretty(&shapes).unwrap()).unwrap();
 }

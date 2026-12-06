@@ -1,0 +1,66 @@
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5777 filtered out; finished in 35.98s
+
+> openbots@1.0.0 test:departments
+> node --test scripts/tests/departments-browser.mjs
+
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1405.096292ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1170.484042ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (538.009958ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (550.744875ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (282.813583ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (191.099958ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (571.328167ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (312.661625ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (316.201833ms)
+✔ department_workspace_detail_walk_from_map_and_directory_through_every_tab_and_back (1388.291959ms)
+✔ department_workspace_detail_stacks_on_narrow_screens_keeps_focus_and_closes_on_revocation (345.798125ms)
+✔ department_workspace_layouts_themes_and_focus_at_each_size (2352.236625ms)
+✔ department_workspace_live_work_agrees_and_is_captured_at_desktop_sizes (2311.493041ms)
+✔ department_workspace_reduced_motion_turns_off_transitions (178.004167ms)
+✔ building_view_csp_models_navigation_lift_selection_and_refresh (12143.130333ms)
+✔ building_view_unreadable_desk_and_webgl_fallback (681.23025ms)
+✔ building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work (2633.610083ms)
+✔ building_view_live_sse_desk_and_floor_events_cap_and_recovery (12111.795042ms)
+(node:72665) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/orca/workspaces/openbot/plan08_ph1/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/orca/workspaces/openbot/plan08_ph1/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ building_view_reduced_motion_freezes_figure_positions_and_flashes_errand (1228.091166ms)
+✔ building_structure_key_matches_the_server_byte_for_byte (21.838166ms)
+✔ building_view_live_stream_keeps_its_work_against_an_older_page (2874.508417ms)
+✔ building_view_adopts_a_page_before_the_first_frame_then_the_frame_wins (2023.320416ms)
+✔ building_view_adopts_the_page_after_a_stream_error (2236.457ms)
+✔ building_view_adopts_another_floor_while_live_and_moves_the_stream (2136.59275ms)
+✔ building_view_has_no_poll_and_the_map_still_polls (1009.318416ms)
+✔ building_view_structure_change_rebuilds_and_refreshes_the_region_once (973.102083ms)
+✔ building_view_structure_refresh_waits_for_a_navigation (2939.863083ms)
+✔ building_view_reconnects_a_closed_stream_with_backoff (14223.760625ms)
+✔ building_view_work_only_floor_event_applies_in_place (2910.949208ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_stream_is_newer (1128.165292ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_page_is_newer (1149.732542ms)
+✔ building_view_closed_stream_refreshes_once_and_shows_lost_access (8619.621167ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83288.666041
+(node:74230) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/orca/workspaces/openbot/plan08_ph1/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/orca/workspaces/openbot/plan08_ph1/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (5.585667ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (0.3845ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (0.276833ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.162375ms)
+✔ stream_reconnect_backoff_doubles_from_one_second_to_a_thirty_second_cap (0.102917ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 150.378416

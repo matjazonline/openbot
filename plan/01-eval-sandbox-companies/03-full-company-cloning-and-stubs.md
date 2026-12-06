@@ -6,7 +6,10 @@
 
 ## Outcome and dependency
 
-Depends on 01–02. Build an atomic, authorized **Clone Company Setup** use case that populates a
+Depends on 01–02 and [blueprint-integration-portability](../blueprint-integration-portability/README.md),
+which makes agent HTTP grants, HTTP/MCP binding resources, and procedures with HTTP/MCP operations
+travel in the ordinary Blueprint by connection slug. Build an atomic, authorized **Clone Company
+Setup** use case that populates a
 new `eval_sandbox` (or an ephemeral `eval_attempt`) from a production company's root unit, gives
 every Blueprint omission a stated outcome, never copies a secret, and never leaks restricted data.
 
@@ -41,7 +44,10 @@ plan/apply gain a **clone mode**:
 2. **Keyless stub connections.**
    - For every production model, HTTP, and MCP connection in the cloned tree, create a stub in
      the sandbox with the same name or slug, owning unit, provider and model list, origin, and
-     cached operation schemas, and **no key, token, or secret header**.
+     cached operation schemas, and **no key, token, or secret header**. HTTP stubs copy the
+     production connection's slug, so the cloned document's `{http: ...}` grants, binding
+     `resources`, and procedure `operations` resolve to the stubs, and a promoted document names
+     the production connections.
    - Each stub records the production connection it stands for (`sandbox_connection_stubs`), for
      the live delegate in [02-company-evals/04](../02-company-evals/04-live-models-and-disposable-integrations.md).
    - Agents, responders, and procedures resolve stubs by the normal lookup; the wall in
@@ -57,14 +63,15 @@ a test:
 | Omission | Outcome in a clone |
 | --- | --- |
 | `ModelConnection`, `McpConnection`, `HttpConnection` | Keyless stub (03A) |
-| `HttpTool`, `WorkflowTool` | Clone-only grant bound to a stub or to the cloned workflow (03B) |
-| `BindingResources`, `BindingEscalation` | Clone-only, carried on the binding (03B) |
+| `WorkflowTool` | Clone-only grant bound to the cloned workflow (03B) |
+| `BindingEscalation` | Clone-only, carried on the binding (03B) |
+| `BindingResources` | Omitted (after the portability plan it means a slot whose connection is gone); the desk is marked unfaithful |
 | `SkillFiles` | Clone-only, copied within the storage cap (03B) |
 | `KnowledgeDocuments` | Omitted by default; optional access-checked snapshot (03C) |
 | `ArchivedUnit`, `SpentSchedule` | Omitted; no effect on behavior |
 | `UnaddressedMember`, `BindingRunAs` | Omitted; the unit or desk is marked unfaithful |
 | `AmbiguousBindings`, `Binding`, `Schedules`, `AmbiguousSchedules`, `CompanyWideSchedule` | Omitted; the desk is marked unfaithful |
-| `ProcedureDraft` | Omitted as the export reports it; a binding left without its procedure marks the desk unfaithful |
+| `ProcedureDraft`, `ProcedureOperation` | Omitted as the export reports it (a draft-only procedure, or one whose operation's connection is gone); a binding left without its procedure marks the desk unfaithful |
 | `ProcedureLeftOut` | The clone is refused (a bound, see above) |
 
 **Focused checks:** `sandbox_clone_blueprint_`, `sandbox_clone_stubs_`, `sandbox_clone_principals_`,
@@ -83,11 +90,12 @@ departments, rooms, desks, schedules, connections of all three kinds):
 Carry the setup a realistic run needs but a Blueprint does not state. All of it is clone-only:
 present in the sandbox, visible in the UI, and **not editable there**.
 
-1. **Tool grants and binding resources.** Agent HTTP tool grants, workflow tool grants, binding
-   resources, and non-default binding escalation, bound to stubs and to the cloned workflows.
-2. **Procedures an ordinary apply refuses.** Carried procedures with HTTP/MCP operation
-   selections or memory steps, compiled against stubs and, for memory steps, the sandbox fixture
-   store.
+1. **Workflow tool grants and binding escalation.** Workflow tool grants and non-default binding
+   escalation, bound to the cloned workflows. (Agent HTTP tool grants and HTTP/MCP binding
+   resources travel in the ordinary Blueprint by slug and are promotable.)
+2. **Procedures an ordinary apply refuses.** Carried procedures with memory steps, compiled
+   against the sandbox fixture store. (Procedures with HTTP/MCP operations travel in the ordinary
+   Blueprint by slug and compile against the stubs.)
    - Before allowing each in clone mode, find why the ordinary apply refuses it and record the
      reason in the batch notes. Clone mode may allow only what is safe because the target is a
      keyless sandbox behind the wall.

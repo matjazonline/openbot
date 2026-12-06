@@ -23,16 +23,18 @@ const HTMX_SSE_JS: &[u8] = include_bytes!("../../../../assets/htmx-ext-sse-2.2.3
 
 /// Immutable because the URL changes whenever the asset does — a vendored file carries its version
 /// in the name, and the first-party bundles carry [`fingerprint`] of their bytes in the query.
-const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+pub(super) const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 
 /// A content hash (FNV-1a) that makes [`IMMUTABLE_CACHE`] safe on a fixed asset path.
 ///
 /// `app.css`, `app.js`, and `theme-init.js` keep the same path across builds, so `immutable` alone
 /// pins whatever a browser fetched first for a year: a Tailwind rebuild that adds a utility class
 /// leaves every returning visitor rendering the new markup against the old stylesheet.
-fn fingerprint(bytes: &[u8]) -> String {
+/// An asset built from several files (the Building module and the module it imports) hashes them
+/// in order, as one byte stream.
+pub(super) fn fingerprint(parts: &[&[u8]]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
+    for byte in parts.iter().flat_map(|part| part.iter()) {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -40,23 +42,23 @@ fn fingerprint(bytes: &[u8]) -> String {
 }
 
 static APP_CSS_URL: LazyLock<String> =
-    LazyLock::new(|| format!("/assets/app.css?v={}", fingerprint(APP_CSS)));
+    LazyLock::new(|| format!("/assets/app.css?v={}", fingerprint(&[APP_CSS])));
 static LOGO_LIGHT_URL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "/assets/busybots-logo-light.png?v={}",
-        fingerprint(LOGO_LIGHT_PNG)
+        fingerprint(&[LOGO_LIGHT_PNG])
     )
 });
 static APP_JS_URL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "/assets/app.js?v={}",
-        fingerprint(crate::adapters::http::pages::application_javascript().as_bytes())
+        fingerprint(&[crate::adapters::http::pages::application_javascript().as_bytes()])
     )
 });
 static THEME_INIT_JS_URL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "/assets/theme-init.js?v={}",
-        fingerprint(crate::adapters::http::pages::theme_init_javascript().as_bytes())
+        fingerprint(&[crate::adapters::http::pages::theme_init_javascript().as_bytes()])
     )
 });
 
@@ -101,6 +103,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         )
         .route("/assets/app.js", get(app_javascript))
         .route("/assets/theme-init.js", get(theme_init_javascript))
+        .merge(super::building_assets::router())
 }
 
 /// One embedded PNG, served with the immutable cache headers every brand asset shares (Public).
@@ -145,8 +148,8 @@ mod tests {
     /// The whole point of the query string: different bytes, different URL.
     #[test]
     fn the_fingerprint_tracks_the_asset_bytes() {
-        assert_eq!(fingerprint(b"body{}"), fingerprint(b"body{}"));
-        assert_ne!(fingerprint(b"body{}"), fingerprint(b"body{ }"));
+        assert_eq!(fingerprint(&[b"body{}"]), fingerprint(&[b"body{}"]));
+        assert_ne!(fingerprint(&[b"body{}"]), fingerprint(&[b"body{ }"]));
     }
 
     #[test]

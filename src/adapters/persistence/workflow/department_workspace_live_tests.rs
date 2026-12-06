@@ -406,6 +406,8 @@ async fn department_workspace_export_browser_fixtures_live() {
     let urls = [
         live.map(),
         format!("{}&view=directory", live.map()),
+        format!("{}&view=building", live.map()),
+        format!("{}&view=building&floor=0", live.map()),
         live.detail(&org.ops, "overview"),
         live.detail(&org.ops, "work"),
         live.detail(&org.ops, "activity"),

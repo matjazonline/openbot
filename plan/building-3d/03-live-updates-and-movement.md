@@ -20,7 +20,9 @@ four batches; see the [README](README.md).
 - `wake_ups` (`src/adapters/http/routes/live_updates.rs`) filters after authorization and turns
   broadcast lag and `Resync` into `Wake::Lagged`. `run_counts_stream`
   (`src/adapters/http/routes/ui_run_counts.rs`) is the closest existing stream to copy.
-- The Departments workspace polls every 30 seconds. That stays for Map and Directory.
+- The Departments workspace polls every 30 seconds. That stays for Map and Directory. The Building
+  view does not poll: its stream, rechecked every 30 s, keeps the floor current
+  (`05-review-fixes.md` 05A.5, 05B.3).
 
 ## Batch 03A One stream for the building page
 
@@ -36,8 +38,21 @@ four batches; see the [README](README.md).
    - `desk`: one desk's open-work states and which of its seats are active.
    - `floor`: the whole floor projection, sent on `Wake::Lagged` and when a re-read shows that the
      viewer's access or the floor's desks changed.
+
+   *Amended by `05-review-fixes.md` 05A.1, 05A.3:* the stream keeps a mirror of the document the
+   browser holds and compares every read with it. A wake reads only the open floor's work and sends
+   a `desk` event for each drawn desk that differs from the mirror, whichever desk woke it. A lag or
+   `Resync` sends `floor` unconditionally; the first frame, a changed access key and the recheck read
+   the whole projection and send `floor` when its structure, or anything `desk` events cannot
+   carry, changed.
 5. **Coalesce.** Collect wakes for 250 ms and send one `desk` event per changed desk. More than
    `FLOOR_RESYNC_AFTER` (20) changed desks in one window sends one `floor` event instead.
+
+   *Amended by `05-review-fixes.md` 05A.2, 05A.5:* wakes no longer carry a desk set. One scheduler
+   (`RefreshScheduler` in `live_updates.rs`, shared with the run counts) starts a read at the later
+   of 250 ms after the first wake of a batch and 250 ms after the previous read finished, and runs a
+   full read every 30 s without any wake. More than 20 differing drawn desks in one read still send
+   one `floor` event.
 6. A viewer who does not inspect any department on the floor gets a stream that sends structure
    resyncs only. A viewer who loses access to the company loses the stream as existing streams do.
 7. Changes of structure (a new department, desk or member) raise no notification today. They
@@ -48,8 +63,9 @@ four batches; see the [README](README.md).
 ## Batch 03B What the lights mean
 
 1. **A desk** shows its open work by `ThreadActivity`: queued and working as a lit screen, awaiting
-   review as a paper stack with an amber light, needs attention as a red light, failed as a dark
-   screen with a mark. Waiting on something else shows nothing special.
+   review as a paper stack with an amber light, needs attention as a red light. Waiting on
+   something else shows nothing special. *Amended by `05-review-fixes.md` 05C.4:* there is no
+   failed mark; the building shows open work only, and terminal runs are not shown.
 2. **A seat** lights when an open run on its desk uses a workflow version that includes its agent.
    This is per run, not per step: a run that uses two agents lights both seats for as long as it is
    open. The legend says "at work on this desk", not "typing now".

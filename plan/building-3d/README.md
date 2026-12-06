@@ -114,6 +114,7 @@ These are choices of this plan, not user decisions. Change them freely before im
 | 2 | [Scene and navigation](02-scene-and-navigation.md) | The view, pan and zoom, lift, selection, the swappable look |
 | 3 | [Live updates and movement](03-live-updates-and-movement.md) | One stream, desk and seat lights, errands, wandering, outside workers |
 | 4 | [Integration and verification](04-integration-and-verification.md) | Browser proof, HTTP/2 measurement, documentation, final full-suite gate |
+| 5 | [Review fixes](05-review-fixes.md) | Stream sends every change and reads only the floor; browser has one owner per state; counts in SQL; final gate |
 
 Run focused checks at each batch. Run the complete gate once after all batches, then rerun affected
 checks after fixes. Do not mark a batch implemented from these images.

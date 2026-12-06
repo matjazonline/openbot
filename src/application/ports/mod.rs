@@ -2,6 +2,7 @@
 pub mod account_deletion;
 pub mod administration;
 pub mod blueprint;
+pub mod building;
 pub mod channel;
 pub mod department;
 pub mod integration;

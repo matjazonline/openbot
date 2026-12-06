@@ -79,6 +79,24 @@ impl Frames {
         }
     }
 
+    /// The next frame if one arrives within `quiet`; `None` when the body stays quiet that long.
+    /// Reading polls the stream, so this also lets a stream run between test steps. A frame
+    /// received in part stays buffered for the next read.
+    pub(crate) async fn next_within(&mut self, quiet: Duration) -> Option<Frame> {
+        let deadline = tokio::time::Instant::now() + quiet;
+        loop {
+            if let Some(frame) = self.take_buffered() {
+                return Some(frame);
+            }
+            let chunk = tokio::time::timeout_at(deadline, futures::StreamExt::next(&mut self.body))
+                .await
+                .ok()?
+                .expect("the stream is still open")
+                .expect("the body chunk reads");
+            self.buffer.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+
     /// Frames until one whose event name matches, that one included.
     pub(crate) async fn next_named(&mut self, event: &str) -> Frame {
         loop {

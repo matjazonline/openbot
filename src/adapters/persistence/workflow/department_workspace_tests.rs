@@ -61,6 +61,7 @@ fn workspace(p: &PostgresPersistence) -> DepartmentWorkspace {
         Arc::new(crate::use_cases::company::CompanyUseCases::new(Arc::new(
             p.clone(),
         ))),
+        Arc::new(p.clone()),
     )
 }
 
@@ -1733,6 +1734,9 @@ async fn department_workspace_attention_count_query_plan() {
         .unwrap();
     assert_eq!(counts.iter().map(|(_, items)| items).sum::<u64>(), 120);
 }
+
+#[path = "department_workspace_building_tests.rs"]
+mod building_tests;
 
 #[path = "department_workspace_live_tests.rs"]
 mod live;

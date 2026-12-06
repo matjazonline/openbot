@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "round": "B3D-P05-B1-R4",
+  "artifact": "4aa793ad68fc0d309c6b5bc1ad3156d6dc70422de4f37851158f2ea3f5d8ba34",
+  "checks": [
+    {
+      "criteria": [
+        "B3D-P05-B1-R3-S1",
+        "failed launch ends the suite"
+      ],
+      "command": "PLAYWRIGHT_BROWSERS_PATH=<empty dir> timeout 180 node --test scripts/tests/departments-browser.mjs, with the fix and with it temporarily reverted (restored, cmp identical)",
+      "fixture": "gate-exported departments fixtures; fixed: exit 1 at once (31 launch failures, K-2 passes); reverted: killed by the 180 s timeout (hung)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r4-launch-failure.txt",
+          "sha256": "836b05588c53c12e382cd70bb60a787876e5ecbee569be079547a731a659646e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B",
+        "K-2",
+        "B-a",
+        "B-b",
+        "B-c",
+        "B-d",
+        "B-e",
+        "B-f",
+        "B-g",
+        "B-h",
+        "B-i",
+        "B-j",
+        "B-k",
+        "test:departments"
+      ],
+      "command": "DEPARTMENT_BROWSER_FIXTURES=<gate fixtures> node --test scripts/tests/departments-browser.mjs",
+      "fixture": "fixtures exported by the final gate",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r4-departments.txt",
+          "sha256": "f3014f93de23b15afebdcc276df6c850fbcd00dee900657930d55e1ddc2ffb4e"
+        }
+      ]
+    }
+  ]
+}

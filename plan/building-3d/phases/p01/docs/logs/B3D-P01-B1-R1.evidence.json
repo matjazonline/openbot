@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "round": "B3D-P01-B1-R1",
+  "artifact": "6cf7467addd976866ac24d8e5dc9edd31248b6f8af58c16162fc2ace067a17d5",
+  "checks": [
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01A.3",
+        "01A.4",
+        "01A.5",
+        "01A.6",
+        "01A.7",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01B.5",
+        "01B.6",
+        "01B.7",
+        "01C.1",
+        "01C.2",
+        "01C.3"
+      ],
+      "command": "cargo fmt --all -- --check && git diff --check && cargo test --locked --offline --lib building_layout && cargo test --locked --offline --lib department_workspace_building && cargo test --locked --offline --lib building_projection_ && cargo test --locked --offline --lib department_workspace_metrics_leave_out_an_archived_unit && cargo test --locked --offline --test source_modules",
+      "fixture": "local postgres open_bots_plan08_ph1_test + own_database per Org fixture",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-focused.txt",
+          "sha256": "9ed01146613dad3dfd76d50cc211f793f50bc4218194d260e0bacdd5fc048252"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B-query-plan"
+      ],
+      "command": "python3 scripts/tests/run-list-query-plan.py <local-open_bots_plan08_ph1> --building-only --out plan/building-3d/phases/p01/docs/logs/p01-b1-query-plan.txt",
+      "fixture": "temporary clones of public.workflow_runs and public.workflow_versions (1,096,000 rows) on open_bots_plan08_ph1",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-query-plan.txt",
+          "sha256": "2244dd3cf4b2f6f230134af45d5cffbc9c332a13ab4d7c73091135dccd49bd85"
+        }
+      ]
+    }
+  ]
+}

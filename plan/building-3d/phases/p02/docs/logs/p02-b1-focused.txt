@@ -1,0 +1,152 @@
+=== npm run check:css ===
+
+> openbots@1.0.0 check:css
+> bash scripts/check-css.sh
+
+≈ tailwindcss v4.1.12
+
+(node:44878) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/*! 🌼 daisyUI 5.0.50 */
+Done in 262ms
+=== cargo fmt & git diff --check ===
+=== Rust Batch 02 focused tests ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::routes::building_assets::tests::building_model_inventory_matches_scene_kit_and_limits ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5758 filtered out; finished in 0.00s
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::routes::building_assets::tests::building_view_module_url_is_fingerprinted ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5758 filtered out; finished in 0.00s
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::pages::tests::rendered_markup_carries_no_inline_javascript ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5758 filtered out; finished in 0.12s
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 8 tests
+test adapters::http::pages::department_workspace::tests::department_workspace_counts_agree_with_their_nouns ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_owner_names_the_agents_on_it ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_read_links_escape_their_url ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_icons_are_distinct_per_choice ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_location_urls_are_canonical ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_rows_link_only_for_administrators ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_building_list_fallback_renders_readable_unreadable_and_extra_desks ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_building_url_and_json_block_contract ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 5751 filtered out; finished in 0.00s
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 3 tests
+test adapters::http::pages::department_workspace::tests::department_workspace_building_list_fallback_renders_readable_unreadable_and_extra_desks ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_building_url_and_json_block_contract ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_building_route_floor_state_selection_and_json_contract ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5756 filtered out; finished in 2.23s
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test comments_and_strings_do_not_declare_modules ... ok
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.48s
+
+=== Export department browser fixtures ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 2 tests
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5757 filtered out; finished in 34.93s
+
+=== Playwright test:departments ===
+
+> openbots@1.0.0 test:departments
+> node --test scripts/tests/departments-browser.mjs
+
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1028.716333ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1177.236459ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (557.505625ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (559.471958ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (409.479792ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (213.957458ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (622.299417ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (318.533625ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (342.20125ms)
+✔ department_workspace_detail_walk_from_map_and_directory_through_every_tab_and_back (1434.437917ms)
+✔ department_workspace_detail_stacks_on_narrow_screens_keeps_focus_and_closes_on_revocation (352.27675ms)
+✔ department_workspace_layouts_themes_and_focus_at_each_size (2537.354875ms)
+✔ department_workspace_live_work_agrees_and_is_captured_at_desktop_sizes (2465.726917ms)
+✔ department_workspace_reduced_motion_turns_off_transitions (204.151834ms)
+✔ building_view_csp_models_navigation_lift_selection_and_refresh (11326.097333ms)
+✔ building_view_unreadable_desk_webgl_fallback_and_reduced_motion (318.16675ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24138.135125
+BATCH2_ALL_OK

@@ -1,0 +1,5 @@
+## D-1 git index (2026-12-05)
+$ git status --short .claude/skills/new-test-server/
+?? .claude/skills/new-test-server/
+$ ls .claude/skills/new-test-server/
+SKILL.md

@@ -24,8 +24,8 @@ company/department navigation, not a separate app):
   agents, skills, workflows, and schedules UI scoped to that sandbox's `company_id`, with:
   - A persistent, high-contrast **Sandbox Banner** naming the parent company, base Blueprint
     digest, TTL remaining, and links back to the parent company and the Blueprint Diff view.
-  - **Clone-only setup shown read-only** (connections, tool grants, binding resources,
-    procedures with HTTP/MCP or memory steps, skill files, knowledge), with a short note that it
+  - **Clone-only setup shown read-only** (connections, workflow tool grants, non-default binding
+    escalation, procedures with memory steps, skill files, knowledge), with a short note that it
     cannot be promoted from a sandbox. The refusal itself lives in the use cases
     ([03B](03-full-company-cloning-and-stubs.md)).
   - Production-only actions disabled: adding keys or OAuth credentials, pairing a machine,
@@ -59,7 +59,8 @@ and normal editing of departments, agents, desks, and workflows in the clone.
      the existing **Blueprint preview → explicit authorized apply** flow on the source company,
      with current apply authority, plan digest checks, and every existing refusal.
    - Because clone-only setup is read-only, a promotion export never needs a manual rebinding
-     step. If the mapped export would still change something outside the promotable class, that
+     step. Stubs carry their production connection's slug, so a promoted HTTP grant, binding
+     resource, or operation selection names the production connection. If the mapped export would still change something outside the promotable class, that
      is a defect: refuse the promotion and report it.
 2. **Fidelity check after apply.**
    - After an authorized apply, re-export production's root Blueprint and compare it with the

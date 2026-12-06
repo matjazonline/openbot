@@ -1,0 +1,12 @@
+$ cargo fmt --all -- --check
+exit:0
+$ git diff HEAD --check
+plan/building-3d/phases/p01/docs/logs/p01-b1-query-plan.txt:736: new blank line at EOF.
+plan/building-3d/phases/p01/docs/logs/p01-b1-r2-query-plan.txt:749: new blank line at EOF.
+exit:2 (expected: only the two p01 phase logs staged before p05, not edited by p05)
+$ SQLX_OFFLINE=true cargo check --locked --offline --all-targets
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.29s
+exit:0
+$ SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.29s
+exit:0

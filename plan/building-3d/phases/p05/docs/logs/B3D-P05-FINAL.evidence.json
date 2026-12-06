@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "round": "B3D-P05-FINAL",
+  "artifact": "78598571d333fa99b340f2060c3eb29baf1557187a2a2dee8a46177256516364",
+  "checks": [
+    {
+      "criteria": [
+        "final-gate-1",
+        "formatting",
+        "offline compilation",
+        "clippy -D warnings",
+        "fetch locked"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "check.sh gates",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-2",
+        "fresh-DB migrations",
+        "SQLx metadata matches migrated schema",
+        "compile tests"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "fresh database created by the gate; no migrations added by p05",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-3",
+        "DB-backed suite",
+        "content-policy and CSP tests"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "5740 lib + 6 bin + 8 source_modules passed, 0 failed (isolated network)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-3",
+        "stack budget"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "scripts/stack-budget.sh --offline: 5740 passed at a 2048 KiB thread stack",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lease budget",
+        "ignored browser fixture producers"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "lease budget 139 passed; fixture producers 11 passed",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-4",
+        "check:css",
+        "test:run-counts",
+        "pathfinding + backoff unit tests"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "Generated CSS is current; Frontend protocols 33/33 (run-counts.mjs, building-pathfinding.test.mjs, ...)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-4",
+        "test:departments",
+        "browser protocols using native markup"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "in the gate: ENOSPC (disk full) at browserType.launch for 11 departments tests; the file then hung on leaked test servers and was stopped. Environmental, see the rerun",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-4",
+        "test:departments",
+        "browser protocols using native markup (rerun)"
+      ],
+      "command": "node --test <the gate's 15 browser files> with the gate's *_BROWSER_FIXTURES set to the copied fixtures",
+      "fixture": "same 15 files, same command, on the gate's own exported fixtures (copied before cleanup), with disk space restored: 52/52, departments 32/32",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-browser-rerun.txt",
+          "sha256": "5283a43348b86b68bdb4a11a711d6a82e4714f062a372bcd8552e9c608345083"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-5",
+        "query plan"
+      ],
+      "command": "python3 scripts/tests/run-list-query-plan.py postgres:///open_bots_plan08_ph1_test",
+      "fixture": "full shape set on temporary clones in open_bots_plan08_ph1_test; exit 0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-query-plan.txt",
+          "sha256": "e55f740563bfb952cab596ff96b2aacc9ab3416052fbd81df3f36eb5a6ade8df"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-5",
+        "integration documentation",
+        "workflow evidence validator fixtures"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "check-integration-docs.py PASS (221 notices in the gate; 229 after the concurrent writer's 8 plan paths, see foreign delta)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: blueprint hold budget"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "blueprint_apply_timing_each_kind_stays_under_its_cost_budget: Removals 9.05 / 8.10 ms per unit over the 8 ms debug budget; fails identically at HEAD afdbc381 in a clean worktree (9.59 ms). No code or schema in the measured path differs from HEAD",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        },
+        {
+          "path": "logs/p05-final-blueprint-rerun.txt",
+          "sha256": "8c5fd51181463610aef77181c523fc4f93f82d3e96e73e081b7b1aa147f8ce99"
+        },
+        {
+          "path": "logs/p05-final-blueprint-head.txt",
+          "sha256": "12faac8a9f317daa95e5e410c2be4292dbe3fc0d9193814bfe700785d4a73045"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: patch whitespace"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "only the two p01 phase logs staged before p05 (p01-b1-query-plan.txt, p01-b1-r2-query-plan.txt); not editable by p05",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: retained workflow evidence"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "hash mismatch in archived plan/.archive/departments/11-access-rules/phases/p02 (11A-P02-mutation.txt), committed in e5a4d66a and unchanged since; p05 manifests are untracked and validated separately",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: transport abstraction boundary"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "ripgrep is not installed as a binary (only a zsh function), and the script requires rg; scripts unchanged from HEAD",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: query statistics prerequisites"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "local Postgres does not preload pg_stat_statements (unrecognized configuration parameter pg_stat_statements.track)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "unrelated: reproducible plugin package"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "local Node v26.13.1; the gate requires v24.21.0",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "external services: knowledge image, memory suites and images, attribution, managed Doop"
+      ],
+      "command": "set -a && . ./.env && set +a && bash <job tmp>/check-p05.sh  (scripts/check.sh with only the 8 external-service gates replaced by NOT RUN lines; fresh owned database openbot_check_<uuid>)",
+      "fixture": "replaced by NOT RUN lines in the local gate copy (Docker and external services), as in p04",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/p05-final-check.txt",
+          "sha256": "e5039412ba5f9b4025db8d88b3e7a1b445519ff26b0fb0cddca2bc0667804286"
+        }
+      ],
+      "reason": "Docker images and external services (memory, attribution, managed Doop) are outside p05's affected scope and not run locally; CI runs them"
+    },
+    {
+      "criteria": [
+        "concurrent-writer delta",
+        "NO_BACKWARD_COMPATIBILITY_NOTES"
+      ],
+      "command": "cargo fmt --all -- --check; cargo clippy --all-targets -D warnings; cargo test --bin open_bots; python3 scripts/check-integration-docs.py",
+      "fixture": "after another session added 8 plan paths to src/main.rs: fmt, clippy, bin tests 6/6, docs check (229 notices)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-final-foreign-delta.txt",
+          "sha256": "566cbbc6654cd7d69e8bbab9c0c2368e78ed53cc13dfccadb2acde1d9c941691"
+        }
+      ]
+    }
+  ]
+}

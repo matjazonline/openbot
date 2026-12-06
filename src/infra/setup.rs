@@ -168,6 +168,7 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
             p.clone(),
             p.clone(),
             c.cases.company.clone(),
+            p.clone(),
         ),
     );
     Ok(AppState {

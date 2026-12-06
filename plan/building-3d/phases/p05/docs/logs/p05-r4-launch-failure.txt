@@ -1,0 +1,14 @@
+B3D-P05-B1-R3-S1: a failed chromium.launch() must not hang the suite (2026-12-06)
+Launch made to fail with PLAYWRIGHT_BROWSERS_PATH pointing at an empty directory; whole file under timeout 180.
+== with the fix
+exit:1 after 0s
+ℹ tests 32
+ℹ pass 1
+ℹ fail 31
+browserType.launch: Executable doesn't exist
+== without the fix (temporary revert)
+exit:124 after 180s (124 = killed by timeout: hung)
+ℹ tests 33
+ℹ pass 1
+ℹ fail 31
+fix restored (cmp identical)

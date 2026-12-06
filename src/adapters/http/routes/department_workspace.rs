@@ -30,6 +30,10 @@ use uuid::Uuid;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/ui/departments", get(workspace_page))
+        .route(
+            "/ui/departments/building/events",
+            get(super::building_events::building_events_stream),
+        )
         .route("/ui/departments/{department}", get(department_page))
 }
 
@@ -50,6 +54,7 @@ pub(super) struct WorkspaceQuery {
     pub cursor: Option<String>,
     pub limit: Option<usize>,
     pub part: Option<String>,
+    pub floor: Option<usize>,
 }
 
 impl WorkspaceQuery {
@@ -95,6 +100,11 @@ impl WorkspaceQuery {
             return Err(AppError::BadRequest("Unknown department fragment.".into()));
         }
         let view = DepartmentView::parse(self.view.as_deref().unwrap_or("map"))?;
+        if self.floor.is_some() && view != DepartmentView::Building {
+            return Err(AppError::BadRequest(
+                "Floor selection belongs to the Building view.".into(),
+            ));
+        }
         if self
             .q
             .as_deref()
@@ -112,6 +122,7 @@ impl WorkspaceQuery {
             q: self.q.clone().unwrap_or_default(),
             selected: self.department_id.map(DepartmentId::new),
             branch: self.branch.map(DepartmentId::new),
+            floor: self.floor,
             page: PageInput::new(self.cursor.as_deref(), self.limit.unwrap_or(default_limit))?,
             ..WorkspaceRequest::default()
         })
@@ -158,6 +169,29 @@ impl Browser {
     }
 }
 
+fn resolve_workspace_selection(
+    request: &mut WorkspaceRequest,
+    explicit_department: bool,
+    listing: &WorkspaceListing,
+    building: Option<&BuildingProjection>,
+) {
+    if let Some(projection) = building {
+        request.floor = Some(projection.floor.index);
+        if !explicit_department {
+            request.selected = projection
+                .floor
+                .units
+                .iter()
+                .find(|unit| !unit.archived)
+                .or_else(|| projection.floor.units.first())
+                .map(|unit| unit.id)
+                .or_else(|| listing.selected.as_ref().map(|card| card.department.id));
+        }
+    } else {
+        request.selected = listing.selected.as_ref().map(|card| card.department.id);
+    }
+}
+
 /// The map or the directory with the shared inspector. With no company in the URL, the reader's
 /// first team company; a company they are not on the team of is not found, as the rail hides it.
 pub(super) async fn workspace_page(
@@ -189,9 +223,37 @@ pub(super) async fn workspace_page(
         .workspace
         .scope(&viewer, company, request.window)
         .await?;
-    let listing = browser.workspace.listing(&scope, &request).await?;
-    request.selected = listing.selected.as_ref().map(|card| card.department.id);
+    let building = match request.view {
+        DepartmentView::Building => Some(
+            browser
+                .workspace
+                .building(&scope, request.floor, request.selected)
+                .await?,
+        ),
+        DepartmentView::Map | DepartmentView::Directory => None,
+    };
+    let mut listing_request = request.clone();
+    if request.view == DepartmentView::Building
+        && request
+            .selected
+            .is_some_and(|id| scope.department(id).is_err())
+    {
+        listing_request.selected = None;
+    }
+    let listing = browser.workspace.listing(&scope, &listing_request).await?;
+    resolve_workspace_selection(
+        &mut request,
+        query.department_id.is_some(),
+        &listing,
+        building.as_ref(),
+    );
     let snapshot = match request.selected {
+        Some(department) if request.view == DepartmentView::Building => Some(
+            browser
+                .workspace
+                .building_snapshot(&scope, department)
+                .await?,
+        ),
         Some(department) => Some(browser.workspace.snapshot(&scope, department).await?),
         None => None,
     };
@@ -201,6 +263,7 @@ pub(super) async fn workspace_page(
             scope: &scope,
             listing: &listing,
             snapshot: snapshot.as_ref(),
+            building: building.as_ref(),
             location: &location,
             companies: &companies,
             domain: &browser.config.app_domain_name,

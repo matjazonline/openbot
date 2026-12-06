@@ -15,6 +15,7 @@ use crate::{
 };
 use uuid::Uuid;
 
+mod building;
 mod detail;
 mod directory;
 mod inspector;
@@ -29,6 +30,8 @@ pub struct WorkspaceView<'a> {
     pub listing: &'a WorkspaceListing,
     /// The selected department's inspector content; `None` with nothing to select.
     pub snapshot: Option<&'a DepartmentSnapshot>,
+    /// The building summary and open floor projection when `view == Building`.
+    pub building: Option<&'a BuildingProjection>,
     pub location: &'a Location,
     /// The companies the reader may switch to.
     pub companies: &'a [CompanyAccess],
@@ -79,6 +82,11 @@ impl Location {
         }
         if let Some(id) = r.branch {
             query.append_pair("branch", &id.to_string());
+        }
+        if r.view == DepartmentView::Building
+            && let Some(floor) = r.floor
+        {
+            query.append_pair("floor", &floor.to_string());
         }
         if let Some(cursor) = r.page.token() {
             query.append_pair("cursor", &cursor);
@@ -133,6 +141,11 @@ impl Location {
         if let Some(branch) = r.branch {
             query.append_pair("branch", &branch.to_string());
         }
+        if r.view == DepartmentView::Building
+            && let Some(floor) = r.floor
+        {
+            query.append_pair("floor", &floor.to_string());
+        }
         if r.filter != WorkFilter::Open {
             query.append_pair("filter", r.filter.as_str());
         }
@@ -158,7 +171,7 @@ impl Location {
 /// directory's 50.
 pub fn default_limit(view: DepartmentView) -> usize {
     match view {
-        DepartmentView::Map => MAP_NODE_LIMIT,
+        DepartmentView::Map | DepartmentView::Building => MAP_NODE_LIMIT,
         DepartmentView::Directory => PageInput::DEFAULT_LIMIT,
     }
 }
@@ -398,6 +411,11 @@ fn context_fields(location: &Location, skip: &[&str]) -> String {
     if let Some(id) = r.branch {
         fields.push(("branch", id.to_string()));
     }
+    if r.view == DepartmentView::Building
+        && let Some(floor) = r.floor
+    {
+        fields.push(("floor", floor.to_string()));
+    }
     if r.filter != WorkFilter::Open {
         fields.push(("filter", r.filter.as_str().to_string()));
     }
@@ -474,6 +492,7 @@ fn view_tabs(view: &WorkspaceView<'_>) -> String {
     [
         (DepartmentView::Map, "Map"),
         (DepartmentView::Directory, "Directory"),
+        (DepartmentView::Building, "Building"),
     ]
     .into_iter()
     .map(|(choice, label)| {
@@ -481,6 +500,16 @@ fn view_tabs(view: &WorkspaceView<'_>) -> String {
         next.request.view = choice;
         next.request.branch = None;
         next.request.sort = DepartmentSort::Default;
+        if choice != DepartmentView::Building {
+            next.request.floor = None;
+            if next
+                .request
+                .selected
+                .is_some_and(|id| view.scope.department(id).is_err())
+            {
+                next.request.selected = None;
+            }
+        }
         let next = next.first_page();
         read_link(&next.url(), label, "dw-tab", r.view == choice)
     })
@@ -519,6 +548,7 @@ pub fn workspace(view: &WorkspaceView<'_>) -> String {
     let browse = match view.location.request.view {
         DepartmentView::Map => map::map(view),
         DepartmentView::Directory => directory::directory(view),
+        DepartmentView::Building => building::building(view),
     };
     format!(
         r##"<main id="department-workspace" class="dw-workspace" tabindex="-1" data-company="{company}" data-dw-current="{url}" hx-sync="#department-workspace:replace"><header class="dw-heading"><div><p class="dw-eyebrow">Organization / {company_name}</p><h1>Departments</h1><p class="dw-muted">See who owns the work, and how it is going.</p></div><div class="dw-controls">{switcher}{window}<button type="button" class="btn btn-ghost btn-sm" data-dw-refresh hx-get="{url}&amp;part=workspace" hx-target="#department-workspace" hx-swap="none" hx-sync="#department-workspace:replace">Refresh</button></div></header><div class="dw-freshness" role="status" aria-live="polite"><span data-dw-status>Updated <time datetime="{timestamp}" title="{timestamp}">{clock}</time></span><button type="button" class="btn btn-ghost btn-xs" data-dw-retry hidden>Retry</button></div><div data-dw-key="summary">{summary}</div><nav class="dw-tabs" aria-label="Department views">{tabs}</nav><div class="dw-layout"><section class="dw-browse">{browse}</section>{inspector}</div></main>"##,

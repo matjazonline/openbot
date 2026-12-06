@@ -1,0 +1,90 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 78 tests
+test adapters::http::pages::department_workspace::tests::department_workspace_counts_agree_with_their_nouns ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_owner_names_the_agents_on_it ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_read_links_escape_their_url ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_location_urls_are_canonical ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_run_rows_link_only_for_administrators ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_icons_are_distinct_per_choice ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_building_list_fallback_renders_readable_unreadable_and_extra_desks ... ok
+test adapters::http::pages::department_workspace::tests::department_workspace_building_url_and_json_block_contract ... ok
+test adapters::http::routes::building_assets::tests::building_model_inventory_matches_scene_kit_and_limits ... ok
+test adapters::http::routes::building_assets::tests::building_view_module_url_is_fingerprinted ... ok
+test adapters::http::routes::building_events::tests::building_stream_refuses_non_member_on_valid_company_with_not_found ... ok
+test adapters::http::routes::building_events::tests::building_stream_reconciles_render_to_subscribe_gap_and_reconnect_immediately ... ok
+test adapters::http::routes::department::tests::department_workspace_icon_json_round_trip_and_unknown_choice ... ok
+test adapters::http::routes::building_events::tests::building_stream_wake_reads_only_the_floors_work_and_records_the_refresh ... ok
+test adapters::http::routes::building_events::tests::building_stream_wakes_for_open_floor_desk_and_ignores_other_floors_inboxes_and_companies ... ok
+test adapters::http::routes::building_events::tests::building_stream_resync_and_broadcast_lag_send_floor_event ... ok
+test adapters::http::routes::building_events::tests::building_stream_recheck_sends_counts_of_undrawn_desks_and_other_floors ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_desks_open_only_where_readable_and_configure_for_managers ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ignored, exports browser fixtures; run by check_browser_fixtures before departments-browser.mjs
+test adapters::http::routes::building_events::tests::building_stream_recheck_sends_people_and_lead_changes ... ok
+test adapters::http::routes::building_events::tests::building_stream_non_inspector_gets_no_work_and_revocation_sends_floor_then_suppresses_desks ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_escapes_names_charters_and_search ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_building_route_floor_state_selection_and_json_contract ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_indicators_open_the_list_they_count ... ok
+test adapters::http::routes::building_events::tests::building_stream_sends_one_floor_event_when_more_than_twenty_desks_change ... ok
+test adapters::http::routes::live_updates::tests::building_floor_wakes_only_for_open_floor_desks_of_its_company_and_resync ... ok
+test adapters::http::routes::live_updates::tests::the_building_stream_timing_is_the_one_its_limits_list ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_captions_and_menus_follow_each_reader ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_icon_form_field_parses_known_choices_only ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_member_restrictions_parents_spend_and_history ... ok
+test adapters::http::routes::building_events::tests::building_stream_with_competing_writers_converges_on_a_fresh_read ... ok
+test adapters::http::routes::building_events::tests::building_stream_recheck_revokes_work_without_any_wake ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_map_is_the_default_view_with_the_root_selected ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_member_sees_the_restricted_and_empty_states ... ok
+test adapters::http::routes::ui_departments::tests::department_workspace_settings_anchors_exist_on_the_departments_tab ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_settings_menu_links_the_departments_tab_anchors ... ok
+test adapters::http::routes::ui_channels::tests::department_workspace_configure_opens_the_managed_desk_settings ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_inspector_tabs_and_directory_paging ... ok
+test adapters::persistence::department::tests::ui_reads::department_workspace_roster_names_agent_leads_avatars_and_shared_principals ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_detail_tabs_load_directly_and_refuse_bad_urls ... ok
+test adapters::http::routes::building_events::tests::building_stream_sends_a_change_seen_in_another_desks_read ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_refuses_bad_urls_and_foreign_selections ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_work_matches_the_full_read_and_counts_only_drawable_agents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_read_past_one_floor_of_offices_is_an_internal_error ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_projection_authority_plain_member_manager_unreadable_desk_and_foreign_company ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_projection_caps_desks_seats_counts_agents_separately_and_keeps_archived_and_props ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_counts_match_items_and_follow_inspection ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_inspectable_desks_equal_per_desk_inspect ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_narrows_work_and_activity_to_readable_desks ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ignored, exports browser fixtures; run by check_browser_fixtures before departments-browser.mjs
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_attention_count_query_plan ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_succeeded_lists_what_done_counts ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_authority_restricted_states_and_hidden_parents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_icon_round_trips_and_the_schema_refuses_unknown_values ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_detail_work_filters_activity_and_card_agreement ... ok
+test application::department_workspace::building::building_tests::building_layout_archiving_moves_nothing ... ok
+test application::department_workspace::building::building_tests::building_layout_decoration_is_deterministic_for_ids ... ok
+test application::department_workspace::building::building_tests::building_layout_hidden_department_leaves_no_gap ... ok
+test application::department_workspace::building::building_tests::building_layout_last_sibling_preserves_prefix_and_middle_sibling_shifts_later_offices_up ... ok
+test application::department_workspace::building::building_tests::building_layout_ninth_office_starts_second_floor_with_top_level_names ... ok
+test application::department_workspace::building::building_tests::building_layout_rename_moves_nothing ... ok
+test application::department_workspace::building::building_tests::building_layout_resolve_floor_follows_selection_and_clamps ... ok
+test application::department_workspace::building::building_tests::structure_key_ignores_work_and_keeps_structure ... ok
+test application::department_workspace::tests::department_workspace_cursors_are_scoped_bounded_and_not_forgeable_into_other_lists ... ok
+test application::department_workspace::tests::department_workspace_request_values_accept_only_known_choices ... ok
+test application::department_workspace::tests::department_workspace_window_cutoffs_are_utc_midnight_and_rolling_days ... ok
+test application::workflow::publication::storage::tests::workflow_storage_rejects_incompatible_compiler_before_rebuilding ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_leave_out_an_archived_unit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_deepest_tree_lists_in_order_with_depths ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_metrics_states_windows_ownership_and_summary ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_listing_over_the_node_limit ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_a_lead_opens_a_decision_on_a_managed_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_previews_cursors_and_desk_readability ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::department_workspace_paging_work_preview_is_newest_above_the_board_column_cap ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_guards::commands::attention::department_workspace_attention_links_an_escalation_for_a_lead ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::department_workspace_attention_delivery_link_only_for_administrators ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_live_pages_show_work_attention_leads_and_members ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::department::department_workspace_run_agents_name_the_agents_on_open_steps ... ok
+
+test result: ok. 76 passed; 0 failed; 2 ignored; 0 measured; 5701 filtered out; finished in 18.33s
+

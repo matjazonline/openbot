@@ -328,7 +328,7 @@ tab and the desk settings, and every link to them goes to the existing form.
 
 | Page | Shows |
 | --- | --- |
-| `/ui/departments` | The tree as a **map** (the default) or a **directory** (`view=directory`), with `q` search (at most 200 characters), `sort`, `branch` for one subtree, and `department_id` for the selected department in the side panel (its Work, Members and Desks previews). |
+| `/ui/departments` | The tree as a **map** (the default), a **directory** (`view=directory`), or a **3D building** (`view=building`, optional `floor`), with `q` search (at most 200 characters), `sort`, `branch` for one subtree, and `department_id` for the selected department in the side panel (its Work, Members and Desks previews). |
 | `/ui/departments/{department}` | One department's page with tabs `overview`, `work`, `members`, `desks` and `activity`. Work takes `filter`: `open`, `running`, `waiting`, `queued`, `succeeded`, `failed`, `cancelled` or `attention`. |
 
 Both pages take `window` (`today`, `week` or `month`) and are `no-store`. An unknown parameter,
@@ -375,8 +375,9 @@ goal's card can show nothing while the goal has work; the goal's status (see
   department and everything below it, read-only. The Activity tab adds the department's recent
   administration for them.
 
-**Refresh.** The page reloads its content every 30 seconds while the tab is visible, and right
-away when it becomes visible again. **Refresh** reloads it on demand.
+**Refresh.** The Map and Directory reload their content every 30 seconds while the tab is
+visible, and right away when it becomes visible again. The Building view does not poll: it stays
+live through its stream (below). **Refresh** reloads any view on demand.
 
 - A newer request replaces an older one, and a search waits 250 ms after typing stops.
 - Focus and typed text survive a reload.
@@ -391,6 +392,65 @@ away when it becomes visible again. **Refresh** reloads it on demand.
 - The side panel previews 3 attention items, 3 runs, 5 members and 5 desks. The Overview shows
   6 members and 3 desks. Totals never come from a preview's length.
 - A read slower than 500 ms is logged as "Department workspace read is slow".
+
+### The Building view (`view=building`)
+
+The **Building** tab (`/ui/departments?company_id={company}&view=building&floor={n}`) renders the
+company's visible departments as offices arranged across storeys of one building, with a semantic
+floor list below the 3D viewport that stays usable when WebGL is unavailable.
+
+- **Layout and grouping.** Floor `0` (**Lobby**) holds the company's root department. Each storey
+  above it holds up to 8 offices (`OFFICES_PER_FLOOR`), ordered with each top-level department and
+  its sub-departments grouped together; adding a sub-department places it beside its parent and
+  shifts later offices up. Archived departments keep their muted office so archiving does not move
+  other offices; selecting an archived office shows read-only structure previews (members and
+  desks) without admitting new work or linking to a department detail page. Departments the viewer
+  cannot see are omitted without leaving gaps.
+- **Offices, desks, and seats.** One **office** is one department (up to 6 directly owned desks
+  drawn, with a link to the department's Desks tab when there are more). One **desk** is one
+  channel owned by that department, and each **seat** at a desk is one agent bound to an active
+  workflow on that desk (up to 3 seats drawn per desk). An agent bound to two desks appears as two
+  seats and is counted as one agent and two seats; selecting an agent highlights every seat it
+  holds on the open floor.
+- **What the lights mean.**
+  - **Desk lights (open runs):** lit screen for queued or working runs; paper stack with an amber
+    light for awaiting review; red light for needs attention. Runs waiting on something else show
+    no special light, and terminal runs (such as succeeded, failed, or cancelled) are not shown as
+    open desk lights.
+  - **Seat lights:** a seat lights whenever an open run on its desk uses a workflow version that
+    includes that agent. This is per open run rather than per step, and the legend labels it
+    **"at work on this desk"**.
+  - **Far zoom (Tower):** zooming out to the whole tower shows all storeys with windows lit in
+    proportion to open work / working agents on each floor.
+- **Who sees work.** Authority follows the exact same inspection rules as Map and Directory. A
+  plain member sees their visible offices and desks with no open-work lights or counts. A manager
+  sees work only on the desks they may inspect; an unreadable desk is drawn in the office and
+  listed in plain text without a link and cannot be opened.
+- **Live updates.** The Building view holds one server-sent event stream
+  (`/ui/departments/building/events?company_id={company}&floor={n}`) alongside the shell's
+  run-counts stream, and does not poll. Events are hints re-read under the viewer's current
+  authority. A run change on a drawn desk re-reads the open floor's work, at most every 250 ms, and
+  sends a `desk` event for every drawn desk whose work changed. The stream also re-reads the whole
+  floor every 30 seconds without any event, so new members, desks and seats, runs on desks that are
+  not drawn, other floors' counts and lost access appear within that time. The first frame after
+  a connect, a lag, more than 20 changed desks, and any change of structure or access send a
+  `floor` event. While the stream is live it owns the open floor: a page reload for the same floor
+  keeps the stream's work and only applies the selection. A change of structure refreshes the
+  floor list and inspector once. The inspector otherwise refreshes on a selection, a floor change,
+  **Refresh** and the tab's return. Losing the stream shows the shell's **Live updates paused**
+  notice; the view reconnects after 1 s, doubling to 30 s, and asks the page once per outage
+  whether access was lost.
+- **Movement and decoration.**
+  - **Errands** mean real work: when an inspectable desk gains work started by another desk on the
+    floor (or off-floor / lifts), a robot carries a parcel along hallway and door cells without
+    crossing walls.
+  - **Outside workers** (cleaners, couriers, maintenance workers in the hallway only) and **idle
+    wandering** (an inactive agent visiting the tea point, plant, or lounge and returning) are pure
+    decoration: they never carry parcels and never light desks or seats.
+  - **Company people** never move; they stand in their office in an idle pose.
+  - Moving figures are capped at 40 (with errands taking priority over decoration). When
+    `prefers-reduced-motion: reduce` is active, no figure moves and errands appear as a brief pulse
+    on the receiving desk.
 
 ## Memory and knowledge
 

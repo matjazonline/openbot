@@ -156,7 +156,7 @@ gate "Generated CSS is current" generated_css_is_current
 gate "Frontend protocols" node --test \
   scripts/tests/sse-navigation.mjs scripts/tests/agent-runtime.mjs scripts/tests/channel-response-authoring.mjs \
   scripts/tests/workflow-runs.mjs scripts/tests/workflow-conversations.mjs scripts/tests/workflow-samples.mjs \
-  scripts/tests/run-counts.mjs
+  scripts/tests/run-counts.mjs scripts/tests/building-pathfinding.test.mjs
 gate "Deployment script tests" deployment_script_tests
 gate "Knowledge artifact preparation tests" python3 scripts/tests/knowledge-model-prepare.py
 gate "Doop runner boundaries" python3 scripts/tests/doop-test.py

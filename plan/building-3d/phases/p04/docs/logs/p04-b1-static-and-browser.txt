@@ -1,0 +1,114 @@
+=== Formatting & patch whitespace ===
+=== Generated CSS check ===
+
+> openbots@1.0.0 check:css
+> bash scripts/check-css.sh
+
+≈ tailwindcss v4.1.12
+
+(node:11535) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/*! 🌼 daisyUI 5.0.50 */
+Done in 303ms
+=== Runner registration check ===
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.115s
+
+OK
+memory image passed: non-root, offline/read-only model, RSS budget, database refusal
+=== Integration docs check ===
+integration docs: 3 link sets, 220 startup reset notices, configuration and CI inventory PASS
+=== Building pathfinding unit tests ===
+(node:11585) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/orca/workspaces/openbot/plan08_ph1/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/orca/workspaces/openbot/plan08_ph1/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (5.665458ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (0.340208ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (0.295167ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.253583ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 149.861167
+=== Run counts browser protocol ===
+
+> openbots@1.0.0 test:run-counts
+> node --test scripts/tests/run-counts.mjs
+
+✔ channel: snapshot before pane, OOB list, competing reads, reconnect and navigation (1570.305084ms)
+✔ channel: pane before first snapshot stays uninitialized and then hydrates (391.18025ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2293.366042
+=== Offline compilation ===
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 56.37s
+=== Clippy ===
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 46s
+=== Fresh-DB migrations proof (zero new migrations) ===
+Applied 20260817000000/migrate init schema (781.488125ms)
+=== Export browser fixtures ===
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/plan08_ph1)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 44s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 2 tests
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ok
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5764 filtered out; finished in 39.47s
+
+=== Playwright test:departments + 3 zoom screenshots ===
+
+> openbots@1.0.0 test:departments
+> node --test scripts/tests/departments-browser.mjs
+
+file:///Users/mac02/orca/workspaces/openbot/plan08_ph1/scripts/tests/departments-browser.mjs:989
+    const afterFinish = await buildingState();
+          ^
+
+SyntaxError: Identifier 'afterFinish' has already been declared
+    at compileSourceTextModule (node:internal/modules/esm/utils:355:16)
+    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:94:18)
+    at #translate (node:internal/modules/esm/loader:441:20)
+    at afterLoad (node:internal/modules/esm/loader:509:29)
+    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:514:12)
+    at #getOrCreateModuleJobAfterResolve (node:internal/modules/esm/loader:567:36)
+    at afterResolve (node:internal/modules/esm/loader:614:52)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:620:12)
+    at node:internal/modules/esm/loader:639:32
+    at TracingChannel.tracePromise (node:diagnostics_channel:582:22)
+
+Node.js v26.13.1
+✖ scripts/tests/departments-browser.mjs (106.6495ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 110.942209
+
+✖ failing tests:
+
+test at scripts/tests/departments-browser.mjs:1:1
+✖ scripts/tests/departments-browser.mjs (106.6495ms)
+  'test failed'

@@ -82,6 +82,12 @@ shared code.
 | Seats drawn per desk | 3 | Projection test asserts the reported remainder |
 | Moving figures | 40 | Browser test counts moving figures on a crowded fixture floor |
 | Model files | 64 files, 16 MiB | Model inventory test |
-| Desks per coalesced window | 20 | Stream test asserts one `floor` event above it |
+| Changed desks per read before one `floor` event (`05`) | 20 | `building_stream_sends_one_floor_event_when_more_than_twenty_desks_change` asserts one `floor` event above `FLOOR_RESYNC_AFTER` |
+| Spacing between stream reads (`05`) | 250 ms | `the_building_stream_timing_is_the_one_its_limits_list` asserts `BUILDING_REFRESH`; `continuous_wakes_never_start_reads_closer_than_spacing` proves the scheduler holds reads that far apart |
+| Stream recheck (`05`) | 30 s | `the_building_stream_timing_is_the_one_its_limits_list` asserts `BUILDING_REFRESH`; `the_debounce_holds_a_burst_in_one_pass_and_records_lag_and_recheck` sees the recheck pass 30 s after the stream opens on it, and the stream recheck tests inject a short interval to prove what a recheck sends |
 
 Raising any of these needs the reason recorded and its test updated in the same change.
+
+*Amended by `05-review-fixes.md` 05A.2:* the row "Desks per coalesced window | 20" is gone with the
+`Coalescer` it guarded; the changed-desks row above carries the same limit for the read that
+replaced it.

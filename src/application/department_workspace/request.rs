@@ -12,6 +12,7 @@ pub enum DepartmentView {
     #[default]
     Map,
     Directory,
+    Building,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DepartmentSort {
@@ -54,7 +55,7 @@ macro_rules! parse_choice {
     };
 }
 parse_choice!(CompletionWindow, { Today => "today", Week => "week", Month => "month" });
-parse_choice!(DepartmentView, { Map => "map", Directory => "directory" });
+parse_choice!(DepartmentView, { Map => "map", Directory => "directory", Building => "building" });
 parse_choice!(DepartmentSort, { Default => "default", Name => "name", Attention => "attention" });
 parse_choice!(DepartmentTab, { Overview => "overview", Work => "work", Members => "members", Desks => "desks", Activity => "activity" });
 parse_choice!(WorkFilter, { Open => "open", Running => "running", Waiting => "waiting", Queued => "queued", Succeeded => "succeeded", Failed => "failed", Cancelled => "cancelled", Attention => "attention" });
@@ -121,4 +122,5 @@ pub struct WorkspaceRequest {
     pub page: PageInput,
     pub selected: Option<DepartmentId>,
     pub branch: Option<DepartmentId>,
+    pub floor: Option<usize>,
 }

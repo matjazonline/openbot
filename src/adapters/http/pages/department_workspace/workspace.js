@@ -2,6 +2,13 @@
     let dw = null;
     const requests = new WeakMap();
     const current = () => document.getElementById('department-workspace');
+    const stopBuilding = () => {
+        if (!dw) return;
+        dw.buildingToken++;
+        dw.building?.stop();
+        dw.building = null;
+        dw.buildingHost = null;
+    };
     const stop = () => {
         if (!dw) return;
         dw.generation++;
@@ -9,6 +16,7 @@
         clearTimeout(dw.timer);
         clearTimeout(dw.search);
         dw.observer?.disconnect();
+        stopBuilding();
         if (window.htmx) window.htmx.trigger(dw.root, 'htmx:abort');
         dw = null;
     };
@@ -18,10 +26,12 @@
         dw.root.querySelector('[data-dw-status]').textContent = failed && dw.updated ? `${message} Last updated ${dw.updated}.` : message;
         dw.root.querySelector('[data-dw-retry]').hidden = !failed;
     };
+    // The Building view has no poll: its stream and the stream's recheck keep the floor current,
+    // and the region refreshes on selection, floor, Refresh, a changed structure and the tab's return.
     const schedule = () => {
         if (!dw) return;
         clearTimeout(dw.timer);
-        if (!document.hidden && !dw.stopped) dw.timer = setTimeout(() => refresh('poll'), 30000);
+        if (!document.hidden && !dw.stopped && !dw.root.querySelector('[data-dw-building]')) dw.timer = setTimeout(() => refresh('poll'), 30000);
     };
     const refresh = (kind = 'refresh', url = null) => {
         // A poll waits for a typed search: the search's own read schedules the next one.
@@ -48,13 +58,20 @@
         const value = preserveValue ? oldNode.value : null;
         const selection = preserveValue && typeof oldNode.selectionStart === 'number'
             ? [oldNode.selectionStart, oldNode.selectionEnd, oldNode.selectionDirection] : null;
+        const preserveBuildingStage = oldNode.hasAttribute('data-dw-building-stage');
+        const preserveBuildingFallback = oldNode.hasAttribute('data-dw-building-fallback');
         const keepStyle = oldNode.matches('.dw-tree,.dw-map-stage,[popover]:popover-open');
         const retainedOpen = oldNode.tagName === 'DETAILS' ? oldNode.open : null;
         const retainedExpanded = oldNode.hasAttribute('popovertarget') ? oldNode.getAttribute('aria-expanded') : null;
-        for (const attribute of [...oldNode.attributes]) if (!(keepStyle && attribute.name === 'style') && !nextNode.hasAttribute(attribute.name)) oldNode.removeAttribute(attribute.name);
-        for (const attribute of nextNode.attributes) if (!(keepStyle && attribute.name === 'style') && oldNode.getAttribute(attribute.name) !== attribute.value) oldNode.setAttribute(attribute.name, attribute.value);
+        const keepAttr = name =>
+            (keepStyle && name === 'style') ||
+            (oldNode.hasAttribute('data-dw-building') && name === 'data-dw-building-state') ||
+            ((preserveBuildingStage || preserveBuildingFallback) && name === 'hidden');
+        for (const attribute of [...oldNode.attributes]) if (!keepAttr(attribute.name) && !nextNode.hasAttribute(attribute.name)) oldNode.removeAttribute(attribute.name);
+        for (const attribute of nextNode.attributes) if (!keepAttr(attribute.name) && oldNode.getAttribute(attribute.name) !== attribute.value) oldNode.setAttribute(attribute.name, attribute.value);
         if (retainedOpen !== null) oldNode.open = retainedOpen;
         if (retainedExpanded !== null) oldNode.setAttribute('aria-expanded', retainedExpanded);
+        if (preserveBuildingStage) return oldNode;
         let cursor = oldNode.firstChild;
         for (const child of [...nextNode.childNodes]) {
             const childKey = key(child);
@@ -102,12 +119,39 @@
         dw.root.querySelector('[data-dw-zoom="in"]').disabled = dw.zoom >= 1.5;
         dw.root.querySelector('[data-dw-zoom="out"]').disabled = dw.zoom <= 0.5;
     };
+    const syncBuilding = () => {
+        if (!dw || dw.stopped) return;
+        const host = dw.root.querySelector('[data-dw-building]');
+        if (!host || document.hidden) {
+            stopBuilding();
+            return;
+        }
+        if (dw.building && dw.buildingHost === host) {
+            dw.building.update(host);
+            return;
+        }
+        stopBuilding();
+        const modUrl = host.dataset.dwBuildingModule;
+        if (!modUrl) return;
+        const owner = dw;
+        const token = ++dw.buildingToken;
+        dw.buildingHost = host;
+        import(modUrl).then(mod => {
+            if (!dw || dw !== owner || dw.stopped || document.hidden || dw.buildingToken !== token || !host.isConnected) return;
+            dw.building = mod.mountBuilding(host);
+        }).catch(() => {
+            if (!dw || dw !== owner || dw.stopped || dw.buildingToken !== token || !host.isConnected) return;
+            const notice = host.querySelector('[data-dw-building-fallback]');
+            if (notice) notice.hidden = false;
+        });
+    };
     const observe = () => {
         if (!dw) return;
         dw.observer?.disconnect();
         const tree = dw.root.querySelector('.dw-tree');
         if (tree) { dw.observer = new ResizeObserver(map); dw.observer.observe(tree); dw.observer.observe(tree.closest('.dw-map-scroll')); }
         map();
+        syncBuilding();
     };
     const mount = () => {
         const root = current();
@@ -115,7 +159,7 @@
         stop();
         if (!root?.dataset.dwCurrent) return;
         const updated = root.querySelector('[data-dw-status] time')?.textContent || null;
-        dw = {root, generation: 0, zoom: 1, busy: false, stopped: false, nextKind: null, searchPending: false, updated};
+        dw = {root, generation: 0, buildingToken: 0, building: null, buildingHost: null, zoom: 1, busy: false, stopped: false, nextKind: null, searchPending: false, updated};
         observe(); schedule();
     };
     document.addEventListener('htmx:beforeRequest', event => {
@@ -189,7 +233,15 @@
         if (!dw || !info || info.owner !== dw || info.generation !== dw.generation) return;
         dw.busy = false; dw.root.removeAttribute('aria-busy');
         if (event.detail.xhr.status === 0) status('Could not refresh. Showing the last successful reading.', true);
+        // A structural refresh waits for the request in flight, so it never aborts a navigation.
+        if (dw.structureRefresh && !dw.searchPending) {dw.structureRefresh = false; refresh(); return;}
         schedule();
+    });
+    // The Building view saw a structure the region's HTML does not show (`plan/building-3d/05` D2.4).
+    document.addEventListener('dw:building-structure', event => {
+        if (!dw || dw.stopped || !dw.root.contains(event.target)) return;
+        if (dw.busy || dw.searchPending) {dw.structureRefresh = true; return;}
+        refresh();
     });
     document.addEventListener('click', event => {
         if (!dw || !dw.root.contains(event.target)) return;
@@ -239,7 +291,16 @@
         const menu = dw?.root.querySelector('.dw-menu:popover-open');
         if (menu) {menu.hidePopover();document.getElementById(menu.dataset.dwAnchor)?.focus();event.preventDefault();}
     });
-    document.addEventListener('visibilitychange', () => {if (!dw) return;clearTimeout(dw.timer);if (!document.hidden) refresh('poll');});
+    document.addEventListener('visibilitychange', () => {
+        if (!dw) return;
+        clearTimeout(dw.timer);
+        if (document.hidden) {
+            stopBuilding();
+        } else {
+            syncBuilding();
+            refresh('poll');
+        }
+    });
     document.addEventListener('workspace:navigation', stop);
     document.addEventListener('htmx:beforeCleanupElement', event => {if (event.detail.elt === dw?.root) stop();});
     document.addEventListener('htmx:afterSwap', mount);

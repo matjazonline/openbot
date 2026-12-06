@@ -16,6 +16,7 @@ mod blueprint;
 pub mod blueprint_apply;
 mod blueprint_bindings;
 mod blueprint_plan;
+pub mod building;
 pub mod channel;
 pub(crate) mod channel_edit;
 pub(crate) mod channel_gate;

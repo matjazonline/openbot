@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "round": "B3D-P05-B1-R2",
+  "artifact": "07b03e44437762bfeba28b1f9d21666b42b26f3d5bafa5ed1e2fff99dd626882",
+  "checks": [
+    {
+      "criteria": [
+        "05A",
+        "A-1",
+        "A-2",
+        "A-3",
+        "A-4",
+        "A-5",
+        "A-6",
+        "A-7",
+        "A-8",
+        "A-9",
+        "A-10",
+        "B3D-P05-B1-R1-F3"
+      ],
+      "command": "set -a && . ./.env && set +a && cargo test --lib --offline -- building_events live_updates ui_run_counts",
+      "fixture": "local Postgres open_bots_plan08_ph1 (migrated); 28 passed incl. the_building_stream_timing_is_the_one_its_limits_list",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-stream.txt",
+          "sha256": "445ac5ec908d9b9fc8f9117e891ea80910caa922c35f78d1ad03dd3a9a7fcaa3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05C",
+        "C-1",
+        "C-2",
+        "C-3",
+        "C-4",
+        "C-5",
+        "C-6",
+        "K-1",
+        "B3D-P05-B1-R1-F2"
+      ],
+      "command": "set -a && . ./.env && set +a && cargo test --lib --offline -- department_workspace building",
+      "fixture": "local Postgres open_bots_plan08_ph1 (migrated); 76 passed, 2 ignored (the fixture exports, run below)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-building.txt",
+          "sha256": "0f23a1c04efe9e8d85b4df5abe62bb4470cd4ebd461ee603e5b4b971d17a90c9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05C.2",
+        "C-2",
+        "query plan",
+        "B3D-P05-B1-R1-F2"
+      ],
+      "command": "set -a && . ./.env && set +a && python3 scripts/tests/run-list-query-plan.py postgres:///open_bots_plan08_ph1_test --out logs/p05-r2-query-plan.txt",
+      "fixture": "temporary clones in open_bots_plan08_ph1_test; full shape set (not --building-only); exit 0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-query-plan.txt",
+          "sha256": "cf555edf85f594689edc761e2ee8ac47909ba1b23b7b85a78ed657adce100568"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B",
+        "K-2",
+        "B-a",
+        "B-b",
+        "B-c",
+        "B-d",
+        "B-e",
+        "B-f",
+        "B-g",
+        "B-h",
+        "B-i",
+        "B-j",
+        "B-k",
+        "B3D-P05-B1-R1-F1",
+        "B3D-P05-B1-R1-S2"
+      ],
+      "command": "set -a && . ./.env && set +a && DEPARTMENT_BROWSER_FIXTURES=<job tmp> cargo test --lib --offline department_workspace_export_browser_fixtures -- --ignored && npm run test:departments && node --test scripts/tests/building-pathfinding.test.mjs",
+      "fixture": "fixtures re-exported 2026-12-05 from open_bots_plan08_ph1; building-structure-key.json has 3 cases (restricted lead, owner, every work value); 32 browser + 5 node unit tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-browser.txt",
+          "sha256": "c879e28cb331a71f9de3c490353fc83d8d8cc864cbab75853f85d33e7150074a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "B-h",
+        "B3D-P05-B1-R1-F1",
+        "D2.5 backoff mutations"
+      ],
+      "command": "per mutation: edit a copy of assets/building/building-view.js; node --test --test-name-pattern='building_view_reconnects' scripts/tests/departments-browser.mjs; restore (cmp identical)",
+      "fixture": "same exported fixtures; no doubling, no reset and immediate retry each fail B-h; unmutated passes",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-backoff-mutations.txt",
+          "sha256": "2da393f82d85d494865f46354dfbe09d27c02e4e4971cabf996e3a50bdd81d03"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05A shared scheduler",
+        "run counts browser"
+      ],
+      "command": "npm run test:run-counts",
+      "fixture": "reused from B1-R1: run counts code, live_updates.rs production code and their fixtures unchanged since (R2 changed only live_updates tests)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-run-counts-browser.txt",
+          "sha256": "242a91cb8a629504fb1b5196002c6fedcbc38a45e071930ab131bb0aaaafa2a3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D-1"
+      ],
+      "command": "git rm --cached -r .claude/skills/new-test-server/ && git status --short .claude/skills/new-test-server/",
+      "fixture": "reused from B1-R1: index state unchanged",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-d1-git-index.txt",
+          "sha256": "73864d7acb991ccff687e0548c3c5378c14ca3b55575dcbc685a0b9681d172ce"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D-2",
+        "B3D-P05-B1-R1-F3",
+        "B3D-P05-B1-R1-S1"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "after the 04 Limits rows were renamed and the coalesced-window row retired",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-docs-check.txt",
+          "sha256": "883334c47bf6e5b9ebad7ee0cf916d759dbda45eac0a0c6639be1fa714b25231"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-1-fmt-offline-clippy (focused rerun)"
+      ],
+      "command": "cargo fmt --all -- --check; git diff HEAD --check; SQLX_OFFLINE=true cargo check --locked --offline --all-targets; SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "git diff --check flags only two p01 logs staged before p05",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-static.txt",
+          "sha256": "d133ff8f9441e066a81071fc38f785cad67b16c1f85572287ec1ed179d060498"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "test inventory"
+      ],
+      "command": "cargo test --lib --offline -- --list | grep ': test$' | sort; comm against logs/p05-tests-before.txt -> logs/p05-r2-tests-{after,diff}.txt",
+      "fixture": "5779 lib tests; 1 removed (Coalescer, replaced), 14 added",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-tests-diff.txt",
+          "sha256": "75ce38633fd31159e132d7a77bbcce5f69583c8fa5d285cdaea5fd05037bc8f4"
+        },
+        {
+          "path": "logs/p05-r2-tests-after.txt",
+          "sha256": "9a3364f40ed2008b3c5e1b1d19eaebf350259a4cc0a15f06cdb279e79525cbf3"
+        }
+      ]
+    }
+  ]
+}

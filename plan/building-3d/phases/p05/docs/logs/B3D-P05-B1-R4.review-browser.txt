@@ -1,0 +1,11 @@
+== forced launch failure (PLAYWRIGHT_BROWSERS_PATH=empty dir), timeout 120
+exit:1 after 1s
+ℹ tests 32
+ℹ pass 1
+ℹ fail 31
+browserType.launch: Executable doesn't exist
+== normal suite
+exit:0
+ℹ tests 32
+ℹ pass 32
+ℹ fail 0

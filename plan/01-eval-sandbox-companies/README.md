@@ -44,8 +44,8 @@ every setup element into one of three classes, and the Clone Manifest lists each
 
 | Class | Contents | Editable in the sandbox | Travels back on promotion |
 | --- | --- | --- | --- |
-| **Promotable** | Everything the root-unit Blueprint carries: departments, roles, members, agents, desks, rooms, skills, budgets, schedules, bindings, and carried procedures a Blueprint apply accepts | Yes | Yes, through Blueprint preview → apply |
-| **Clone-only** | Setup a Blueprint does not carry but a realistic run needs: keyless stub connections, HTTP and workflow tool grants, binding resources and non-default escalation, carried procedures with HTTP/MCP operation selections or memory steps, skill files, optional knowledge snapshot | No, read-only | No |
+| **Promotable** | Everything the root-unit Blueprint carries: departments, roles, members, agents, desks, rooms, skills, budgets, schedules, bindings, and carried procedures a Blueprint apply accepts — including agent HTTP tool grants, HTTP/MCP binding resources, and procedures with HTTP/MCP operations, all by connection slug ([blueprint-integration-portability](../blueprint-integration-portability/README.md)) | Yes | Yes, through Blueprint preview → apply |
+| **Clone-only** | Setup a Blueprint does not carry but a realistic run needs: keyless stub connections, workflow tool grants, non-default binding escalation, carried procedures with memory steps, skill files, optional knowledge snapshot | No, read-only | No |
 | **Omitted** | Everything else the export reports as left out (archived units, unaddressed members, ambiguous or unstateable bindings and schedules, draft-only procedures) | Not present | Not present |
 
 Two rules follow, and the rest of this plan depends on them:
@@ -68,7 +68,7 @@ Raising a bound, or cloning by subtree, is a separate decision.
 | --- | --- | --- |
 | [01 — Sandbox company model and authority](01-sandbox-company-model-and-authority.md) | `company_kind`, provenance, reserved slugs, the identity model (operators and stand-ins), parent-derived authority, access-level ceiling, quotas | Current `companies`, `principals`, and `membership_of` |
 | [02 — Runtime egress and worker wall](02-runtime-egress-and-worker-wall.md) | Choke-point wall: credential refusal, deny-all destination policy, claim eligibility, effect interception, capacity keyed on the source company, and the CI check that fails on a new outbound path | 01 |
-| [03 — Full-company cloning and stubs](03-full-company-cloning-and-stubs.md) | Root Blueprint clone with keyless stubs and stand-ins, the classified Clone Manifest, read-only clone-only extensions, optional knowledge, frozen snapshots, and the measured instantiate/teardown cost | 01–02 |
+| [03 — Full-company cloning and stubs](03-full-company-cloning-and-stubs.md) | Root Blueprint clone with keyless stubs and stand-ins, the classified Clone Manifest, read-only clone-only extensions, optional knowledge, frozen snapshots, and the measured instantiate/teardown cost | 01–02 and [blueprint-integration-portability](../blueprint-integration-portability/README.md) |
 | [04 — Editing, promotion, and teardown](04-editing-promotion-and-teardown.md) | Normal UI editing with sandbox banner and guards, Blueprint diff → preview → apply promotion with a post-apply fidelity check, teardown and TTL expiry | 02–03 |
 | [05 — Integration and verification](05-integration-and-verification.md) | Adversarial egress-escape tests, two-company tenant/access proofs, worker races, clone → edit → promote round trip, final full CI gate | All preceding groups |
 
@@ -120,6 +120,10 @@ touches core runtime invariants:
    `src/application/blueprint/document/mod.rs` has twenty variants, and Blueprint apply refuses new
    or changed carried procedures that contain HTTP/MCP operation selections or memory steps. A
    realistic clone must give each omission a stated outcome (see the table above).
+   [blueprint-integration-portability](../blueprint-integration-portability/README.md), which
+   lands before group 03, carries HTTP/MCP operation selections, agent HTTP grants, and HTTP/MCP
+   binding resources by slug, so only memory steps stay refused and the clone-only class shrinks
+   to what the table above lists.
 3. **Human principals and restricted data cannot be copied naively.** Copying people would risk
    notifying real users or letting them approve sandbox actions; copying knowledge without
    enforcing the cloner's access level would leak confidential documents inside the company.

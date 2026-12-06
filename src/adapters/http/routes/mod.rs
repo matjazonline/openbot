@@ -7,6 +7,8 @@ pub mod apple_auth;
 pub mod assets;
 pub mod assistant_channels;
 pub mod attention;
+pub mod building_assets;
+mod building_events;
 pub mod channel;
 pub mod company;
 pub mod company_invite;

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "round": "B3D-P04-B1-R1",
+  "artifact": "dc6a95eb1466fe0fc6c4333edf567ff46b2b889ed584bc038c632b94fce18f9a",
+  "checks": [
+    {
+      "criteria": [
+        "04C",
+        "final-gate-1-fmt-offline-clippy",
+        "final-gate-4-css",
+        "final-gate-5-integration-docs-runner"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check && npm run check:css && PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/check-runner.py && python3 scripts/check-integration-docs.py && SQLX_OFFLINE=true cargo check --locked --offline --all-targets && SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings && git status --short migrations/",
+      "fixture": "frozen worktree dc6a95eb1466fe0fc6c4333edf567ff46b2b889ed584bc038c632b94fce18f9a",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-static-guards.txt",
+          "sha256": "21562a83316cb6e10f1883a44cef97e839011ed2dc66aad2b418078b6e3937a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "final-gate-4-departments-run-counts-frontend"
+      ],
+      "command": "BUILDING_SCREENSHOTS=plan/building-3d/phases/p04/docs/logs npm run test:departments && node --test scripts/tests/sse-navigation.mjs scripts/tests/agent-runtime.mjs scripts/tests/channel-response-authoring.mjs scripts/tests/workflow-runs.mjs scripts/tests/workflow-conversations.mjs scripts/tests/workflow-samples.mjs scripts/tests/run-counts.mjs scripts/tests/building-pathfinding.test.mjs",
+      "fixture": "exported DB-backed browser fixtures under target/department-workspace-browser-fixtures + Playwright Chromium under exact CSP",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-browser.txt",
+          "sha256": "97015c0f7027f8903d177d8720f447cfc63a9874f3c1b628d0e88eb7f2a76d2e"
+        },
+        {
+          "path": "logs/building-far.png",
+          "sha256": "ac521469b4ee38880b912a1f4a139eea97a22c637205752d2cc0afc134396dd9"
+        },
+        {
+          "path": "logs/building-middle.png",
+          "sha256": "ff40cd93de792af0ab1da825871f0feab960166d16433fa161888e4d3666f833"
+        },
+        {
+          "path": "logs/building-near.png",
+          "sha256": "1d98e55efeafc24829672ed0303756d9efd08ec8b08373e34780f820eb5bfb9e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate-2-fresh-db-migrations",
+        "final-gate-3-full-db-tests-and-stack-budget",
+        "final-gate-5-content-policy"
+      ],
+      "command": "createdb $FRESH_DB && SQLX_OFFLINE=false cargo sqlx migrate run && cargo test --locked --offline --lib --bins --tests (5727 lib + 6 bin + 8 source_modules = 5741 passed, 0 failed) && scripts/stack-budget.sh --offline (5727 passed at 2048 KiB) && rendered_markup_carries_no_inline_javascript && the_ui_shell_reports_live_update_interruptions_without_replacing_sse_retries",
+      "fixture": "isolated fresh Postgres database created and dropped cleanly per run",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-recheck-and-budgets.txt",
+          "sha256": "fe750f69132678155f30c143bc87bc79e07e7a5e0be5bd55d90d36abab6744f6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04B-http2-production"
+      ],
+      "command": "curl -sI -o /dev/null -w '%{http_version}\\n' https://<production-host>/",
+      "fixture": "external production deployment (unavailable in local worktree)",
+      "status": "NOT EXERCISED",
+      "reason": "No real public production hostname is configured in this repository (fly.toml carries placeholder app=openbots and example.com; docs/deploy.md names no live host). Operator must run the curl measurement against the real production hostname."
+    }
+  ]
+}

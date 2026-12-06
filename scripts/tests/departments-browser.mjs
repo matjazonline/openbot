@@ -29,7 +29,7 @@ const normalize = value => {
   if (!detail && q.get('tab') === 'work') q.delete('tab');
   if (detail && q.get('department_id') === detail[1]) q.delete('department_id');
   if (!q.get('q')) q.delete('q');
-  if (q.get('limit') === (!detail && view === 'map' ? '100' : '50')) q.delete('limit');
+  if (q.get('limit') === (!detail && (view === 'map' || view === 'building') ? '100' : '50')) q.delete('limit');
   q.sort();
   return `${url.pathname}?${q}`;
 };
@@ -39,28 +39,57 @@ const livePages = new Map(JSON.parse(read('live/manifest.json')).map(entry => [n
 const liveIds = JSON.parse(read('live/ids.json'));
 const asset = name => existsSync(new URL(`assets/${name}`, root)) ? readFileSync(new URL(`assets/${name}`, root)) : null;
 
-async function setup(path, {noAbort = false, clock = false, viewport = {width: 1600, height: 1000}, colorScheme = 'light', reducedMotion = 'no-preference', live = false} = {}) {
-  const state = {hold: false, pending: [], reads: [], member: false, fail: false, deny: false, wrongCompany: false};
+async function setup(path, {noAbort = false, clock = false, viewport = {width: 1600, height: 1000}, colorScheme = 'light', reducedMotion = 'no-preference', live = false, disableWebGL = false, towerRestricted = false, memberBuilding = false} = {}) {
+  const state = {hold: false, pending: [], reads: [], member: false, fail: false, deny: false, wrongCompany: false, buildingAssets: [], sseClients: [], sseUrls: [], sseTimes: [], sseDrop: false, rewrite: null};
   const send = (response, url) => {
-    const file = state.member ? 'member.html'
+    const file = memberBuilding ? 'member-building.html'
+      : towerRestricted ? 'tower-restricted.html'
+      : state.member ? 'member.html'
       : state.wrongCompany ? pages.get(normalize(`/ui/departments?company_id=${ids.other}`))
       : (live ? livePages : pages).get(normalize(url));
     if (!file) {response.writeHead(404).end(`No exported page for ${normalize(url)}`); return;}
-    const html = read(file).toString();
+    const html = state.rewrite ? state.rewrite(read(file).toString()) : read(file).toString();
     const body = url.searchParams.has('part') ? html.match(/<main id="department-workspace"[\s\S]*?<\/main>/)[0] : html;
     response.writeHead(200, {'content-type': 'text/html', 'content-security-policy': csp, 'cache-control': 'private, no-store'}).end(body);
   };
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     const name = url.pathname.replace(/^\/assets\//, '');
+    if (url.pathname.startsWith('/assets/building/')) {
+      state.buildingAssets.push(`${url.pathname}${url.search}`);
+    }
     if (url.pathname === '/assets/app.js' || url.pathname === '/assets/theme-init.js') {
       response.writeHead(200, {'content-type': 'text/javascript'}).end(read(name)); return;
     }
     if (url.pathname.startsWith('/assets/') && asset(name)) {
-      const type = name.endsWith('.css') ? 'text/css' : name.endsWith('.js') ? 'text/javascript' : `image/${name.split('.').at(-1)}`;
-      response.writeHead(200, {'content-type': type}).end(asset(name)); return;
+      const type = name.endsWith('.css') ? 'text/css'
+        : name.endsWith('.js') ? 'text/javascript; charset=utf-8'
+        : name.endsWith('.glb') ? 'model/gltf-binary'
+        : `image/${name.split('.').at(-1)}`;
+      response.writeHead(200, {'content-type': type, 'content-security-policy': csp}).end(asset(name)); return;
     }
     if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico') {response.writeHead(204).end(); return;}
+    if (url.pathname === '/ui/departments/building/events') {
+      state.sseUrls.push(`${url.pathname}${url.search}`);
+      state.sseTimes.push(Date.now());
+      if (state.sseDrop) {
+        response.writeHead(503, {'content-type': 'text/plain'}).end('Stream unavailable');
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+        'connection': 'keep-alive',
+        'content-security-policy': csp,
+      });
+      response.write(': connected\n\n');
+      state.sseClients.push(response);
+      request.on('close', () => {
+        const idx = state.sseClients.indexOf(response);
+        if (idx >= 0) state.sseClients.splice(idx, 1);
+      });
+      return;
+    }
     if (url.pathname === '/ui/departments' || url.pathname.startsWith('/ui/departments/')) {
       if (url.searchParams.has('part')) {
         state.reads.push(url.href);
@@ -73,11 +102,27 @@ async function setup(path, {noAbort = false, clock = false, viewport = {width: 1
     response.writeHead(200, {'content-type': 'text/html'}).end('<!doctype html><title>Elsewhere</title><main>Another page</main>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch();
+  // A failed launch (a full disk, a missing browser) must close the server it never reached: a
+  // server left listening keeps `node --test` from ever exiting.
+  const browser = await chromium.launch().catch(async error => {
+    await new Promise(resolve => server.close(resolve));
+    throw error;
+  });
   const close = async () => {
     for (const item of state.pending) item.response.destroy();
+    for (const client of state.sseClients) client.destroy();
+    state.sseClients.length = 0;
     await browser.close();
     await new Promise(resolve => server.close(resolve));
+  };
+  const pushSse = (eventName, payload) => {
+    const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of [...state.sseClients]) client.write(frame);
+  };
+  const dropSse = () => {
+    state.sseDrop = true;
+    for (const client of [...state.sseClients]) client.destroy();
+    state.sseClients.length = 0;
   };
   try {
     const page = await browser.newPage({viewport, colorScheme, reducedMotion});
@@ -88,9 +133,20 @@ async function setup(path, {noAbort = false, clock = false, viewport = {width: 1
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     // Count the workspace's 30 s poll timers, so a duplicate or a leaked one is visible.
-    await page.addInitScript(({noAbort}) => {
+    await page.addInitScript(({noAbort, disableWebGL}) => {
       const timers = new Set(), set = window.setTimeout, clear = window.clearTimeout;
       window.__departmentTimers = timers;
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', e => {
+        window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+      if (disableWebGL) {
+        const orig = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+          return orig.call(this, type, ...args);
+        };
+      }
       window.setTimeout = (callback, delay, ...args) => {
         const handle = set(() => {timers.delete(handle); callback(...args);}, delay);
         if (delay === 30000) timers.add(handle);
@@ -98,9 +154,9 @@ async function setup(path, {noAbort = false, clock = false, viewport = {width: 1
       };
       window.clearTimeout = handle => {timers.delete(handle); clear(handle);};
       if (noAbort) XMLHttpRequest.prototype.abort = function () { this.dispatchEvent(new ProgressEvent('abort')); };
-    }, {noAbort});
+    }, {noAbort, disableWebGL});
     await page.goto(`http://127.0.0.1:${server.address().port}${path}`);
-    return {page, state, errors, close};
+    return {page, state, errors, close, pushSse, dropSse};
   } catch (error) {
     await close();
     throw error;
@@ -539,6 +595,828 @@ test('department_workspace_reduced_motion_turns_off_transitions', async () => {
       .filter(style => style.scrollBehavior === 'smooth' || style.transitionDuration.split(',').some(value => parseFloat(value) > 0))
       .length);
     assert.equal(moving, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// Building view (`plan/building-3d/02`): proves static + rigged Polyfork GLBs load and draw under
+// unchanged CSP, Map loads zero building assets, `scene-kit.js` is fingerprinted, Far/Tower shows
+// upper storeys while Middle/Near hides them, slow drag pans without picking, `pointercancel`
+// cancels without picking, real 3D canvas clicks pick desks/seats and highlight all seats, refresh
+// keeps camera and full selection, lift + Back restore floors, and leaving Building stops the loop.
+test('building_view_csp_models_navigation_lift_selection_and_refresh', async () => {
+  const f = await setup(`/ui/departments?company_id=${ids.tower}&view=map`);
+  const {page} = f;
+  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+  try {
+    // Map view loads zero three.js or .glb building assets (`02A.1`, `02A.3`).
+    await expect(page.locator('.dw-map')).toBeVisible();
+    assert.deepEqual(f.state.buildingAssets, [], 'Map view must load no building assets');
+
+    // Switch to Building view via tab.
+    await page.getByRole('link', {name: 'Building', exact: true}).click();
+    await expect(page.locator('[data-dw-building]')).toBeVisible();
+    await expect.poll(async () => (await buildingState()).mounted).toBe(true);
+    await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+
+    // Both building-view.js and scene-kit.js carry the same content fingerprint (`02A` caching).
+    const viewReq = f.state.buildingAssets.find(u => u.startsWith('/assets/building/building-view.js?v='));
+    const kitReq = f.state.buildingAssets.find(u => u.startsWith('/assets/building/scene-kit.js?v='));
+    assert.ok(viewReq, 'building-view.js requested with ?v= fingerprint');
+    assert.ok(kitReq, 'scene-kit.js requested with ?v= fingerprint');
+    assert.equal(new URL(kitReq, 'http://127.0.0.1').search, new URL(viewReq, 'http://127.0.0.1').search);
+
+    const mounted = await buildingState();
+    assert.equal(mounted.webgl, true, 'WebGL mounted');
+    assert.equal(mounted.models_loaded.static, true, 'static GLB (desk) loaded under unchanged CSP');
+    assert.equal(mounted.models_loaded.rigged, true, 'rigged GLB (robot) loaded under unchanged CSP');
+    assert.equal(mounted.open_floor, 0, 'root selection from Map opens Lobby (floor 0)');
+    assert.deepEqual(await page.evaluate(() => window.__cspViolations), [], 'zero CSP violations');
+
+    // Open floor 1 via the lift to verify all 8 offices on floor 1, grouping, seats count, and cutaway.
+    await page.locator('.dw-building-lift-link', {hasText: 'F1'}).click();
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(1);
+    const floor1 = await buildingState();
+    assert.equal(floor1.offices.length, 8);
+    assert.equal(floor1.floor_count, 3);
+    assert.equal(floor1.upper_storeys_visible, false, 'middle zoom hides upper storeys above open_floor');
+    assert.equal(floor1.visible_storeys, 2, 'middle zoom shows floors 0..1 only');
+    // Grouping (`04A`): Suite 1's sub-departments sit beside Suite 1 on floor 1, shifting later offices up.
+    assert.deepEqual(
+      floor1.offices.slice(0, 3),
+      [ids.tower_suite1, ids.tower_suite1_deep, ids.tower_suite1_restricted],
+      'sub-departments grouped beside their parent on floor 1'
+    );
+    // Seats (`04A`): one agent bound to two desks counts as 1 agent and 2 seats.
+    await expect(page.locator('.dw-building-header')).toContainText('1 agent · 2 seats');
+    const floor1Doc = await page.locator('#dw-building-data').evaluate(el => JSON.parse(el.textContent));
+    assert.equal(floor1Doc.floor.agents, 1);
+    assert.equal(floor1Doc.floor.seats, 2);
+
+    // Optional 3-zoom screenshot evidence (`plan/building-3d/04A`).
+    const buildingShots = process.env.BUILDING_SCREENSHOTS;
+    if (buildingShots) {
+      mkdirSync(buildingShots, {recursive: true});
+      await page.waitForTimeout(200);
+      await page.screenshot({path: join(buildingShots, 'building-middle.png')});
+    }
+
+    // Slow drag (2px increments > 4px total) pans camera without firing a pick (`02B.1`).
+    const canvas = page.locator('.dw-building-canvas');
+    const box = await canvas.boundingBox();
+    assert.ok(box && box.width > 100 && box.height > 100);
+    const beforeCam = (await buildingState()).camera;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 15; i++) {
+      await page.mouse.move(cx + i * 2, cy + i * 2);
+    }
+    await page.mouse.up();
+    const afterDrag = (await buildingState()).camera;
+    assert.notDeepEqual([afterDrag.x, afterDrag.z], [beforeCam.x, beforeCam.z], 'slow drag pans camera');
+    assert.ok(Math.abs(afterDrag.x) <= 16 && Math.abs(afterDrag.z) <= 12, 'pan stays within bounds');
+
+    // pointercancel never fires a pick.
+    await page.evaluate(() => {
+      const el = document.querySelector('.dw-building-canvas');
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 99, pointerType: 'mouse', button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true}));
+      window.dispatchEvent(new PointerEvent('pointercancel', {pointerId: 99, pointerType: 'mouse', button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true}));
+    });
+    assert.equal((await buildingState()).selection.desk_id, null, 'pointercancel does not pick');
+
+    await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
+    await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
+    const zoomedIn = await buildingState();
+    assert.ok(zoomedIn.camera.distance < beforeCam.distance && zoomedIn.camera.distance >= 10);
+    assert.equal(zoomedIn.camera_range, 'near');
+    assert.equal(zoomedIn.upper_storeys_visible, false, 'near zoom keeps upper storeys hidden');
+    if (buildingShots) {
+      await page.waitForTimeout(200);
+      await page.screenshot({path: join(buildingShots, 'building-near.png')});
+    }
+
+    // Zooming out to Far ("Tower") shows all storeys including upper storeys (`02B.2`).
+    for (let i = 0; i < 12; i++) await page.getByRole('button', {name: 'Zoom out', exact: true}).click();
+    const zoomedOut = await buildingState();
+    assert.equal(zoomedOut.camera.distance, 66, 'zoom out clamped to max');
+    assert.equal(zoomedOut.camera_range, 'far');
+    assert.equal(zoomedOut.tower_mode, true);
+    assert.equal(zoomedOut.upper_storeys_visible, true, 'far zoom shows upper storeys');
+    assert.equal(zoomedOut.visible_storeys, 3, 'far zoom displays all floor_count storeys');
+    if (buildingShots) {
+      await page.waitForTimeout(200);
+      await page.screenshot({path: join(buildingShots, 'building-far.png')});
+    }
+
+    await page.getByRole('button', {name: 'Fit', exact: true}).click();
+    const fitted = await buildingState();
+    assert.equal(fitted.camera.distance, 30);
+    assert.equal(fitted.camera_range, 'middle');
+    assert.equal(fitted.upper_storeys_visible, false, 'Fit returns to cutaway open floor');
+
+    // Real 3D canvas raycast click on Suite 2's readable desk selects desk + loads inspector (`02B.4`).
+    const suite2DeskScreen = fitted.desks[ids.tower_suite2_desk]?.screen;
+    assert.ok(suite2DeskScreen, 'Suite 2 desk has projected 3D screen coordinates');
+    await page.mouse.click(box.x + suite2DeskScreen[0] * box.width, box.y + suite2DeskScreen[1] * box.height);
+    await expect(page.locator('.dw-inspector h2')).toHaveText('Suite 2');
+    const afterDeskPick = await buildingState();
+    assert.equal(afterDeskPick.selection.desk_id, ids.tower_suite2_desk, '3D click selected readable desk');
+    assert.equal(afterDeskPick.selection.department_id, ids.tower_suite2);
+
+    // Real 3D canvas raycast click on shared agent's seat in Suite 1 highlights both seats + loads Suite 1 (`02B.4`).
+    const seatKey = `${ids.tower_suite1_desk}:${ids.tower_shared_agent}`;
+    const seatScreen = afterDeskPick.seat_points[seatKey];
+    assert.ok(seatScreen, 'shared agent seat has projected 3D screen coordinates');
+    await page.mouse.click(box.x + seatScreen[0] * box.width, box.y + seatScreen[1] * box.height);
+    await expect(page.locator('.dw-inspector h2')).toHaveText('Suite 1');
+    const withAgent = await buildingState();
+    assert.equal(withAgent.selection.agent_id, ids.tower_shared_agent);
+    assert.equal(withAgent.selection.desk_id, ids.tower_suite1_desk);
+    assert.equal(withAgent.selection.highlighted_seats, 2, 'shared agent highlights both seats');
+    await expect(page.locator('.dw-building-seat.selected')).toHaveCount(2);
+
+    // Zoom before refresh, then refresh and prove camera + full selection (dept, desk, agent, seats) survive (`02B.5`).
+    await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
+    const preRefresh = await buildingState();
+    await page.evaluate(() => document.querySelector('[data-dw-refresh]').click());
+    await expect(page.locator('[data-dw-status]')).toContainText('Updated');
+    const postRefresh = await buildingState();
+    assert.deepEqual(postRefresh.camera, preRefresh.camera, 'refresh preserves camera');
+    assert.equal(postRefresh.selection.department_id, ids.tower_suite1, 'refresh preserves department selection');
+    assert.equal(postRefresh.selection.desk_id, ids.tower_suite1_desk, 'refresh preserves desk selection');
+    assert.equal(postRefresh.selection.agent_id, ids.tower_shared_agent, 'refresh preserves agent selection');
+    assert.equal(postRefresh.selection.highlighted_seats, 2, 'refresh preserves highlighted seats');
+    await expect(page.locator('.dw-building-seat.selected')).toHaveCount(2);
+
+    // Lift changes floor and URL (clearing desk/agent selection); Back AND Forward restore floor (`02B.3`, `04A`).
+    await page.locator('.dw-building-lift-link', {hasText: 'F2'}).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('floor')).toBe('2');
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(2);
+    const onFloor2 = await buildingState();
+    assert.ok(onFloor2.offices.includes(ids.tower_suite9), '9th office shifted up onto floor 2');
+    assert.equal(onFloor2.selection.desk_id, null, 'floor switch clears desk selection');
+    assert.equal(onFloor2.selection.agent_id, null, 'floor switch clears agent selection');
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).searchParams.get('floor')).toBe('1');
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(1);
+    await page.goForward();
+    await expect.poll(() => new URL(page.url()).searchParams.get('floor')).toBe('2');
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(2);
+    await page.goBack();
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(1);
+
+    // Leaving Building view stops the render loop and releases the canvas (`02B.6`).
+    await page.getByRole('link', {name: 'Map', exact: true}).click();
+    await expect(page.locator('.dw-map')).toBeVisible();
+    await expect(page.locator('.dw-building-canvas')).toHaveCount(0);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// Unreadable desks have no link and WebGL-disabled shows the working list fallback (`02C.1`–`02C.2`).
+test('building_view_unreadable_desk_and_webgl_fallback', async () => {
+  const f = await setup(`/ui/departments?company_id=${ids.tower}&view=building&floor=1`, {
+    disableWebGL: true,
+    towerRestricted: true,
+  });
+  const {page} = f;
+  try {
+    await expect(page.locator('[data-dw-building-fallback]')).toBeVisible();
+    await expect(page.locator('[data-dw-building-fallback]')).toContainText('3D view is unavailable');
+    await expect(page.locator(`[data-dw-unreadable-desk="${ids.tower_restricted_desk}"]`)).toBeVisible();
+    await expect(page.locator(`a[href*="${ids.tower_restricted_desk}"]`)).toHaveCount(0);
+    await expect(page.locator(`a[href*="${ids.tower_suite1_desk}"]`)).toHaveCount(1);
+    const st = await page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+    assert.equal(st.webgl, false);
+    // Live `floor` SSE events update the visible floor list and lift nav even with WebGL disabled.
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    const fallbackDoc = await page.locator('#dw-building-data').evaluate(el => JSON.parse(el.textContent));
+    const suite1Desk = fallbackDoc.floor.units.flatMap(u => u.desks).find(d => d.id === ids.tower_suite1_desk);
+    suite1Desk.work = {open_total: 1, queued: 0, working: 1, awaiting_review: 0, needs_attention: 0, origin_desks: []};
+    fallbackDoc.building.floors.find(fl => fl.index === 1).working_agents = 1;
+    f.pushSse('floor', fallbackDoc);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('1 active');
+    await expect(page.locator('[data-dw-lift-work="1"]')).toHaveText('1 working');
+    // Fallback list links work cleanly with WebGL disabled (`04A` Fallback).
+    const readableLink = page.locator(`a[href*="${ids.tower_suite1_desk}"]`);
+    assert.ok((await readableLink.getAttribute('href')).includes(`/ui?company_id=${ids.tower}`));
+    await page.locator(`[data-dw-building-office-select="${ids.tower_suite1}"]`).click();
+    await expect(page.locator('.dw-inspector h2')).toHaveText('Suite 1');
+    assert.deepEqual(await page.evaluate(() => window.__cspViolations), []);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+
+  // Growth (`04A`): Acme (4 departments) has 1 office floor (L + F1); plain member sees offices and no work (`04A` Authority).
+  const acme = await setup(`/ui/departments?company_id=${ids.company}&view=building&floor=1`);
+  try {
+    await expect(acme.page.locator('.dw-building-lift-link')).toHaveCount(2);
+    await expect(acme.page.locator('.dw-building-lift-link', {hasText: 'F1'})).toBeVisible();
+    await expect(acme.page.locator('.dw-building-lift-link', {hasText: 'F2'})).toHaveCount(0);
+    assert.deepEqual(acme.errors, []);
+  } finally {await acme.close();}
+
+  const member = await setup(`/ui/departments?company_id=${ids.company}&view=building&floor=1`, {
+    memberBuilding: true,
+    disableWebGL: true,
+  });
+  try {
+    await expect(member.page.locator('[data-dw-building]')).toBeVisible();
+    const st = await member.page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+    assert.ok(st.offices.length >= 1, 'plain member sees their offices');
+    for (const desk of Object.values(st.desks)) {
+      assert.equal(desk.open_total, null, 'plain member sees no desk work');
+      assert.deepEqual(desk.active_seats, [], 'plain member sees no active seats');
+    }
+    await expect(member.page.locator('.dw-building-work')).toHaveCount(0);
+    assert.deepEqual(member.errors, []);
+  } finally {await member.close();}
+});
+
+// WebGL with `prefers-reduced-motion: reduce`: models load & render without animation ticks,
+// unreadable desks are refused on 3D canvas clicks, and Far/Tower storey lights reflect `open_work`.
+test('building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work', async () => {
+  // 1. Restricted viewer with WebGL + reduced motion: unreadable desk refused in 3D, zero mixer ticks.
+  const f = await setup(`/ui/departments?company_id=${ids.tower}&view=building&floor=1`, {
+    reducedMotion: 'reduce',
+    towerRestricted: true,
+  });
+  const {page} = f;
+  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+  try {
+    await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+    const initial = await buildingState();
+    assert.equal(initial.webgl, true, 'WebGL active under reduced motion');
+    assert.equal(initial.reduced_motion, true);
+    assert.equal(initial.moving_figures, 0);
+    assert.ok(initial.render_count >= 1, 'initial 3D frame rendered');
+
+    // Wait briefly and verify animation mixers never tick under reduced motion.
+    await page.waitForTimeout(250);
+    const afterWait = await buildingState();
+    assert.equal(afterWait.mixer_ticks, 0, 'mixers stay frozen under reduced motion');
+
+    // Clicking the unreadable desk directly on the 3D canvas must be refused (`02B.4`).
+    const canvas = page.locator('.dw-building-canvas');
+    const box = await canvas.boundingBox();
+    const unreadableScreen = afterWait.desks[ids.tower_restricted_desk]?.screen;
+    assert.ok(unreadableScreen, 'unreadable desk is drawn in 3D');
+    await page.mouse.click(box.x + unreadableScreen[0] * box.width, box.y + unreadableScreen[1] * box.height);
+    const afterBadPick = await buildingState();
+    assert.equal(afterBadPick.selection.desk_id, null, '3D click on unreadable desk is refused');
+
+    // Zooming still renders cleanly under reduced motion without advancing mixers.
+    await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
+    await expect.poll(async () => (await buildingState()).render_count).toBeGreaterThan(afterWait.render_count);
+    assert.equal((await buildingState()).mixer_ticks, 0);
+    assert.deepEqual(await page.evaluate(() => window.__cspViolations), []);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+
+  // 2. Live fixture on floor 0 (Lobby): floor 1 has open work, so Far ("Tower") lights floor 1 windows.
+  const live = await setup(`/ui/departments?company_id=${liveIds.company}&department_id=${liveIds.ops}&view=building&floor=0`, {
+    live: true,
+    reducedMotion: 'reduce',
+  });
+  const liveState = () => live.page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+  try {
+    await expect.poll(async () => (await liveState()).mounted).toBe(true);
+    for (let i = 0; i < 12; i++) await live.page.getByRole('button', {name: 'Zoom out', exact: true}).click();
+    const tower = await liveState();
+    assert.equal(tower.tower_mode, true);
+    assert.equal(tower.upper_storeys_visible, true);
+    assert.equal(tower.visible_storeys, tower.floor_count);
+    assert.ok((tower.storey_lit_windows['1'] ?? 0) > 0, 'floor 1 open_work lights its tower storey windows');
+    assert.deepEqual(live.errors, []);
+  } finally {await live.close();}
+});
+
+// Live SSE events (`plan/building-3d/03`): `desk` flips only that desk/seat and spawns errands
+// capped at MOVING_FIGURE_LIMIT (40), `floor` keeps camera and selection, and stream drop/recovery
+// drives the shell's `#live-update-status` banner.
+test('building_view_live_sse_desk_and_floor_events_cap_and_recovery', async () => {
+  const f = await setup(`/ui/departments?company_id=${ids.tower}&view=building&floor=1`);
+  const {page} = f;
+  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+  try {
+    await expect(page.locator('.dw-building-legend')).toContainText('at work on this desk');
+    await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    assert.ok(f.state.sseUrls[0].includes(`company_id=${ids.tower}`) && f.state.sseUrls[0].includes('floor=1'));
+
+    const before = await buildingState();
+    assert.equal(before.desks[ids.tower_suite1_desk].open_total, 0);
+    assert.equal(before.desks[ids.tower_suite2_desk].open_total, 0);
+
+    // 1. Injected `desk` event flips Suite 1 desk + shared agent seat and leaves Suite 2 untouched.
+    f.pushSse('desk', {
+      floor: 1,
+      desk_id: ids.tower_suite1_desk,
+      work: {open_total: 1, queued: 0, working: 1, awaiting_review: 0, needs_attention: 0, origin_desks: [ids.tower_suite2_desk]},
+      active_agents: [ids.tower_shared_agent],
+      origin_desks: [ids.tower_suite2_desk],
+      floor_open_work: 1,
+      floor_working_agents: 1,
+    });
+    await expect.poll(async () => (await buildingState()).desks[ids.tower_suite1_desk].working).toBe(1);
+    const afterDesk = await buildingState();
+    assert.deepEqual(afterDesk.desks[ids.tower_suite1_desk].active_seats, [ids.tower_shared_agent]);
+    assert.equal(afterDesk.desks[ids.tower_suite2_desk].open_total, 0, 'other desk untouched');
+    assert.deepEqual(afterDesk.desks[ids.tower_suite2_desk].active_seats, [], 'other desk seats untouched');
+    assert.ok(afterDesk.errand_count >= 1, 'errand spawned for work gained from origin desk');
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-seat.active`)).toHaveCount(1);
+
+    // 1b. Finishing the run clears desk light/badge and seat active state without a reload (`04A` Live).
+    f.pushSse('desk', {
+      floor: 1,
+      desk_id: ids.tower_suite1_desk,
+      work: {open_total: 0, queued: 0, working: 0, awaiting_review: 0, needs_attention: 0, origin_desks: []},
+      active_agents: [],
+      origin_desks: [],
+      floor_open_work: 0,
+      floor_working_agents: 0,
+    });
+    await expect.poll(async () => (await buildingState()).desks[ids.tower_suite1_desk].open_total).toBe(0);
+    const afterFinish = await buildingState();
+    assert.deepEqual(afterFinish.desks[ids.tower_suite1_desk].active_seats, [], 'finishing run clears active seat');
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work`)).toHaveCount(0);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-seat.active`)).toHaveCount(0);
+
+    // 2. Burst of 50 errand triggers respects MOVING_FIGURE_LIMIT (40).
+    for (let i = 2; i <= 52; i++) {
+      f.pushSse('desk', {
+        floor: 1,
+        desk_id: ids.tower_suite1_desk,
+        work: {open_total: i, queued: 0, working: i, awaiting_review: 0, needs_attention: 0, origin_desks: [ids.tower_suite2_desk]},
+        active_agents: [ids.tower_shared_agent],
+        origin_desks: [ids.tower_suite2_desk],
+        floor_open_work: i,
+        floor_working_agents: 1,
+      });
+    }
+    await expect.poll(async () => (await buildingState()).desks[ids.tower_suite1_desk].working).toBe(52);
+    const crowded = await buildingState();
+    assert.ok(crowded.moving_figures <= 40, `moving_figures (${crowded.moving_figures}) must stay <= 40`);
+
+    // 3. Injected `floor` event replaces floor while preserving camera and selection.
+    await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
+    const box = await page.locator('.dw-building-canvas').boundingBox();
+    const deskScreen = (await buildingState()).desks[ids.tower_suite1_desk].screen;
+    await page.mouse.click(box.x + deskScreen[0] * box.width, box.y + deskScreen[1] * box.height);
+    const preFloor = await buildingState();
+    assert.equal(preFloor.selection.desk_id, ids.tower_suite1_desk);
+
+    const floorDoc = await page.locator('#dw-building-data').evaluate(el => JSON.parse(el.textContent));
+    floorDoc.floor.units[0].desks[0].work = {open_total: 2, queued: 1, working: 1, awaiting_review: 0, needs_attention: 0, origin_desks: []};
+    floorDoc.floor.units[0].desks[0].seats[0].active = true;
+    floorDoc.building.floors.find(fl => fl.index === 1).working_agents = 1;
+    f.pushSse('floor', floorDoc);
+    await expect.poll(async () => (await buildingState()).desks[ids.tower_suite1_desk].queued).toBe(1);
+    const postFloor = await buildingState();
+    assert.deepEqual(postFloor.camera, preFloor.camera, 'floor event preserves camera');
+    assert.equal(postFloor.selection.desk_id, preFloor.selection.desk_id, 'floor event preserves desk selection');
+    assert.equal(postFloor.selection.department_id, preFloor.selection.department_id, 'floor event preserves department selection');
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('2 active');
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-seat.active`)).toHaveCount(1);
+    await expect(page.locator('[data-dw-lift-work="1"]')).toHaveText('1 working');
+
+    // 3b. Revocation `floor` event (`work: null`, `active: null`, `working_agents: null`) clears
+    // all visible floor-list badges, active seat labels, and lift counts (`03B` / revocation DOM sync).
+    const revokedDoc = structuredClone(floorDoc);
+    revokedDoc.floor.units[0].desks[0].work = null;
+    revokedDoc.floor.units[0].desks[0].seats[0].active = null;
+    revokedDoc.building.floors.find(fl => fl.index === 1).working_agents = null;
+    f.pushSse('floor', revokedDoc);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work`)).toHaveCount(0);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-seat.active`)).toHaveCount(0);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-seat`).first()).not.toContainText('at work');
+    await expect(page.locator('[data-dw-lift-work="1"]')).toHaveCount(0);
+
+    // 4. Stream drop shows "Live updates paused" and reconnect restores it (`03A`, `04A` recovery).
+    f.dropSse();
+    await expect(page.locator('#live-update-status')).toBeVisible({timeout: 4000});
+    await expect(page.locator('#live-update-status')).toContainText('Live updates paused');
+    f.state.sseDrop = false;
+    await expect(page.locator('#live-update-status')).toContainText('Live updates restored.', {timeout: 8000});
+
+    // 5. Switching floor via lift reconnects SSE to the new floor URL (`03A.1`).
+    await page.locator('.dw-building-lift-link', {hasText: 'F2'}).click();
+    await expect.poll(async () => (await buildingState()).open_floor).toBe(2);
+    await expect.poll(() => f.state.sseUrls.some(u => u.includes('floor=2'))).toBe(true);
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// With `prefers-reduced-motion: reduce`, no figure position changes over time and an errand
+// flashes the receiving desk's mark instead of moving a figure (`03C.6`).
+test('building_view_reduced_motion_freezes_figure_positions_and_flashes_errand', async () => {
+  const f = await setup(`/ui/departments?company_id=${ids.tower}&view=building&floor=1`, {
+    reducedMotion: 'reduce',
+  });
+  const {page} = f;
+  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+  try {
+    await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    const before = await buildingState();
+    assert.equal(before.reduced_motion, true);
+    assert.equal(before.moving_figures, 0);
+
+    // Send a work-gaining desk event -> flashes errand mark, spawns zero moving figures.
+    f.pushSse('desk', {
+      floor: 1,
+      desk_id: ids.tower_suite1_desk,
+      work: {open_total: 1, queued: 0, working: 1, awaiting_review: 0, needs_attention: 0, origin_desks: [ids.tower_suite2_desk]},
+      active_agents: [ids.tower_shared_agent],
+      origin_desks: [ids.tower_suite2_desk],
+      floor_open_work: 1,
+      floor_working_agents: 1,
+    });
+    await expect.poll(async () => (await buildingState()).errand_flashes).toBe(1);
+    await page.waitForTimeout(300);
+    const after = await buildingState();
+    assert.equal(after.moving_figures, 0, 'zero moving figures under reduced motion');
+    assert.equal(after.mixer_ticks, 0, 'zero mixer ticks under reduced motion');
+    assert.deepEqual(after.figure_positions, before.figure_positions, 'no figure position changes over time under reduced motion');
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// ---- One owner for each piece of state (`plan/building-3d/05B`, gate `B3D-P05-G1` D2) ----
+
+// `plan/building-3d/05` K-2: the browser's structure key is the server's, byte for byte, on the
+// documents the export wrote (`department_workspace_export_browser_fixtures`). A missing fixture
+// fails here: `read` throws.
+test('building_structure_key_matches_the_server_byte_for_byte', async () => {
+  const {structureKey} = await import('../../assets/building/building-view.js');
+  const cases = JSON.parse(read('building-structure-key.json'));
+  assert.ok(cases.length >= 3, 'the export wrote its documents');
+  const desks = cases.flatMap(({projection}) => projection.floor.units.flatMap(unit => unit.desks));
+  assert.ok(desks.some(desk => desk.work?.open_total > 0 && desk.work.origin_desks.length > 0
+      && desk.seats.some(seat => seat.active === true)),
+    'one document carries non-zero work, origin desks and an active seat');
+  for (const {name, projection, key} of cases) {
+    assert.equal(structureKey(projection), key, `${name}: the same bytes as the server's key`);
+  }
+});
+
+const towerFloor1 = () => `/ui/departments?company_id=${ids.tower}&view=building&floor=1`;
+const buildingStateOf = page => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+const pageDoc = page => page.locator('#dw-building-data').evaluate(el => JSON.parse(el.textContent));
+const work = (fields = {}) => ({queued: 0, working: 0, awaiting_review: 0, needs_attention: 0, waiting: 0, open_total: 0, origin_desks: [], ...fields});
+const deskOf = (doc, deskId) => doc.floor.units.flatMap(unit => unit.desks).find(desk => desk.id === deskId);
+const setDeskWork = (doc, deskId, fields, active = []) => {
+  const desk = deskOf(doc, deskId);
+  desk.work = work(fields);
+  for (const seat of desk.seats) seat.active = active.includes(seat.agent_id);
+  return doc;
+};
+// The page's embedded document, changed by `mutate`, as the server would embed it.
+const withDoc = (html, mutate) => html.replace(
+  /(<script type="application\/json" id="dw-building-data">)([\s\S]*?)(<\/script>)/,
+  (_, open, json, close) => {
+    const doc = JSON.parse(json);
+    mutate(doc);
+    return open + JSON.stringify(doc).replace(/</g, '\\u003c') + close;
+  });
+const addPerson = doc => {
+  doc.floor.units[0].people.push({
+    principal_id: '00000000-0000-4000-8000-0000000000aa', kind: 'person', name: 'New Person', avatar: null, agent_id: null,
+  });
+  return doc;
+};
+const deskEvent = (deskId, fields, active, floorOpen, floorWorking) => ({
+  floor: 1, desk_id: deskId, work: work(fields), active_agents: active, origin_desks: [],
+  floor_open_work: floorOpen, floor_working_agents: floorWorking,
+});
+const refresh = page => page.evaluate(() => document.querySelector('[data-dw-refresh]').click());
+
+// The tower's floor 1, its models loaded and its stream live.
+async function liveBuilding(options = {}) {
+  const f = await setup(towerFloor1(), options);
+  const state = () => buildingStateOf(f.page);
+  try {
+    await expect.poll(async () => (await state()).mounted).toBe(true);
+    // A late model load rebuilds the scene: let it finish before anything counts builds.
+    await expect.poll(async () => (await state()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    const doc = await pageDoc(f.page);
+    f.pushSse('floor', doc);
+    await expect.poll(async () => (await state()).live).toBe(true);
+    return {f, state, doc};
+  } catch (error) {
+    await f.close();
+    throw error;
+  }
+}
+
+// B-a: a page update with older work, while live, changes only the selection; the desk and seat
+// keep what the `desk` event set, in state and in the re-synced list and lift.
+test('building_view_live_stream_keeps_its_work_against_an_older_page', async () => {
+  const {f, state} = await liveBuilding();
+  const {page} = f;
+  try {
+    const before = await state();
+    const sseUrls = f.state.sseUrls.length;
+    f.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: 1, open_total: 1}, [ids.tower_shared_agent], 1, 1));
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(1);
+    const reads = f.state.reads.length;
+    await refresh(page);
+    await expect.poll(() => f.state.reads.length).toBe(reads + 1);
+    const deskItem = page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"]`);
+    await expect(deskItem.locator('.dw-building-work.working')).toHaveText('1 active');
+    await expect(deskItem.locator('.dw-building-seat.active')).toHaveCount(1);
+    await expect(page.locator('[data-dw-lift-work="1"]')).toHaveText('1 working');
+    const after = await state();
+    assert.equal(after.desks[ids.tower_suite1_desk].working, 1, 'the event set the desk; the page did not undo it');
+    assert.deepEqual(after.desks[ids.tower_suite1_desk].active_seats, [ids.tower_shared_agent]);
+    assert.equal(after.scene_builds, before.scene_builds, 'no rebuild');
+    assert.equal(after.live, true);
+    assert.equal(f.state.sseUrls.length, sseUrls, 'no new stream connection');
+    await page.waitForTimeout(500);
+    assert.equal(f.state.reads.length, reads + 1, 'no further region request');
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-b: a page update before the first frame is adopted; the first frame's desk state then wins.
+test('building_view_adopts_a_page_before_the_first_frame_then_the_frame_wins', async () => {
+  const f = await setup(towerFloor1());
+  const {page} = f;
+  const state = () => buildingStateOf(page);
+  try {
+    await expect.poll(async () => (await state()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    assert.equal((await state()).live, false, 'no frame yet');
+    f.state.rewrite = html => withDoc(html, doc => setDeskWork(doc, ids.tower_suite1_desk, {working: 3, open_total: 3}, [ids.tower_shared_agent]));
+    await refresh(page);
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(3);
+    const frame = setDeskWork(await pageDoc(page), ids.tower_suite1_desk, {working: 5, open_total: 5}, [ids.tower_shared_agent]);
+    f.pushSse('floor', frame);
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(5);
+    assert.equal((await state()).live, true);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-c: after the stream errors, Refresh adopts the page's desk state.
+test('building_view_adopts_the_page_after_a_stream_error', async () => {
+  const {f, state} = await liveBuilding();
+  const {page} = f;
+  try {
+    f.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: 1, open_total: 1}, [ids.tower_shared_agent], 1, 1));
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(1);
+    f.dropSse();
+    await expect.poll(async () => (await state()).live).toBe(false);
+    f.state.sseDrop = false;
+    f.state.rewrite = html => withDoc(html, doc => setDeskWork(doc, ids.tower_suite1_desk, {working: 7, open_total: 7}, [ids.tower_shared_agent]));
+    await refresh(page);
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(7);
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('7 active');
+  } finally {await f.close();}
+});
+
+// B-d: a page update for another floor, while live, is adopted: the scene is rebuilt and the
+// stream moves to the new floor.
+test('building_view_adopts_another_floor_while_live_and_moves_the_stream', async () => {
+  const {f, state} = await liveBuilding();
+  const {page} = f;
+  try {
+    const before = await state();
+    await page.locator('.dw-building-lift-link', {hasText: 'F2'}).click();
+    await expect.poll(async () => (await state()).open_floor).toBe(2);
+    assert.ok((await state()).scene_builds > before.scene_builds, 'the new floor is built');
+    await expect.poll(() => f.state.sseUrls.at(-1)).toContain('floor=2');
+    await expect.poll(() => f.state.sseClients.length).toBe(1);
+    assert.match((await state()).stream_url, /floor=2/);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-e: the Building view sets no 30 s poll and reads nothing over 35 s; the Map still polls.
+// `fastForward` fires each due timer once without rendering every frame in between.
+test('building_view_has_no_poll_and_the_map_still_polls', async () => {
+  const f = await setup(towerFloor1(), {clock: true});
+  const {page} = f;
+  try {
+    await expect.poll(async () => (await buildingStateOf(page)).mounted).toBe(true);
+    assert.equal(await timers(page), 0, 'no poll timer on the Building view');
+    const reads = f.state.reads.length;
+    await page.clock.fastForward(35000);
+    assert.equal(f.state.reads.length, reads, 'no region request over 35 s');
+    assert.equal(await timers(page), 0);
+
+    await page.getByRole('link', {name: 'Map', exact: true}).click();
+    await expect(page.locator('.dw-map')).toBeVisible();
+    await expect.poll(() => timers(page)).toBe(1);
+    const mapReads = f.state.reads.length;
+    await page.clock.fastForward(30000);
+    await expect.poll(() => f.state.reads.length).toBe(mapReads + 1);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-f: a `floor` event with another structure (a person, a desk, the floor index) rebuilds the
+// scene and refreshes the region once, and nothing follows over 35 s of page clock.
+test('building_view_structure_change_rebuilds_and_refreshes_the_region_once', async () => {
+  const {f, state, doc} = await liveBuilding({clock: true});
+  const {page} = f;
+  try {
+    const withDesk = addPerson(structuredClone(doc));
+    withDesk.floor.units[1].desks.push({
+      id: '00000000-0000-4000-8000-0000000000bb', name: 'New Desk', slug: 'new-desk', readable: true,
+      slot: withDesk.floor.units[1].desks.length, seats: [], extra_seats: 0, work: work(),
+    });
+    const otherIndex = structuredClone(withDesk);
+    otherIndex.floor.index = 2;
+    for (const [what, frame] of [['a person', addPerson(structuredClone(doc))], ['a desk', withDesk], ['the floor index', otherIndex]]) {
+      const builds = (await state()).scene_builds;
+      const reads = f.state.reads.length;
+      f.pushSse('floor', frame);
+      await expect.poll(async () => (await state()).scene_builds, {message: what}).toBeGreaterThan(builds);
+      await expect.poll(() => f.state.reads.length, {message: what}).toBe(reads + 1);
+      await page.clock.fastForward(35000);
+      assert.equal(f.state.reads.length, reads + 1, `${what}: exactly one region request`);
+    }
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-g: a structural refresh waits for the navigation in flight, which keeps its selection; the
+// refresh follows once, for the navigated URL.
+test('building_view_structure_refresh_waits_for_a_navigation', async () => {
+  const {f, state, doc} = await liveBuilding();
+  const {page} = f;
+  try {
+    const reads = f.state.reads.length;
+    f.state.hold = true;
+    await page.locator(`[data-dw-building-office-select="${ids.tower_suite2}"]`).click();
+    await expect.poll(() => f.state.pending.length).toBe(1);
+    f.pushSse('floor', addPerson(structuredClone(doc)));
+    await page.waitForTimeout(300);
+    assert.equal(f.state.reads.length, reads + 1, 'the refresh waits; the navigation is not aborted');
+    f.state.hold = false;
+    f.state.pending.pop().release();
+    await expect(page.locator('.dw-inspector h2')).toHaveText('Suite 2');
+    await expect.poll(() => f.state.reads.length).toBe(reads + 2);
+    assert.equal(new URL(f.state.reads.at(-1)).searchParams.get('department_id'), ids.tower_suite2, 'the refresh reads the navigated URL');
+    assert.equal((await state()).selection.department_id, ids.tower_suite2);
+    await page.waitForTimeout(500);
+    assert.equal(f.state.reads.length, reads + 2, 'several structure frames make one refresh');
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-h: a stream refused (503) for longer than the reconnect delay is reconnected by the view; the
+// next `floor` frame is applied and the stream is live again, on the same floor. After the
+// browser's own retry is refused, the outage's one region refresh reconnects at once; the view's
+// own retries then wait 1 s, then 2 s (D2.5), and the first frame resets the delay to 1 s.
+test('building_view_reconnects_a_closed_stream_with_backoff', async () => {
+  const {f, state, doc} = await liveBuilding();
+  // The gap before the request at `index`, in ms of server time.
+  const gapBefore = index => f.state.sseTimes[index] - f.state.sseTimes[index - 1];
+  try {
+    // Every message the shell's notice shows, in order.
+    await f.page.evaluate(() => {
+      window.__notices = [];
+      const text = document.querySelector('#live-update-status span');
+      new MutationObserver(() => window.__notices.push(text.textContent)).observe(text, {childList: true, characterData: true, subtree: true});
+    });
+    const urls = f.state.sseUrls.length;
+    f.dropSse();
+    // `urls`: the browser's retry; `urls + 1`: the region refresh's reconnect.
+    await expect.poll(() => f.state.sseUrls.length, {timeout: 15000}).toBeGreaterThanOrEqual(urls + 2);
+    assert.equal((await state()).live, false);
+    // A refused retry keeps the shell's notice paused; only an opened stream restores it.
+    await expect.poll(() => f.state.sseUrls.length, {timeout: 15000}).toBeGreaterThanOrEqual(urls + 3);
+    await expect(f.page.locator('#live-update-status')).toContainText('Live updates paused');
+    f.state.sseDrop = false;
+    await expect.poll(() => f.state.sseClients.length, {timeout: 15000}).toBe(1);
+    assert.equal(f.state.sseUrls.length, urls + 4, 'the browser retry, the refresh, and two view retries');
+    const gaps = [gapBefore(urls + 2), gapBefore(urls + 3)];
+    assert.ok(gaps[0] >= 950 && gaps[1] >= 1950, `view retries wait 1 s, then 2 s: ${gaps}`);
+    await expect(f.page.locator('#live-update-status')).toContainText('Live updates restored.', {timeout: 8000});
+    const notices = await f.page.evaluate(() => window.__notices);
+    assert.deepEqual(notices.filter(notice => notice.includes('restored')), ['Live updates restored.'], `restored only once, at the end: ${notices.join(' | ')}`);
+    assert.ok(notices.at(-1).includes('restored'), notices.join(' | '));
+    f.pushSse('floor', setDeskWork(structuredClone(doc), ids.tower_suite1_desk, {working: 2, open_total: 2}, [ids.tower_shared_agent]));
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].working).toBe(2);
+    const after = await state();
+    assert.equal(after.live, true);
+    assert.equal(after.open_floor, 1);
+
+    // The first frame reset the delay: the next outage's first view retry waits 1 s again, where
+    // the unreset delay would be 4 s.
+    const again = f.state.sseUrls.length;
+    f.dropSse();
+    await expect.poll(() => f.state.sseUrls.length, {timeout: 15000}).toBeGreaterThanOrEqual(again + 3);
+    const reset = gapBefore(again + 2);
+    assert.ok(reset >= 950 && reset < 3000, `the first frame resets the delay to 1 s: ${reset}`);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-i: a `floor` event with the same structure and every work field changed is applied in place:
+// no rebuild, figures kept, no new connection, no region request.
+test('building_view_work_only_floor_event_applies_in_place', async () => {
+  const {f, state, doc} = await liveBuilding();
+  const {page} = f;
+  try {
+    const before = await state();
+    const sseUrls = f.state.sseUrls.length;
+    const reads = f.state.reads.length;
+    const next = structuredClone(doc);
+    for (const desk of next.floor.units.flatMap(unit => unit.desks)) {
+      if (desk.work === null) continue;
+      desk.work = work({queued: 1, working: 2, awaiting_review: 3, needs_attention: 4, waiting: 5, open_total: 15});
+      for (const seat of desk.seats) seat.active = !seat.active;
+    }
+    for (const counts of [next.floor, next.building, ...next.building.floors]) {
+      if (counts.open_work !== null) counts.open_work = 15;
+      if (counts.working_agents !== null) counts.working_agents = 2;
+    }
+    f.pushSse('floor', next);
+    await expect.poll(async () => (await state()).desks[ids.tower_suite1_desk].needs_attention).toBe(4);
+    const after = await state();
+    for (const field of ['queued', 'working', 'awaiting_review', 'needs_attention', 'open_total']) {
+      assert.equal(after.desks[ids.tower_suite1_desk][field], deskOf(next, ids.tower_suite1_desk).work[field], field);
+    }
+    assert.deepEqual(after.desks[ids.tower_suite1_desk].active_seats,
+      deskOf(next, ids.tower_suite1_desk).seats.filter(seat => seat.active).map(seat => seat.agent_id));
+    assert.equal(after.scene_builds, before.scene_builds, 'no rebuild');
+    assert.deepEqual(
+      Object.keys(after.figure_positions).filter(key => key.startsWith('seat:')).sort(),
+      Object.keys(before.figure_positions).filter(key => key.startsWith('seat:')).sort(),
+      'every seated figure stays');
+    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.attention`)).toHaveText('4 attention');
+    await expect(page.locator('[data-dw-lift-work="1"]')).toHaveText('2 working');
+    await page.waitForTimeout(500);
+    assert.equal(f.state.sseUrls.length, sseUrls, 'no new stream connection');
+    assert.equal(f.state.reads.length, reads, 'no region request');
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
+// B-j: a page and stream that disagree on structure settle after one region request and one
+// reconnect, whichever is newer; an office selected meanwhile is applied.
+for (const newer of ['stream', 'page']) {
+  test(`building_view_disagreeing_page_and_stream_settle_once_when_the_${newer}_is_newer`, async () => {
+    const {f, state, doc} = await liveBuilding({clock: true});
+    const {page} = f;
+    try {
+      const s2 = setDeskWork(addPerson(structuredClone(doc)), ids.tower_suite1_desk, {working: 2, open_total: 2}, [ids.tower_shared_agent]);
+      s2.floor.working_agents = 1;
+      s2.building.floors.find(floor => floor.index === 1).working_agents = 1;
+      const reads = f.state.reads.length;
+      const urls = f.state.sseUrls.length;
+      f.pushSse('floor', s2);
+      await expect.poll(() => f.state.reads.length).toBe(reads + 1);
+      await expect.poll(() => f.state.sseUrls.length).toBe(urls + 1);
+      await expect.poll(() => f.state.sseClients.length).toBe(1);
+      const builds = (await state()).scene_builds;
+      f.pushSse('floor', newer === 'stream' ? s2 : doc);
+      await expect.poll(async () => (await state()).live).toBe(true);
+      await page.clock.fastForward(35000);
+      assert.equal(f.state.reads.length, reads + 1, 'exactly one region request');
+      assert.equal(f.state.sseUrls.length, urls + 1, 'exactly one reconnect');
+      const deskItem = page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"]`);
+      if (newer === 'stream') {
+        assert.equal((await state()).desks[ids.tower_suite1_desk].working, 2, 'the stream document stays');
+        assert.equal((await state()).scene_builds, builds);
+        await expect(deskItem.locator('.dw-building-work.working')).toHaveText('2 active');
+        await expect(deskItem.locator('.dw-building-seat.active')).toHaveCount(1);
+        await expect(page.locator('[data-dw-lift-work="1"]')).toHaveText('1 working');
+      } else {
+        assert.equal((await state()).scene_builds, builds + 1, 'the page structure is built');
+        assert.equal((await state()).desks[ids.tower_suite1_desk].working, deskOf(doc, ids.tower_suite1_desk).work.working);
+      }
+      await page.locator(`[data-dw-building-office-select="${ids.tower_suite2}"]`).click();
+      await expect(page.locator('.dw-inspector h2')).toHaveText('Suite 2');
+      await expect.poll(async () => (await state()).selection.department_id).toBe(ids.tower_suite2);
+      assert.equal(f.state.sseUrls.length, urls + 1, 'the selection reconnects nothing');
+      assert.deepEqual(f.errors, []);
+    } finally {await f.close();}
+  });
+}
+
+// B-k: a live stream refused with a non-200 asks for one region refresh per outage; a 404 there
+// shows the workspace's unavailable state and the view stops reconnecting.
+test('building_view_closed_stream_refreshes_once_and_shows_lost_access', async () => {
+  const {f} = await liveBuilding();
+  const {page} = f;
+  try {
+    const reads = f.state.reads.length;
+    f.state.deny = true;
+    f.dropSse();
+    await expect(page.getByRole('heading', {name: 'Department unavailable'})).toBeVisible({timeout: 15000});
+    assert.equal(f.state.reads.length, reads + 1, 'one region request for the outage');
+    const urls = f.state.sseUrls.length;
+    await page.waitForTimeout(3000);
+    assert.equal(f.state.sseUrls.length, urls, 'a stopped view reconnects nothing');
+    assert.equal(f.state.reads.length, reads + 1);
     assert.deepEqual(f.errors, []);
   } finally {await f.close();}
 });

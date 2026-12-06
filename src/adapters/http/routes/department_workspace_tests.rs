@@ -24,6 +24,7 @@ fn browser(f: &Fixture, user: &User) -> Browser {
             f.persistence.clone(),
             f.persistence.clone(),
             f.companies.clone(),
+            f.persistence.clone(),
         )),
         companies: f.companies.clone(),
         config: f.config.clone(),
@@ -995,13 +996,226 @@ async fn department_workspace_export_browser_fixtures() {
         format!("company_id={}", other.id),
     ];
     for department in [&root, &ops, &support, &billing, &sales] {
-        for view in ["map", "directory"] {
+        for view in ["map", "directory", "building"] {
             seeds.push(format!(
                 "company_id={company}&view={view}&department_id={}",
                 department.id
             ));
         }
     }
+    seeds.push(format!("company_id={company}&view=building&floor=0"));
+    seeds.push(format!("company_id={company}&view=building&floor=1"));
+
+    // Tower company for multi-floor Building view tests: 9 offices (2 office floors), 1 agent on
+    // 2 desks (1 agent, 2 seats), and a restricted viewer with an unreadable desk.
+    let tower =
+        super::super::authorization_test_support::create_company(&f.persistence, &f.owner).await;
+    name(tower.id, "Tower Corp").await;
+    let tower_root = f
+        .departments()
+        .visible_departments(f.owner.id, tower.id, ArchivedUnits::Exclude)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|d| d.is_root)
+        .unwrap();
+    let mut tower_offices = Vec::new();
+    for i in 1..=9 {
+        let unit = f
+            .departments()
+            .create_department(
+                f.owner.id,
+                tower.id,
+                DepartmentWrite {
+                    name: format!("Suite {i}"),
+                    slug: format!("suite-{i}"),
+                    parent_id: Some(tower_root.id),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        tower_offices.push(unit);
+    }
+    let suite1 = &tower_offices[0];
+    let suite2 = &tower_offices[1];
+    let suite9 = &tower_offices[8];
+    let suite1_child = f
+        .departments()
+        .create_department(
+            f.owner.id,
+            tower.id,
+            DepartmentWrite {
+                name: "Suite 1 Deep".into(),
+                slug: "suite-1-deep".into(),
+                parent_id: Some(suite1.id),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let suite1_grandchild = f
+        .departments()
+        .create_department(
+            f.owner.id,
+            tower.id,
+            DepartmentWrite {
+                name: "Suite 1 Restricted".into(),
+                slug: "suite-1-restricted".into(),
+                parent_id: Some(suite1_child.id),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    // Seed one agent bound to both Suite 1's desk and Suite 2's desk (1 agent, 2 seats).
+    let shared_agent = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO agents (id, company_id, name, slug, created_by) \
+         VALUES ($1, $2, 'Courier Bot', 'courier-bot', $3)",
+    )
+    .bind(shared_agent)
+    .bind(tower.id)
+    .bind(serde_json::json!({"actor_type": "system", "actor_id": null, "actor_name": "Test"}))
+    .execute(f.persistence.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO principals (id, company_id, kind, agent_id, display_label) \
+         VALUES ($1, $2, 'agent', $3, 'Courier Bot')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(tower.id)
+    .bind(shared_agent)
+    .execute(f.persistence.pool())
+    .await
+    .unwrap();
+    let tower_wf = Uuid::new_v4();
+    let tower_ver = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO workflow_definitions \
+             (company_id, id, managing_department_id, revision, title, description, source) \
+         VALUES ($1, $2, $3, 1, 'Desk Flow', '', '{\"version\":\"1\",\"steps\":{}}')",
+    )
+    .bind(tower.id)
+    .bind(tower_wf)
+    .bind(tower_root.id.as_uuid())
+    .execute(f.persistence.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO workflow_versions \
+             (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
+              description, source, bundle, content_hash, agent_ids) \
+         VALUES ($1, $2, $3, 1, 'tower-v1', $4, 'Desk Flow', '', '{}', '\\x00'::bytea, $5, $6)",
+    )
+    .bind(tower.id)
+    .bind(tower_wf)
+    .bind(tower_ver)
+    .bind(f.owner.id)
+    .bind("0".repeat(64))
+    .bind(&[shared_agent][..])
+    .execute(f.persistence.pool())
+    .await
+    .unwrap();
+    let desk_of = |dept: DepartmentId| {
+        let depts = f.departments();
+        let owner_id = f.owner.id;
+        let cid = tower.id;
+        async move {
+            depts
+                .department_view(owner_id, cid, dept)
+                .await
+                .unwrap()
+                .desks
+                .into_iter()
+                .find(|d| d.own)
+                .unwrap()
+                .id
+        }
+    };
+    let suite1_desk = desk_of(suite1.id).await;
+    let suite2_desk = desk_of(suite2.id).await;
+    let restricted_desk = desk_of(suite1_grandchild.id).await;
+    for desk_id in [suite1_desk, suite2_desk] {
+        let bid = Uuid::new_v4();
+        let mut tx = f.persistence.pool().begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO workflow_bindings \
+                 (company_id, id, state_revision, configuration_revision, active, channel_id, activated_at) \
+             VALUES ($1, $2, 1, 1, true, $3, now())",
+        )
+        .bind(tower.id)
+        .bind(bid)
+        .bind(desk_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO workflow_binding_revisions \
+                 (company_id, binding_id, revision, version_id, params, resources, actor_id, run_as_user_id) \
+             VALUES ($1, $2, 1, $3, '{}'::jsonb, '{}'::jsonb, $4, $4)",
+        )
+        .bind(tower.id)
+        .bind(bid)
+        .bind(tower_ver)
+        .bind(f.owner.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    // Add `f.member` to `tower` as lead of Suite 1 (manages Suite 1, Deep, Restricted; reads Suite 1 & Deep desks, NOT Restricted desk!).
+    let (tower_lead_user, tower_lead_principal) =
+        crate::adapters::persistence::test_support::company_person(
+            &f.persistence,
+            tower.id,
+            crate::entities::company_member::CompanyAccessRole::Member,
+        )
+        .await;
+    f.departments()
+        .assign_role(
+            f.owner.id,
+            tower.id,
+            suite1.id,
+            crate::application::ports::department::DepartmentRoleAssignment {
+                role: crate::entities::department::DepartmentRole::Lead,
+                principal: tower_lead_principal,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let tower_lead_account =
+        crate::use_cases::user::UserPersistence::get_by_id(f.persistence.as_ref(), tower_lead_user)
+            .await
+            .unwrap()
+            .unwrap();
+
+    for floor in [0, 1, 2] {
+        seeds.push(format!(
+            "company_id={}&view=building&floor={floor}",
+            tower.id
+        ));
+    }
+    seeds.push(format!("company_id={}&view=building", tower.id));
+    seeds.push(format!(
+        "company_id={}&view=building&department_id={}",
+        tower.id, suite1.id
+    ));
+    seeds.push(format!(
+        "company_id={}&view=building&department_id={}",
+        tower.id, suite2.id
+    ));
+    seeds.push(format!(
+        "company_id={}&view=building&department_id={}",
+        tower.id, suite9.id
+    ));
+    seeds.push(format!("company_id={}&view=map", tower.id));
     let mut seeds: Vec<String> = seeds
         .into_iter()
         .map(|query| format!("/ui/departments?{query}"))
@@ -1056,6 +1270,70 @@ async fn department_workspace_export_browser_fixtures() {
     }
     let member = get(&f, &f.member, &format!("company_id={company}")).await;
     std::fs::write(folder.join("member.html"), member.body).unwrap();
+    let member_building = get(
+        &f,
+        &f.member,
+        &format!("company_id={company}&view=building&floor=1"),
+    )
+    .await;
+    assert_eq!(member_building.status, StatusCode::OK);
+    std::fs::write(folder.join("member-building.html"), member_building.body).unwrap();
+    let tower_restricted = get(
+        &f,
+        &tower_lead_account,
+        &format!("company_id={}&view=building&floor=1", tower.id),
+    )
+    .await;
+    assert_eq!(tower_restricted.status, StatusCode::OK);
+    std::fs::write(folder.join("tower-restricted.html"), &tower_restricted.body).unwrap();
+    // `plan/building-3d/05` K-2: the structure key the server computes for documents the browser
+    // holds, one with every kind of presence (an inspected desk, an unreadable desk, floors with
+    // and without counts) and the owner's, so `building-view.js` `structureKey` can be held to the
+    // same bytes. Written by hand: a `serde_json::Value` would sort the projection's keys.
+    let owner_building = get(
+        &f,
+        &f.owner,
+        &format!("company_id={}&view=building&floor=1", tower.id),
+    )
+    .await;
+    assert_eq!(owner_building.status, StatusCode::OK);
+    let embedded = |body: &str| {
+        let start = body
+            .find(r#"id="dw-building-data">"#)
+            .map(|at| at + r#"id="dw-building-data">"#.len())
+            .expect("the Building page embeds its document");
+        let end = start + body[start..].find("</script>").unwrap();
+        serde_json::from_str(&body[start..end]).unwrap()
+    };
+    // The two pages carry no work; the K-1 document carries every work value (an active seat,
+    // origin desks, non-zero counts), so each passes through both reductions.
+    let cases: Vec<String> = [
+        ("restricted lead", embedded(&tower_restricted.body)),
+        ("owner", embedded(&owner_building.body)),
+        (
+            "every work value",
+            crate::application::department_workspace::building_tests::keyed_projection(),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, projection)| {
+        let key = serde_json::to_string(&crate::application::department_workspace::structure_key(
+            &projection,
+        ))
+        .unwrap();
+        format!(
+            r#"{{"name":{},"projection":{},"key":{}}}"#,
+            serde_json::to_string(name).unwrap(),
+            serde_json::to_string(&projection).unwrap(),
+            serde_json::to_string(&key).unwrap(),
+        )
+    })
+    .collect();
+    std::fs::write(
+        folder.join("building-structure-key.json"),
+        format!("[{}]", cases.join(",")),
+    )
+    .unwrap();
     std::fs::write(
         folder.join("manifest.json"),
         serde_json::to_vec_pretty(&manifest).unwrap(),
@@ -1071,6 +1349,16 @@ async fn department_workspace_export_browser_fixtures() {
             "support": support.id,
             "billing": billing.id,
             "sales": sales.id,
+            "tower": tower.id,
+            "tower_suite1": suite1.id,
+            "tower_suite1_deep": suite1_child.id,
+            "tower_suite1_restricted": suite1_grandchild.id,
+            "tower_suite2": suite2.id,
+            "tower_suite9": suite9.id,
+            "tower_suite1_desk": suite1_desk,
+            "tower_suite2_desk": suite2_desk,
+            "tower_restricted_desk": restricted_desk,
+            "tower_shared_agent": shared_agent,
         }))
         .unwrap(),
     )
@@ -1091,4 +1379,165 @@ fn attribute(html: &str, name: &str) -> Vec<String> {
                 .replace("&amp;", "&")
         })
         .collect()
+}
+
+#[tokio::test]
+async fn department_workspace_building_route_floor_state_selection_and_json_contract() {
+    let f = Fixture::new().await.unwrap();
+    let company = f.company.id;
+    let departments = f.departments();
+    let root = departments
+        .visible_departments(f.owner.id, company, ArchivedUnits::Exclude)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|d| d.is_root)
+        .unwrap();
+
+    // Create 9 child departments so the 9th opens floor 2.
+    let mut created = Vec::new();
+    for i in 1..=9 {
+        let unit = departments
+            .create_department(
+                f.owner.id,
+                company,
+                DepartmentWrite {
+                    name: format!("Office {i}"),
+                    slug: format!("office-{i}"),
+                    parent_id: Some(root.id),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        created.push(unit);
+    }
+    let ninth = &created[8];
+
+    // Default building load opens floor 1 with non-executable JSON data block.
+    let page1 = get(&f, &f.owner, &format!("company_id={company}&view=building")).await;
+    assert_eq!(page1.status, StatusCode::OK);
+    assert_eq!(page1.cache.as_deref(), Some("private, no-store"));
+    assert!(page1.body.contains(r#"data-dw-floor="1""#));
+    let json_start = page1
+        .body
+        .find(r#"<script type="application/json" id="dw-building-data">"#)
+        .expect("non-executable JSON data block");
+    let after_tag = &page1.body
+        [json_start + r#"<script type="application/json" id="dw-building-data">"#.len()..];
+    let json_end = after_tag.find("</script>").unwrap();
+    let raw_json = &after_tag[..json_end];
+    let doc: BuildingProjection = serde_json::from_str(raw_json).expect("valid building JSON");
+    assert_eq!(doc.building.floor_count, 3);
+    assert_eq!(doc.floor.index, 1);
+    assert_eq!(doc.floor.units.len(), 8);
+    assert!(
+        !raw_json.contains('<') && !raw_json.contains('#'),
+        "no HTML or CSS colours in JSON"
+    );
+
+    // Explicit floor=0 opens lobby; floor=2 opens the second office floor.
+    let lobby = get(
+        &f,
+        &f.owner,
+        &format!("company_id={company}&view=building&floor=0"),
+    )
+    .await;
+    assert_eq!(lobby.status, StatusCode::OK);
+    assert!(lobby.body.contains(r#"data-dw-floor="0""#));
+
+    // Selecting a department on floor 2 while URL says floor=1 opens floor 2.
+    let jump = get(
+        &f,
+        &f.owner,
+        &format!(
+            "company_id={company}&view=building&floor=1&department_id={}",
+            ninth.id
+        ),
+    )
+    .await;
+    assert_eq!(jump.status, StatusCode::OK);
+    assert!(jump.body.contains(r#"data-dw-floor="2""#));
+    assert!(
+        attribute(&jump.body, "data-dw-current")
+            .iter()
+            .any(|u| u.contains("floor=2")),
+        "canonical current URL reflects resolved floor=2"
+    );
+
+    // `floor` parameter on Map view is refused.
+    let bad = get(
+        &f,
+        &f.owner,
+        &format!("company_id={company}&view=map&floor=1"),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // Foreign company_id and foreign department_id on Building view are refused with 404.
+    let foreign_company = get(
+        &f,
+        &f.owner,
+        &format!("company_id={}&view=building", Uuid::new_v4()),
+    )
+    .await;
+    assert_eq!(foreign_company.status, StatusCode::NOT_FOUND);
+    let foreign_dept = get(
+        &f,
+        &f.owner,
+        &format!(
+            "company_id={company}&view=building&department_id={}",
+            Uuid::new_v4()
+        ),
+    )
+    .await;
+    assert_eq!(foreign_dept.status, StatusCode::NOT_FOUND);
+
+    // Archived department selected in Building view: renders 200 without bogus filter notice,
+    // without broken `/ui/departments/{archived}` detail links, without exposing user emails,
+    // and with Map/Directory tab links that drop the archived selection so switching never 404s.
+    let archived = &created[0];
+    departments
+        .archive_department(
+            f.owner.id,
+            company,
+            archived.id,
+            crate::application::ports::department::OpenWork::Refuse,
+        )
+        .await
+        .unwrap();
+    let archived_page = get(
+        &f,
+        &f.owner,
+        &format!(
+            "company_id={company}&view=building&department_id={}",
+            archived.id
+        ),
+    )
+    .await;
+    assert_eq!(archived_page.status, StatusCode::OK);
+    assert!(!archived_page.body.contains("outside this filter"));
+    assert!(
+        !archived_page
+            .body
+            .contains(&format!("/ui/departments/{}", archived.id)),
+        "archived inspector must not emit 404 detail links"
+    );
+    assert!(
+        !archived_page.body.contains(f.owner.email.as_str())
+            || !archived_page.body[archived_page.body.find(r#"id="dw-building-data""#).unwrap()..]
+                .contains(f.owner.email.as_str()),
+        "building JSON data block must not expose user emails"
+    );
+    let map_tab = attribute(&archived_page.body, "data-dw-url")
+        .into_iter()
+        .find(|u| u.contains("view=map"))
+        .expect("Map tab URL");
+    assert!(
+        !map_tab.contains(&archived.id.to_string()),
+        "Map tab drops archived selection: {map_tab}"
+    );
+    let map_switch = read(&f, &f.owner, &map_tab).await;
+    assert_eq!(map_switch.status, StatusCode::OK);
 }

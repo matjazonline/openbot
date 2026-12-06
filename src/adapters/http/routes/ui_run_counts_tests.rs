@@ -1,23 +1,24 @@
+use super::super::live_updates::Wake;
 use super::*;
 
 #[tokio::test(start_paused = true)]
 async fn throttle_collapses_wakes_and_lag_without_delaying_eligible_work() {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
     let mut changes = tokio_stream::wrappers::UnboundedReceiverStream::new(receiver);
-    let mut scheduler = RefreshScheduler::new();
+    let mut scheduler = RefreshScheduler::pending(RUN_COUNTS_TIMING);
     let start = Instant::now();
-    assert!(scheduler.next(&mut changes).await);
+    assert!(scheduler.next(&mut changes).await.is_some());
     assert_eq!(Instant::now(), start);
     scheduler.finished();
     for _ in 0..20 {
         sender.send(Wake::Lagged).unwrap();
     }
-    assert!(scheduler.next(&mut changes).await);
+    assert!(scheduler.next(&mut changes).await.is_some());
     assert_eq!(Instant::now() - start, Duration::from_secs(5));
     scheduler.finished();
     tokio::time::advance(Duration::from_secs(10)).await;
     sender.send(Wake::Lagged).unwrap();
-    assert!(scheduler.next(&mut changes).await);
+    assert!(scheduler.next(&mut changes).await.is_some());
     assert_eq!(Instant::now() - start, Duration::from_secs(15));
 }
 
@@ -25,17 +26,17 @@ async fn throttle_collapses_wakes_and_lag_without_delaying_eligible_work() {
 async fn slow_reads_keep_queued_wakes_and_skip_missed_ticks() {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
     let mut changes = tokio_stream::wrappers::UnboundedReceiverStream::new(receiver);
-    let mut scheduler = RefreshScheduler::new();
-    assert!(scheduler.next(&mut changes).await);
+    let mut scheduler = RefreshScheduler::pending(RUN_COUNTS_TIMING);
+    assert!(scheduler.next(&mut changes).await.is_some());
     // A read crossing several ticks, with a change committed after its snapshot.
     tokio::time::advance(Duration::from_secs(181)).await;
     sender.send(Wake::Lagged).unwrap();
     scheduler.finished();
     let finished = Instant::now();
-    assert!(scheduler.next(&mut changes).await);
+    assert!(scheduler.next(&mut changes).await.is_some());
     assert_eq!(Instant::now() - finished, Duration::from_secs(5));
     scheduler.finished();
-    assert!(scheduler.next(&mut changes).await);
+    assert!(scheduler.next(&mut changes).await.is_some());
     assert_eq!(Instant::now() - finished, Duration::from_secs(59));
 }
 
@@ -43,8 +44,8 @@ async fn slow_reads_keep_queued_wakes_and_skip_missed_ticks() {
 async fn sustained_spaced_wakes_cannot_debounce_the_refresh() {
     let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
     let mut changes = tokio_stream::wrappers::UnboundedReceiverStream::new(receiver);
-    let mut scheduler = RefreshScheduler::new();
-    assert!(scheduler.next(&mut changes).await);
+    let mut scheduler = RefreshScheduler::pending(RUN_COUNTS_TIMING);
+    assert!(scheduler.next(&mut changes).await.is_some());
     scheduler.finished();
     let started = Instant::now();
     let producer = tokio::spawn(async move {
@@ -54,7 +55,7 @@ async fn sustained_spaced_wakes_cannot_debounce_the_refresh() {
         }
     });
     for pass in 1..=3 {
-        assert!(scheduler.next(&mut changes).await);
+        assert!(scheduler.next(&mut changes).await.is_some());
         assert_eq!(Instant::now() - started, Duration::from_secs(pass * 5));
         scheduler.finished();
     }

@@ -35,12 +35,14 @@ pub(super) fn inspector(view: &WorkspaceView<'_>) -> String {
         DepartmentTab::Desks => desks(view, snapshot),
         _ => work(view, snapshot),
     };
-    let outside = if view
-        .listing
-        .cards
-        .items
-        .iter()
-        .any(|card| card.department.id == id)
+    let outside = if view.location.request.view == DepartmentView::Building
+        || department.is_archived()
+        || view
+            .listing
+            .cards
+            .items
+            .iter()
+            .any(|card| card.department.id == id)
     {
         String::new()
     } else {
@@ -70,11 +72,22 @@ pub(super) fn inspector(view: &WorkspaceView<'_>) -> String {
             Some(&work),
         )
     });
+    let open_link = if department.is_archived() {
+        String::new()
+    } else {
+        format!(
+            r#"<a class="btn btn-primary dw-open" href="{}">Open {}</a>"#,
+            attr(&view.location.detail(id, DepartmentTab::Overview)),
+            text(&department.name),
+        )
+    };
     format!(
-        r#"<aside class="dw-panel dw-inspector" aria-label="Selected department" data-dw-key="inspector"><div class="dw-inspector-heading">{glyph}<div><h2 id="dw-selection-title" tabindex="-1" data-dw-focus-fallback>{name}</h2><small>{kind}</small></div>{settings}</div>{goal}{outside}<section class="dw-charter"><h3>Charter</h3><p>{charter}</p></section><dl class="dw-facts"><div><dt>Lead</dt><dd>{lead}</dd></div><div><dt>Members</dt><dd>{team}</dd></div></dl><nav class="dw-tabs" aria-label="Inspector tabs">{tabs}</nav><div class="dw-inspector-content">{content}</div>{own_metrics}<a class="btn btn-primary dw-open" href="{detail}">Open {name}</a></aside>"#,
+        r#"<aside class="dw-panel dw-inspector" aria-label="Selected department" data-dw-key="inspector"><div class="dw-inspector-heading">{glyph}<div><h2 id="dw-selection-title" tabindex="-1" data-dw-focus-fallback>{name}</h2><small>{kind}</small></div>{settings}</div>{goal}{outside}<section class="dw-charter"><h3>Charter</h3><p>{charter}</p></section><dl class="dw-facts"><div><dt>Lead</dt><dd>{lead}</dd></div><div><dt>Members</dt><dd>{team}</dd></div></dl><nav class="dw-tabs" aria-label="Inspector tabs">{tabs}</nav><div class="dw-inspector-content">{content}</div>{own_metrics}{open_link}</aside>"#,
         glyph = glyph(department.icon),
         name = text(&department.name),
-        kind = if department.is_root {
+        kind = if department.is_archived() {
+            "Archived department"
+        } else if department.is_root {
             "Company department"
         } else {
             "Department"
@@ -84,13 +97,16 @@ pub(super) fn inspector(view: &WorkspaceView<'_>) -> String {
         charter = text(department.charter.as_deref().unwrap_or("No charter added.")),
         lead = lead(card.lead.as_ref()),
         team = team(card),
-        detail = attr(&view.location.detail(id, DepartmentTab::Overview)),
     )
 }
 
 /// Up to three current items. Someone who inspects none of the department's desks sees the
 /// restricted state, never an empty list or a dead Review link.
 fn work(view: &WorkspaceView<'_>, snapshot: &DepartmentSnapshot) -> String {
+    if snapshot.card.department.is_archived() {
+        return r#"<p class="dw-muted">This department is archived and admits no new work.</p>"#
+            .to_string();
+    }
     let (Some(attention), Some(runs)) = (snapshot.attention.as_ref(), snapshot.work.as_ref())
     else {
         return restricted(view.company());
@@ -195,6 +211,9 @@ fn members(view: &WorkspaceView<'_>, snapshot: &DepartmentSnapshot) -> String {
     } else {
         format!(r#"<ul class="dw-member-list">{rows}</ul>"#)
     };
+    if snapshot.card.department.is_archived() {
+        return list;
+    }
     format!(
         r#"{list}<a class="dw-small-link" href="{}">View all members →</a>"#,
         attr(
@@ -235,6 +254,9 @@ fn desks(view: &WorkspaceView<'_>, snapshot: &DepartmentSnapshot) -> String {
     } else {
         format!(r#"<ul class="dw-desk-list">{rows}</ul>"#)
     };
+    if snapshot.card.department.is_archived() {
+        return list;
+    }
     format!(
         r#"{list}<a class="dw-small-link" href="{}">View all desks →</a>"#,
         attr(

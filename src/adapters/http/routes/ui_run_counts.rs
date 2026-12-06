@@ -1,6 +1,6 @@
 //! A single throttled open-run snapshot per workspace tab (p08 D4.4).
 use super::{
-    live_updates::{Wake, run_count_wake_ups},
+    live_updates::{RefreshScheduler, RefreshTiming, run_count_wake_ups},
     ui::load_managed_company,
 };
 use crate::{
@@ -24,12 +24,16 @@ use axum::{
 };
 use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
-use tokio::time::{Instant, Interval, MissedTickBehavior};
-use tokio_stream::{Stream, StreamExt};
+use tokio::time::Instant;
+use tokio_stream::Stream;
 use uuid::Uuid;
 
-const RUN_COUNTS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
-const RUN_COUNTS_RECHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// Only this stream owns this cadence: a read as soon as one is due, then at most every 5 s.
+const RUN_COUNTS_TIMING: RefreshTiming = RefreshTiming {
+    debounce: Duration::ZERO,
+    spacing: Duration::from_secs(5),
+    recheck: Duration::from_secs(60),
+};
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/ui/run-counts/events", get(run_counts_stream))
@@ -103,9 +107,9 @@ async fn run_counts_stream(
         company_id,
     ));
     let stream = async_stream::stream! {
-        let mut scheduler = RefreshScheduler::new();
+        let mut scheduler = RefreshScheduler::pending(RUN_COUNTS_TIMING);
         let mut previous = None;
-        while scheduler.next(&mut changes).await {
+        while scheduler.next(&mut changes).await.is_some() {
             let started = Instant::now();
             let result = workspace.fragment(company_id).await;
             scheduler.finished();
@@ -132,51 +136,6 @@ async fn run_counts_stream(
         }
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
-}
-
-/// Completion-based throttle, not a debounce. Only this stream owns this cadence.
-struct RefreshScheduler {
-    pending: bool,
-    eligible: Instant,
-    recheck: Interval,
-}
-
-impl RefreshScheduler {
-    fn new() -> Self {
-        let now = Instant::now();
-        let mut recheck = tokio::time::interval_at(
-            now + RUN_COUNTS_RECHECK_INTERVAL,
-            RUN_COUNTS_RECHECK_INTERVAL,
-        );
-        recheck.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        Self {
-            pending: true,
-            eligible: now,
-            recheck,
-        }
-    }
-
-    fn finished(&mut self) {
-        self.eligible = Instant::now() + RUN_COUNTS_REFRESH_INTERVAL;
-    }
-
-    async fn next<S: Stream<Item = Wake> + Unpin>(&mut self, changes: &mut S) -> bool {
-        loop {
-            tokio::select! {
-                // An endless stream of wakes must not starve an eligible pass or the recheck.
-                biased;
-                _ = tokio::time::sleep_until(self.eligible), if self.pending => {
-                    self.pending = false;
-                    return true;
-                }
-                _ = self.recheck.tick() => self.pending = true,
-                wake = changes.next() => match wake {
-                    Some(_) => self.pending = true,
-                    None => return false,
-                },
-            }
-        }
-    }
 }
 
 #[cfg(test)]

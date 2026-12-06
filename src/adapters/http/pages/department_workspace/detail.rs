@@ -43,6 +43,7 @@ impl DetailView<'_> {
             scope: self.scope,
             listing,
             snapshot: None,
+            building: None,
             location: self.location,
             companies: &[],
             domain: self.domain,

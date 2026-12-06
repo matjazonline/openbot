@@ -1,0 +1,17 @@
+## removed
+adapters::http::routes::building_events::tests::coalescer_collapses_burst_and_upgrades_over_limit_or_lag_to_floor: test
+## added
+adapters::http::routes::building_events::tests::building_stream_recheck_revokes_work_without_any_wake: test
+adapters::http::routes::building_events::tests::building_stream_recheck_sends_counts_of_undrawn_desks_and_other_floors: test
+adapters::http::routes::building_events::tests::building_stream_recheck_sends_people_and_lead_changes: test
+adapters::http::routes::building_events::tests::building_stream_sends_a_change_seen_in_another_desks_read: test
+adapters::http::routes::building_events::tests::building_stream_sends_one_floor_event_when_more_than_twenty_desks_change: test
+adapters::http::routes::building_events::tests::building_stream_wake_reads_only_the_floors_work_and_records_the_refresh: test
+adapters::http::routes::building_events::tests::building_stream_with_competing_writers_converges_on_a_fresh_read: test
+adapters::http::routes::live_updates::tests::continuous_wakes_never_start_reads_closer_than_spacing: test
+adapters::http::routes::live_updates::tests::the_building_stream_timing_is_the_one_its_limits_list: test
+adapters::http::routes::live_updates::tests::the_debounce_holds_a_burst_in_one_pass_and_records_lag_and_recheck: test
+adapters::http::routes::live_updates::tests::the_scheduler_ends_with_its_wakes: test
+adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_read_past_one_floor_of_offices_is_an_internal_error: test
+adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_work_matches_the_full_read_and_counts_only_drawable_agents: test
+application::department_workspace::building::building_tests::structure_key_ignores_work_and_keeps_structure: test

@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "round": "B3D-P03-B1-R2",
+  "artifact": "5bce1fb1622a9a61c0180f6e9dcea00111aeec2036a22c55af8e4fa3b552b78d",
+  "checks": [
+    {
+      "criteria": [
+        "03A.1",
+        "03A.2",
+        "03A.3",
+        "03A.4",
+        "03A.5",
+        "03A.6",
+        "03A.7",
+        "03A.8",
+        "03B.1",
+        "03B.2",
+        "03B.3",
+        "03C.1",
+        "03C.2",
+        "03C.3",
+        "03C.4",
+        "03C.5",
+        "03C.6",
+        "B3D-P03-B1-R1-F1",
+        "B3D-P03-B1-R1-F2",
+        "B3D-P03-B1-R1-F3",
+        "B3D-P03-B1-R1-S1",
+        "B3D-P03-B1-R1-S2",
+        "B3D-P03-B1-R1-S3"
+      ],
+      "command": "npm run check:css && cargo fmt --all -- --check && git diff --check && node --test scripts/tests/building-pathfinding.test.mjs && SQLX_OFFLINE=true cargo test --locked --offline --lib adapters::http::routes::live_updates::tests && SQLX_OFFLINE=true cargo test --locked --offline --lib adapters::http::routes::building_events::tests && SQLX_OFFLINE=true cargo test --locked --offline --lib building_model_inventory_matches_scene_kit_and_limits && SQLX_OFFLINE=true cargo test --locked --offline --lib building_view_module_url_is_fingerprinted && SQLX_OFFLINE=true cargo test --locked --offline --lib rendered_markup_carries_no_inline_javascript && SQLX_OFFLINE=true cargo test --locked --offline --lib the_ui_shell_reports_live_update_interruptions_without_replacing_sse_retries && SQLX_OFFLINE=true cargo test --locked --offline --lib adapters::http::pages::department_workspace::tests && SQLX_OFFLINE=true cargo test --locked --offline --test source_modules && SQLX_OFFLINE=true cargo test --locked --offline --lib department_workspace_export_browser_fixtures -- --ignored --nocapture && npm run test:departments",
+      "fixture": "local postgres open_bots_plan08_ph1_test + Node pathfinding unit tests + Playwright Chromium with real SSE stream under exact CSP",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-focused.txt",
+          "sha256": "10e3024371e413479bd01fc8d8cc398b8ca33fa190c7778630f57b523efd6e1b"
+        }
+      ]
+    }
+  ]
+}
