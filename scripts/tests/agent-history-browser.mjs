@@ -24,10 +24,16 @@ async function harness(theme) {
         response.end(`<!doctype html><html data-theme="${theme}"><head><link rel="stylesheet" href="/app.css"><script src="/htmx.js"></script></head><body>${toast}${fixture('loader.html')}<script src="/progress.js"></script></body></html>`);
     });
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-    const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
-    const page=await browser.newPage({viewport:{width:1100,height:850}});
-    page.on('pageerror',error=>browserErrors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    let browser,page;
+    try {
+        browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
+        page=await browser.newPage({viewport:{width:1100,height:850}});
+        page.on('pageerror',error=>browserErrors.push(error.message));
+        await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    } catch(error) {
+        // A failed start must close what it opened: a server left listening keeps `node --test` from exiting.
+        await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));throw error;
+    }
     return {page,pending,browserErrors,async close(){await browser.close();for(const entry of pending)entry.response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
 async function take(h) {await expect.poll(()=>h.pending.length).toBeGreaterThan(0);return h.pending.shift();}

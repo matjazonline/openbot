@@ -16,9 +16,11 @@ test('sample progress, failed request recovery and late navigation response use 
         response.end(`<!doctype html><html><head><script src="/htmx.js"></script><script defer src="/editor.js"></script></head><body>${pane}</body></html>`);
     });
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-    const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
-    const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+    let browser;
     try {
+        browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
+        const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.locator('[name=input]').fill('Unfinished input');
         await page.getByRole('button',{name:'Run sample'}).click();
@@ -35,7 +37,7 @@ test('sample progress, failed request recovery and late navigation response use 
         await page.waitForTimeout(150);await expect(page.locator('#workflow-pane')).toHaveText('Other view');
         assert.deepEqual(errors,[]);
     }finally{
-        await browser.close();for(const response of pending)response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+        await browser?.close();for(const response of pending)response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
     }
 });
 

@@ -42,8 +42,10 @@ test('local profile and session forms escape native output and acknowledge accep
     response.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': csp }).end(fixture(file));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+  let browser;
   try {
+    browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
     const page = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
     const errors = [];
     const submissions = [];
@@ -112,7 +114,7 @@ test('local profile and session forms escape native output and acknowledge accep
   } finally {
     release?.();
     for (const response of pending) response.destroy();
-    await browser.close();
+    await browser?.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }
@@ -131,8 +133,10 @@ test('an Auto agent on an Auto-only provider saves the unchanged unsupported fal
     response.writeHead(200,{'content-type':'text/html','content-security-policy':csp}).end(fixture('profiles-agent-permissions.html'));
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
+  // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+  let browser;
   try {
+    browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
     const page=await browser.newPage();await page.goto(`http://127.0.0.1:${server.address().port}/ui/local-agents`);
     const form=page.locator('form').filter({has:page.locator('[data-local-agent-selector]')});
     const permissions=form.locator('[data-local-agent-permissions]');const agent=form.locator('[data-local-agent-selector]');
@@ -143,5 +147,5 @@ test('an Auto agent on an Auto-only provider saves the unchanged unsupported fal
     await agent.fill(metadata.agent);await form.getByRole('button',{name:'Save profile',exact:true}).click();
     await expect.poll(()=>writes.length).toBe(1);assert.equal(writes[0].get('agent_id'),metadata.agent);
     assert.deepEqual(writes[0].getAll('permissions'),[metadata.fallback]);
-  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });

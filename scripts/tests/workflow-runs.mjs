@@ -45,12 +45,21 @@ async function harness() {
             </main></body></html>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-    const page = await browser.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await expect.poll(() => pending.length).toBe(1);
+    let browser, page;
+    try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+        page = await browser.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(`http://127.0.0.1:${server.address().port}/`);
+        await expect.poll(() => pending.length).toBe(1);
+    } catch (error) {
+        // A failed start must close what it opened: a server left listening keeps `node --test` from exiting.
+        await browser?.close();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        throw error;
+    }
     return { page, pending, streams, connections: () => connections,
         async respond(state, child) {
             await expect.poll(() => pending.length).toBeGreaterThan(0);
@@ -177,12 +186,21 @@ async function boardHarness({ sse = false, live = false, delay = 0 } = {}) {
             <body><main${owner}>${boardRegion('week')}<div id="run-pane"></div></main></body></html>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-    const page = await browser.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.waitForFunction(() => window.htmx);
+    let browser, page;
+    try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+        page = await browser.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(`http://127.0.0.1:${server.address().port}/`);
+        await page.waitForFunction(() => window.htmx);
+    } catch (error) {
+        // A failed start must close what it opened: a server left listening keeps `node --test` from exiting.
+        await browser?.close();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        throw error;
+    }
     return { page, reads, state,
         /** Send `name` on every open stream. */
         wake(name = 'runs') {
@@ -289,17 +307,19 @@ test('list: a wake-up during a filter read reads the new filter instead of undoi
             <body><main>${listRegion('')}</main></body></html>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-    const page = await browser.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    let browser, page;
     const answer = async read => {
         if (!read.response.writableEnded) {
             read.response.end(read.entries ? `<li id="entries-workflow">${read.workflow}</li>` : listRegion(read.workflow));
         }
         await page.waitForTimeout(150);
     };
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
     try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+        page = await browser.newPage();
+        page.on('pageerror', error => errors.push(error.message));
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.waitForFunction(() => window.htmx);
         await page.locator('[name=workflow_id]').selectOption('w1');
@@ -319,7 +339,7 @@ test('list: a wake-up during a filter read reads the new filter instead of undoi
         await expect(page.locator('#entries-workflow')).toHaveText('w1');
         assert.deepEqual(errors, []);
     } finally {
-        await browser.close();
+        await browser?.close();
         for (const read of reads) read.response.destroy();
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
@@ -432,11 +452,13 @@ test('phone: a stream-driven or polled pane reload leaves the reader on the list
         <span hidden hx-get="/body" hx-trigger="sse:tick" hx-target="#run-body" hx-swap="innerHTML"></span><p>${run}</p></div>
         <div id="poll"><span hidden hx-get="/poll" hx-trigger="every 300ms" hx-target="#poll" hx-swap="innerHTML"></span></div></section>`;
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
-    const page = await browser.newPage();
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+    let browser;
     try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await expect.poll(() => streams.size).toBe(1);
         // A run is open (the deep link), and the reader goes back to the list.
@@ -452,7 +474,7 @@ test('phone: a stream-driven or polled pane reload leaves the reader on the list
         await expect.poll(() => page.evaluate(() => document.body.dataset.pane)).toBe('detail');
         assert.deepEqual(errors, []);
     } finally {
-        await browser.close();
+        await browser?.close();
         for (const response of streams) response.destroy();
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));

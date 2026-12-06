@@ -34,10 +34,12 @@ test('late attribution and reconnect keep both replies, composer and stream owne
             <textarea aria-label="Reply"></textarea></section></body></html>`);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
-    const page = await browser.newPage();
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+    let browser;
     try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
+        const page = await browser.newPage();
+        const errors = []; page.on('pageerror', e => errors.push(e.message));
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await expect.poll(() => connections).toBe(1);
         await page.getByRole('textbox', {name:'Reply'}).fill('Unsent response');
@@ -56,7 +58,7 @@ test('late attribution and reconnect keep both replies, composer and stream owne
         await expect(page.locator('#reply-second')).toHaveCount(1);
         assert.deepEqual(errors, []);
     } finally {
-        await browser.close(); for (const stream of streams) stream.destroy();
+        await browser?.close(); for (const stream of streams) stream.destroy();
         server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     }
 });
@@ -99,9 +101,11 @@ test('a reconnect backlog keeps an explicit 200-message live window and the comp
             <textarea aria-label="Reply"></textarea></section></body></html>`);
     });
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-    const browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
-    const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+    let browser;
     try {
+        browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
+        const page = await browser.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await expect.poll(() => connections).toBe(1);
         await page.getByRole('textbox',{name:'Reply'}).fill('Keep this unfinished response');
@@ -128,7 +132,7 @@ test('a reconnect backlog keeps an explicit 200-message live window and the comp
         await expect(page.getByRole('textbox',{name:'Reply'})).toHaveValue('Keep this unfinished response');
         assert.equal(connections,2); assert.deepEqual(errors,[]);
     } finally {
-        await browser.close(); for (const stream of streams) stream.destroy();
+        await browser?.close(); for (const stream of streams) stream.destroy();
         server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     }
 });

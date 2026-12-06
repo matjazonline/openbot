@@ -39,8 +39,10 @@ test('skill ZIP uploads retain multipart bytes and show progress, success and fa
       .end(fixture(url.pathname.endsWith('/bundle/files') ? 'files.html' : 'page.html'));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+  let browser;
   try {
+    browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     for (const theme of ['dark', 'light']) {
@@ -77,6 +79,6 @@ test('skill ZIP uploads retain multipart bytes and show progress, success and fa
     assert.deepEqual(errors, []);
   } finally {
     release?.(); for (const response of pending) response.destroy();
-    await browser.close(); await new Promise(resolve => server.close(resolve));
+    await browser?.close(); await new Promise(resolve => server.close(resolve));
   }
 });

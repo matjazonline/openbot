@@ -31,9 +31,11 @@ test('comment preserves the unfinished exact decision; queued submission settles
         response.end(fixtures.waiting);
     });
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-    const browser=await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{});
-    const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    // Launch inside the try: a failed launch must still close the server, or `node --test` never exits.
+    let browser;
     try {
+        browser=await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{});
+        const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
         const colors=[];
         for (const theme of ['dark','light']) {
             await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -113,7 +115,7 @@ test('comment preserves the unfinished exact decision; queued submission settles
         }
         assert.deepEqual(errors,[]);
     } finally {
-        await browser.close();for(const response of pending) response.destroy();
+        await browser?.close();for(const response of pending) response.destroy();
         server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
     }
 });
