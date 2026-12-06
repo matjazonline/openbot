@@ -452,6 +452,35 @@ and the blueprint tools `read_unit_blueprint`, `plan_blueprint` and `apply_bluep
   operation that person could not perform. The apply runs as the approving person, so their own
   authority bounds it (`blueprint.approver_not_permitted` when they do not manage the department,
   `blueprint.no_approver` when no approving person is recorded).
+- **Agent-authored procedures (company opt-in).** By default, the Agent Builder may bind existing
+  procedures by id and configure responders or shipped templates, while any blueprint carrying
+  `procedures` source is refused (`blueprint.procedure_source`). A company owner may turn on
+  **Allow Agent Builder to author YAML procedures** (`companies.allow_agent_procedures`) in Company
+  Settings. When enabled, `read_unit_blueprint` reports `available.capabilities.allow_agent_procedures: true`
+  and includes a compact `available.workflow_grammar` reference (excluding `local_agent.run` and
+  any deployment-refused step kinds). Agent-authored procedures are bounded to at most 4 created or
+  updated procedures per apply (16 KiB source each), cannot use `local_agent.run` (directly or
+  through transitive `workflow.call` children; humans can still compile `local_agent.run`), cannot
+  select agents by unit role (`with.role`), cannot invoke the Builder itself (`blueprint.self_change`),
+  any agent with a provisioning tool (`blueprint.provisioning_grant`), or any agent outside the run's
+  unit subtree (`blueprint.outside_run_unit`), and cannot modify a procedure actively bound outside
+  the target subtree (`blueprint.outside_target`).
+- **Procedure review and paused bindings.** The blueprint decision page is the single human review
+  gate for agent-authored procedures. For every carried procedure, it renders structured audit
+  call-outs from the compiled graph (step kinds, HTTP and MCP operations with connection slug and
+  access level `L#`, invoked agents, `channel.call` desk calls noting each runs as the called desk's
+  own run-as, outbound `message.send`/`workflow.call` steps, and a warning when outbound writes lack
+  a `decision.human` gate), the full YAML source expanded, and a line diff against the live
+  published version on updates. Approve stays disabled if any carried procedure's source, diff, or
+  audit cannot be shown in full. On an agent's plan, any new binding to a procedure the plan adds or
+  changes starts paused when `active` is unstated; stating `active: true` on a new or paused binding
+  to a procedure the plan adds or changes is refused (`blueprint.agent_activation`), and a desk
+  manager turns the binding on after approval (or via a follow-up blueprint that leaves the
+  procedure unchanged, which shows the procedure's audit call-outs next to the activation). An
+  already-live binding to a procedure the plan updates remains active and is called out with the
+  desk slug and version it leaves (`Live desk <slug> switches from version <n> to this change on
+  approval`). Turning `allow_agent_procedures` back off leaves already-published procedures running
+  while refusing new agent-authored procedure proposals.
 - **Bounds.** A document the Builder sends is a JSON object under 64 KiB; a larger setup is
   proposed in parts. `read_unit_blueprint` answers within 63 KiB or returns `too_large` naming the
   child departments to read one at a time, and `plan_blueprint` returns long texts as their byte
@@ -508,8 +537,8 @@ and rooms together, 64 carried workflows). Plan refusal codes are `blueprint.inv
 `blueprint.unknown_reference`, `blueprint.root_membership`, `blueprint.too_large`, `unit.archived`,
 `blueprint.ambiguous_binding`, `blueprint.role_unfilled`, `blueprint.binding_resources`,
 `blueprint.procedure_draft`, `blueprint.procedure_source` and `blueprint.provisioning_grant`; an
-agent's proposal can also be refused `blueprint.outside_run_unit`, `blueprint.self_change` and
-`blueprint.public_access`.
+agent's proposal can also be refused `blueprint.outside_run_unit`, `blueprint.self_change`,
+`blueprint.public_access` and `blueprint.agent_activation`.
 
 ## Deployment notes
 

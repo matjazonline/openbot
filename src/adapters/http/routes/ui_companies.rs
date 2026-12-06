@@ -105,6 +105,9 @@ pub struct CompanyForm {
     /// What the pane's picker is holding: an uploaded picture's URL, or blank for the letter.
     pub avatar_url: Option<String>,
     pub default_add_3rd_party: Option<bool>,
+    /// Unchecked checkboxes omit the field; `"true"` / `"on"` enables agent-authored procedures.
+    #[serde(default)]
+    pub allow_agent_procedures: Option<String>,
     pub default_model_provider: Option<usize>,
     #[serde(flatten)]
     pub connection_fields: HashMap<String, String>,
@@ -907,12 +910,20 @@ impl SubmittedCompany {
         Self { form, slug }
     }
 
+    fn allow_agent_procedures(&self) -> bool {
+        self.form
+            .allow_agent_procedures
+            .as_deref()
+            .is_some_and(|value| matches!(value, "true" | "on"))
+    }
+
     fn draft(&self) -> pages::CompanyDraft<'_> {
         pages::CompanyDraft {
             name: &self.form.name,
             slug: &self.slug,
             avatar_url: self.form.avatar_url.as_deref().unwrap_or(""),
             default_add_3rd_party: self.form.default_add_3rd_party.unwrap_or(false),
+            allow_agent_procedures: self.allow_agent_procedures(),
             // This view model deliberately has no credential field. Preserve only safe submitted
             // metadata so even a rejected request cannot echo its API key into the response.
             model_connections: self.model_connection_drafts(),
@@ -962,6 +973,7 @@ impl SubmittedCompany {
             channel_defaults: crate::entities::company::CompanyChannelDefaults {
                 add_3rd_party: self.form.default_add_3rd_party.unwrap_or(false),
             },
+            allow_agent_procedures: self.allow_agent_procedures(),
             avatar_url: AvatarUrl::parse(self.form.avatar_url.as_deref().unwrap_or(""))?,
         })
     }
@@ -1150,5 +1162,89 @@ mod tests {
         assert!(!html.contains("sk-do-not-render"));
         assert!(html.contains(r#"name="connection_0_api_key" value="""#));
         assert!(html.contains("Required for a new provider"));
+    }
+
+    #[test]
+    fn company_agent_procedures_toggle_ui_form_and_rejected_recovery() {
+        let mut stored = Company {
+            id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            name: "Acme".into(),
+            slug: "acme".into(),
+            channel_defaults: Default::default(),
+            allow_agent_procedures: false,
+            avatar_url: None,
+            created_at: chrono::Utc::now(),
+        };
+
+        // Stored false renders unchecked with exact label and helper copy.
+        let initial_html = pages::company_edit_pane(&pages::CompanyEditPane {
+            company: &stored,
+            model_connections: &[],
+            app_domain_name: "example.com",
+            counts: CompanyCounts::default(),
+            draft: None,
+            error: None,
+            editable: true,
+            resend_api_section: "",
+            body: pages::CompanyPaneBody::Settings,
+        });
+        assert!(initial_html.contains("Allow Agent Builder to author YAML procedures"));
+        assert!(initial_html.contains("Off by default."));
+        assert!(initial_html.contains("start paused until a person turns them on"));
+        assert!(initial_html.contains(
+            r#"<input type="checkbox" name="allow_agent_procedures" value="true" class="checkbox checkbox-sm">"#
+        ));
+
+        // Unchecked form maps to false; checked form maps to true.
+        let unchecked = SubmittedCompany::new(form(&[], None));
+        assert!(!unchecked.draft().allow_agent_procedures);
+        assert!(!unchecked.write().unwrap().allow_agent_procedures);
+
+        let mut checked_form = form(
+            &[
+                ("connection_0_provider", "openai"),
+                ("connection_0_models", "gpt-5.6-terra"),
+                ("connection_0_api_key", "sk-secret-do-not-leak"),
+            ],
+            Some(0),
+        );
+        checked_form.allow_agent_procedures = Some("true".into());
+        let checked = SubmittedCompany::new(checked_form);
+        assert!(checked.draft().allow_agent_procedures);
+        assert!(checked.write().unwrap().allow_agent_procedures);
+
+        // Rejected form preserves the checked toggle without echoing API keys.
+        let rejected_html = pages::company_edit_pane(&pages::CompanyEditPane {
+            company: &stored,
+            model_connections: &[],
+            app_domain_name: "example.com",
+            counts: CompanyCounts::default(),
+            draft: Some(&checked.draft()),
+            error: Some("Failed to save company: invalid slug"),
+            editable: true,
+            resend_api_section: "",
+            body: pages::CompanyPaneBody::Settings,
+        });
+        assert!(rejected_html.contains(
+            r#"<input type="checkbox" name="allow_agent_procedures" value="true" class="checkbox checkbox-sm" checked>"#
+        ));
+        assert!(!rejected_html.contains("sk-secret-do-not-leak"));
+
+        // Non-owner view is read-only and exposes no toggle input.
+        stored.allow_agent_procedures = true;
+        let readonly_html = pages::company_edit_pane(&pages::CompanyEditPane {
+            company: &stored,
+            model_connections: &[],
+            app_domain_name: "example.com",
+            counts: CompanyCounts::default(),
+            draft: None,
+            error: None,
+            editable: false,
+            resend_api_section: "",
+            body: pages::CompanyPaneBody::Settings,
+        });
+        assert!(readonly_html.contains("Only the company owner can edit these settings."));
+        assert!(!readonly_html.contains(r#"name="allow_agent_procedures""#));
     }
 }

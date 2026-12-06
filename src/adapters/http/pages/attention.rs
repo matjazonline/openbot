@@ -399,6 +399,7 @@ mod tests {
     #[test]
     fn the_page_reconciles_its_list_live_and_in_order() {
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
@@ -513,6 +514,7 @@ mod tests {
         assert!(!flat.contains("department-group"));
 
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: Uuid::new_v4(),

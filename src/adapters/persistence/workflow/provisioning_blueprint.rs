@@ -6,7 +6,8 @@ use super::*;
 use crate::application::agent::AgentKey;
 use crate::application::ports::administration::ManagementTarget;
 use crate::application::workflow::lifecycle::{
-    StatedConfiguration, prepared_configuration, provisioned_activation,
+    RefusedStepKinds, StatedConfiguration, compile_bundle_with_policy, prepared_configuration,
+    provisioned_activation,
 };
 use crate::application::workflow::templates::CustomStep;
 use crate::entities::agent_capability::AgentId;
@@ -385,7 +386,7 @@ pub(in crate::adapters::persistence) async fn carried_procedure_on(
     company: CompanyId,
     carried: &crate::application::ports::blueprint::CarriedSource,
     managing_unit: DepartmentId,
-    refused_kinds: &[&str],
+    refused_kinds: RefusedStepKinds,
     assumed: &BTreeSet<AgentKey>,
 ) -> AppResult<crate::application::ports::blueprint::CarriedProcedure> {
     use crate::application::ports::blueprint::{CarriedBundle, CarriedProcedure};
@@ -403,7 +404,7 @@ pub(in crate::adapters::persistence) async fn carried_procedure_on(
     };
     let draft = carried_draft(company, workflow, carried, &source)?;
     // This identity is a preview only, as the editor's validation uses it.
-    let compiled = procedure_bundle_on(
+    let compiled = match procedure_bundle_on(
         db,
         &draft,
         VersionId::new(Uuid::nil()),
@@ -416,10 +417,19 @@ pub(in crate::adapters::persistence) async fn carried_procedure_on(
         super::CaptureLockMode::ReadOnly,
     )
     .await?
-    .map(|(bundle, _)| CarriedBundle {
-        requirements: crate::application::workflow::roles::bundle_role_requirements(&bundle),
-        resource_requirements: bundle.compiled().graph().definition().resources.clone(),
-    });
+    {
+        Ok((bundle, selections)) => {
+            let audit = extract_procedure_audit_on(db, company, &bundle, &selections).await?;
+            Ok(CarriedBundle {
+                requirements: crate::application::workflow::roles::bundle_role_requirements(
+                    &bundle,
+                ),
+                resource_requirements: bundle.compiled().graph().definition().resources.clone(),
+                audit,
+            })
+        }
+        Err(diagnostic) => Err(diagnostic),
+    };
     Ok(CarriedProcedure {
         id: carried.id,
         source,
@@ -460,7 +470,7 @@ pub(in crate::adapters::persistence) struct CarriedWrite<'a> {
     pub id: Uuid,
     pub content: &'a crate::application::blueprint::operation::ProcedureContent,
     pub write: ProcedureWrite,
-    pub refused_kinds: &'a [&'a str],
+    pub refused_kinds: RefusedStepKinds,
     /// The agents this apply created, by slug: published before the source that names one is
     /// compiled, as a responder's agent is (B2-F2).
     pub created: &'a HashMap<String, (AgentId, crate::entities::transport::PrincipalId)>,
@@ -605,7 +615,7 @@ async fn procedure_bundle_on(
     db: &mut sqlx::PgConnection,
     draft: &CompanyWorkflowDraft,
     version: VersionId,
-    refused_kinds: &[&str],
+    refused_kinds: RefusedStepKinds,
     assumed: &BTreeSet<AgentKey>,
     operations: &[crate::application::blueprint::document::ProcedureOperationSpec],
     reach: crate::adapters::persistence::unit_resources::DefinitionReachTarget,
@@ -652,11 +662,484 @@ async fn procedure_bundle_on(
     }
     let captured = super::child_publication::capture_on(db, draft, captured).await?;
     let selections = captured.selections.clone();
-    match compile_bundle(decoded, draft, version, captured, refused_kinds) {
+    match compile_bundle_with_policy(decoded, draft, version, captured, refused_kinds) {
         Ok(bundle) => Ok(Ok((bundle, selections))),
         Err(LifecycleError::Validation(diagnostic)) => Ok(Err(carried_diagnostic(&diagnostic))),
         Err(LifecycleError::Application(error)) => Err(error),
     }
+}
+
+/// Extract a [`ProcedureAuditSummary`] for an already-published workflow version (used on the
+/// blueprint decision page when an agent plan activates a binding to an unchanged procedure).
+pub(in crate::adapters::persistence) async fn extract_published_procedure_audit_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    bundle: &PublishedBundle,
+    version_id: Uuid,
+) -> AppResult<crate::application::ports::blueprint::ProcedureAuditSummary> {
+    use crate::application::workflow::lifecycle::{
+        PublicationSelections, PublishedHttpSelection, PublishedMcpSelection,
+    };
+    use crate::domain::workflow::{ResourceName, TypeName};
+
+    let http_rows: Vec<(Option<String>, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT slot_name, connection_id, operation_name \
+         FROM workflow_version_http_selections \
+         WHERE company_id = $1 AND version_id = $2 \
+         ORDER BY position",
+    )
+    .bind(company.as_uuid())
+    .bind(version_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mcp_rows: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT slot_name, connection_id, tool_name \
+         FROM workflow_version_mcp_selections \
+         WHERE company_id = $1 AND version_id = $2 \
+         ORDER BY position",
+    )
+    .bind(company.as_uuid())
+    .bind(version_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut selections = PublicationSelections::default();
+    for (slot, connection_id, operation_name) in http_rows {
+        if let (Some(connection_id), Ok(operation_name)) =
+            (connection_id, TypeName::parse(operation_name))
+        {
+            selections.http.push(PublishedHttpSelection {
+                slot: slot.and_then(|s| ResourceName::parse(s).ok()),
+                connection_id,
+                operation_name,
+            });
+        }
+    }
+    for (slot, connection_id, tool_name) in mcp_rows {
+        if let (Some(connection_id), Ok(slot), Ok(tool_name)) = (
+            connection_id,
+            ResourceName::parse(slot),
+            TypeName::parse(tool_name),
+        ) {
+            selections.mcp.push(PublishedMcpSelection {
+                slot,
+                connection_id,
+                tool_name,
+            });
+        }
+    }
+    extract_procedure_audit_on(db, company, bundle, &selections).await
+}
+
+/// Extract a structured [`ProcedureAuditSummary`] directly from the compiled [`PublishedBundle`]
+/// and every transitive child bundle (`workflow.call` / `flow.repeat`), resolving referenced
+/// agents (draft + latest published tools, home units), desk calls, and HTTP/MCP connections.
+async fn extract_procedure_audit_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    root: &PublishedBundle,
+    selections: &crate::application::workflow::lifecycle::PublicationSelections,
+) -> AppResult<crate::application::ports::blueprint::ProcedureAuditSummary> {
+    use crate::application::ports::blueprint::{
+        DeskCallSummary, DeskCallTarget, InvokedAgentSummary, InvokedExistingAgent,
+        OutboundDestinationKind, OutboundMessageSummary, ProcedureAuditSummary,
+        SelectedOperationSummary,
+    };
+    use crate::application::workflow::registry::ModelStep;
+    use crate::application::workflow::roles::{RoleNeed, bundle_role_requirements};
+    use crate::domain::workflow::{Binding, ResourceName, TypeName};
+    use crate::entities::access_level::AccessLevel;
+    use crate::entities::agent_capability::AgentBuiltinTool;
+    use crate::entities::transport::PrincipalId;
+    use std::collections::{BTreeMap, HashSet};
+
+    let mut step_kinds = BTreeSet::new();
+    let mut agent_role_steps = BTreeSet::new();
+    let mut outbound_messages = Vec::new();
+    let mut desk_calls = Vec::new();
+    let mut literal_desk_ids = Vec::new();
+    let mut child_workflows = BTreeSet::new();
+    let mut child_version_ids = Vec::new();
+    let mut has_human_gate = false;
+    // slug -> (step_kinds, uses_tools, agent_run_step_ids)
+    let mut invoked: BTreeMap<String, (BTreeSet<String>, bool, Vec<String>)> = BTreeMap::new();
+
+    let mut visited = HashSet::new();
+    let mut stack: Vec<(&PublishedBundle, bool)> = vec![(root, true)];
+    while let Some((current, is_root)) = stack.pop() {
+        let def = current.compiled().graph().definition();
+        if !is_root && !visited.insert(def.version_id) {
+            continue;
+        }
+        if !is_root {
+            child_workflows.insert(def.workflow_id.as_uuid());
+            child_version_ids.push(def.version_id.as_uuid());
+        }
+        for req in bundle_role_requirements(current) {
+            if req.need == RoleNeed::Agent {
+                agent_role_steps.insert(req.step.as_str().to_owned());
+            }
+        }
+        for (step_id, step) in &def.steps {
+            let kind = step.step_type.as_str();
+            step_kinds.insert(kind.to_owned());
+            if kind == "decision.human" {
+                has_human_gate = true;
+            }
+            if matches!(kind, "message.send" | "message.reply" | "message.ask") {
+                let destination_kind = match kind {
+                    "message.reply" | "message.ask" => OutboundDestinationKind::ReplyToSender,
+                    _ => match step.inputs.get("destinations") {
+                        Some(Binding::Literal(_)) => OutboundDestinationKind::LiteralInternal,
+                        _ => OutboundDestinationKind::Dynamic,
+                    },
+                };
+                outbound_messages.push(OutboundMessageSummary {
+                    step_id: step_id.as_str().to_owned(),
+                    kind: kind.to_owned(),
+                    destination_kind,
+                });
+            }
+            if kind == "tool.call"
+                && matches!(
+                    step.inputs.get("tool"),
+                    Some(Binding::Literal(Value::String(name))) if name == "channel.call"
+                )
+            {
+                let channel_id = match step.inputs.get("arguments") {
+                    Some(Binding::Literal(Value::Object(map))) => map
+                        .get("channel_id")
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok()),
+                    _ => None,
+                };
+                if let Some(id) = channel_id {
+                    literal_desk_ids.push((step_id.as_str().to_owned(), id));
+                } else {
+                    desk_calls.push(DeskCallSummary {
+                        step_id: step_id.as_str().to_owned(),
+                        via_agent: None,
+                        target: DeskCallTarget::Dynamic,
+                    });
+                }
+            }
+            if let Some(model_step) = ModelStep::of(kind) {
+                let uses_tools = model_step == ModelStep::AgentRun;
+                let mut slugs = Vec::new();
+                match step.inputs.get("agent") {
+                    Some(Binding::Literal(Value::String(slug))) => slugs.push(slug.clone()),
+                    Some(Binding::Reference(reference))
+                        if reference.root_name() == "params" && reference.tail().len() == 1 =>
+                    {
+                        if let Some(options) = def.parameter_schema.as_ref().and_then(|schema| {
+                            schema["properties"][&reference.tail()[0]]["enum"].as_array()
+                        }) {
+                            for option in options {
+                                if let Some(slug) = option.as_str() {
+                                    slugs.push(slug.to_owned());
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                for slug in slugs {
+                    let entry = invoked.entry(slug).or_default();
+                    entry.0.insert(kind.to_owned());
+                    entry.1 |= uses_tools;
+                    if uses_tools {
+                        entry.2.push(step_id.as_str().to_owned());
+                    }
+                }
+            }
+        }
+        for agent_ref in &current.snapshots().agents {
+            let entry = invoked
+                .entry(agent_ref.key.as_str().to_owned())
+                .or_default();
+            if entry.0.is_empty() {
+                entry.0.insert("agent.run".to_owned());
+            }
+        }
+        for child in current.children().values() {
+            stack.push((child.as_ref(), false));
+        }
+    }
+
+    // Any transitive child workflow owned directly by an agent (e.g. Builder's own direct
+    // workflow) must also count that owner agent as invoked.
+    let child_wf_vec: Vec<Uuid> = child_workflows.iter().copied().collect();
+    if !child_wf_vec.is_empty() {
+        let owners: Vec<(String,)> = sqlx::query_as(
+            "SELECT agent.slug::text \
+             FROM workflow_definitions AS definition \
+             JOIN agents AS agent \
+               ON agent.company_id = definition.company_id \
+              AND agent.id = definition.owner_agent_id \
+             WHERE definition.company_id = $1 AND definition.id = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&child_wf_vec)
+        .fetch_all(&mut *db)
+        .await?;
+        for (slug,) in owners {
+            let entry = invoked.entry(slug).or_default();
+            entry.0.insert("workflow.call".to_owned());
+            entry.1 = true;
+        }
+    }
+
+    // Resolve literal desk ids from tool.call(channel.call).
+    if !literal_desk_ids.is_empty() {
+        let ids: Vec<Uuid> = literal_desk_ids.iter().map(|(_, id)| *id).collect();
+        let slugs: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id, slug::text FROM channels WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&ids)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .collect();
+        for (step_id, id) in literal_desk_ids {
+            let target = match slugs.get(&id) {
+                Some(desk_slug) => DeskCallTarget::Literal {
+                    desk_slug: desk_slug.clone(),
+                },
+                None => DeskCallTarget::Dynamic,
+            };
+            desk_calls.push(DeskCallSummary {
+                step_id,
+                via_agent: None,
+                target,
+            });
+        }
+    }
+
+    // Resolve existing invoked agents (principal, home unit, and dual draft + latest published
+    // built-in tools for provisioning & channel.call checks).
+    let slug_list: Vec<String> = invoked.keys().cloned().collect();
+    let mut existing_by_slug: HashMap<String, InvokedExistingAgent> = HashMap::new();
+    if !slug_list.is_empty() {
+        let agent_rows: Vec<(Uuid, String, Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT agent.id, agent.slug::text, principal.id, member.department_id \
+             FROM agents AS agent \
+             JOIN principals AS principal \
+               ON principal.company_id = agent.company_id \
+              AND principal.kind = 'agent' \
+              AND principal.agent_id = agent.id \
+             LEFT JOIN department_members AS member \
+               ON member.company_id = principal.company_id \
+              AND member.principal_id = principal.id \
+             WHERE agent.company_id = $1 AND agent.slug::text = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&slug_list)
+        .fetch_all(&mut *db)
+        .await?;
+        let agent_ids: Vec<Uuid> = agent_rows.iter().map(|row| row.0).collect();
+        let mut provisioning_agents = HashSet::new();
+        let mut channel_call_agents = HashSet::new();
+        if !agent_ids.is_empty() {
+            let builtin_rows: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT binding.agent_id, binding.builtin \
+                 FROM agent_capability_bindings AS binding \
+                 WHERE binding.company_id = $1 \
+                   AND binding.agent_id = ANY($2) \
+                   AND binding.kind = 'builtin' \
+                   AND binding.builtin IS NOT NULL \
+                   AND ( \
+                     EXISTS ( \
+                       SELECT 1 FROM agent_draft_bindings AS draft \
+                       WHERE draft.company_id = binding.company_id \
+                         AND draft.agent_id = binding.agent_id \
+                         AND draft.binding_id = binding.id \
+                     ) \
+                     OR EXISTS ( \
+                       SELECT 1 FROM agent_revision_bindings AS published \
+                       JOIN LATERAL ( \
+                         SELECT rev.id FROM agent_revisions AS rev \
+                         WHERE rev.company_id = binding.company_id \
+                           AND rev.agent_id = binding.agent_id \
+                         ORDER BY rev.draft_revision DESC, rev.created_at DESC LIMIT 1 \
+                       ) AS latest ON latest.id = published.revision_id \
+                       WHERE published.company_id = binding.company_id \
+                         AND published.agent_id = binding.agent_id \
+                         AND published.binding_id = binding.id \
+                     ) \
+                   )",
+            )
+            .bind(company.as_uuid())
+            .bind(&agent_ids)
+            .fetch_all(&mut *db)
+            .await?;
+            for (agent_id, builtin) in builtin_rows {
+                if let Ok(tool) = serde_json::from_value::<AgentBuiltinTool>(Value::String(builtin))
+                {
+                    if tool.is_provisioning() {
+                        provisioning_agents.insert(agent_id);
+                    }
+                    if tool == AgentBuiltinTool::ChannelCall {
+                        channel_call_agents.insert(agent_id);
+                    }
+                }
+            }
+        }
+        for (agent_id, slug, principal_id, home_unit) in agent_rows {
+            existing_by_slug.insert(
+                slug,
+                InvokedExistingAgent {
+                    agent: AgentId::new(agent_id),
+                    principal: PrincipalId::new(principal_id),
+                    home_unit: home_unit.map(DepartmentId::new),
+                    has_provisioning_tool: provisioning_agents.contains(&agent_id),
+                    has_channel_call_tool: channel_call_agents.contains(&agent_id),
+                },
+            );
+        }
+    }
+
+    let mut invoked_agents = Vec::with_capacity(invoked.len());
+    for (slug, (kinds, uses_tools, agent_run_steps)) in invoked {
+        let existing = existing_by_slug.remove(&slug);
+        if uses_tools && existing.as_ref().is_some_and(|e| e.has_channel_call_tool) {
+            let step_id = agent_run_steps
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "agent.run".to_owned());
+            desk_calls.push(DeskCallSummary {
+                step_id,
+                via_agent: Some(slug.clone()),
+                target: DeskCallTarget::Dynamic,
+            });
+        }
+        invoked_agents.push(InvokedAgentSummary {
+            slug,
+            step_kinds: kinds,
+            uses_tools,
+            existing,
+        });
+    }
+
+    // Collect HTTP & MCP selections from the root publication plus any transitive children.
+    let mut http_pairs: Vec<(Option<ResourceName>, Uuid, TypeName)> = selections
+        .http
+        .iter()
+        .map(|s| (s.slot.clone(), s.connection_id, s.operation_name.clone()))
+        .collect();
+    let mut mcp_pairs: Vec<(ResourceName, Uuid, TypeName)> = selections
+        .mcp
+        .iter()
+        .map(|s| (s.slot.clone(), s.connection_id, s.tool_name.clone()))
+        .collect();
+    if !child_version_ids.is_empty() {
+        let child_http: Vec<(Option<String>, Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT slot_name, connection_id, operation_name \
+             FROM workflow_version_http_selections \
+             WHERE company_id = $1 AND version_id = ANY($2) \
+             ORDER BY version_id, position",
+        )
+        .bind(company.as_uuid())
+        .bind(&child_version_ids)
+        .fetch_all(&mut *db)
+        .await?;
+        for (slot, conn, op) in child_http {
+            if let (Some(conn), Ok(op)) = (conn, TypeName::parse(op)) {
+                let slot = slot.and_then(|s| ResourceName::parse(s).ok());
+                http_pairs.push((slot, conn, op));
+            }
+        }
+        let child_mcp: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
+            "SELECT slot_name, connection_id, tool_name \
+             FROM workflow_version_mcp_selections \
+             WHERE company_id = $1 AND version_id = ANY($2) \
+             ORDER BY version_id, position",
+        )
+        .bind(company.as_uuid())
+        .bind(&child_version_ids)
+        .fetch_all(&mut *db)
+        .await?;
+        for (slot, conn, tool) in child_mcp {
+            if let (Some(conn), Ok(slot), Ok(tool)) =
+                (conn, ResourceName::parse(slot), TypeName::parse(tool))
+            {
+                mcp_pairs.push((slot, conn, tool));
+            }
+        }
+    }
+
+    let mut http_operations = Vec::with_capacity(http_pairs.len());
+    if !http_pairs.is_empty() {
+        let http_ids: Vec<Uuid> = http_pairs.iter().map(|(_, id, _)| *id).collect();
+        let meta: HashMap<Uuid, (String, String, i16)> = sqlx::query_as::<_, (Uuid, String, String, i16)>(
+            "SELECT connection.id, connection.slug, unit.slug::text, connection.access_level::smallint \
+             FROM workflow_http_connections AS connection \
+             JOIN departments AS unit \
+               ON unit.company_id = connection.company_id AND unit.id = connection.unit_id \
+             WHERE connection.company_id = $1 AND connection.id = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&http_ids)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|(id, slug, unit, level)| (id, (slug, unit, level)))
+        .collect();
+        for (slot, id, operation) in http_pairs {
+            if let Some((connection_slug, unit_slug, level)) = meta.get(&id) {
+                let access_level = AccessLevel::try_from(*level).unwrap_or(AccessLevel::L0);
+                http_operations.push(SelectedOperationSummary {
+                    slot,
+                    connection_slug: connection_slug.clone(),
+                    unit_slug: unit_slug.clone(),
+                    access_level,
+                    operation,
+                });
+            }
+        }
+    }
+
+    let mut mcp_operations = Vec::with_capacity(mcp_pairs.len());
+    if !mcp_pairs.is_empty() {
+        let mcp_ids: Vec<Uuid> = mcp_pairs.iter().map(|(_, id, _)| *id).collect();
+        let meta: HashMap<Uuid, (String, String, i16)> = sqlx::query_as::<_, (Uuid, String, String, i16)>(
+            "SELECT connection.id, connection.slug::text, unit.slug::text, connection.access_level::smallint \
+             FROM company_mcp_connections AS connection \
+             JOIN departments AS unit \
+               ON unit.company_id = connection.company_id AND unit.id = connection.unit_id \
+             WHERE connection.company_id = $1 AND connection.id = ANY($2)",
+        )
+        .bind(company.as_uuid())
+        .bind(&mcp_ids)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|(id, slug, unit, level)| (id, (slug, unit, level)))
+        .collect();
+        for (slot, id, operation) in mcp_pairs {
+            if let Some((connection_slug, unit_slug, level)) = meta.get(&id) {
+                let access_level = AccessLevel::try_from(*level).unwrap_or(AccessLevel::L0);
+                mcp_operations.push(SelectedOperationSummary {
+                    slot: Some(slot),
+                    connection_slug: connection_slug.clone(),
+                    unit_slug: unit_slug.clone(),
+                    access_level,
+                    operation,
+                });
+            }
+        }
+    }
+
+    Ok(ProcedureAuditSummary {
+        step_kinds,
+        invoked_agents,
+        agent_role_steps: agent_role_steps.into_iter().collect(),
+        outbound_messages,
+        desk_calls,
+        http_operations,
+        mcp_operations,
+        child_workflows: child_wf_vec,
+        has_human_gate,
+    })
 }
 
 async fn capture_procedure_operations_on(

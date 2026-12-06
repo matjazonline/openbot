@@ -12,6 +12,7 @@ struct TeamFixture {
 }
 fn fixture() -> TeamFixture {
     let company = Company {
+        allow_agent_procedures: false,
         id: Uuid::new_v4(),
         user_id: Uuid::new_v4(),
         name: "Levels".into(),

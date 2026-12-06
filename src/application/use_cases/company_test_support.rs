@@ -137,6 +137,7 @@ impl CompanyPersistence for MockCompanyPersistence {
         self.available()?;
         let company = Company {
             channel_defaults: write.channel_defaults,
+            allow_agent_procedures: write.allow_agent_procedures,
             id: Uuid::new_v4(),
             user_id,
             name: write.name,
@@ -197,6 +198,7 @@ impl CompanyPersistence for MockCompanyPersistence {
         company.slug = write.slug.into();
         company.avatar_url = write.avatar_url;
         company.channel_defaults = write.channel_defaults;
+        company.allow_agent_procedures = write.allow_agent_procedures;
         Ok(company.clone())
     }
 

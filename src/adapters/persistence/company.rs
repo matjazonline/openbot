@@ -30,6 +30,7 @@ pub struct CompanyDb {
     pub name: String,
     pub slug: String,
     pub default_add_3rd_party: bool,
+    pub allow_agent_procedures: bool,
     pub avatar_url: Option<String>,
     pub created_at: DateTime<Utc>,
 }
@@ -44,6 +45,7 @@ impl From<CompanyDb> for Company {
             channel_defaults: CompanyChannelDefaults {
                 add_3rd_party: db.default_add_3rd_party,
             },
+            allow_agent_procedures: db.allow_agent_procedures,
             avatar_url: db.avatar_url.map(AvatarUrl::from),
             created_at: db.created_at,
         }
@@ -101,7 +103,7 @@ impl TryFrom<AccessibleCompanyDb> for CompanyAccess {
 
 /// The columns of [`AccessibleCompanyDb`], joined from `company` and `member`.
 const ACCESSIBLE_COMPANY_COLUMNS: &str = "company.id, company.user_id, company.name, company.slug, \
-     company.default_add_3rd_party, company.avatar_url, company.created_at, member.role, member.access_level::smallint AS access_level, \
+     company.default_add_3rd_party, company.allow_agent_procedures, company.avatar_url, company.created_at, member.role, member.access_level::smallint AS access_level, \
      any_unit_management_role($1, company.id) IS NOT NULL AS administers_units";
 
 /// How many dependent agents a rejected model-connection change names before it stops listing
@@ -155,9 +157,9 @@ impl CompanyPersistence for PostgresPersistence {
             .await
             .map_err(AppError::from)?;
         let db = sqlx::query_as::<_, CompanyDb>(
-            r#"INSERT INTO companies (id, user_id, name, slug, avatar_url, default_add_3rd_party)
-               VALUES ($1, $2, $3, $4, $5, $6)
-               RETURNING id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at"#,
+            r#"INSERT INTO companies (id, user_id, name, slug, avatar_url, default_add_3rd_party, allow_agent_procedures)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
         )
         .bind(uuid)
         .bind(user_id)
@@ -165,6 +167,7 @@ impl CompanyPersistence for PostgresPersistence {
         .bind(&write.slug)
         .bind(write.avatar_url.as_ref().map(AvatarUrl::as_str))
         .bind(write.channel_defaults.add_3rd_party)
+        .bind(write.allow_agent_procedures)
         .fetch_one(&mut *transaction)
         .await
         .map_err(AppError::from)?;
@@ -177,7 +180,7 @@ impl CompanyPersistence for PostgresPersistence {
 
     async fn get_by_id(&self, id: Uuid) -> AppResult<Option<Company>> {
         let db = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
                FROM companies WHERE id = $1"#,
         )
         .bind(id)
@@ -190,7 +193,7 @@ impl CompanyPersistence for PostgresPersistence {
 
     async fn get_by_slug(&self, slug: &str) -> AppResult<Option<Company>> {
         let db = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
                FROM companies WHERE slug = $1"#,
         )
         .bind(slug)
@@ -203,7 +206,7 @@ impl CompanyPersistence for PostgresPersistence {
 
     async fn list_by_user_id(&self, user_id: Uuid) -> AppResult<Vec<Company>> {
         let db_list = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
                FROM companies WHERE user_id = $1
                ORDER BY created_at DESC, id DESC LIMIT 200"#,
         )
@@ -257,14 +260,15 @@ impl CompanyPersistence for PostgresPersistence {
     async fn update(&self, id: Uuid, write: CompanyWrite) -> AppResult<Company> {
         let db = sqlx::query_as::<_, CompanyDb>(
             r#"UPDATE companies SET name = $1, slug = $2, avatar_url = $3,
-                      default_add_3rd_party = $4
-               WHERE id = $5
-               RETURNING id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at"#,
+                      default_add_3rd_party = $4, allow_agent_procedures = $5
+               WHERE id = $6
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
         )
         .bind(&write.name)
         .bind(&write.slug)
         .bind(write.avatar_url.as_ref().map(AvatarUrl::as_str))
         .bind(write.channel_defaults.add_3rd_party)
+        .bind(write.allow_agent_procedures)
         .bind(id)
         .fetch_one(&self.pool)
         .await
@@ -286,14 +290,16 @@ impl CompanyPersistence for PostgresPersistence {
     ) -> AppResult<Company> {
         let db = sqlx::query_as::<_, CompanyDb>(
             r#"UPDATE companies
-               SET name = $1, slug = $2, avatar_url = $3, default_add_3rd_party = $4
-               WHERE id = $5 AND user_id = $6
-               RETURNING id, user_id, name, slug, default_add_3rd_party, avatar_url, created_at"#,
+               SET name = $1, slug = $2, avatar_url = $3, default_add_3rd_party = $4,
+                   allow_agent_procedures = $5
+               WHERE id = $6 AND user_id = $7
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
         )
         .bind(&write.name)
         .bind(&write.slug)
         .bind(write.avatar_url.as_ref().map(AvatarUrl::as_str))
         .bind(write.channel_defaults.add_3rd_party)
+        .bind(write.allow_agent_procedures)
         .bind(id)
         .bind(user_id)
         .fetch_optional(&self.pool)

@@ -55,6 +55,7 @@ async fn department_desk_relay_without_an_authenticated_agent_cannot_bypass_memb
     let outside_desk = desk(company_id, "outside-agent");
     let (target_id, member_id, outside_id) = (target.id, member_desk.id, outside_desk.id);
     let company_persistence = Arc::new(company_double(vec![Company {
+        allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
         user_id: Uuid::new_v4(),
@@ -131,6 +132,7 @@ async fn department_desk_members_thread_party_keeps_replying_after_removal() {
     let desk = members_desk(company_id, "ops", member);
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: Uuid::new_v4(),

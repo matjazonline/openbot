@@ -19,6 +19,7 @@ fn live(id: Uuid, managing: DepartmentId) -> PlanProcedure {
             operations: Some(Vec::new()),
             requirements: Vec::new(),
             resource_requirements: Vec::new(),
+            audit: None,
         }),
         unpublished_draft: false,
         managing_units: vec![managing],

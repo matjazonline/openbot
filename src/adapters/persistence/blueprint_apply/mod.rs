@@ -228,6 +228,10 @@ async fn planned_on(
         actor: command.actor.user_id(),
         catalogue: templates.catalogue(),
         refused_kinds: templates.refused_kinds(),
+        agent_origin: matches!(
+            command.origin,
+            crate::application::ports::blueprint::ApplyOrigin::Agent(_)
+        ),
     };
     let inputs = super::blueprint_plan::read(tx, &scope, &names).await?;
     let change = match plan::plan(

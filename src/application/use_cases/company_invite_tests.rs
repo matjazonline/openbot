@@ -259,6 +259,7 @@ impl CompanyInvitePersistence for MockCompanyInvitePersistence {
 
 fn acme(owner_id: Uuid, company_id: Uuid) -> Arc<MockCompanyPersistence> {
     Arc::new(MockCompanyPersistence::new(vec![Company {
+        allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
         user_id: owner_id,
@@ -317,6 +318,7 @@ async fn members_may_list_the_team_and_everyone_else_is_told_nothing() {
 
     let company_persistence = Arc::new(
         MockCompanyPersistence::new(vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: owner_id,
@@ -390,6 +392,7 @@ async fn company_invites_crud_and_accept_flow() {
     let company_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(MockCompanyPersistence::new(vec![Company {
+        allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
         user_id: owner_id,

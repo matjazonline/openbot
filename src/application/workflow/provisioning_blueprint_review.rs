@@ -15,18 +15,41 @@ use crate::application::ports::blueprint::PlanInputs;
 
 /// The most agent names listed for one archived unit.
 pub const MAX_ARCHIVED_AGENTS: usize = 50;
+/// Total display bound for the decision page's blueprint review, sized to hold up to 4 carried
+/// agent procedures (each up to 16 KiB) with their update diffs, audit callouts, and surrounding
+/// plan operations while still bounding the page.
+pub const MAX_REVIEW_BYTES: usize = 256 * 1024;
+/// Per-procedure source/previous-source display bound on the decision page. Agent-authored
+/// procedures are capped at 16 KiB at plan time; anything over this bound cannot be shown in full
+/// and disables Approve.
+pub const MAX_REVIEW_PROCEDURE_BYTES: usize = 40 * 1024;
+
+/// Full procedure text shown expanded on the blueprint decision page so nothing is approved unseen
+/// (`builder-workflow` 03A).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewedProcedure {
+    pub id: Uuid,
+    pub title: String,
+    /// Full proposed Workflow YAML source.
+    pub source: String,
+    /// Live published Workflow YAML source on an update (for rendering a line diff).
+    pub previous_source: Option<String>,
+}
 
 /// One planned operation as its reviewer sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReviewedOperation {
     /// The operation's name, e.g. `create_agent`.
     pub op: String,
-    /// The operation as planned, long texts as their byte counts.
+    /// The operation as planned, long non-procedure texts as their byte counts.
     pub detail: Value,
     /// Whether this reviewer could perform it themselves.
     pub permitted: bool,
-    /// What a reviewer must not miss: tool grants, budgets, archives and run-as identities.
+    /// What a reviewer must not miss: tool grants, procedure audits, budgets, archives and run-as identities.
     pub notes: Vec<String>,
+    /// Expanded procedure source (and previous published source on update) for `create_procedure`
+    /// and `update_procedure` operations that this reviewer is permitted to see.
+    pub procedure: Option<ReviewedProcedure>,
 }
 
 /// The operations on one unit, in plan order.
@@ -105,11 +128,24 @@ pub fn review(
     };
     let mut reviewed = Vec::with_capacity(change.steps.len());
     let mut not_permitted = 0usize;
+    let mut unshown_procedures = 0usize;
     for step in &change.steps {
         let permitted = plan::permitted(step, viewer, inputs);
         let mut detail = serde_json::to_value(&step.operation).map_err(encoding)?;
         let op = detail["op"].as_str().unwrap_or_default().to_owned();
+        let mut procedure = None;
         if permitted {
+            if let Some(extracted) = reviewed_procedure(&step.operation, inputs) {
+                match extracted {
+                    Ok(proc_review) => {
+                        strip_procedure_source(&mut detail);
+                        procedure = Some(proc_review);
+                    }
+                    Err(()) => {
+                        unshown_procedures += 1;
+                    }
+                }
+            }
             lengths(&mut detail);
             if let Value::Object(fields) = &mut detail {
                 fields.remove("op");
@@ -126,28 +162,130 @@ pub fn review(
             ReviewedOperation {
                 op,
                 notes: if permitted {
-                    preview::callouts(&step.operation, inputs, Some(archived))
+                    preview::callouts_for_plan(
+                        &step.operation,
+                        inputs,
+                        Some(archived),
+                        &change.live_desk_switches,
+                        &change.steps,
+                        change.agent_origin,
+                    )
                 } else {
                     Vec::new()
                 },
                 detail,
                 permitted,
+                procedure,
             },
         ));
     }
-    let (units, omitted) = group(reviewed, super::MAX_LISTING_BYTES)?;
+    let has_procedures = reviewed.iter().any(|(_, op)| op.procedure.is_some());
+    let limit = if has_procedures {
+        MAX_REVIEW_BYTES
+    } else {
+        super::MAX_LISTING_BYTES
+    };
+    let (units, omitted) = group(reviewed, limit)?;
     Ok(BlueprintReview::Plan(ReviewedPlan {
         proposed_digest,
         current_digest: Some(change.plan_digest),
         units,
         refusals: Vec::new(),
         not_permitted,
-        omitted,
+        omitted: omitted + unshown_procedures,
     }))
 }
 
-/// Operations grouped by unit in plan order, within `limit` bytes of detail and notes; the
-/// count of operations left out.
+/// Extract the full YAML source (and previous published source on updates) for carried procedures,
+/// returning `Err(())` whenever the procedure's source, previous source, or audit cannot be shown
+/// in full within [`MAX_REVIEW_PROCEDURE_BYTES`] (which disables Approve).
+fn reviewed_procedure(
+    operation: &crate::application::blueprint::operation::Operation,
+    inputs: &PlanInputs,
+) -> Option<Result<ReviewedProcedure, ()>> {
+    use crate::application::blueprint::operation::Operation;
+    match operation {
+        Operation::CreateProcedure { id, content, .. } => {
+            let has_audit = inputs
+                .carried
+                .iter()
+                .find(|entry| entry.id == *id)
+                .is_some_and(|entry| entry.compiled.is_ok());
+            if !has_audit || content.source.len() > MAX_REVIEW_PROCEDURE_BYTES {
+                return Some(Err(()));
+            }
+            Some(Ok(ReviewedProcedure {
+                id: *id,
+                title: content.title.clone(),
+                source: content.source.clone(),
+                previous_source: None,
+            }))
+        }
+        Operation::UpdateProcedure {
+            procedure, changes, ..
+        } => {
+            let live_pub = inputs
+                .procedures
+                .iter()
+                .find(|p| p.id == *procedure)
+                .and_then(|p| p.published.as_ref());
+            let has_audit = inputs
+                .carried
+                .iter()
+                .find(|entry| entry.id == *procedure)
+                .is_some_and(|entry| entry.compiled.is_ok())
+                || live_pub.is_some_and(|p| p.audit.is_some());
+            let source = changes
+                .source
+                .as_ref()
+                .map(|c| c.to.clone())
+                .or_else(|| live_pub.map(|p| p.source.clone()));
+            let previous_source = changes
+                .source
+                .as_ref()
+                .map(|c| c.from.clone())
+                .or_else(|| live_pub.map(|p| p.source.clone()));
+            let Some(source) = source else {
+                return Some(Err(()));
+            };
+            if !has_audit
+                || source.len() > MAX_REVIEW_PROCEDURE_BYTES
+                || previous_source
+                    .as_ref()
+                    .is_some_and(|prev| prev.len() > MAX_REVIEW_PROCEDURE_BYTES)
+            {
+                return Some(Err(()));
+            }
+            let title = changes
+                .title
+                .as_ref()
+                .map(|c| c.to.clone())
+                .or_else(|| live_pub.map(|p| p.title.clone()))
+                .unwrap_or_else(|| procedure.to_string());
+            Some(Ok(ReviewedProcedure {
+                id: *procedure,
+                title,
+                source,
+                previous_source,
+            }))
+        }
+        _ => None,
+    }
+}
+
+/// Remove `source` from the JSON detail payload when it is rendered in full via
+/// [`ReviewedOperation::procedure`] so the decision page never shows a `{"bytes": n}` placeholder.
+fn strip_procedure_source(detail: &mut Value) {
+    if let Some(content) = detail.get_mut("content").and_then(Value::as_object_mut) {
+        content.remove("source");
+    }
+    if let Some(changes) = detail.get_mut("changes").and_then(Value::as_object_mut) {
+        changes.remove("source");
+    }
+}
+
+/// Operations grouped by unit in plan order, within `limit` bytes of detail, notes and procedure
+/// texts; the count of operations left out.
 fn group(
     operations: Vec<(String, ReviewedOperation)>,
     limit: usize,
@@ -156,11 +294,17 @@ fn group(
     let mut size = 0usize;
     let mut omitted = 0usize;
     for (unit, operation) in operations {
+        let procedure_bytes = operation.procedure.as_ref().map_or(0, |proc| {
+            proc.title.len()
+                + proc.source.len()
+                + proc.previous_source.as_ref().map_or(0, String::len)
+        });
         let added = serde_json::to_vec(&operation.detail)
             .map_err(encoding)?
             .len()
             + operation.op.len()
-            + operation.notes.iter().map(String::len).sum::<usize>();
+            + operation.notes.iter().map(String::len).sum::<usize>()
+            + procedure_bytes;
         if size + added > limit {
             omitted += 1;
             continue;
@@ -203,6 +347,7 @@ mod tests {
             detail: json!({"text": "x".repeat(bytes)}),
             permitted: true,
             notes: Vec::new(),
+            procedure: None,
         }
     }
 

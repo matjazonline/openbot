@@ -102,6 +102,8 @@ pub struct CompanyWrite {
     pub name: String,
     pub slug: String,
     pub channel_defaults: CompanyChannelDefaults,
+    /// Owner-controlled opt-in allowing Agent Builder to author YAML procedures in blueprints.
+    pub allow_agent_procedures: bool,
     /// The company's picture, already parsed as a URL a page may render.
     pub avatar_url: Option<AvatarUrl>,
 }
@@ -793,6 +795,7 @@ mod tests {
             .create_company(
                 user_id,
                 CompanyWrite {
+                    allow_agent_procedures: false,
                     name: "Acme Corp".to_string(),
                     slug: "acme-corp".to_string(),
                     channel_defaults: crate::entities::company::CompanyChannelDefaults::default(),
@@ -845,6 +848,7 @@ mod tests {
         let owner = Uuid::new_v4();
         let stranger = Uuid::new_v4();
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: owner,
@@ -880,6 +884,7 @@ mod tests {
         let admin = Uuid::new_v4();
         let member = Uuid::new_v4();
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: owner,
@@ -940,6 +945,7 @@ mod tests {
 
     fn acme(owner: Uuid) -> Company {
         Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: owner,

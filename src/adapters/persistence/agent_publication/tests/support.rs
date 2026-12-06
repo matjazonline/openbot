@@ -30,6 +30,7 @@ impl Fixture {
             &p,
             user.id,
             CompanyWrite {
+                allow_agent_procedures: false,
                 name: "Independent publication".into(),
                 slug: format!("autopub-{}", Uuid::new_v4().simple()),
                 channel_defaults: Default::default(),

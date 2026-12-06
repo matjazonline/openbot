@@ -133,6 +133,10 @@ fn decision_browser_markup_and_closed_draft_recovery() {
         )
         .unwrap();
         std::fs::write(dir.join("closed.html"), settled).unwrap();
+        let bp_fixtures = blueprint_plan::procedure_browser_fixtures();
+        for (name, html) in bp_fixtures {
+            std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+        }
     }
 }
 
@@ -189,7 +193,7 @@ fn knowledge_view_history_redaction_keeps_position_and_names_the_restriction() {
 mod blueprint_plan {
     use super::*;
     use crate::application::workflow::provisioning::blueprint_review::{
-        BlueprintReview, ReviewedOperation, ReviewedPlan, ReviewedUnit,
+        BlueprintReview, ReviewedOperation, ReviewedPlan, ReviewedProcedure, ReviewedUnit,
     };
 
     fn approval() -> DecisionView {
@@ -208,6 +212,7 @@ mod blueprint_plan {
             detail: json!({"slug": format!("{op}-<x>")}),
             permitted,
             notes: notes.iter().map(|note| (*note).to_owned()).collect(),
+            procedure: None,
         }
     }
 
@@ -366,5 +371,547 @@ mod blueprint_plan {
         assert!(!html.contains("blueprint-plan") && html.contains("Restricted run content"));
         let html = workflow_decision_section(&business, Some(&review), None, None);
         assert!(!html.contains("blueprint-plan"));
+    }
+
+    pub(super) fn procedure_browser_fixtures() -> Vec<(&'static str, String)> {
+        let proc_id = Uuid::from_u128(0x55);
+        let v1_yaml =
+            "format_version: 1\nentry: charge\nsteps:\n  charge:\n    type: http.request\n";
+        let v2_yaml = "format_version: 1\nentry: charge\nsteps:\n  charge:\n    type: http.request\n    with:\n      path: {literal: /v2/charge}\n";
+        let create_review = plan(
+            &"a".repeat(64),
+            vec![ReviewedUnit {
+                unit: "billing".into(),
+                operations: vec![ReviewedOperation {
+                    op: "create_procedure".into(),
+                    detail: json!({"id": proc_id}),
+                    permitted: true,
+                    notes: vec![
+                        "Steps: http.request, mcp.call".into(),
+                        "HTTP: stripe-eu (L2) → http.request (slot `billing`)".into(),
+                        "MCP: hubspot (L1) → lookup_customer (slot `crm`)".into(),
+                        "New bindings to this procedure start paused; a desk manager turns them on after the apply".into(),
+                    ],
+                    procedure: Some(ReviewedProcedure {
+                        id: proc_id,
+                        title: "Invoice Sync".into(),
+                        source: v1_yaml.into(),
+                        previous_source: None,
+                    }),
+                }],
+            }],
+        );
+        let update_review = plan(
+            &"a".repeat(64),
+            vec![ReviewedUnit {
+                unit: "billing".into(),
+                operations: vec![
+                    ReviewedOperation {
+                        op: "update_procedure".into(),
+                        detail: json!({"id": proc_id}),
+                        permitted: true,
+                        notes: vec!["Steps: http.request".into()],
+                        procedure: Some(ReviewedProcedure {
+                            id: proc_id,
+                            title: "Invoice Sync v2".into(),
+                            source: v2_yaml.into(),
+                            previous_source: Some(v1_yaml.into()),
+                        }),
+                    },
+                    ReviewedOperation {
+                        op: "update_binding".into(),
+                        detail: json!({"binding": Uuid::from_u128(0x77)}),
+                        permitted: true,
+                        notes: vec![
+                            "Live desk `billing-eu` switches from version 1 to this change on approval".into(),
+                        ],
+                        procedure: None,
+                    },
+                ],
+            }],
+        );
+        let too_large_review = BlueprintReview::Plan(ReviewedPlan {
+            proposed_digest: "a".repeat(64),
+            current_digest: Some("a".repeat(64)),
+            units: Vec::new(),
+            refusals: Vec::new(),
+            not_permitted: 0,
+            omitted: 1,
+        });
+        vec![
+            (
+                "blueprint-create",
+                workflow_decision_page(&approval(), Some(&create_review)),
+            ),
+            (
+                "blueprint-update",
+                workflow_decision_page(&approval(), Some(&update_review)),
+            ),
+            (
+                "blueprint-too-large",
+                workflow_decision_page(&approval(), Some(&too_large_review)),
+            ),
+        ]
+    }
+
+    /// Batch 03A (`blueprint_procedure_callouts_`): every audit callout (HTTP/MCP + L#, agents,
+    /// `channel.call`, `message.send`, `workflow.call`, missing `decision.human` gate warning,
+    /// bound resource slots, paused-binding notice, live-desk switch, unchanged-procedure
+    /// activation audit) appears in callouts & escaped HTML; full YAML source and update diff
+    /// render expanded without `{"bytes": ...}`; Approve disables when a carried procedure cannot
+    /// be shown in full; hostile script payloads are strictly escaped.
+    #[test]
+    fn blueprint_procedure_callouts_render_full_source_diff_escaping_and_approve_gates() {
+        use crate::application::blueprint::operation::{
+            Authority, BindingChanges, BindingTarget, Change, ChangePlan, LiveDeskSwitch,
+            Operation, ProcedureChanges, ProcedureContent, ProcedureVersion,
+            ResolvedBindingResource, Step, UnitRef,
+        };
+        use crate::application::blueprint::plan::Viewer;
+        use crate::application::blueprint::preview;
+        use crate::application::ports::blueprint::{
+            CarriedBundle, CarriedProcedure, DeskCallSummary, DeskCallTarget, HttpConnectionRecord,
+            InvokedAgentSummary, McpConnectionRecord, OutboundDestinationKind,
+            OutboundMessageSummary, PlanBinding, PlanInputs, PlanProcedure, ProcedureAuditSummary,
+            PublishedProcedure, SelectedOperationSummary,
+        };
+        use crate::application::workflow::provisioning::blueprint_review::{
+            MAX_REVIEW_PROCEDURE_BYTES, review,
+        };
+        use crate::domain::workflow::{ResourceName, TypeName};
+        use crate::entities::access_level::AccessLevel;
+        use crate::entities::department::DepartmentId;
+        use crate::entities::transport::PrincipalId;
+        use crate::entities::value_objects::{
+            ChannelSlug, DepartmentSlug, HttpConnectionSlug, McpConnectionSlug,
+        };
+        use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+        let unit_id = DepartmentId::new(Uuid::from_u128(1));
+        let proc_id = Uuid::from_u128(10);
+        let unchanged_proc_id = Uuid::from_u128(11);
+        let binding_id = Uuid::from_u128(20);
+        let unchanged_binding_id = Uuid::from_u128(21);
+        let http_id = Uuid::from_u128(30);
+        let mcp_id = Uuid::from_u128(31);
+        let child_wf = Uuid::from_u128(40);
+        let run_as = PrincipalId::new(Uuid::from_u128(50));
+
+        let hostile_title = concat!("Sync <script>", "alert('title')</script>");
+        let v1_source = "format_version: 1\nentry: step1\n# old line\n";
+        let v2_source = concat!(
+            "format_version: 1\nentry: step1\n# <script>",
+            "alert('yaml')</script>\n# new line\n"
+        );
+
+        let audit = ProcedureAuditSummary {
+            step_kinds: BTreeSet::from([
+                "agent.run".into(),
+                "http.request".into(),
+                "mcp.call".into(),
+                "message.send".into(),
+                "workflow.call".into(),
+            ]),
+            invoked_agents: vec![InvokedAgentSummary {
+                slug: "billing-helper".into(),
+                step_kinds: BTreeSet::from(["agent.run".into()]),
+                uses_tools: true,
+                existing: None,
+            }],
+            outbound_messages: vec![OutboundMessageSummary {
+                step_id: "notify".into(),
+                kind: "message.send".into(),
+                destination_kind: OutboundDestinationKind::Dynamic,
+            }],
+            desk_calls: vec![DeskCallSummary {
+                step_id: "call_legal".into(),
+                via_agent: None,
+                target: DeskCallTarget::Literal {
+                    desk_slug: "legal-review".into(),
+                },
+            }],
+            http_operations: vec![SelectedOperationSummary {
+                slot: Some(ResourceName::parse("billing").unwrap()),
+                connection_slug: "stripe-eu".into(),
+                unit_slug: "billing".into(),
+                access_level: AccessLevel::L2,
+                operation: TypeName::parse("http.request").unwrap(),
+            }],
+            mcp_operations: vec![SelectedOperationSummary {
+                slot: Some(ResourceName::parse("crm").unwrap()),
+                connection_slug: "hubspot".into(),
+                unit_slug: "billing".into(),
+                access_level: AccessLevel::L1,
+                operation: TypeName::parse("lookup_customer").unwrap(),
+            }],
+            child_workflows: vec![child_wf],
+            has_human_gate: false,
+            agent_role_steps: Vec::new(),
+        };
+
+        let unchanged_audit = ProcedureAuditSummary {
+            step_kinds: BTreeSet::from(["http.request".into()]),
+            http_operations: vec![SelectedOperationSummary {
+                slot: Some(ResourceName::parse("billing").unwrap()),
+                connection_slug: "stripe-eu".into(),
+                unit_slug: "billing".into(),
+                access_level: AccessLevel::L2,
+                operation: TypeName::parse("http.request").unwrap(),
+            }],
+            has_human_gate: false,
+            ..Default::default()
+        };
+
+        let mut inputs = PlanInputs {
+            actor: Some(run_as),
+            actor_level: AccessLevel::MAX,
+            target: vec![crate::entities::department::Department {
+                id: unit_id,
+                company_id: Uuid::from_u128(99),
+                parent_id: None,
+                is_root: true,
+                slug: DepartmentSlug::from("billing".to_owned()),
+                name: "Billing".into(),
+                description: None,
+                icon: crate::entities::department::DepartmentIcon::default(),
+                kind: crate::entities::department::DepartmentKind::Standing,
+                target_date: None,
+                charter: None,
+                archived: None,
+                escalation: None,
+                created_by: crate::entities::creation::CreationProvenance::system(),
+                created_at: chrono::Utc::now(),
+            }],
+            units: Vec::new(),
+            addresses: Vec::new(),
+            principals: Vec::new(),
+            agents: Vec::new(),
+            skills: Vec::new(),
+            channels: Vec::new(),
+            bindings: vec![PlanBinding {
+                desk: Uuid::from_u128(60),
+                id: unchanged_binding_id,
+                state_revision: 1,
+                form: crate::application::ports::blueprint::LiveBindingForm::Procedure,
+                active: false,
+                version: Uuid::from_u128(61),
+                version_number: 1,
+                definition: unchanged_proc_id,
+                params: json!({}),
+                trigger: None,
+                run_as,
+                resources: BTreeMap::new(),
+                escalation: false,
+                superseded: false,
+            }],
+            procedures: vec![
+                PlanProcedure {
+                    id: proc_id,
+                    archived: false,
+                    agent_owned: false,
+                    revision: 1,
+                    published: Some(PublishedProcedure {
+                        version: Uuid::from_u128(62),
+                        content_hash: "old-hash".into(),
+                        title: "Old Title".into(),
+                        description: String::new(),
+                        source: v1_source.into(),
+                        operations: Some(Vec::new()),
+                        requirements: Vec::new(),
+                        resource_requirements: Vec::new(),
+                        audit: Some(audit.clone()),
+                    }),
+                    unpublished_draft: false,
+                    managing_units: vec![unit_id],
+                },
+                PlanProcedure {
+                    id: unchanged_proc_id,
+                    archived: false,
+                    agent_owned: false,
+                    revision: 1,
+                    published: Some(PublishedProcedure {
+                        version: Uuid::from_u128(61),
+                        content_hash: "u-hash".into(),
+                        title: "Unchanged Proc".into(),
+                        description: String::new(),
+                        source: v1_source.into(),
+                        operations: Some(Vec::new()),
+                        requirements: Vec::new(),
+                        resource_requirements: Vec::new(),
+                        audit: Some(unchanged_audit),
+                    }),
+                    unpublished_draft: false,
+                    managing_units: vec![unit_id],
+                },
+            ],
+            managers: Vec::new(),
+            mcp_connections: vec![McpConnectionRecord {
+                id: mcp_id,
+                slug: McpConnectionSlug::from("hubspot"),
+                unit: unit_id,
+                access_level: AccessLevel::L1,
+                ready: true,
+                operations: Vec::new(),
+            }],
+            http_connections: vec![HttpConnectionRecord {
+                id: http_id,
+                slug: HttpConnectionSlug::from("stripe-eu"),
+                unit: unit_id,
+                access_level: AccessLevel::L2,
+                ready: true,
+                operations: Vec::new(),
+            }],
+            models: Vec::new(),
+            chains: Vec::new(),
+            default_models: Vec::new(),
+            holders: Vec::new(),
+            request_units: Vec::new(),
+            carried: vec![CarriedProcedure {
+                id: proc_id,
+                source: v2_source.into(),
+                compiled: Ok(CarriedBundle {
+                    requirements: Vec::new(),
+                    resource_requirements: Vec::new(),
+                    audit: audit.clone(),
+                }),
+            }],
+            schedules: Vec::new(),
+            allow_agent_procedures: true,
+            now: chrono::Utc::now(),
+        };
+
+        let digest = "a".repeat(64);
+        let viewer = Viewer {
+            managed: HashSet::from([unit_id]),
+            owner: true,
+            company_admin: true,
+            principal: Some(run_as),
+        };
+        let steps = vec![
+            Step {
+                operation: Operation::UpdateProcedure {
+                    procedure: proc_id,
+                    revision: 1,
+                    version: Uuid::from_u128(62),
+                    content_hash: "old-hash".into(),
+                    changes: ProcedureChanges {
+                        title: Some(Change {
+                            from: "Old Title".into(),
+                            to: hostile_title.into(),
+                        }),
+                        description: None,
+                        source: Some(Change {
+                            from: v1_source.into(),
+                            to: v2_source.into(),
+                        }),
+                        operations: None,
+                    },
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            },
+            Step {
+                operation: Operation::CreateBinding {
+                    desk: crate::application::blueprint::operation::ChannelRef::Existing(
+                        Uuid::from_u128(60),
+                    ),
+                    target: BindingTarget::Procedure {
+                        id: proc_id,
+                        version: ProcedureVersion::Carried,
+                    },
+                    active: false,
+                    params: json!({}),
+                    trigger: None,
+                    run_as: None,
+                    resources: BTreeMap::from([
+                        (
+                            ResourceName::parse("billing").unwrap(),
+                            ResolvedBindingResource::Http {
+                                id: crate::domain::workflow::RuntimeResourceId::new(http_id),
+                                slug: HttpConnectionSlug::from("stripe-eu"),
+                            },
+                        ),
+                        (
+                            ResourceName::parse("crm").unwrap(),
+                            ResolvedBindingResource::Mcp {
+                                id: crate::domain::workflow::RuntimeResourceId::new(mcp_id),
+                                slug: McpConnectionSlug::from("hubspot"),
+                            },
+                        ),
+                    ]),
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            },
+            Step {
+                operation: Operation::UpdateBinding {
+                    binding: binding_id,
+                    changes: BindingChanges {
+                        version: Some(Change {
+                            from: ProcedureVersion::Published(Uuid::from_u128(62)),
+                            to: ProcedureVersion::Carried,
+                        }),
+                        params: None,
+                        trigger: None,
+                        run_as: None,
+                        resources: None,
+                        responder: None,
+                    },
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            },
+            Step {
+                operation: Operation::SetBindingActive {
+                    binding: unchanged_binding_id,
+                    active: true,
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            },
+        ];
+
+        let plan_ok = ChangePlan {
+            steps: steps.clone(),
+            plan_digest: digest.clone(),
+            document_digest: "d".repeat(64),
+            skipped: Vec::new(),
+            live_desk_switches: vec![LiveDeskSwitch {
+                binding: binding_id,
+                desk: Uuid::from_u128(60),
+                desk_slug: ChannelSlug::from("billing-eu".to_owned()),
+                procedure: proc_id,
+                from_version: Uuid::from_u128(62),
+                from_version_number: 3,
+            }],
+            agent_origin: true,
+        };
+
+        let reviewed = review(
+            Ok(plan_ok),
+            &inputs,
+            &viewer,
+            digest.clone(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(reviewed.approvable(), "in-bounds review must be approvable");
+        let html = workflow_decision_section(&approval(), Some(&reviewed), None, None);
+        assert!(!approve_disabled(&html), "Approve must be enabled");
+
+        for expected in [
+            "Steps: agent.run, http.request, mcp.call, message.send, workflow.call",
+            "HTTP: stripe-eu (L2) → http.request",
+            "MCP: hubspot (L1) → lookup_customer",
+            "Invokes agents: billing-helper",
+            "Calls desk legal-review (runs as its own run-as)",
+            "Sends outbound message (notify, dynamic destination)",
+            &format!("Calls child workflows: {child_wf}"),
+            "Warning: performs outbound writes without a decision.human gate",
+            "New bindings to this procedure start paused; a desk manager turns them on after the apply",
+            "Binds resource slot `billing` → HTTP stripe-eu (L2)",
+            "Binds resource slot `crm` → MCP hubspot (L1)",
+            "Binding state: starts paused",
+            "Live desk `billing-eu` switches from version 3 to this change on approval",
+            "Binding state: activates binding",
+            "Changes from live published version",
+            "Procedure YAML source",
+            "# old line",
+            "# new line",
+        ] {
+            assert!(html.contains(expected), "missing `{expected}` in:\n{html}");
+        }
+        // Hostile script payloads in title & YAML are strictly escaped.
+        assert!(
+            !html.contains(concat!("<script>", "alert")),
+            "raw script tag must never appear in HTML"
+        );
+        assert!(html.contains("&lt;script&gt;alert("));
+        // No `{"bytes": n}` placeholder for procedure source!
+        assert!(!html.contains(r#""bytes""#));
+
+        // Verify unchanged-procedure activation callout includes its audit summary.
+        let act_notes =
+            preview::callouts_for_plan(&steps[3].operation, &inputs, None, &[], &steps, true);
+        assert!(
+            act_notes
+                .iter()
+                .any(|n| n.contains("HTTP: stripe-eu (L2) → http.request")),
+            "activation of unchanged procedure must include its audit summary: {act_notes:?}"
+        );
+
+        // Oversized procedure source (> MAX_REVIEW_PROCEDURE_BYTES) cannot be shown in full -> Approve disabled!
+        let huge_source = format!(
+            "format_version: 1\n# {}\n",
+            "x".repeat(MAX_REVIEW_PROCEDURE_BYTES + 128)
+        );
+        let huge_plan = ChangePlan {
+            steps: vec![Step {
+                operation: Operation::CreateProcedure {
+                    unit: UnitRef::Existing(unit_id.as_uuid()),
+                    id: proc_id,
+                    content: ProcedureContent {
+                        title: "Too Large".into(),
+                        description: String::new(),
+                        source: huge_source,
+                        operations: Vec::new(),
+                    },
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            }],
+            plan_digest: digest.clone(),
+            document_digest: "d".repeat(64),
+            skipped: Vec::new(),
+            live_desk_switches: Vec::new(),
+            agent_origin: true,
+        };
+        let huge_review = review(
+            Ok(huge_plan),
+            &inputs,
+            &viewer,
+            digest.clone(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(
+            !huge_review.approvable(),
+            "oversized unshown procedure must block Approve"
+        );
+        let huge_html = workflow_decision_section(&approval(), Some(&huge_review), None, None);
+        assert!(approve_disabled(&huge_html));
+
+        // Missing audit for a carried procedure also disables Approve!
+        inputs.carried.clear();
+        let no_audit_plan = ChangePlan {
+            steps: vec![Step {
+                operation: Operation::CreateProcedure {
+                    unit: UnitRef::Existing(unit_id.as_uuid()),
+                    id: proc_id,
+                    content: ProcedureContent {
+                        title: "No Audit".into(),
+                        description: String::new(),
+                        source: v1_source.into(),
+                        operations: Vec::new(),
+                    },
+                },
+                authority: Authority::Unit(UnitRef::Existing(unit_id.as_uuid())),
+            }],
+            plan_digest: digest.clone(),
+            document_digest: "d".repeat(64),
+            skipped: Vec::new(),
+            live_desk_switches: Vec::new(),
+            agent_origin: true,
+        };
+        let no_audit_review = review(
+            Ok(no_audit_plan),
+            &inputs,
+            &viewer,
+            digest,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(
+            !no_audit_review.approvable(),
+            "missing procedure audit must block Approve"
+        );
+        let no_audit_html =
+            workflow_decision_section(&approval(), Some(&no_audit_review), None, None);
+        assert!(approve_disabled(&no_audit_html));
     }
 }

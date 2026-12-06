@@ -27,7 +27,7 @@ test('comment preserves the unfinished exact decision; queued submission settles
             received.push({url,body});pending.push(response);return;
         }
         response.setHeader('Content-Type','text/html');
-        if (url.startsWith('/source-')) return response.end(readFileSync(`${directory}${url}.html`,'utf8'));
+        if (url.startsWith('/source-') || url.startsWith('/blueprint-')) return response.end(readFileSync(`${directory}${url}.html`,'utf8'));
         response.end(fixtures.waiting);
     });
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -113,6 +113,21 @@ test('comment preserves the unfinished exact decision; queued submission settles
             await page.getByRole('link',{name:'Open latest conversation'}).click();
             await expect(page).toHaveURL(/\/ui\?company_id=/);
         }
+        // Carried procedure decision pages: expanded YAML source, update diff, and Approve enabled/disabled states.
+        await page.goto(`http://127.0.0.1:${server.address().port}/blueprint-create`);
+        await expect(page.locator('[data-procedure-source="true"]')).toBeVisible();
+        await expect(page.locator('[data-procedure-source="true"]')).toContainText('format_version: 1');
+        await expect(page.locator('#blueprint-plan')).toContainText('HTTP: stripe-eu (L2)');
+        await expect(page.locator('#blueprint-plan')).toContainText('New bindings to this procedure start paused');
+        await expect(page.locator('button[name="choice"][value="approve"]')).toBeEnabled();
+        await page.goto(`http://127.0.0.1:${server.address().port}/blueprint-update`);
+        await expect(page.locator('[data-procedure-diff="true"]')).toBeVisible();
+        await expect(page.locator('[data-procedure-diff="true"]')).toContainText('/v2/charge');
+        await expect(page.locator('[data-procedure-source="true"]')).toBeVisible();
+        await expect(page.locator('#blueprint-plan')).toContainText('Live desk `billing-eu` switches from version 1');
+        await expect(page.locator('button[name="choice"][value="approve"]')).toBeEnabled();
+        await page.goto(`http://127.0.0.1:${server.address().port}/blueprint-too-large`);
+        await expect(page.locator('button[name="choice"][value="approve"]')).toBeDisabled();
         assert.deepEqual(errors,[]);
     } finally {
         await browser?.close();for(const response of pending) response.destroy();

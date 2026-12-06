@@ -20,6 +20,18 @@ pub(super) async fn create(
     content: &ProcedureContent,
 ) -> AppResult<()> {
     let managing = bound.unit(unit)?;
+    let refused_kinds = if matches!(
+        context.command.origin,
+        crate::application::ports::blueprint::ApplyOrigin::Agent(_)
+    ) {
+        crate::application::workflow::lifecycle::RefusedStepKinds::for_agent(
+            context.templates.refused_kinds(),
+        )
+    } else {
+        crate::application::workflow::lifecycle::RefusedStepKinds::deployment(
+            context.templates.refused_kinds(),
+        )
+    };
     let version = publish_procedure_on(
         tx,
         CarriedWrite {
@@ -28,7 +40,7 @@ pub(super) async fn create(
             id,
             content,
             write: ProcedureWrite::Create { managing },
-            refused_kinds: context.templates.refused_kinds(),
+            refused_kinds,
             created: &bound.agents,
         },
     )
@@ -71,6 +83,18 @@ pub(super) async fn update(
             |change| change.to.clone().unwrap_or_default(),
         ),
     };
+    let refused_kinds = if matches!(
+        context.command.origin,
+        crate::application::ports::blueprint::ApplyOrigin::Agent(_)
+    ) {
+        crate::application::workflow::lifecycle::RefusedStepKinds::for_agent(
+            context.templates.refused_kinds(),
+        )
+    } else {
+        crate::application::workflow::lifecycle::RefusedStepKinds::deployment(
+            context.templates.refused_kinds(),
+        )
+    };
     let version = publish_procedure_on(
         tx,
         CarriedWrite {
@@ -79,7 +103,7 @@ pub(super) async fn update(
             id,
             content: &content,
             write: ProcedureWrite::Update { revision },
-            refused_kinds: context.templates.refused_kinds(),
+            refused_kinds,
             created: &bound.agents,
         },
     )

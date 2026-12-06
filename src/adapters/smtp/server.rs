@@ -1299,6 +1299,7 @@ mod tests {
     async fn submitted_authentication_headers_cannot_authorize_smtp_mail() {
         let company_id = Uuid::new_v4();
         let company_persistence = Arc::new(company_double(vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: Uuid::new_v4(),
@@ -1525,6 +1526,7 @@ regis";
     async fn stale_dkim_and_submitted_auth_headers_do_not_authorize_smtp_mail() {
         let company_id = Uuid::new_v4();
         let company_persistence = Arc::new(company_double(vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: Uuid::new_v4(),

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "round": "BW-P02-B1-R1",
+  "artifact": "25eb8fbfcad571da520444f59bbdb56a4f15a9836fb5b2c97b6f85df5b64af2a",
+  "checks": [
+    {
+      "criteria": [
+        "02A-1",
+        "02A-2",
+        "02B-1",
+        "02C-1"
+      ],
+      "command": "cargo fmt --all -- --check && git diff --check && cargo test --locked --offline --test source_modules && cargo clippy --locked --offline --all-targets -- -D warnings && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "local-postgres:open_bots_openbot + local-cargo-offline (source_modules 8/8 PASS, clippy -D warnings PASS, sqlx prepare --check PASS)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-build-checks.txt",
+          "sha256": "fff2de4a27965ceb336b9e6efa88dcea1306fea303805646485ef698ae15186b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02A-1",
+        "02A-2",
+        "02B-1",
+        "02C-1"
+      ],
+      "command": "cargo test --locked --offline --lib -- blueprint_agent_procedure_rules_ blueprint_agent_activation_ builder_authored_procedure_runtime_ agent_builder_is_granted_the_provisioning_tools_and_told_their_rules desk_wording_agent_builder && cargo test --locked --offline --lib -- blueprint_carried_operations_ blueprint_binding_resources_ blueprint_plan_ blueprint_tool_ company_agent_procedures_toggle_",
+      "fixture": "local-postgres:open_bots_openbot_test (6 Phase 02 focused tests + 83 affected regression tests = 89 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-focused-tests.txt",
+          "sha256": "7bd2c4a01ab7e2cc59419ead63875f19b47a404ee0f84eae9003e1dd1d4672d2"
+        }
+      ]
+    }
+  ]
+}

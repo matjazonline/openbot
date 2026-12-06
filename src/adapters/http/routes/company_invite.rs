@@ -558,6 +558,7 @@ mod tests {
     #[test]
     fn company_invites_page_renders_html_components() {
         let company = crate::entities::company::Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),

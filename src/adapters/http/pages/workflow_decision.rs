@@ -150,7 +150,7 @@ fn blueprint_plan(review: &BlueprintReview) -> String {
     }
     if plan.omitted > 0 {
         notices.push_str(&format!(
-            r#"<p class="text-sm">{count} more operations are not shown; a plan this large cannot be approved here.</p>"#,
+            r#"<div role="alert" class="alert alert-warning text-sm">{count} more operations or carried procedures could not be shown in full; a plan this large cannot be approved here.</div>"#,
             count = plan.omitted,
         ));
     }
@@ -184,9 +184,47 @@ fn blueprint_plan(review: &BlueprintReview) -> String {
                             )
                         })
                         .collect();
+                    let procedure = operation
+                        .procedure
+                        .as_ref()
+                        .filter(|_| operation.permitted)
+                        .map(|proc| {
+                            let diff = proc
+                                .previous_source
+                                .as_deref()
+                                .filter(|prev| *prev != proc.source.as_str())
+                                .map(|prev| {
+                                    let diff = crate::application::workflow::authoring::line_diff(
+                                        prev,
+                                        &proc.source,
+                                    );
+                                    format!(
+                                        r#"<div class="space-y-1" data-procedure-diff="true"><p class="text-xs font-semibold">Changes from live published version</p>{}</div>"#,
+                                        super::diff_block(
+                                            &diff,
+                                            "Live published version",
+                                            "Proposed version"
+                                        )
+                                    )
+                                })
+                                .unwrap_or_default();
+                            format!(
+                                r#"<div class="space-y-2 rounded-box border border-base-300 bg-base-100 p-3" data-procedure-review="{id}">
+                                <p class="text-sm font-semibold">Procedure: {title} <span class="font-mono text-xs opacity-70">{id}</span></p>
+                                {diff}
+                                <div class="space-y-1" data-procedure-source="true"><p class="text-xs font-semibold">Procedure YAML source</p>
+                                <pre class="max-h-96 overflow-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 font-mono text-xs">{source}</pre></div>
+                                </div>"#,
+                                id = proc.id,
+                                title = escape_html_text(&proc.title),
+                                source = escape_html_text(&proc.source),
+                            )
+                        })
+                        .unwrap_or_default();
                     format!(
-                        r#"<li class="space-y-1 rounded-box border border-base-300 p-2" data-op="{op}" data-permitted="{permitted}">
+                        r#"<li class="space-y-2 rounded-box border border-base-300 p-2" data-op="{op}" data-permitted="{permitted}">
                         <p class="text-sm font-medium">{op}{refused}</p><ul class="flex flex-wrap gap-1 text-xs">{notes}</ul>
+                        {procedure}
                         <pre class="overflow-x-auto whitespace-pre-wrap text-xs">{detail}</pre></li>"#,
                         op = escape_html_text(&operation.op),
                         permitted = operation.permitted,

@@ -83,6 +83,7 @@ impl BlueprintReads for PostgresPersistence {
             actor,
             catalogue: &deployment.catalogue,
             refused_kinds: deployment.refused_kinds,
+            agent_origin: false,
         };
         let inputs = super::blueprint_plan::read(&mut tx, &scope, names).await?;
         tx.commit().await?;

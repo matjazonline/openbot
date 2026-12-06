@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "round": "BW-P01-B1-R1",
+  "artifact": "6b6d461fc1b0bd7c180376937aed88264f23469a1707db7eaa1027c33e74d699",
+  "checks": [
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3",
+        "01A-4"
+      ],
+      "command": "cargo fmt --all -- --check && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "local-postgres:open_bots_openbot + local-cargo-offline",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-build-checks.txt",
+          "sha256": "c9e77e0c8a74c1da1b3c6b2c22f18b5d59a4ee1ca1d0166c4d21b85c00379db4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-1",
+        "01A-2",
+        "01A-3",
+        "01A-4"
+      ],
+      "command": "cargo test --locked --offline --lib -- company_agent_procedures_toggle_ a_company_save_writes_every_field_to_its_own_column company_pages_and_writes_distinguish_foreign_member_and_database_failure delegated_admin_routes_company_settings_hide_from_leads_and_admins blueprint_available_http_",
+      "fixture": "local-postgres:open_bots_openbot_test (4 company_agent_procedures_toggle_ + 4 regression tests = 8 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-focused-tests.txt",
+          "sha256": "4c3505d495653bdf2b224fabb3791ae44d0110bf30b317e2eed25d9f02d805ac"
+        }
+      ]
+    }
+  ]
+}

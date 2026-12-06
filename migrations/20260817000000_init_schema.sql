@@ -3773,6 +3773,7 @@ CREATE TABLE public.companies (
     name text NOT NULL,
     slug public.citext NOT NULL,
     default_add_3rd_party boolean DEFAULT true NOT NULL,
+    allow_agent_procedures boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     avatar_url text,
     CONSTRAINT companies_avatar_url_scheme_check CHECK (((avatar_url IS NULL) OR (avatar_url ~ '^https?://'::text))),

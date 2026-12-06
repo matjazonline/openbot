@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "round": "BW-P03-B1-R1",
+  "artifact": "76adfa345d918986b34c5bcb2368e28d68d804b781e204bd74be195132e5c926",
+  "checks": [
+    {
+      "criteria": [
+        "03A-1",
+        "03A-2",
+        "03B-1",
+        "03B-2"
+      ],
+      "command": "cargo fmt --all -- --check && git diff --check && grep -n plan/builder-workflow/ src/main.rs && SQLX_OFFLINE=false cargo sqlx migrate run && cargo check --locked --offline --all-targets && cargo clippy --locked --offline --all-targets -- -D warnings && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "fresh disposable PostgreSQL DB (open_bots_bw_fullgate_57005, migrated & dropped)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-build-checks.txt",
+          "sha256": "a2aef19122ac7a08e8fc7fdd9eab3d4796b13b0f2a41c080b569c5f1e5549610"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03A-1",
+        "03A-2",
+        "03B-1",
+        "03B-2"
+      ],
+      "command": "python3 scripts/check-integration-docs.py && python3 scripts/integration-boundary.py && python3 scripts/workflow-sample-boundary.py && WORKFLOW_DECISION_BROWSER_FIXTURES=<tmp> cargo test --locked --offline --lib -- company_agent_procedures_toggle_ blueprint_agent_procedure_rules_ blueprint_agent_activation_ builder_authored_procedure_runtime_ blueprint_procedure_callouts_ builder_procedure_e2e_ blueprint_docs_fields_ agent_builder_is_granted_the_provisioning_tools_and_told_their_rules desk_wording_agent_builder decision_browser_markup_and_closed_draft_recovery && trail build && trail check && node --check scripts/tests/workflow-decisions.mjs",
+      "fixture": "fresh disposable PostgreSQL DB (open_bots_bw_focused_55436, migrated & dropped): 15/15 plan-wide focused tests PASS, 3 browser fixture HTML files verified non-empty, 3 Python boundary/doc scripts PASS, trail check 0 conflicts",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-focused-and-scripts.txt",
+          "sha256": "195c435779ca5fbf08877cb3abcc4169ec132489216f435497e163a1f8b9855a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03B-2"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --all-targets -- --skip cloudroom_",
+      "fixture": "fresh disposable PostgreSQL DB (open_bots_bw_fullgate_57005): 5626 lib + 6 bin + 8 source_modules = 5640 passed, 0 failed, 34 ignored, 146 cloudroom_ skipped (integrations/cloudroom-plugin/node_modules unavailable)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-full-suite-and-budgets.txt",
+          "sha256": "c14c78cf4b214c2ae0d298c3bf777fbbe71fb2190c677909252c2893056c3beb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03B-2"
+      ],
+      "command": "scripts/test-network-isolation.sh scripts/lease-budget.sh --offline && scripts/test-network-isolation.sh scripts/stack-budget.sh --offline -- blueprint_ builder_ company_agent_procedures_toggle_",
+      "fixture": "fresh disposable PostgreSQL DB (open_bots_bw_budgets2_4583): lease-budget 139/139 PASS, stack-budget (2 MiB) 222/222 PASS; note blueprint-hold-budget in same log passed 4/4 hold tests + 11/12 timing kinds (Procedures 4.09ms/unit, ProcedureUpdates 4.31ms/unit < 10ms) with untouched Removals x384 at 9.35ms vs 8ms debug calibration under shared host load ~3.5",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-budgets.txt",
+          "sha256": "9d4fe0c82f4f8ac15d275544d82f1837de6568bce6b691a38595aa6f5f3b6043"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03A-2",
+        "03B-2"
+      ],
+      "command": "npm run check:css; node --test scripts/tests/workflow-decisions.mjs; python3 scripts/check-doop.py; scripts/transport-boundary-check.sh; cloudroom_ tests",
+      "fixture": "local macOS dev checkout",
+      "status": "NOT EXERCISED",
+      "reason": "tailwindcss binary, @playwright/test + headless Chrome (DOOP_TEST_UI_CHROME), ripgrep (rg), and integrations/cloudroom-plugin/node_modules are absent in this checkout; syntax & HTML fixture generation verified cleanly and zero new Tailwind utility classes were introduced",
+      "files": []
+    }
+  ]
+}

@@ -1257,6 +1257,7 @@ mod tests {
         let channel_id = Uuid::new_v4();
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                allow_agent_procedures: false,
                 id: company_id,
                 user_id: owner_id,
                 name: "Acme".into(),
@@ -1324,6 +1325,7 @@ mod tests {
         let other_company_id = Uuid::new_v4();
 
         let company = |id| Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id,
             user_id: owner_id,
@@ -1430,6 +1432,7 @@ mod tests {
         let company_id = Uuid::new_v4();
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
                 user_id: owner_id,
@@ -1527,6 +1530,7 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
                 user_id: owner_id,
@@ -1842,6 +1846,7 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
                 user_id: owner_id,
@@ -1953,6 +1958,7 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
                 user_id: owner_id,

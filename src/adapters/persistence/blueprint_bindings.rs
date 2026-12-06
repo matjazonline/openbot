@@ -35,6 +35,7 @@ struct BindingRow {
     state_revision: i64,
     active: bool,
     version_id: Uuid,
+    version_number: i64,
     workflow_id: Uuid,
     params: serde_json::Value,
     message_trigger: Option<String>,
@@ -69,7 +70,7 @@ pub(super) async fn desk_bindings(
     }
     let rows: Vec<BindingRow> = sqlx::query_as(
         "SELECT binding.channel_id AS desk, binding.id, binding.state_revision, binding.active, \
-                configuration.version_id, version.workflow_id, configuration.params, \
+                configuration.version_id, version.draft_revision AS version_number, version.workflow_id, configuration.params, \
                 configuration.message_trigger, run_as.id AS run_as, configuration.resources, \
                 configuration.escalation, definition.template_origin, version.source, \
                 responder.result ->> 'reply_mode' AS responder_reply, \
@@ -213,6 +214,7 @@ fn binding(
         form,
         active: row.active,
         version: row.version_id,
+        version_number: u64::try_from(row.version_number).unwrap_or(1),
         definition: row.workflow_id,
         params: row.params,
         trigger,
@@ -428,18 +430,38 @@ pub(super) async fn procedures(
                     .missing
                     .is_empty()
                     .then_some(selections.operations);
-                bundle.map(|bundle| PublishedProcedure {
-                    version,
-                    content_hash,
-                    title,
-                    description,
-                    source,
-                    operations,
-                    requirements: crate::application::workflow::roles::bundle_role_requirements(
-                        &bundle,
-                    ),
-                    resource_requirements: bundle.compiled().graph().definition().resources.clone(),
-                })
+                match bundle {
+                    Some(bundle) => {
+                        let audit =
+                            super::workflow::provisioning::extract_published_procedure_audit_on(
+                                db,
+                                CompanyId::new(company),
+                                &bundle,
+                                version,
+                            )
+                            .await?;
+                        Some(PublishedProcedure {
+                            version,
+                            content_hash,
+                            title,
+                            description,
+                            source,
+                            operations,
+                            requirements:
+                                crate::application::workflow::roles::bundle_role_requirements(
+                                    &bundle,
+                                ),
+                            resource_requirements: bundle
+                                .compiled()
+                                .graph()
+                                .definition()
+                                .resources
+                                .clone(),
+                            audit: Some(audit),
+                        })
+                    }
+                    None => None,
+                }
             }
             _ => None,
         };

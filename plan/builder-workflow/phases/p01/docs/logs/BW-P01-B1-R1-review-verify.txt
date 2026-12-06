@@ -1,0 +1,16 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.07s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 4 tests
+test adapters::http::routes::ui_companies::tests::company_agent_procedures_toggle_ui_form_and_rejected_recovery ... ok
+test adapters::persistence::company::tests::company_agent_procedures_toggle_defaults_false_and_enforces_owner_only ... ok
+test adapters::http::routes::company::authorization_tests::company_agent_procedures_toggle_http_routes_enforce_owner_only_and_preserve_classic_rename ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::company_agent_procedures_toggle_read_unit_blueprint_reflects_live_value ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5796 filtered out; finished in 6.18s
+

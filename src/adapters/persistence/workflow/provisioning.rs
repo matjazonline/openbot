@@ -12,8 +12,9 @@ use agent::provision_agent_on;
 mod blueprint;
 pub(in crate::adapters::persistence) use blueprint::{
     CarriedWrite, DeskBinding, ProcedureWrite, Responder, TemplateCopy, binding_state_on,
-    carried_procedure_on, configure_binding_on, provision_responder_on, publish_procedure_on,
-    publish_template_copy_on, republish_responder_on, set_binding_active_on,
+    carried_procedure_on, configure_binding_on, extract_published_procedure_audit_on,
+    provision_responder_on, publish_procedure_on, publish_template_copy_on, republish_responder_on,
+    set_binding_active_on,
 };
 #[path = "provisioning_blueprint_tools.rs"]
 mod blueprint_tools;

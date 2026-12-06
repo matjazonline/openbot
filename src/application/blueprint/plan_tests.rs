@@ -77,6 +77,7 @@ impl World {
                 request_units: Vec::new(),
                 carried: Vec::new(),
                 schedules: Vec::new(),
+                allow_agent_procedures: false,
                 now: chrono::Utc::now(),
             },
             root: root_id,
@@ -285,6 +286,7 @@ impl World {
             id,
             slug: McpConnectionSlug::from(slug),
             unit,
+            access_level: crate::entities::access_level::AccessLevel::L0,
             ready: true,
             operations: vec![McpOperationRecord {
                 name: TypeName::parse(operation).unwrap(),
@@ -512,6 +514,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
                         id: *connection_id,
                         slug: connection.clone(),
                         unit: state.units[0].department.id,
+                        access_level: crate::entities::access_level::AccessLevel::L0,
                         ready: true,
                         operations: vec![McpOperationRecord {
                             name: operation.clone(),
@@ -628,6 +631,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
             .collect(),
         carried: Vec::new(),
         schedules: Vec::new(),
+        allow_agent_procedures: false,
         now: chrono::Utc::now(),
     }
 }

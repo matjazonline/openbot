@@ -275,6 +275,31 @@ fn memory_scopes_resolve(bundle: &PublishedBundle) -> LifecycleResult<()> {
     Ok(())
 }
 
+/// Step kinds refused when compiling a workflow bundle: deployment-wide refusals keep the
+/// deployment message, while agent-only refusals (`local_agent.run`) emit the agent-blueprint
+/// reason and are also checked across transitive `workflow.call` / `flow.repeat` children.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RefusedStepKinds {
+    pub deployment: &'static [&'static str],
+    pub agent_only: &'static [&'static str],
+}
+
+impl RefusedStepKinds {
+    pub const fn deployment(kinds: &'static [&'static str]) -> Self {
+        Self {
+            deployment: kinds,
+            agent_only: &[],
+        }
+    }
+
+    pub const fn for_agent(deployment: &'static [&'static str]) -> Self {
+        Self {
+            deployment,
+            agent_only: &["local_agent.run"],
+        }
+    }
+}
+
 /// Freeze a decoded draft with its captured dependencies, then hold it to the workflow identity
 /// and the deployment's refused step kinds. `DefinitionService::compile` and assistant
 /// provisioning (p08 D2.3) both compile through here.
@@ -283,7 +308,24 @@ pub fn compile_bundle(
     draft: &CompanyWorkflowDraft,
     version: VersionId,
     captured: PublicationDependencies,
-    refused_kinds: &[&str],
+    refused_kinds: &'static [&'static str],
+) -> LifecycleResult<PublishedBundle> {
+    compile_bundle_with_policy(
+        decoded,
+        draft,
+        version,
+        captured,
+        RefusedStepKinds::deployment(refused_kinds),
+    )
+}
+
+/// [`compile_bundle`] with distinct deployment-wide and agent-blueprint-only refused step kinds.
+pub fn compile_bundle_with_policy(
+    decoded: compiler::DecodedSource,
+    draft: &CompanyWorkflowDraft,
+    version: VersionId,
+    captured: PublicationDependencies,
+    refused: RefusedStepKinds,
 ) -> LifecycleResult<PublishedBundle> {
     let identity_span = workflow_identity_span(&decoded);
     let bundle = publication::freeze(
@@ -302,28 +344,80 @@ pub fn compile_bundle(
         )
         .into());
     }
-    if let Some((id, step)) = bundle
-        .compiled()
-        .graph()
-        .definition()
-        .steps
-        .iter()
-        .find(|(_, step)| refused_kinds.contains(&step.step_type.as_str()))
+    if let Some((id, step)) =
+        bundle
+            .compiled()
+            .graph()
+            .definition()
+            .steps
+            .iter()
+            .find(|(_, step)| {
+                refused.deployment.contains(&step.step_type.as_str())
+                    || refused.agent_only.contains(&step.step_type.as_str())
+            })
     {
+        let kind = step.step_type.as_str();
         let path = format!("/steps/{id}/type");
+        let message = if refused.deployment.contains(&kind) {
+            format!("Step kind {kind} is not available in this deployment")
+        } else {
+            format!("Step kind {kind} is not available to an agent's blueprint")
+        };
         return Err(compiler::Diagnostic::at(
             "workflow.unsupported_step",
-            &format!(
-                "Step kind {} is not available in this deployment",
-                step.step_type.as_str()
-            ),
+            &message,
             &path,
             compiler::input_span(bundle.compiled().source_map(), &path),
         )
         .into());
     }
+    if !refused.agent_only.is_empty() {
+        check_child_agent_refused_kinds(&bundle, refused.agent_only)?;
+    }
     memory_scopes_resolve(&bundle)?;
     Ok(bundle)
+}
+
+fn check_child_agent_refused_kinds(
+    root: &PublishedBundle,
+    agent_only: &[&str],
+) -> LifecycleResult<()> {
+    let mut visited = std::collections::HashSet::new();
+    let mut stack: Vec<&PublishedBundle> = root.children().values().map(AsRef::as_ref).collect();
+    while let Some(child) = stack.pop() {
+        let def = child.compiled().graph().definition();
+        if !visited.insert(def.version_id) {
+            continue;
+        }
+        if let Some((_, step)) = def
+            .steps
+            .iter()
+            .find(|(_, step)| agent_only.contains(&step.step_type.as_str()))
+        {
+            let kind = step.step_type.as_str();
+            let calling_path = root
+                .compiled()
+                .graph()
+                .definition()
+                .steps
+                .iter()
+                .find(|(_, s)| matches!(s.step_type.as_str(), "workflow.call" | "flow.repeat"))
+                .map(|(id, _)| format!("/steps/{id}/type"))
+                .unwrap_or_else(|| "/steps".to_owned());
+            return Err(compiler::Diagnostic::at(
+                "workflow.unsupported_step",
+                &format!(
+                    "Step kind {kind} in child workflow {} is not available to an agent's blueprint",
+                    def.workflow_id
+                ),
+                &calling_path,
+                compiler::input_span(root.compiled().source_map(), &calling_path),
+            )
+            .into());
+        }
+        stack.extend(child.children().values().map(AsRef::as_ref));
+    }
+    Ok(())
 }
 
 fn workflow_identity_span(decoded: &compiler::DecodedSource) -> compiler::SourceSpan {

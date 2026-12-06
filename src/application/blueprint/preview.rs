@@ -86,7 +86,14 @@ pub fn view(
                     object.insert("group".into(), Value::String(unit_label(step, inputs)));
                     object.insert(
                         "callouts".into(),
-                        Value::from(callouts(&step.operation, inputs, None)),
+                        Value::from(callouts_for_plan(
+                            &step.operation,
+                            inputs,
+                            None,
+                            &change.live_desk_switches,
+                            &change.steps,
+                            change.agent_origin,
+                        )),
                     );
                 }
                 operations.push(value);
@@ -157,6 +164,19 @@ pub fn callouts(
     operation: &Operation,
     inputs: &PlanInputs,
     archived: Option<&BTreeMap<Uuid, Vec<String>>>,
+) -> Vec<String> {
+    callouts_for_plan(operation, inputs, archived, &[], &[], false)
+}
+
+/// Call-outs for `operation`, including procedure audit summaries, binding resource slots,
+/// live-desk switch warnings, and agent-origin notices (`builder-workflow` 03A).
+pub fn callouts_for_plan(
+    operation: &Operation,
+    inputs: &PlanInputs,
+    archived: Option<&BTreeMap<Uuid, Vec<String>>>,
+    live_desk_switches: &[super::operation::LiveDeskSwitch],
+    steps: &[Step],
+    agent_origin: bool,
 ) -> Vec<String> {
     let tools = |granted: &[super::operation::ResolvedTool]| {
         let mut items = Vec::new();
@@ -253,20 +273,54 @@ pub fn callouts(
                 changes.third_parties.as_ref().map(|change| change.to),
             )),
         Operation::CreateBinding {
-            run_as, resources, ..
+            target,
+            active,
+            run_as,
+            resources,
+            ..
         } => {
             notes.push(match run_as {
                 Some(principal) => format!("Runs as {}", principal_label(*principal, inputs)),
                 None => "Runs as the approving person".into(),
             });
+            notes.push(if *active {
+                "Binding state: active on apply".into()
+            } else {
+                "Binding state: starts paused".into()
+            });
             for (slot, resource) in resources {
                 notes.push(format!(
-                    "Binds resource slot `{slot}` to {}",
+                    "Binds resource slot `{slot}` → {}",
                     binding_resource_label(resource, inputs)
                 ));
             }
+            if agent_origin
+                && *active
+                && let super::operation::BindingTarget::Procedure {
+                    id,
+                    version: super::operation::ProcedureVersion::Published(_),
+                } = target
+                && let Some(audit) = inputs
+                    .procedures
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .and_then(|p| p.published.as_ref())
+                    .and_then(|p| p.audit.as_ref())
+            {
+                notes.extend(procedure_audit_callouts(audit, steps, inputs, false));
+            }
         }
-        Operation::UpdateBinding { changes, .. } => {
+        Operation::UpdateBinding { binding, changes } => {
+            let live = inputs.bindings.iter().find(|row| row.id == *binding);
+            if let Some(switch) = live_desk_switches
+                .iter()
+                .find(|switch| switch.binding == *binding)
+            {
+                notes.push(format!(
+                    "Live desk `{}` switches from version {} to this change on approval",
+                    switch.desk_slug, switch.from_version_number
+                ));
+            }
             if let Some(change) = &changes.run_as {
                 notes.push(format!(
                     "Runs as {} instead of {}",
@@ -274,28 +328,271 @@ pub fn callouts(
                     principal_label(change.from, inputs)
                 ));
             }
+            if let Some(live) = live
+                && (changes.version.is_some() || changes.resources.is_some())
+            {
+                notes.push(if live.active {
+                    "Binding state: remains active".into()
+                } else {
+                    "Binding state: remains paused".into()
+                });
+            }
             if let Some(change) = &changes.resources {
                 for (slot, resource) in &change.to {
                     if change.from.get(slot) != Some(resource) {
                         notes.push(format!(
-                            "Binds resource slot `{slot}` to {}",
+                            "Binds resource slot `{slot}` → {}",
                             binding_resource_label(resource, inputs)
                         ));
                     }
                 }
             }
         }
-        Operation::CreateProcedure { content, .. } => {
-            notes.extend(procedure_operation_callouts(&content.operations, inputs));
-        }
-        Operation::UpdateProcedure { changes, .. } => {
-            if let Some(change) = &changes.operations
-                && let Some(operations) = &change.to
+        Operation::SetBindingActive { binding, active } => {
+            notes.push(if *active {
+                "Binding state: activates binding".into()
+            } else {
+                "Binding state: pauses binding".into()
+            });
+            if agent_origin
+                && *active
+                && let Some(live) = inputs.bindings.iter().find(|row| row.id == *binding)
+                && !steps.iter().any(|s| {
+                    matches!(
+                        &s.operation,
+                        Operation::CreateProcedure { id, .. } if *id == live.definition
+                    ) || matches!(
+                        &s.operation,
+                        Operation::UpdateProcedure { procedure, .. } if *procedure == live.definition
+                    )
+                })
+                && let Some(audit) = inputs
+                    .procedures
+                    .iter()
+                    .find(|p| p.id == live.definition)
+                    .and_then(|p| p.published.as_ref())
+                    .and_then(|p| p.audit.as_ref())
             {
-                notes.extend(procedure_operation_callouts(operations, inputs));
+                notes.extend(procedure_audit_callouts(audit, steps, inputs, false));
+            }
+        }
+        Operation::CreateProcedure { id, content, .. } => {
+            if let Some(audit) = carried_audit(*id, inputs) {
+                notes.extend(procedure_audit_callouts(audit, steps, inputs, agent_origin));
+            } else {
+                notes.extend(procedure_operation_callouts(&content.operations, inputs));
+                if agent_origin {
+                    notes.push(AGENT_PAUSED_BINDINGS_NOTICE.into());
+                }
+            }
+        }
+        Operation::UpdateProcedure {
+            procedure, changes, ..
+        } => {
+            if let Some(audit) = carried_audit(*procedure, inputs).or_else(|| {
+                inputs
+                    .procedures
+                    .iter()
+                    .find(|p| p.id == *procedure)
+                    .and_then(|p| p.published.as_ref())
+                    .and_then(|p| p.audit.as_ref())
+            }) {
+                notes.extend(procedure_audit_callouts(audit, steps, inputs, agent_origin));
+            } else {
+                if let Some(change) = &changes.operations
+                    && let Some(operations) = &change.to
+                {
+                    notes.extend(procedure_operation_callouts(operations, inputs));
+                }
+                if agent_origin {
+                    notes.push(AGENT_PAUSED_BINDINGS_NOTICE.into());
+                }
             }
         }
         _ => {}
+    }
+    notes
+}
+
+/// Merge `audit.desk_calls` with any `AgentBuiltinTool::ChannelCall` grants added or removed by
+/// `Operation::CreateAgent` / `Operation::UpdateAgent` in the same blueprint plan (BW-P02-D1 F5).
+pub fn effective_desk_calls(
+    audit: &crate::application::ports::blueprint::ProcedureAuditSummary,
+    steps: &[Step],
+    inputs: &PlanInputs,
+) -> Vec<crate::application::ports::blueprint::DeskCallSummary> {
+    use crate::application::blueprint::operation::ResolvedTool;
+    use crate::application::ports::blueprint::{DeskCallSummary, DeskCallTarget};
+    use crate::entities::agent_capability::AgentBuiltinTool;
+    use std::collections::HashMap;
+
+    let has_channel_call = |tools: &[ResolvedTool]| {
+        tools.iter().any(|t| {
+            matches!(
+                t,
+                ResolvedTool::Builtin {
+                    tool: AgentBuiltinTool::ChannelCall,
+                    ..
+                }
+            )
+        })
+    };
+    let mut planned_grants: HashMap<&str, bool> = HashMap::new();
+    for step in steps {
+        match &step.operation {
+            Operation::CreateAgent(agent) => {
+                planned_grants.insert(agent.slug.as_str(), has_channel_call(&agent.tools));
+            }
+            Operation::UpdateAgent { agent, changes } => {
+                if let Some(change) = &changes.tools
+                    && let Some(live) = inputs.agents.iter().find(|a| a.record.id == agent.agent)
+                {
+                    planned_grants.insert(live.record.slug.as_str(), has_channel_call(&change.to));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut calls: Vec<DeskCallSummary> = audit
+        .desk_calls
+        .iter()
+        .filter(|call| {
+            call.via_agent
+                .as_deref()
+                .and_then(|slug| planned_grants.get(slug).copied())
+                .unwrap_or(true)
+        })
+        .cloned()
+        .collect();
+    for invoked in &audit.invoked_agents {
+        if !invoked.uses_tools {
+            continue;
+        }
+        let granted_by_plan = planned_grants
+            .get(invoked.slug.as_str())
+            .copied()
+            .unwrap_or(false);
+        let already_listed = calls
+            .iter()
+            .any(|call| call.via_agent.as_deref() == Some(invoked.slug.as_str()));
+        if granted_by_plan && !already_listed {
+            calls.push(DeskCallSummary {
+                step_id: "agent.run".to_owned(),
+                via_agent: Some(invoked.slug.clone()),
+                target: DeskCallTarget::Dynamic,
+            });
+        }
+    }
+    calls
+}
+
+const AGENT_PAUSED_BINDINGS_NOTICE: &str =
+    "New bindings to this procedure start paused; a desk manager turns them on after the apply";
+
+fn carried_audit(
+    id: Uuid,
+    inputs: &PlanInputs,
+) -> Option<&crate::application::ports::blueprint::ProcedureAuditSummary> {
+    inputs
+        .carried
+        .iter()
+        .find(|entry| entry.id == id)
+        .and_then(|entry| entry.compiled.as_ref().ok())
+        .map(|bundle| &bundle.audit)
+}
+
+/// Structured audit callouts emitted from a compiled [`ProcedureAuditSummary`] (03A).
+pub fn procedure_audit_callouts(
+    audit: &crate::application::ports::blueprint::ProcedureAuditSummary,
+    steps: &[Step],
+    inputs: &PlanInputs,
+    agent_origin: bool,
+) -> Vec<String> {
+    use crate::application::ports::blueprint::{DeskCallTarget, OutboundDestinationKind};
+
+    let mut notes = Vec::new();
+    if !audit.step_kinds.is_empty() {
+        let kinds: Vec<&str> = audit.step_kinds.iter().map(String::as_str).collect();
+        notes.push(format!("Steps: {}", kinds.join(", ")));
+    }
+    for op in &audit.http_operations {
+        let slot = op
+            .slot
+            .as_ref()
+            .map_or_else(String::new, |s| format!(" (slot `{s}`)"));
+        notes.push(format!(
+            "HTTP: {} (L{}) → {}{slot}",
+            op.connection_slug,
+            op.access_level.as_i16(),
+            op.operation
+        ));
+    }
+    for op in &audit.mcp_operations {
+        let slot = op
+            .slot
+            .as_ref()
+            .map_or_else(String::new, |s| format!(" (slot `{s}`)"));
+        notes.push(format!(
+            "MCP: {} (L{}) → {}{slot}",
+            op.connection_slug,
+            op.access_level.as_i16(),
+            op.operation
+        ));
+    }
+    if !audit.invoked_agents.is_empty() {
+        let agents: Vec<&str> = audit
+            .invoked_agents
+            .iter()
+            .map(|agent| agent.slug.as_str())
+            .collect();
+        notes.push(format!("Invokes agents: {}", agents.join(", ")));
+    }
+    let desk_calls = effective_desk_calls(audit, steps, inputs);
+    for call in &desk_calls {
+        let via = call
+            .via_agent
+            .as_deref()
+            .map_or_else(String::new, |slug| format!(" via agent `{slug}`"));
+        let line = match &call.target {
+            DeskCallTarget::Literal { desk_slug } => {
+                format!("Calls desk {desk_slug}{via} (runs as its own run-as)")
+            }
+            DeskCallTarget::Dynamic => {
+                format!("Calls desk dynamically{via} via channel.call (runs as its own run-as)")
+            }
+        };
+        notes.push(line);
+    }
+    for msg in &audit.outbound_messages {
+        if msg.kind == "message.send" {
+            let dest = match msg.destination_kind {
+                OutboundDestinationKind::LiteralInternal => "internal destination",
+                OutboundDestinationKind::Dynamic => "dynamic destination",
+                OutboundDestinationKind::ReplyToSender => "sender reply",
+            };
+            notes.push(format!("Sends outbound message ({}, {dest})", msg.step_id));
+        }
+    }
+    if !audit.child_workflows.is_empty() {
+        let children: Vec<String> = audit
+            .child_workflows
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        notes.push(format!("Calls child workflows: {}", children.join(", ")));
+    } else if audit.step_kinds.contains("workflow.call") {
+        notes.push("Calls child workflow (workflow.call)".into());
+    }
+    let has_outbound_write = audit.step_kinds.contains("http.request")
+        || audit.step_kinds.contains("mcp.call")
+        || audit.step_kinds.contains("message.send")
+        || !desk_calls.is_empty();
+    if !audit.has_human_gate && has_outbound_write {
+        notes.push("Warning: performs outbound writes without a decision.human gate".into());
+    }
+    if agent_origin {
+        notes.push(AGENT_PAUSED_BINDINGS_NOTICE.into());
     }
     notes
 }
@@ -311,11 +608,19 @@ fn binding_resource_label(
                 .http_connections
                 .iter()
                 .find(|row| row.id == id.as_uuid())
-                .map(|row| format!(" (access level {})", row.access_level.as_i16()))
+                .map(|row| format!(" (L{})", row.access_level.as_i16()))
                 .unwrap_or_default();
-            format!("HTTP connection `{slug}`{level}")
+            format!("HTTP {slug}{level}")
         }
-        ResolvedBindingResource::Mcp { slug, .. } => format!("MCP connection `{slug}`"),
+        ResolvedBindingResource::Mcp { id, slug } => {
+            let level = inputs
+                .mcp_connections
+                .iter()
+                .find(|row| row.id == id.as_uuid())
+                .map(|row| format!(" (L{})", row.access_level.as_i16()))
+                .unwrap_or_default();
+            format!("MCP {slug}{level}")
+        }
         ResolvedBindingResource::Opaque { id } => format!("resource `{}`", id.as_uuid()),
     }
 }
@@ -331,24 +636,29 @@ fn procedure_operation_callouts(
             let slot = entry
                 .slot
                 .as_ref()
-                .map_or_else(String::new, |slot| format!(" on slot `{slot}`"));
+                .map_or_else(String::new, |slot| format!(" (slot `{slot}`)"));
             match &entry.target {
                 ProcedureOperationTarget::Http(http) => {
                     let level = inputs
                         .http_connections
                         .iter()
                         .find(|row| row.slug == http.connection)
-                        .map(|row| format!(" (access level {})", row.access_level.as_i16()))
+                        .map(|row| format!(" (L{})", row.access_level.as_i16()))
                         .unwrap_or_default();
                     format!(
-                        "Captures HTTP operation `{}` from `{}`{level}{slot}",
-                        http.operation, http.connection
+                        "HTTP: {}{level} → {}{slot}",
+                        http.connection, http.operation
                     )
                 }
-                ProcedureOperationTarget::Mcp(mcp) => format!(
-                    "Captures MCP operation `{}` from `{}`{slot}",
-                    mcp.operation, mcp.connection
-                ),
+                ProcedureOperationTarget::Mcp(mcp) => {
+                    let level = inputs
+                        .mcp_connections
+                        .iter()
+                        .find(|row| row.slug == mcp.connection)
+                        .map(|row| format!(" (L{})", row.access_level.as_i16()))
+                        .unwrap_or_default();
+                    format!("MCP: {}{level} → {}{slot}", mcp.connection, mcp.operation)
+                }
             }
         })
         .collect()

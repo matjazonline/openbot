@@ -1826,3 +1826,1765 @@ async fn blueprint_available_http_catalog_reach_bounds_and_zero_secrets() {
     );
     llm2.finish().await.unwrap();
 }
+
+#[tokio::test]
+async fn company_agent_procedures_toggle_read_unit_blueprint_reflects_live_value() {
+    use crate::use_cases::company::{CompanyPersistence, CompanyUseCases, CompanyWrite};
+
+    let set_toggle =
+        |p: Arc<PostgresPersistence>, company_id: Uuid, owner_id: Uuid, allow: bool| async move {
+            let companies = CompanyUseCases::new(p.clone());
+            let stored = CompanyPersistence::get_by_id(p.as_ref(), company_id)
+                .await
+                .unwrap()
+                .unwrap();
+            companies
+                .update_company_for_user(
+                    owner_id,
+                    company_id,
+                    CompanyWrite {
+                        name: stored.name,
+                        slug: stored.slug.to_string(),
+                        channel_defaults: stored.channel_defaults,
+                        allow_agent_procedures: allow,
+                        avatar_url: stored.avatar_url,
+                    },
+                )
+                .await
+                .expect("owner updates allow_agent_procedures");
+        };
+
+    // 1. Default off: read_unit_blueprint reports capabilities.allow_agent_procedures = false.
+    let setup1 = Box::pin(builder_setup()).await;
+    let (_root1, root_slug1) = root(&setup1).await;
+    let llm1 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": root_slug1})),
+        LlmTurn::text("\"read-off\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup1.agent, &llm1.base_url);
+    let outcome1 = Box::pin(runtime(&setup1).execute(&kind(), &setup1.claim)).await;
+    assert!(matches!(outcome1, WorkflowHandlerOutcome::Completed(_)));
+    let list1 = receipts(&setup1).await;
+    assert_eq!(
+        list1[0]["available"]["capabilities"]["allow_agent_procedures"],
+        json!(false)
+    );
+    assert!(list1[0]["available"]["http_connections"].is_array());
+    assert!(list1[0]["available"]["mcp_connections"].is_array());
+    llm1.finish().await.unwrap();
+
+    // 2. Owner enables toggle -> read_unit_blueprint immediately reports true.
+    let setup2 = Box::pin(builder_setup()).await;
+    let (_root2, root_slug2) = root(&setup2).await;
+    set_toggle(
+        Arc::new(setup2.fixture.persistence.clone()),
+        setup2.fixture.target.company.as_uuid(),
+        setup2.fixture.target.actor.user_id(),
+        true,
+    )
+    .await;
+    let llm2 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": root_slug2})),
+        LlmTurn::text("\"read-on\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup2.agent, &llm2.base_url);
+    let outcome2 = Box::pin(runtime(&setup2).execute(&kind(), &setup2.claim)).await;
+    assert!(matches!(outcome2, WorkflowHandlerOutcome::Completed(_)));
+    let list2 = receipts(&setup2).await;
+    assert_eq!(
+        list2[0]["available"]["capabilities"]["allow_agent_procedures"],
+        json!(true)
+    );
+    llm2.finish().await.unwrap();
+
+    // 3. Owner enables then disables toggle -> read_unit_blueprint immediately reports false again.
+    let setup3 = Box::pin(builder_setup()).await;
+    let (_root3, root_slug3) = root(&setup3).await;
+    let p3 = Arc::new(setup3.fixture.persistence.clone());
+    let c3 = setup3.fixture.target.company.as_uuid();
+    let o3 = setup3.fixture.target.actor.user_id();
+    set_toggle(p3.clone(), c3, o3, true).await;
+    set_toggle(p3, c3, o3, false).await;
+    let llm3 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": root_slug3})),
+        LlmTurn::text("\"read-off-again\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup3.agent, &llm3.base_url);
+    let outcome3 = Box::pin(runtime(&setup3).execute(&kind(), &setup3.claim)).await;
+    assert!(matches!(outcome3, WorkflowHandlerOutcome::Completed(_)));
+    let list3 = receipts(&setup3).await;
+    assert_eq!(
+        list3[0]["available"]["capabilities"]["allow_agent_procedures"],
+        json!(false)
+    );
+    llm3.finish().await.unwrap();
+}
+
+#[tokio::test]
+async fn builder_authored_procedure_runtime_reads_grammar_fixes_compile_and_executes() {
+    use crate::adapters::persistence::workflow::native_mcp_remote_fixture::{
+        Call as McpCall, guarded_client as mcp_guarded_client, mcp_server,
+    };
+    use crate::adapters::workflow_mcp::McpRuntime;
+    use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
+    use crate::application::workflow::activation::{ActivationRequest, WorkflowJobId};
+    use crate::application::workflow::http::{
+        HttpConnectionWrite, HttpConnections, HttpOperation, HttpOrigin,
+    };
+    use crate::application::workflow::lease::ClaimedWorkflow;
+    use crate::application::workflow::lifecycle::{
+        BindingService, BindingTarget, SetBindingActivity,
+    };
+    use crate::application::workflow::mcp::{McpOperation, McpOperationWrite, McpOperations};
+    use crate::application::workflow::polling::{
+        PollCandidate, PollPolicy, PollWork, WorkflowPolling,
+    };
+    use crate::application::workflow::publication::ToolSnapshot;
+    use crate::application::workflow::registry::ToolContract;
+    use crate::application::workflow::worker::{WorkflowHandler, WorkflowWorker};
+    use crate::application::workflow::{
+        AdmissionResult, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, LifecycleAuthorizer,
+        RelatedAssociation, RelatedChannelId, WorkflowService,
+    };
+    use crate::domain::entities::correlation::CorrelationId;
+    use crate::domain::workflow::{
+        BindingStateRevision, ExecutionId, RunId, TriggerId, TriggerRef, TriggerSource, TypeName,
+        WorkflowBindingId,
+    };
+    use crate::entities::mcp::{McpAuth, McpDiscoveredTool};
+    use crate::entities::value_objects::HttpConnectionSlug;
+    use crate::use_cases::company::{CompanyPersistence, CompanyUseCases, CompanyWrite};
+    use crate::use_cases::mcp::{McpConnectionWrite, McpCredentialPersistence, McpPersistence};
+    use secrecy::SecretString;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn http_op(company: CompanyId) -> HttpOperation {
+        HttpOperation {
+            tool: ToolSnapshot {
+                workflow: None,
+                company_id: company,
+                contract: ToolContract {
+                    name: TypeName::parse("http.request").unwrap(),
+                    connection: None,
+                    input_schema: json!({
+                        "type": "object",
+                        "properties": {
+                            "method": {"type": "string"},
+                            "path": {"type": "string"},
+                            "headers": {"type": "object"},
+                            "body": true
+                        },
+                        "required": ["method", "path"],
+                        "additionalProperties": false
+                    }),
+                    output_schema: json!(true),
+                },
+                policy: ApprovedActionPolicy {
+                    capability: TypeName::parse("http.request").unwrap(),
+                    policy_revision: 1,
+                    effect: ActionEffect::Write,
+                    recovery: ActionRecovery::Reconcile,
+                },
+            },
+            approval_required: false,
+        }
+    }
+
+    let discovered = McpDiscoveredTool {
+        name: "lookup_customer".to_string().try_into().unwrap(),
+        description: "Lookup CRM".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {"customer_id": {"type": "string", "maxLength": 64}},
+            "required": ["customer_id"],
+            "additionalProperties": false
+        }),
+        output_schema: Some(json!({
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "tier": {"type": "integer"}},
+            "required": ["name"],
+            "additionalProperties": false
+        })),
+    };
+
+    let setup = Box::pin(builder_setup()).await;
+    let p = Arc::new(setup.fixture.persistence.clone());
+    let company = setup.fixture.target.company;
+    let owner = setup.fixture.target.actor;
+    let (root_id, root_slug) = root(&setup).await;
+
+    // Enable allow_agent_procedures on the company.
+    let companies = CompanyUseCases::new(p.clone());
+    let stored = CompanyPersistence::get_by_id(p.as_ref(), company.as_uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    companies
+        .update_company_for_user(
+            owner.user_id(),
+            company.as_uuid(),
+            CompanyWrite {
+                name: stored.name,
+                slug: stored.slug.to_string(),
+                channel_defaults: stored.channel_defaults,
+                allow_agent_procedures: true,
+                avatar_url: stored.avatar_url,
+            },
+        )
+        .await
+        .unwrap();
+
+    // Local HTTP & MCP servers + registered operations.
+    let http_hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&http_hits);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http_origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let counter = Arc::clone(&counter);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                counter.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"ok":true}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    let http_conn = p
+        .create_http(
+            company,
+            owner,
+            Some(root_id),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::from("stripe-eu"),
+                origin: HttpOrigin::parse(&http_origin).unwrap(),
+                bearer: true,
+            },
+        )
+        .await
+        .unwrap();
+    let http_conn = p
+        .replace_http_secret(
+            company,
+            owner,
+            http_conn.id,
+            http_conn.revision,
+            Some(SecretString::from("rt-http-secret")),
+        )
+        .await
+        .unwrap();
+    p.register_http_operation(
+        company,
+        owner,
+        http_conn.id,
+        http_conn.revision,
+        http_op(company),
+    )
+    .await
+    .unwrap();
+
+    let mcp = mcp_server(McpCall::Json).await;
+    let mcp_conn = p
+        .create_mcp_connection(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            McpConnectionWrite {
+                slug: "hubspot".into(),
+                endpoint: mcp.url.clone().try_into().unwrap(),
+                enabled: true,
+                auth: McpAuth::Bearer,
+                discovered_tools: vec![discovered.clone()],
+                tool_grants: vec!["lookup_customer".to_string().try_into().unwrap()],
+            },
+        )
+        .await
+        .unwrap();
+    let mcp_rev = p
+        .replace_mcp_token(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            mcp_conn.id,
+            mcp_conn.revision,
+            Some(SecretString::from("rt-mcp-secret")),
+        )
+        .await
+        .unwrap();
+    let mcp_op = McpOperation::review(company, &discovered, ActionEffect::Read, false, 1).unwrap();
+    p.register_mcp_operation(
+        company,
+        owner,
+        McpOperationWrite {
+            connection: mcp_conn.id,
+            catalog_revision: mcp_rev,
+            expected_version: None,
+            operation: mcp_op,
+        },
+    )
+    .await
+    .unwrap();
+
+    let proc_id = Uuid::new_v4();
+    let bad_source = format!(
+        "format_version: 1\nworkflow_id: \"{proc_id}\"\ninput_schema: {{type: object}}\n\
+         parameter_schema: {{type: object, additionalProperties: false}}\noutput_schema: {{type: object}}\n\
+         resources: []\nentry: bad\nsteps:\n  bad:\n    type: local_agent.run\n    with:\n      \
+         profile_id: {{literal: \"00000000-0000-0000-0000-000000000006\"}}\n      \
+         prompt: {{literal: \"hi\"}}\n    routes: {{success: $end}}\n\
+         limits: {{max_steps: 10, max_context_bytes: 32768}}\n"
+    );
+    let good_source = format!(
+        "format_version: 1\nworkflow_id: \"{proc_id}\"\ninput_schema:\n  type: object\n  properties:\n    \
+         message: {{type: string}}\n    source_message: {{type: string, maxLength: 128}}\n    \
+         subject: {{type: string, maxLength: 998}}\n    sender: {{type: string, maxLength: 320}}\n  \
+         additionalProperties: false\nparameter_schema: {{type: object, additionalProperties: false}}\n\
+         output_schema: {{type: object}}\nresources:\n  - slot: billing\n    kind: http\n  \
+         - slot: crm\n    kind: mcp\nentry: call_http\nsteps:\n  call_http:\n    type: http.request\n    \
+         with:\n      connection: {{literal: billing}}\n      method: {{literal: POST}}\n      \
+         path: {{literal: /charge}}\n      body: {{literal: {{ok: true}}}}\n    routes: {{success: call_mcp}}\n  \
+         call_mcp:\n    type: mcp.call\n    with:\n      connection: {{literal: crm}}\n      \
+         tool: {{literal: lookup_customer}}\n      arguments: {{literal: {{customer_id: cust-1}}}}\n    \
+         routes: {{success: $end}}\nlimits: {{max_steps: 20, max_context_bytes: 32768}}\n"
+    );
+
+    let bad_doc = json!({
+        "format_version": 1,
+        "unit": {
+            "slug": root_slug,
+            "procedures": [{"id": proc_id, "title": "Bad Proc", "source": bad_source}]
+        }
+    });
+    let good_doc = json!({
+        "format_version": 1,
+        "unit": {
+            "slug": root_slug,
+            "procedures": [{
+                "id": proc_id,
+                "title": "Invoice Sync",
+                "source": good_source,
+                "operations": [
+                    {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}},
+                    {"slot": "crm", "mcp": {"connection": "hubspot", "operation": "lookup_customer"}}
+                ]
+            }],
+            "desks": [{
+                "slug": "invoice-desk",
+                "name": "Invoice Desk",
+                "bindings": [{
+                    "procedure": {"id": proc_id},
+                    "resources": {"billing": {"http": "stripe-eu"}, "crm": {"mcp": "hubspot"}}
+                }]
+            }]
+        }
+    });
+
+    // Turn 1: Builder reads unit blueprint, tries bad YAML (refused), fixes YAML (plans cleanly),
+    // and then we compute the exact plan_digest to propose `apply_blueprint`.
+    let llm1 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": root_slug})),
+        LlmTurn::tool_call(
+            PLAN_BLUEPRINT,
+            json!({"target": root_slug, "document": bad_doc}),
+        ),
+        LlmTurn::tool_call(
+            PLAN_BLUEPRINT,
+            json!({"target": root_slug, "document": good_doc}),
+        ),
+        LlmTurn::text("\"planned\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm1.base_url);
+    let outcome1 = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    assert!(matches!(outcome1, WorkflowHandlerOutcome::Completed(_)));
+    let list1 = receipts(&setup).await;
+    assert_eq!(list1.len(), 3);
+    // Check read_unit_blueprint workflow_grammar & size cap.
+    let read_bytes = serde_json::to_vec(&list1[0]).unwrap().len();
+    assert!(
+        read_bytes
+            <= crate::application::workflow::provisioning::blueprint::MAX_BLUEPRINT_RESULT_BYTES,
+        "read result exceeded 63 KiB: {read_bytes}"
+    );
+    let grammar = &list1[0]["available"]["workflow_grammar"];
+    assert_eq!(grammar["format_version"], json!(1));
+    let allowed: Vec<&str> = grammar["allowed_step_types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(!allowed.contains(&"local_agent.run"));
+    assert!(allowed.contains(&"http.request"));
+    assert!(allowed.contains(&"mcp.call"));
+    let http_grammar = grammar["step_inputs"]["http.request"].as_str().unwrap();
+    assert!(
+        http_grammar.contains("method:")
+            && http_grammar.contains("path:")
+            && !http_grammar.contains("operation:"),
+        "http.request grammar must match compiler contract: {http_grammar}"
+    );
+    let agent_grammar = grammar["step_inputs"]["agent.run"].as_str().unwrap();
+    assert!(
+        agent_grammar.contains("context:")
+            && agent_grammar.contains("output_schema:")
+            && !agent_grammar.contains("prompt:"),
+        "agent.run grammar must match compiler contract: {agent_grammar}"
+    );
+    let choices_grammar = grammar["routes"]["choices"].as_str().unwrap();
+    assert!(
+        choices_grammar.contains("{choices: {<choice>:") && !choices_grammar.contains("[{when:"),
+        "routes.choices grammar must be a map, not an array: {choices_grammar}"
+    );
+    // Bad plan refused with agent-blueprint reason.
+    assert!(
+        list1[1]["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("not available to an agent's blueprint")),
+        "{:?}",
+        list1[1]
+    );
+    // Good plan produced plan_digest with 0 refusals.
+    let plan_digest = list1[2]["plan_digest"]
+        .as_str()
+        .expect("clean plan digest")
+        .to_owned();
+    assert_eq!(list1[2]["refusals"], json!([]));
+    llm1.finish().await.unwrap();
+
+    // Turn 2: Fresh Builder run calls apply_blueprint -> parks -> owner approves -> applies paused!
+    let setup2 = Box::pin(builder_setup()).await;
+    let p2 = Arc::new(setup2.fixture.persistence.clone());
+    let c2 = setup2.fixture.target.company;
+    let o2 = setup2.fixture.target.actor;
+    let (root2, root_slug2) = root(&setup2).await;
+    let companies2 = CompanyUseCases::new(p2.clone());
+    let stored2 = CompanyPersistence::get_by_id(p2.as_ref(), c2.as_uuid())
+        .await
+        .unwrap()
+        .unwrap();
+    companies2
+        .update_company_for_user(
+            o2.user_id(),
+            c2.as_uuid(),
+            CompanyWrite {
+                name: stored2.name,
+                slug: stored2.slug.to_string(),
+                channel_defaults: stored2.channel_defaults,
+                allow_agent_procedures: true,
+                avatar_url: stored2.avatar_url,
+            },
+        )
+        .await
+        .unwrap();
+    let http_conn2 = p2
+        .create_http(
+            c2,
+            o2,
+            Some(root2),
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::from("stripe-eu"),
+                origin: HttpOrigin::parse(&http_origin).unwrap(),
+                bearer: true,
+            },
+        )
+        .await
+        .unwrap();
+    let http_conn2 = p2
+        .replace_http_secret(
+            c2,
+            o2,
+            http_conn2.id,
+            http_conn2.revision,
+            Some(SecretString::from("rt-http-secret-2")),
+        )
+        .await
+        .unwrap();
+    p2.register_http_operation(c2, o2, http_conn2.id, http_conn2.revision, http_op(c2))
+        .await
+        .unwrap();
+    let mcp_conn2 = p2
+        .create_mcp_connection(
+            c2.as_uuid(),
+            root2.as_uuid(),
+            McpConnectionWrite {
+                slug: "hubspot".into(),
+                endpoint: mcp.url.clone().try_into().unwrap(),
+                enabled: true,
+                auth: McpAuth::Bearer,
+                discovered_tools: vec![discovered.clone()],
+                tool_grants: vec!["lookup_customer".to_string().try_into().unwrap()],
+            },
+        )
+        .await
+        .unwrap();
+    let mcp_rev2 = p2
+        .replace_mcp_token(
+            c2.as_uuid(),
+            root2.as_uuid(),
+            mcp_conn2.id,
+            mcp_conn2.revision,
+            Some(SecretString::from("rt-mcp-secret-2")),
+        )
+        .await
+        .unwrap();
+    let mcp_op2 = McpOperation::review(c2, &discovered, ActionEffect::Read, false, 1).unwrap();
+    p2.register_mcp_operation(
+        c2,
+        o2,
+        McpOperationWrite {
+            connection: mcp_conn2.id,
+            catalog_revision: mcp_rev2,
+            expected_version: None,
+            operation: mcp_op2,
+        },
+    )
+    .await
+    .unwrap();
+
+    let doc2 = json!({
+        "format_version": 1,
+        "unit": {
+            "slug": root_slug2,
+            "procedures": [{
+                "id": proc_id,
+                "title": "Invoice Sync",
+                "source": good_source,
+                "operations": [
+                    {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}},
+                    {"slot": "crm", "mcp": {"connection": "hubspot", "operation": "lookup_customer"}}
+                ]
+            }],
+            "desks": [{
+                "slug": "invoice-desk",
+                "name": "Invoice Desk",
+                "bindings": [{
+                    "procedure": {"id": proc_id},
+                    "resources": {"billing": {"http": "stripe-eu"}, "crm": {"mcp": "hubspot"}}
+                }]
+            }]
+        }
+    });
+    // Compute exact plan_digest for setup2 by running plan_blueprint first, then apply_blueprint.
+    let parsed2 = crate::application::blueprint::parse::parse(
+        &serde_json::to_vec(&doc2).unwrap(),
+        Encoding::Json,
+    )
+    .unwrap();
+    let mut conn2 = p2.pool().acquire().await.unwrap();
+    let templates2 = crate::adapters::persistence::test_support::provisioning_templates();
+    let scope2 = crate::adapters::persistence::blueprint_plan::Scope {
+        company: c2.as_uuid(),
+        target: root2,
+        actor: o2.user_id(),
+        catalogue: templates2.catalogue(),
+        refused_kinds: templates2.refused_kinds(),
+        agent_origin: true,
+    };
+    let inputs2 = crate::adapters::persistence::blueprint_plan::read(
+        &mut conn2,
+        &scope2,
+        &crate::application::blueprint::plan::names(&parsed2),
+    )
+    .await
+    .unwrap();
+    let agent_principal2: Uuid = sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id = $1 AND kind = 'agent' AND agent_id = $2",
+    )
+    .bind(c2.as_uuid())
+    .bind(setup2.agent)
+    .fetch_one(p2.pool())
+    .await
+    .unwrap();
+    let digest2 = crate::application::blueprint::plan::plan(
+        &parsed2,
+        &inputs2,
+        &crate::application::blueprint::operation::Origin::Agent {
+            own_unit: root2,
+            selected_agents: vec![crate::application::blueprint::operation::AgentKey {
+                agent: crate::entities::agent_capability::AgentId::new(setup2.agent),
+                principal: crate::entities::transport::PrincipalId::new(agent_principal2),
+            }],
+        },
+        templates2.catalogue(),
+    )
+    .unwrap()
+    .unwrap()
+    .plan_digest;
+    let _ = plan_digest;
+
+    let llm2 = scripted_llm(vec![
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": root_slug2, "document": doc2, "plan_digest": digest2}),
+        ),
+        LlmTurn::text("\"applied paused\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup2.agent, &llm2.base_url);
+    let parked = Box::pin(runtime(&setup2).execute(&kind(), &setup2.claim)).await;
+    assert!(matches!(parked, WorkflowHandlerOutcome::Suspended(_)));
+    settle_open(&setup2, "approve-builder-proc", "approve", "looks good").await;
+    let claim2 = reclaim(&setup2).await;
+    let done = Box::pin(runtime(&setup2).execute(&kind(), &claim2)).await;
+    assert!(matches!(done, WorkflowHandlerOutcome::Completed(_)));
+    llm2.finish().await.unwrap();
+
+    // Verify procedure is published and its new desk binding starts PAUSED.
+    let (desk_id, binding_id, active_flag, state_rev): (Uuid, Uuid, bool, i64) = sqlx::query_as(
+        "SELECT binding.channel_id, binding.id, binding.active, binding.state_revision \
+         FROM workflow_bindings AS binding \
+         JOIN addresses AS address \
+           ON address.company_id = binding.company_id AND address.channel_id = binding.channel_id \
+          AND address.target_kind = 'desk' \
+         WHERE binding.company_id = $1 AND address.slug = 'invoice-desk'",
+    )
+    .bind(c2.as_uuid())
+    .fetch_one(p2.pool())
+    .await
+    .unwrap();
+    assert!(!active_flag, "binding must be paused after approval");
+
+    // Desk manager activates the binding, then an inbound message runs the procedure end to end!
+    let bindings = BindingService::new(
+        LifecycleAuthorizer::new(
+            p2.as_ref().clone(),
+            p2.as_ref().clone(),
+            p2.as_ref().clone(),
+        ),
+        p2.as_ref().clone(),
+        p2.as_ref().clone(),
+        p2.as_ref().clone(),
+    );
+    bindings
+        .activate(SetBindingActivity {
+            target: BindingTarget {
+                company: c2,
+                actor: o2,
+                binding: WorkflowBindingId::new(binding_id),
+            },
+            expected: BindingStateRevision::new(state_rev as u64).unwrap(),
+        })
+        .await
+        .expect("desk manager activates binding");
+
+    let service = WorkflowService::new(
+        p2.as_ref().clone(),
+        p2.as_ref().clone(),
+        p2.as_ref().clone(),
+        p2.as_ref().clone(),
+        LifecycleAuthorizer::new(
+            p2.as_ref().clone(),
+            p2.as_ref().clone(),
+            p2.as_ref().clone(),
+        ),
+    );
+    let admitted = service
+        .admit(AdmitWorkflowRequest {
+            history_session: None,
+            company_id: c2,
+            actor: o2,
+            association: RelatedAssociation::Channel(RelatedChannelId::new(desk_id)),
+            trigger: TriggerRef::new(c2, TriggerId::new(Uuid::new_v4()), TriggerSource::Manual)
+                .unwrap(),
+            correlation_id: CorrelationId::new(),
+            binding_id: WorkflowBindingId::new(binding_id),
+            idempotency_key: IdempotencyKey::parse("rt-exec-1").unwrap(),
+            input: json!({
+                "message": "sync invoice",
+                "source_message": Uuid::new_v4().to_string(),
+                "subject": "Sync",
+                "sender": "owner@example.test"
+            }),
+            rerun_of: None,
+            delivery_policy: DeliveryPolicy::Deliver,
+            expected_binding_revision: None,
+            admission_claim: None,
+        })
+        .await
+        .unwrap();
+    let AdmissionResult::Created(run_id) = admitted else {
+        panic!("expected Created, got {admitted:?}");
+    };
+    struct Combined {
+        http: HttpRuntime,
+        mcp: McpRuntime,
+    }
+    #[async_trait::async_trait]
+    impl WorkflowHandler for Combined {
+        fn supports(&self, k: &WorkflowStepKind) -> bool {
+            self.http.supports(k) || self.mcp.supports(k)
+        }
+        async fn execute(
+            &self,
+            k: &WorkflowStepKind,
+            c: &ClaimedWorkflow,
+        ) -> WorkflowHandlerOutcome {
+            if self.http.supports(k) {
+                self.http.execute(k, c).await
+            } else {
+                self.mcp.execute(k, c).await
+            }
+        }
+    }
+    let handler = Combined {
+        http: HttpRuntime::new(
+            p2.as_ref().clone(),
+            HttpDestinationPolicy::new([http_origin]).unwrap(),
+            lease(),
+        ),
+        mcp: McpRuntime::new(p2.as_ref().clone(), mcp_guarded_client(&mcp.url), lease()),
+    };
+    let worker = WorkflowWorker {
+        port: p2.as_ref(),
+        handler: &handler,
+        notices: None,
+        worker: WorkflowWorkerId(Uuid::new_v4()),
+        lease: lease(),
+        poll: PollPolicy::new(Duration::from_millis(50), 16).unwrap(),
+        active_jobs: None,
+        monitoring: None,
+    };
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    for _ in 0..25 {
+        let state: String =
+            sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2")
+                .bind(c2.as_uuid())
+                .bind(run_id.as_uuid())
+                .fetch_one(p2.pool())
+                .await
+                .unwrap();
+        if state == "succeeded" {
+            break;
+        }
+        assert_ne!(state, "failed");
+        let polled = p2.poll_work(None, 32).await.unwrap();
+        if let Some(candidate) = polled
+            .candidates
+            .into_iter()
+            .find(|c| c.scope.run == run_id)
+        {
+            worker.process(candidate, &shutdown).await.unwrap();
+        } else {
+            let jobs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT execution.id, job.id \
+                 FROM workflow_executions AS execution \
+                 JOIN background_tasks AS job ON job.workflow_execution_id = execution.id \
+                 WHERE execution.run_id = $1 AND job.status = 'pending'",
+            )
+            .bind(run_id.as_uuid())
+            .fetch_all(p2.pool())
+            .await
+            .unwrap();
+            if let Some((exec_id, job_id)) = jobs.into_iter().next() {
+                worker
+                    .process(
+                        PollCandidate {
+                            scope: ActivationRequest {
+                                company: c2,
+                                run: RunId::new(run_id.as_uuid()),
+                                execution: ExecutionId::new(exec_id),
+                                job: WorkflowJobId(job_id),
+                            },
+                            work: PollWork::Job,
+                        },
+                        &shutdown,
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+    let final_state: String =
+        sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2")
+            .bind(c2.as_uuid())
+            .bind(run_id.as_uuid())
+            .fetch_one(p2.pool())
+            .await
+            .unwrap();
+    assert_eq!(final_state, "succeeded");
+    assert_eq!(http_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(mcp.calls(), 1);
+}
+
+/// Batch 03B integrated E2E (`builder_procedure_e2e_`): full lifecycle in one company from
+/// default-off refusal -> owner enables toggle -> Builder proposes slot-based HTTP+MCP procedure
+/// bound to `billing-eu` (`stripe-eu`) & `billing-us` (`stripe-us`) with `active` unstated ->
+/// decision page renders full YAML, audit callouts, and paused notice -> approval publishes
+/// paused bindings (0 runs/hits) -> manager activates `billing-eu` -> live execution hits
+/// `stripe-eu` & `hubspot` (0 hits `stripe-us`), export->re-plan yields 0 ops -> Builder proposes
+/// update -> decision page renders diff & `Live desk billing-eu switches from version 1` ->
+/// approval updates `billing-eu` to v2 while `billing-us` stays paused -> rejected proposal
+/// publishes nothing, returns feedback to Builder, and revised proposal with same id plans as
+/// `update_procedure` -> owner turns toggle back off -> `billing-eu` keeps running while new
+/// agent procedure proposals are refused again.
+#[tokio::test]
+async fn builder_procedure_e2e_full_lifecycle_from_default_off_through_update_rejection_and_toggle_off()
+ {
+    use crate::adapters::http::pages::workflow_decision_section;
+    use crate::adapters::persistence::workflow::native_mcp_remote_fixture::{
+        Call as McpCall, guarded_client as mcp_guarded_client, mcp_server,
+    };
+    use crate::adapters::workflow_mcp::McpRuntime;
+    use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
+    use crate::application::workflow::activation::{ActivationRequest, WorkflowJobId};
+    use crate::application::workflow::completion::WorkflowCompletion;
+    use crate::application::workflow::decisions::{DecisionId, WorkflowDecisions};
+    use crate::application::workflow::http::{
+        HttpConnectionWrite, HttpConnections, HttpOperation, HttpOrigin,
+    };
+    use crate::application::workflow::lease::{ClaimedWorkflow, FencedWorkflowResult};
+    use crate::application::workflow::lifecycle::{
+        BindingService, BindingTarget, SetBindingActivity,
+    };
+    use crate::application::workflow::mcp::{McpOperation, McpOperationWrite, McpOperations};
+    use crate::application::workflow::polling::{
+        PollCandidate, PollPolicy, PollWork, WorkflowPolling,
+    };
+    use crate::application::workflow::publication::ToolSnapshot;
+    use crate::application::workflow::registry::ToolContract;
+    use crate::application::workflow::worker::{WorkflowHandler, WorkflowWorker};
+    use crate::application::workflow::{
+        AdmissionResult, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, LifecycleAuthorizer,
+        RelatedAssociation, RelatedChannelId, WorkflowService,
+    };
+    use crate::domain::entities::correlation::CorrelationId;
+    use crate::domain::workflow::{
+        BindingStateRevision, ExecutionId, RunId, TriggerId, TriggerRef, TriggerSource, TypeName,
+        WorkflowBindingId,
+    };
+    use crate::entities::agent_capability::AgentId;
+    use crate::entities::mcp::{McpAuth, McpDiscoveredTool};
+    use crate::entities::value_objects::HttpConnectionSlug;
+    use crate::use_cases::company::{CompanyPersistence, CompanyUseCases, CompanyWrite};
+    use crate::use_cases::mcp::{McpConnectionWrite, McpCredentialPersistence, McpPersistence};
+    use secrecy::SecretString;
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn start_recording_http() -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let paths = Arc::new(Mutex::new(Vec::<String>::new()));
+        let counter = Arc::clone(&hits);
+        let log = Arc::clone(&paths);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let counter = Arc::clone(&counter);
+                let log = Arc::clone(&log);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    if let Some(first_line) = req.lines().next() {
+                        log.lock().unwrap().push(first_line.to_owned());
+                    }
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    let body = r#"{"ok":true}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        (origin, hits, paths)
+    }
+
+    fn http_op(company: CompanyId) -> HttpOperation {
+        HttpOperation {
+            tool: ToolSnapshot {
+                workflow: None,
+                company_id: company,
+                contract: ToolContract {
+                    name: TypeName::parse("http.request").unwrap(),
+                    connection: None,
+                    input_schema: json!({
+                        "type": "object",
+                        "properties": {
+                            "method": {"type": "string"},
+                            "path": {"type": "string"},
+                            "headers": {"type": "object"},
+                            "body": true
+                        },
+                        "required": ["method", "path"],
+                        "additionalProperties": false
+                    }),
+                    output_schema: json!(true),
+                },
+                policy: ApprovedActionPolicy {
+                    capability: TypeName::parse("http.request").unwrap(),
+                    policy_revision: 1,
+                    effect: ActionEffect::Write,
+                    recovery: ActionRecovery::Reconcile,
+                },
+            },
+            approval_required: false,
+        }
+    }
+
+    async fn set_toggle(
+        p: &Arc<PostgresPersistence>,
+        company: CompanyId,
+        owner: WorkflowActor,
+        allow: bool,
+    ) {
+        let companies = CompanyUseCases::new(p.clone());
+        let stored = CompanyPersistence::get_by_id(p.as_ref(), company.as_uuid())
+            .await
+            .unwrap()
+            .unwrap();
+        companies
+            .update_company_for_user(
+                owner.user_id(),
+                company.as_uuid(),
+                CompanyWrite {
+                    name: stored.name,
+                    slug: stored.slug.to_string(),
+                    channel_defaults: stored.channel_defaults,
+                    allow_agent_procedures: allow,
+                    avatar_url: stored.avatar_url,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn agent_plan_digest(setup: &AgentSetup, target: DepartmentId, doc: &Value) -> String {
+        let p = &setup.fixture.persistence;
+        let company = setup.fixture.target.company;
+        let owner = setup.fixture.target.actor;
+        let (root_id, _) = root(setup).await;
+        let parsed = crate::application::blueprint::parse::parse(
+            &serde_json::to_vec(doc).unwrap(),
+            Encoding::Json,
+        )
+        .unwrap();
+        let mut conn = p.pool().acquire().await.unwrap();
+        let templates = crate::adapters::persistence::test_support::provisioning_templates();
+        let scope = crate::adapters::persistence::blueprint_plan::Scope {
+            company: company.as_uuid(),
+            target,
+            actor: owner.user_id(),
+            catalogue: templates.catalogue(),
+            refused_kinds: templates.refused_kinds(),
+            agent_origin: true,
+        };
+        let inputs = crate::adapters::persistence::blueprint_plan::read(
+            &mut conn,
+            &scope,
+            &crate::application::blueprint::plan::names(&parsed),
+        )
+        .await
+        .unwrap();
+        let agent_principal: Uuid = sqlx::query_scalar(
+            "SELECT id FROM principals WHERE company_id = $1 AND kind = 'agent' AND agent_id = $2",
+        )
+        .bind(company.as_uuid())
+        .bind(setup.agent)
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        crate::application::blueprint::plan::plan(
+            &parsed,
+            &inputs,
+            &crate::application::blueprint::operation::Origin::Agent {
+                own_unit: root_id,
+                selected_agents: vec![crate::application::blueprint::operation::AgentKey {
+                    agent: AgentId::new(setup.agent),
+                    principal: crate::entities::transport::PrincipalId::new(agent_principal),
+                }],
+            },
+            templates.catalogue(),
+        )
+        .unwrap()
+        .unwrap()
+        .plan_digest
+    }
+
+    async fn render_open_decision_html(setup: &AgentSetup) -> String {
+        let p = &setup.fixture.persistence;
+        let scope = setup.claim.fence.scope;
+        let owner = setup.fixture.target.actor;
+        let decision_id: Uuid = sqlx::query_scalar(
+            "SELECT decision.id FROM workflow_decisions AS decision JOIN workflow_waits AS wait \
+             ON wait.company_id=decision.company_id AND wait.id=decision.wait_id \
+             WHERE decision.company_id=$1 AND decision.execution_id=$2 AND wait.state='waiting'",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.execution.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        let view = p
+            .read_decision(scope.company, owner, DecisionId(decision_id))
+            .await
+            .unwrap();
+        let review = review_as(setup, owner).await;
+        assert!(review.approvable(), "review must be approvable: {review:?}");
+        workflow_decision_section(&view, Some(&review), None, None)
+    }
+
+    struct Combined {
+        http: HttpRuntime,
+        mcp: McpRuntime,
+    }
+    #[async_trait::async_trait]
+    impl WorkflowHandler for Combined {
+        fn supports(&self, k: &WorkflowStepKind) -> bool {
+            self.http.supports(k) || self.mcp.supports(k)
+        }
+        async fn execute(
+            &self,
+            k: &WorkflowStepKind,
+            c: &ClaimedWorkflow,
+        ) -> WorkflowHandlerOutcome {
+            if self.http.supports(k) {
+                self.http.execute(k, c).await
+            } else {
+                self.mcp.execute(k, c).await
+            }
+        }
+    }
+
+    async fn run_desk_if_active(
+        p: &Arc<PostgresPersistence>,
+        company: CompanyId,
+        owner: WorkflowActor,
+        desk_slug: &str,
+        http_origins: &[String],
+        mcp_url: &str,
+        key: &str,
+    ) -> usize {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT binding.channel_id, binding.id \
+             FROM workflow_bindings AS binding \
+             JOIN addresses AS address \
+               ON address.company_id = binding.company_id AND address.channel_id = binding.channel_id \
+              AND address.target_kind = 'desk' \
+             WHERE binding.company_id = $1 AND address.slug = $2 AND binding.active",
+        )
+        .bind(company.as_uuid())
+        .bind(desk_slug)
+        .fetch_all(p.pool())
+        .await
+        .unwrap();
+        if rows.is_empty() {
+            return 0;
+        }
+        let service = WorkflowService::new(
+            p.as_ref().clone(),
+            p.as_ref().clone(),
+            p.as_ref().clone(),
+            p.as_ref().clone(),
+            LifecycleAuthorizer::new(p.as_ref().clone(), p.as_ref().clone(), p.as_ref().clone()),
+        );
+        let handler = Combined {
+            http: HttpRuntime::new(
+                p.as_ref().clone(),
+                HttpDestinationPolicy::new(http_origins.iter().cloned()).unwrap(),
+                lease(),
+            ),
+            mcp: McpRuntime::new(p.as_ref().clone(), mcp_guarded_client(mcp_url), lease()),
+        };
+        let worker = WorkflowWorker {
+            port: p.as_ref(),
+            handler: &handler,
+            notices: None,
+            worker: WorkflowWorkerId(Uuid::new_v4()),
+            lease: lease(),
+            poll: PollPolicy::new(Duration::from_millis(50), 16).unwrap(),
+            active_jobs: None,
+            monitoring: None,
+        };
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let mut ran = 0;
+        for (desk_id, binding_id) in rows {
+            let admitted = service
+                .admit(AdmitWorkflowRequest {
+                    history_session: None,
+                    company_id: company,
+                    actor: owner,
+                    association: RelatedAssociation::Channel(RelatedChannelId::new(desk_id)),
+                    trigger: TriggerRef::new(
+                        company,
+                        TriggerId::new(Uuid::new_v4()),
+                        TriggerSource::Manual,
+                    )
+                    .unwrap(),
+                    correlation_id: CorrelationId::new(),
+                    binding_id: WorkflowBindingId::new(binding_id),
+                    idempotency_key: IdempotencyKey::parse(key).unwrap(),
+                    input: json!({
+                        "message": "charge invoice",
+                        "source_message": Uuid::new_v4().to_string(),
+                        "subject": "Invoice",
+                        "sender": "owner@example.test"
+                    }),
+                    rerun_of: None,
+                    delivery_policy: DeliveryPolicy::Deliver,
+                    expected_binding_revision: None,
+                    admission_claim: None,
+                })
+                .await
+                .unwrap();
+            let AdmissionResult::Created(run_id) = admitted else {
+                panic!("expected Created, got {admitted:?}");
+            };
+            let mut last_state = String::new();
+            for _ in 0..25 {
+                let state: String = sqlx::query_scalar(
+                    "SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2",
+                )
+                .bind(company.as_uuid())
+                .bind(run_id.as_uuid())
+                .fetch_one(p.pool())
+                .await
+                .unwrap();
+                last_state = state.clone();
+                if state == "succeeded" {
+                    ran += 1;
+                    break;
+                }
+                assert_ne!(state, "failed", "run {run_id} failed on desk {desk_slug}");
+                let jobs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                    "SELECT execution.id, job.id \
+                     FROM workflow_executions AS execution \
+                     JOIN background_tasks AS job ON job.workflow_execution_id = execution.id \
+                     WHERE execution.run_id = $1 AND job.status = 'pending'",
+                )
+                .bind(run_id.as_uuid())
+                .fetch_all(p.pool())
+                .await
+                .unwrap();
+                if let Some((exec_id, job_id)) = jobs.into_iter().next() {
+                    worker
+                        .process(
+                            PollCandidate {
+                                scope: ActivationRequest {
+                                    company,
+                                    run: RunId::new(run_id.as_uuid()),
+                                    execution: ExecutionId::new(exec_id),
+                                    job: WorkflowJobId(job_id),
+                                },
+                                work: PollWork::Job,
+                            },
+                            &shutdown,
+                        )
+                        .await
+                        .unwrap();
+                } else {
+                    let polled = p.poll_work(None, 32).await.unwrap();
+                    if let Some(candidate) = polled
+                        .candidates
+                        .into_iter()
+                        .find(|c| c.scope.run == run_id)
+                    {
+                        worker.process(candidate, &shutdown).await.unwrap();
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                }
+            }
+            assert_eq!(
+                last_state, "succeeded",
+                "run {run_id} on desk {desk_slug} ended in state {last_state}"
+            );
+        }
+        ran
+    }
+
+    async fn complete_builder_turn(
+        p: &PostgresPersistence,
+        claim: &ClaimedWorkflow,
+        outcome: WorkflowHandlerOutcome,
+    ) {
+        let output = outcome
+            .completed_result()
+            .expect("expected Builder turn to complete");
+        p.complete_io(FencedWorkflowResult {
+            fence: claim.fence,
+            output,
+            policy: lease(),
+        })
+        .await
+        .unwrap();
+    }
+
+    let mut setup = Box::pin(builder_setup()).await;
+    let p = Arc::new(setup.fixture.persistence.clone());
+    let company = setup.fixture.target.company;
+    let owner = setup.fixture.target.actor;
+    let (root_id, root_slug) = root(&setup).await;
+    let billing_id = child(&setup, "billing").await;
+    let _support_id = child(&setup, "support").await;
+
+    // Remember Builder's own binding so we can start fresh runs in the SAME company across stages.
+    let builder_binding_id: Uuid = sqlx::query_scalar(
+        "SELECT binding_id FROM workflow_runs WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(setup.claim.fence.scope.run.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let builder_target = BindingTarget {
+        company,
+        actor: owner,
+        binding: WorkflowBindingId::new(builder_binding_id),
+    };
+    let builder_principal: Uuid = sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id = $1 AND kind = 'agent' AND agent_id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(setup.agent)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let builder_assoc = RelatedAssociation::Principal(
+        crate::domain::entities::transport::PrincipalId::new(builder_principal),
+    );
+
+    // Set up two keyed HTTP connections (`stripe-eu`, `stripe-us`) + one ready MCP (`hubspot`).
+    let (eu_origin, eu_hits, eu_paths) = start_recording_http().await;
+    let (us_origin, us_hits, _us_paths) = start_recording_http().await;
+    let mcp = mcp_server(McpCall::Json).await;
+    for (slug, origin) in [("stripe-eu", &eu_origin), ("stripe-us", &us_origin)] {
+        let conn = p
+            .create_http(
+                company,
+                owner,
+                Some(root_id),
+                HttpConnectionWrite {
+                    slug: HttpConnectionSlug::from(slug),
+                    origin: HttpOrigin::parse(origin).unwrap(),
+                    bearer: true,
+                },
+            )
+            .await
+            .unwrap();
+        let conn = p
+            .replace_http_secret(
+                company,
+                owner,
+                conn.id,
+                conn.revision,
+                Some(SecretString::from(format!("e2e-secret-{slug}"))),
+            )
+            .await
+            .unwrap();
+        p.register_http_operation(company, owner, conn.id, conn.revision, http_op(company))
+            .await
+            .unwrap();
+    }
+    let discovered = McpDiscoveredTool {
+        name: "lookup_customer".to_string().try_into().unwrap(),
+        description: "Lookup CRM".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {"customer_id": {"type": "string", "maxLength": 64}},
+            "required": ["customer_id"],
+            "additionalProperties": false
+        }),
+        output_schema: Some(json!({
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "tier": {"type": "integer"}},
+            "required": ["name"],
+            "additionalProperties": false
+        })),
+    };
+    let mcp_conn = p
+        .create_mcp_connection(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            McpConnectionWrite {
+                slug: "hubspot".into(),
+                endpoint: mcp.url.clone().try_into().unwrap(),
+                enabled: true,
+                auth: McpAuth::Bearer,
+                discovered_tools: vec![discovered.clone()],
+                tool_grants: vec!["lookup_customer".to_string().try_into().unwrap()],
+            },
+        )
+        .await
+        .unwrap();
+    let mcp_rev = p
+        .replace_mcp_token(
+            company.as_uuid(),
+            root_id.as_uuid(),
+            mcp_conn.id,
+            mcp_conn.revision,
+            Some(SecretString::from("e2e-mcp-secret")),
+        )
+        .await
+        .unwrap();
+    let mcp_op = McpOperation::review(company, &discovered, ActionEffect::Read, false, 1).unwrap();
+    p.register_mcp_operation(
+        company,
+        owner,
+        McpOperationWrite {
+            connection: mcp_conn.id,
+            catalog_revision: mcp_rev,
+            expected_version: None,
+            operation: mcp_op,
+        },
+    )
+    .await
+    .unwrap();
+
+    let proc_id = Uuid::new_v4();
+    let make_yaml = |path: &str| {
+        format!(
+            "format_version: 1\nworkflow_id: \"{proc_id}\"\ninput_schema:\n  type: object\n  properties:\n    \
+             message: {{type: string}}\n    source_message: {{type: string, maxLength: 128}}\n    \
+             subject: {{type: string, maxLength: 998}}\n    sender: {{type: string, maxLength: 320}}\n  \
+             additionalProperties: false\nparameter_schema: {{type: object, additionalProperties: false}}\n\
+             output_schema: {{type: object}}\nresources:\n  - slot: billing\n    kind: http\n  \
+             - slot: crm\n    kind: mcp\nentry: call_http\nsteps:\n  call_http:\n    type: http.request\n    \
+             with:\n      connection: {{literal: billing}}\n      method: {{literal: POST}}\n      \
+             path: {{literal: {path}}}\n      body: {{literal: {{ok: true}}}}\n    routes: {{success: call_mcp}}\n  \
+             call_mcp:\n    type: mcp.call\n    with:\n      connection: {{literal: crm}}\n      \
+             tool: {{literal: lookup_customer}}\n      arguments: {{literal: {{customer_id: cust-1}}}}\n    \
+             routes: {{success: $end}}\nlimits: {{max_steps: 20, max_context_bytes: 32768}}\n"
+        )
+    };
+    let make_doc = |title: &str, path: &str| {
+        json!({
+            "format_version": 1,
+            "unit": {
+                "slug": "billing",
+                "procedures": [{
+                    "id": proc_id,
+                    "title": title,
+                    "source": make_yaml(path),
+                    "operations": [
+                        {"slot": "billing", "http": {"connection": "stripe-eu", "operation": "http.request"}},
+                        {"slot": "crm", "mcp": {"connection": "hubspot", "operation": "lookup_customer"}}
+                    ]
+                }],
+                "desks": [
+                    {
+                        "slug": "billing-eu",
+                        "name": "Billing EU",
+                        "bindings": [{
+                            "procedure": {"id": proc_id},
+                            "resources": {"billing": {"http": "stripe-eu"}, "crm": {"mcp": "hubspot"}}
+                        }]
+                    },
+                    {
+                        "slug": "billing-us",
+                        "name": "Billing US",
+                        "bindings": [{
+                            "procedure": {"id": proc_id},
+                            "resources": {"billing": {"http": "stripe-us"}, "crm": {"mcp": "hubspot"}}
+                        }]
+                    }
+                ]
+            }
+        })
+    };
+
+    let doc_v1 = make_doc("Invoice Sync v1", "/v1/charge");
+
+    // 1. Default-off check: Builder attempts to plan a blueprint carrying a procedure -> refused `blueprint.procedure_source`.
+    let llm_off = scripted_llm(vec![
+        LlmTurn::tool_call(
+            PLAN_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v1}),
+        ),
+        LlmTurn::text("\"refused\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm_off.base_url);
+    let out_off = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    complete_builder_turn(&p, &setup.claim, out_off).await;
+    let r_off = receipts(&setup).await;
+    assert!(
+        r_off[0]["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["code"] == json!("blueprint.procedure_source")),
+        "{r_off:?}"
+    );
+    llm_off.finish().await.unwrap();
+
+    // 2. Owner enables toggle -> `read_unit_blueprint` reports `allow_agent_procedures: true` plus HTTP & MCP slugs.
+    set_toggle(&p, company, owner, true).await;
+    let digest_v1 = agent_plan_digest(&setup, billing_id, &doc_v1).await;
+    setup.claim = Box::pin(claimed_with_key(
+        &setup.fixture,
+        builder_target,
+        builder_assoc,
+        "e2e-stage-2",
+    ))
+    .await;
+    let llm_v1 = scripted_llm(vec![
+        LlmTurn::tool_call(READ_UNIT_BLUEPRINT, json!({"unit": root_slug})),
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v1, "plan_digest": digest_v1}),
+        ),
+        LlmTurn::text("\"v1 applied\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm_v1.base_url);
+    let parked_v1 = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    assert!(matches!(parked_v1, WorkflowHandlerOutcome::Suspended(_)));
+
+    // Verify `read_unit_blueprint` capabilities + HTTP/MCP slugs.
+    let r_v1_pre = receipts(&setup).await;
+    assert_eq!(
+        r_v1_pre[0]["available"]["capabilities"]["allow_agent_procedures"],
+        json!(true)
+    );
+    let http_slugs: Vec<&str> = r_v1_pre[0]["available"]["http_connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["slug"].as_str())
+        .collect();
+    assert!(
+        http_slugs.contains(&"stripe-eu") && http_slugs.contains(&"stripe-us"),
+        "{http_slugs:?}"
+    );
+    let mcp_slugs: Vec<&str> = r_v1_pre[0]["available"]["mcp_connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["slug"].as_str())
+        .collect();
+    assert!(mcp_slugs.contains(&"hubspot"), "{mcp_slugs:?}");
+
+    // 3. Approver reviews the decision page: full YAML, audit callouts, slots, paused notice, Approve enabled.
+    let html_v1 = render_open_decision_html(&setup).await;
+    for expected in [
+        "Procedure YAML source",
+        "/v1/charge",
+        "HTTP: stripe-eu (L0) → http.request",
+        "MCP: hubspot (L0) → lookup_customer",
+        "Binds resource slot `billing` → HTTP stripe-eu (L0)",
+        "Binds resource slot `billing` → HTTP stripe-us (L0)",
+        "New bindings to this procedure start paused; a desk manager turns them on after the apply",
+    ] {
+        assert!(
+            html_v1.contains(expected),
+            "v1 decision page missing `{expected}`"
+        );
+    }
+    assert!(!html_v1.contains(r#"value="approve" class="btn btn-outline" disabled>"#));
+
+    // Approve -> procedure published, both bindings PAUSED, message produces 0 runs & 0 hits!
+    settle_open(&setup, "e2e-approve-v1", "approve", "Approved v1").await;
+    let claim_v1 = reclaim(&setup).await;
+    let done_v1 = Box::pin(runtime(&setup).execute(&kind(), &claim_v1)).await;
+    complete_builder_turn(&p, &claim_v1, done_v1).await;
+    llm_v1.finish().await.unwrap();
+
+    let paused_rows: Vec<(String, Uuid, bool, i64)> = sqlx::query_as(
+        "SELECT address.slug::text, binding.id, binding.active, binding.state_revision \
+         FROM workflow_bindings AS binding \
+         JOIN addresses AS address \
+           ON address.company_id = binding.company_id AND address.channel_id = binding.channel_id \
+          AND address.target_kind = 'desk' \
+         WHERE binding.company_id = $1 AND address.slug IN ('billing-eu', 'billing-us') \
+         ORDER BY address.slug",
+    )
+    .bind(company.as_uuid())
+    .fetch_all(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(paused_rows.len(), 2);
+    assert!(
+        !paused_rows[0].2 && !paused_rows[1].2,
+        "both bindings must start paused"
+    );
+    let origins = vec![eu_origin.clone(), us_origin.clone()];
+    assert_eq!(
+        run_desk_if_active(
+            &p,
+            company,
+            owner,
+            "billing-eu",
+            &origins,
+            &mcp.url,
+            "paused-1"
+        )
+        .await,
+        0
+    );
+    assert_eq!(eu_hits.load(Ordering::SeqCst), 0);
+    assert_eq!(us_hits.load(Ordering::SeqCst), 0);
+    assert_eq!(mcp.calls(), 0);
+
+    // 4. Desk manager turns `billing-eu` on with Activate toggle -> live execution hits `stripe-eu` & `hubspot`, 0 hits `stripe-us`.
+    let bindings = BindingService::new(
+        LifecycleAuthorizer::new(p.as_ref().clone(), p.as_ref().clone(), p.as_ref().clone()),
+        p.as_ref().clone(),
+        p.as_ref().clone(),
+        p.as_ref().clone(),
+    );
+    bindings
+        .activate(SetBindingActivity {
+            target: BindingTarget {
+                company,
+                actor: owner,
+                binding: WorkflowBindingId::new(paused_rows[0].1),
+            },
+            expected: BindingStateRevision::new(paused_rows[0].3 as u64).unwrap(),
+        })
+        .await
+        .expect("activate billing-eu");
+    assert_eq!(
+        run_desk_if_active(
+            &p,
+            company,
+            owner,
+            "billing-eu",
+            &origins,
+            &mcp.url,
+            "live-v1"
+        )
+        .await,
+        1
+    );
+    assert_eq!(eu_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(mcp.calls(), 1);
+    assert_eq!(us_hits.load(Ordering::SeqCst), 0);
+    assert!(eu_paths.lock().unwrap()[0].contains("/v1/charge"));
+
+    // Export -> re-plan yields 0 operations!
+    let exported = blueprints(&setup)
+        .export_unit(
+            owner.user_id(),
+            company.as_uuid(),
+            billing_id,
+            Encoding::Yaml,
+        )
+        .await
+        .unwrap();
+    let replanned = blueprints(&setup)
+        .preview(
+            owner.user_id(),
+            company.as_uuid(),
+            billing_id,
+            &exported,
+            Encoding::Yaml,
+        )
+        .await
+        .unwrap();
+    assert_eq!(replanned.refusals, Vec::new());
+    assert_eq!(
+        replanned.operations.len(),
+        0,
+        "export -> re-plan must be 0 ops"
+    );
+
+    // 5. Builder proposes update (v2) -> decision page shows diff + `Live desk billing-eu switches from version 1`.
+    let doc_v2 = make_doc("Invoice Sync v2", "/v2/charge");
+    let digest_v2 = agent_plan_digest(&setup, billing_id, &doc_v2).await;
+    setup.claim = Box::pin(claimed_with_key(
+        &setup.fixture,
+        builder_target,
+        builder_assoc,
+        "e2e-stage-5",
+    ))
+    .await;
+    let llm_v2 = scripted_llm(vec![
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v2, "plan_digest": digest_v2}),
+        ),
+        LlmTurn::text("\"v2 applied\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm_v2.base_url);
+    let parked_v2 = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    assert!(matches!(parked_v2, WorkflowHandlerOutcome::Suspended(_)));
+
+    let html_v2 = render_open_decision_html(&setup).await;
+    for expected in [
+        "Changes from live published version",
+        "/v1/charge",
+        "/v2/charge",
+        "Live desk `billing-eu` switches from version 1 to this change on approval",
+    ] {
+        assert!(
+            html_v2.contains(expected),
+            "v2 decision page missing `{expected}`"
+        );
+    }
+
+    settle_open(&setup, "e2e-approve-v2", "approve", "Approved v2").await;
+    let claim_v2 = reclaim(&setup).await;
+    let done_v2 = Box::pin(runtime(&setup).execute(&kind(), &claim_v2)).await;
+    complete_builder_turn(&p, &claim_v2, done_v2).await;
+    llm_v2.finish().await.unwrap();
+
+    // `billing-eu` runs v2 (`/v2/charge`), `billing-us` stays paused!
+    assert_eq!(
+        run_desk_if_active(
+            &p,
+            company,
+            owner,
+            "billing-eu",
+            &origins,
+            &mcp.url,
+            "live-v2"
+        )
+        .await,
+        1
+    );
+    assert_eq!(eu_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(mcp.calls(), 2);
+    assert_eq!(us_hits.load(Ordering::SeqCst), 0);
+    assert!(eu_paths.lock().unwrap()[1].contains("/v2/charge"));
+    let us_active: bool = sqlx::query_scalar(
+        "SELECT binding.active FROM workflow_bindings AS binding \
+         JOIN addresses AS address \
+           ON address.company_id = binding.company_id AND address.channel_id = binding.channel_id \
+          AND address.target_kind = 'desk' \
+         WHERE binding.company_id = $1 AND address.slug = 'billing-us'",
+    )
+    .bind(company.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert!(!us_active, "billing-us must stay paused after v2 approval");
+
+    // 6. Rejected proposal with feedback -> nothing published, Builder gets feedback, revised proposal plans as `update_procedure`.
+    let doc_v3_bad = make_doc("Invoice Sync v3 Bad", "/v3/bad");
+    let doc_v3_rev = make_doc("Invoice Sync v3 Revised", "/v3/revised");
+    let digest_v3_bad = agent_plan_digest(&setup, billing_id, &doc_v3_bad).await;
+    setup.claim = Box::pin(claimed_with_key(
+        &setup.fixture,
+        builder_target,
+        builder_assoc,
+        "e2e-stage-6",
+    ))
+    .await;
+    let llm_rej = scripted_llm(vec![
+        LlmTurn::tool_call(
+            APPLY_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v3_bad, "plan_digest": digest_v3_bad}),
+        ),
+        LlmTurn::tool_call(
+            PLAN_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v3_rev}),
+        ),
+        LlmTurn::text("\"revised\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm_rej.base_url);
+    let parked_v3 = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    assert!(matches!(parked_v3, WorkflowHandlerOutcome::Suspended(_)));
+    settle_open(&setup, "e2e-reject-v3", "reject", "Keep v2 path").await;
+    let claim_v3 = reclaim(&setup).await;
+    let done_v3 = Box::pin(runtime(&setup).execute(&kind(), &claim_v3)).await;
+    complete_builder_turn(&p, &claim_v3, done_v3).await;
+    llm_rej.finish().await.unwrap();
+
+    let version_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(proc_id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(version_count, 2, "rejection must publish nothing");
+    let r_rej = receipts(&setup).await;
+    assert_eq!(r_rej.len(), 2);
+    assert_eq!(
+        r_rej[0]["error"]["code"],
+        json!("provisioning.approval_rejected")
+    );
+    assert_eq!(
+        r_rej[0]["error"]["feedback"],
+        json!("Keep v2 path"),
+        "{:?}",
+        r_rej[0]
+    );
+    assert_eq!(r_rej[1]["refusals"], json!([]));
+    assert!(
+        r_rej[1]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|op| op["op"] == json!("update_procedure")),
+        "revised proposal with same id must plan as update_procedure: {:?}",
+        r_rej[1]
+    );
+
+    // 7. Owner turns toggle back OFF -> `billing-eu` keeps working, new agent procedure proposal refused again!
+    set_toggle(&p, company, owner, false).await;
+    assert_eq!(
+        run_desk_if_active(
+            &p,
+            company,
+            owner,
+            "billing-eu",
+            &origins,
+            &mcp.url,
+            "live-after-off"
+        )
+        .await,
+        1
+    );
+    assert_eq!(eu_hits.load(Ordering::SeqCst), 3);
+    assert_eq!(mcp.calls(), 3);
+
+    setup.claim = Box::pin(claimed_with_key(
+        &setup.fixture,
+        builder_target,
+        builder_assoc,
+        "e2e-stage-7",
+    ))
+    .await;
+    let llm_off2 = scripted_llm(vec![
+        LlmTurn::tool_call(
+            PLAN_BLUEPRINT,
+            json!({"target": "billing", "document": doc_v3_rev}),
+        ),
+        LlmTurn::text("\"refused again\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(setup.agent, &llm_off2.base_url);
+    let out_off2 = Box::pin(runtime(&setup).execute(&kind(), &setup.claim)).await;
+    complete_builder_turn(&p, &setup.claim, out_off2).await;
+    let r_off2 = receipts(&setup).await;
+    assert!(
+        r_off2[0]["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["code"] == json!("blueprint.procedure_source")),
+        "{r_off2:?}"
+    );
+    llm_off2.finish().await.unwrap();
+}

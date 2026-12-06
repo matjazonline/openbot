@@ -12,8 +12,9 @@ use crate::application::blueprint::document::{
     BindingForm, BindingSpec, ConnectionRef, DeskSpec, ProcedureBindingSpec,
 };
 use crate::application::blueprint::operation::{
-    Authority, BindingChanges, BindingRef, BindingTarget, Change, ChannelRef, Operation,
-    PrincipalRef, ProcedureVersion, RefusalCode, ResolvedBindingResource, ResponderShape, UnitRef,
+    Authority, BindingChanges, BindingRef, BindingTarget, Change, ChannelRef, LiveDeskSwitch,
+    Operation, PrincipalRef, ProcedureVersion, RefusalCode, ResolvedBindingResource,
+    ResponderShape, UnitRef,
 };
 use crate::application::ports::blueprint::{
     AddressTarget, LiveBindingForm, LiveBindingResource, PlanBinding,
@@ -271,6 +272,16 @@ impl<'a> Planner<'a> {
         Some(principal)
     }
 
+    fn publishes_procedure(&self, resolved: &Resolved) -> bool {
+        matches!(
+            resolved.target,
+            BindingTarget::Procedure {
+                version: ProcedureVersion::Carried,
+                ..
+            }
+        )
+    }
+
     fn create_binding(
         &mut self,
         spec: &BindingSpec,
@@ -279,6 +290,21 @@ impl<'a> Planner<'a> {
         run_as: Option<PrincipalId>,
         at: &str,
     ) -> bool {
+        let agent_published = self.agent_origin && self.publishes_procedure(&resolved);
+        let active = if agent_published {
+            if spec.active == Some(true) {
+                self.refuse(
+                    RefusalCode::AgentActivation,
+                    format!("{at}.active"),
+                    "an agent's plan does not turn on a procedure it adds or changes; a person \
+                     turns the binding on after the apply",
+                );
+                return false;
+            }
+            false
+        } else {
+            spec.active.unwrap_or(true)
+        };
         let empty = BTreeMap::new();
         let stated = spec.resources.as_ref().unwrap_or(&empty);
         let Some(resources) =
@@ -313,7 +339,7 @@ impl<'a> Planner<'a> {
                 resources,
                 trigger,
                 run_as,
-                active: spec.active.unwrap_or(true),
+                active,
             },
             authority,
         );
@@ -330,6 +356,16 @@ impl<'a> Planner<'a> {
         live: &PlanBinding,
         at: &str,
     ) {
+        let agent_published = self.agent_origin && self.publishes_procedure(&resolved);
+        if agent_published && !live.active && spec.active == Some(true) {
+            self.refuse(
+                RefusalCode::AgentActivation,
+                format!("{at}.active"),
+                "an agent's plan does not turn on a procedure it adds or changes; a person turns \
+                 the binding on after the apply",
+            );
+            return;
+        }
         let Some(mut changes) = self.form_changes(spec, &resolved, live, at) else {
             return;
         };
@@ -373,6 +409,26 @@ impl<'a> Planner<'a> {
         let activating = spec.active == Some(true) && !live.active;
         if changes.version.is_some() || activating {
             self.check_roles_later(desk.unit, resolved.requirements, at);
+        }
+        let live_switch = agent_published
+            && live.active
+            && spec.active != Some(false)
+            && changes.version.is_some();
+        if live_switch
+            && let Some(channel) = self
+                .inputs
+                .channels
+                .iter()
+                .find(|record| record.channel.id == live.desk)
+        {
+            self.live_desk_switches.push(LiveDeskSwitch {
+                binding: live.id,
+                desk: live.desk,
+                desk_slug: channel.channel.slug.clone(),
+                procedure: live.definition,
+                from_version: live.version,
+                from_version_number: live.version_number,
+            });
         }
         if !changes.is_empty() {
             self.push(

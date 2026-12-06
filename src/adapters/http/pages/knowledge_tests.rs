@@ -9,6 +9,7 @@ fn dump_knowledge_browser_fixtures() {
     std::fs::create_dir_all(&root).unwrap();
     let user_id = Uuid::from_u128(1);
     let company = Company {
+        allow_agent_procedures: false,
         id: Uuid::from_u128(2),
         user_id,
         name: "Library".into(),

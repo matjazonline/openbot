@@ -19,6 +19,12 @@ use crate::application::ports::blueprint::{
 use crate::application::workflow::roles::RoleRequirement;
 use crate::domain::workflow::ResourceRequirement;
 
+/// Maximum number of created or updated carried procedures in one agent-authored blueprint apply.
+pub const MAX_AGENT_PROCEDURES: usize = 4;
+/// Maximum YAML source size (bytes) of one created or updated carried procedure in an
+/// agent-authored blueprint apply, keeping every proposal reviewable in full on the decision page.
+pub const MAX_AGENT_PROCEDURE_BYTES: usize = 16 * 1024;
+
 /// What a binding of a carried procedure binds, and what that version needs of the desk's unit.
 pub(super) struct Carried {
     pub(super) version: ProcedureVersion,
@@ -111,44 +117,76 @@ impl<'a> Planner<'a> {
                 message,
             } => self.refuse(code, format!("{path}{field}"), message),
             Disposition::Unchanged(_) => {}
-            Disposition::Create(_, content) => self.push(
-                Phase::Procedure,
-                Operation::CreateProcedure {
-                    unit: unit.clone(),
-                    id: spec.id,
-                    content,
-                },
-                Authority::Unit(unit.clone()),
-            ),
+            Disposition::Create(_, content) => {
+                if self.agent_origin {
+                    self.agent_procedures_changed += 1;
+                    if self.agent_procedures_changed > MAX_AGENT_PROCEDURES {
+                        self.refuse(
+                            RefusalCode::TooLarge,
+                            path,
+                            format!(
+                                "an agent's blueprint may create or update at most \
+                                 {MAX_AGENT_PROCEDURES} procedures per apply"
+                            ),
+                        );
+                        return;
+                    }
+                }
+                self.push(
+                    Phase::Procedure,
+                    Operation::CreateProcedure {
+                        unit: unit.clone(),
+                        id: spec.id,
+                        content,
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+            }
             Disposition::Update {
                 live,
                 published,
                 changes,
                 ..
-            } => self.push(
-                Phase::Procedure,
-                Operation::UpdateProcedure {
-                    procedure: spec.id,
-                    revision: live.revision,
-                    version: published.version,
-                    content_hash: published.content_hash.clone(),
-                    changes,
-                },
-                // An existing definition's authority follows its live management set (r2.3).
-                Authority::Definition(spec.id),
-            ),
+            } => {
+                if self.agent_origin {
+                    self.agent_procedures_changed += 1;
+                    if self.agent_procedures_changed > MAX_AGENT_PROCEDURES {
+                        self.refuse(
+                            RefusalCode::TooLarge,
+                            path,
+                            format!(
+                                "an agent's blueprint may create or update at most \
+                                 {MAX_AGENT_PROCEDURES} procedures per apply"
+                            ),
+                        );
+                        return;
+                    }
+                }
+                self.push(
+                    Phase::Procedure,
+                    Operation::UpdateProcedure {
+                        procedure: spec.id,
+                        revision: live.revision,
+                        version: published.version,
+                        content_hash: published.content_hash.clone(),
+                        changes,
+                    },
+                    // An existing definition's authority follows its live management set (r2.3).
+                    Authority::Definition(spec.id),
+                );
+            }
         }
     }
 
     /// An entry equal to its live publication is unchanged before its compile is consulted
     /// (B2-F1): what the company already runs needs no compile the plan read cannot make.
     fn disposition(&self, spec: &ProcedureSpec) -> Disposition<'a> {
-        // Proposal 2: an agent's document binds procedures and never carries one.
-        if self.agent_origin {
+        if self.agent_origin && !self.inputs.allow_agent_procedures {
             return refused(
                 RefusalCode::ProcedureSource,
                 "",
-                "an agent's document binds existing procedures and does not carry one",
+                "an agent's document binds existing procedures and does not carry one unless \
+                 agent-authored procedures are enabled in Company Settings",
             );
         }
         let inputs = self.inputs;
@@ -167,16 +205,29 @@ impl<'a> Planner<'a> {
             source: carried.source.clone(),
             operations,
         };
+        let source_bytes = spec.source.len().max(carried.source.len());
         match inputs
             .procedures
             .iter()
             .find(|procedure| procedure.id == spec.id)
         {
-            Some(live) => self.live_disposition(live, carried, content),
-            None => match &carried.compiled {
-                Ok(bundle) => Disposition::Create(bundle, content),
-                Err(diagnostic) => invalid_source(diagnostic),
-            },
+            Some(live) => self.live_disposition(live, carried, content, source_bytes),
+            None => {
+                if self.agent_origin && source_bytes > MAX_AGENT_PROCEDURE_BYTES {
+                    return refused(
+                        RefusalCode::TooLarge,
+                        ".source",
+                        &format!(
+                            "an agent-authored procedure source is {source_bytes} bytes, over the \
+                             {MAX_AGENT_PROCEDURE_BYTES}-byte per-procedure limit"
+                        ),
+                    );
+                }
+                match &carried.compiled {
+                    Ok(bundle) => Disposition::Create(bundle, content),
+                    Err(diagnostic) => invalid_source(diagnostic),
+                }
+            }
         }
     }
 
@@ -186,6 +237,7 @@ impl<'a> Planner<'a> {
         live: &'a PlanProcedure,
         carried: &'a CarriedProcedure,
         content: ProcedureContent,
+        source_bytes: usize,
     ) -> Disposition<'a> {
         if live.archived {
             return refused(
@@ -222,6 +274,16 @@ impl<'a> Planner<'a> {
         };
         if changes.is_empty() {
             return Disposition::Unchanged(published);
+        }
+        if self.agent_origin && source_bytes > MAX_AGENT_PROCEDURE_BYTES {
+            return refused(
+                RefusalCode::TooLarge,
+                ".source",
+                &format!(
+                    "an agent-authored procedure source is {source_bytes} bytes, over the \
+                     {MAX_AGENT_PROCEDURE_BYTES}-byte per-procedure limit"
+                ),
+            );
         }
         match &carried.compiled {
             Ok(bundle) => Disposition::Update {

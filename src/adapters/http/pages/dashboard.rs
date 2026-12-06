@@ -1389,6 +1389,7 @@ mod tests {
 
     fn company() -> Company {
         Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::nil(),
             user_id: Uuid::nil(),

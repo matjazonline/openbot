@@ -46,6 +46,9 @@ pub struct Company {
     pub slug: CompanySlug,
     #[serde(default)]
     pub channel_defaults: CompanyChannelDefaults,
+    /// Owner-controlled opt-in allowing Agent Builder to author YAML procedures in blueprints.
+    #[serde(default)]
+    pub allow_agent_procedures: bool,
     /// The company's picture; `None` falls back to the letter bubble.
     pub avatar_url: Option<AvatarUrl>,
     pub created_at: chrono::DateTime<chrono::Utc>,

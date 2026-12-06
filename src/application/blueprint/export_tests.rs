@@ -550,6 +550,7 @@ pub(super) fn live_binding(desk: Uuid, form: LiveBindingForm, run_as: PrincipalI
         form,
         active: true,
         version: Uuid::new_v4(),
+        version_number: 1,
         definition: Uuid::new_v4(),
         params: serde_json::json!({}),
         trigger: None,

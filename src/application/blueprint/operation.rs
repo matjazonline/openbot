@@ -665,6 +665,18 @@ pub struct Step {
     pub authority: Authority,
 }
 
+/// An active desk binding that an apply moves onto a new version of a procedure the same plan
+/// changes (builder-workflow 02B/03A): surfaced on preview callouts and the decision page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LiveDeskSwitch {
+    pub binding: Uuid,
+    pub desk: Uuid,
+    pub desk_slug: ChannelSlug,
+    pub procedure: Uuid,
+    pub from_version: Uuid,
+    pub from_version_number: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChangePlan {
     pub steps: Vec<Step>,
@@ -673,6 +685,13 @@ pub struct ChangePlan {
     /// Units archived live that the document leaves archived: nothing of theirs is planned
     /// (r2.4). Not digested.
     pub skipped: Vec<Skipped>,
+    /// Live desk bindings kept active while moving to a newly changed procedure version (02B).
+    /// Not digested (`UpdateBinding.changes.version` is already digested).
+    pub live_desk_switches: Vec<LiveDeskSwitch>,
+    /// Whether this plan was computed for an `Origin::Agent` caller (outside the digest; used by
+    /// preview & decision-page callouts).
+    #[serde(skip)]
+    pub agent_origin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -722,6 +741,10 @@ pub enum RefusalCode {
     /// person's, which apply would refuse (p07, 10B-C007 item 15).
     #[serde(rename = "blueprint.provisioning_grant")]
     ProvisioningGrant,
+    /// An agent's plan tried to activate a binding for a procedure it creates or changes
+    /// (`builder-workflow` 02B).
+    #[serde(rename = "blueprint.agent_activation")]
+    AgentActivation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

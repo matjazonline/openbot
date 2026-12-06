@@ -101,18 +101,31 @@ pub struct CompanyForm {
     /// URL in a hidden field rather than dropping the picture on every rename.
     pub avatar_url: Option<String>,
     pub default_add_3rd_party: Option<bool>,
+    pub allow_agent_procedures: Option<bool>,
 }
 
 impl CompanyForm {
     /// The submitted company as a write, with the avatar parsed rather than taken as typed --
     /// it ends up in an `<img src>` on every page that shows the company.
     fn write(&self) -> AppResult<CompanyWrite> {
+        self.write_with_agent_procedures(self.allow_agent_procedures.unwrap_or(false))
+    }
+
+    fn write_preserving(&self, stored: &Company) -> AppResult<CompanyWrite> {
+        self.write_with_agent_procedures(
+            self.allow_agent_procedures
+                .unwrap_or(stored.allow_agent_procedures),
+        )
+    }
+
+    fn write_with_agent_procedures(&self, allow_agent_procedures: bool) -> AppResult<CompanyWrite> {
         Ok(CompanyWrite {
             name: self.name.clone(),
             slug: self.slug.clone(),
             channel_defaults: crate::entities::company::CompanyChannelDefaults {
                 add_3rd_party: self.default_add_3rd_party.unwrap_or(false),
             },
+            allow_agent_procedures,
             avatar_url: parsed_avatar(self.avatar_url.as_deref())?,
         })
     }
@@ -209,8 +222,8 @@ async fn update_company(
     Path(id): Path<Uuid>,
     Form(form): Form<CompanyForm>,
 ) -> AppResult<Html<String>> {
-    company_use_cases.owned_company(user.id, id).await?;
-    let saved = match form.write() {
+    let stored = company_use_cases.owned_company(user.id, id).await?;
+    let saved = match form.write_preserving(&stored) {
         Ok(write) => {
             company_use_cases
                 .update_company_for_user(user.id, id, write)
@@ -277,8 +290,9 @@ pub(super) async fn update_company_json(
     Path(id): Path<Uuid>,
     Json(payload): Json<CompanyForm>,
 ) -> AppResult<impl IntoResponse> {
+    let stored = company_use_cases.owned_company(_user.id, id).await?;
     let company = company_use_cases
-        .update_company_for_user(_user.id, id, payload.write()?)
+        .update_company_for_user(_user.id, id, payload.write_preserving(&stored)?)
         .await?;
     Ok((
         StatusCode::OK,
@@ -310,6 +324,7 @@ mod tests {
     #[test]
     fn companies_page_renders_htmx_crud_elements() {
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
@@ -368,6 +383,7 @@ mod tests {
         assert!(form(Some("javascript:alert(1)")).write().is_err());
 
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
@@ -385,6 +401,7 @@ mod tests {
     fn cached_company_client_nav_and_row_rendering() {
         let cid = Uuid::new_v4();
         let company = Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: cid,
             user_id: Uuid::new_v4(),

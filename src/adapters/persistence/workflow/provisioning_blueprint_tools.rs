@@ -283,6 +283,7 @@ async fn plan_on(
         actor: reach.requester.user_id(),
         catalogue: deployment.catalogue(),
         refused_kinds: deployment.refused_kinds(),
+        agent_origin: true,
     };
     let inputs = match crate::adapters::persistence::blueprint_plan::read(
         db,
@@ -378,6 +379,11 @@ async fn available_on(
     unit: DepartmentId,
 ) -> AppResult<Value> {
     let company = company.as_uuid();
+    let allow_agent_procedures: bool =
+        sqlx::query_scalar("SELECT allow_agent_procedures FROM companies WHERE id = $1")
+            .bind(company)
+            .fetch_one(&mut *db)
+            .await?;
     let chain: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE up(id, parent_id, depth) AS ( \
            SELECT id, parent_id, 0 FROM departments WHERE company_id=$1 AND id=$2 \
@@ -549,7 +555,10 @@ async fn available_on(
             .map(|template| json!({"id": template.id().as_str(), "title": template.title()}))
             .collect(),
     );
-    Ok(json!({
+    let mut available = json!({
+        "capabilities": {
+            "allow_agent_procedures": allow_agent_procedures,
+        },
         "models": models,
         "skills": skills,
         "mcp_connections": mcp_connections,
@@ -558,7 +567,58 @@ async fn available_on(
         "procedures": procedures,
         "roles": DepartmentRole::ALL.map(DepartmentRole::as_str),
         "truncated": truncated,
-    }))
+    });
+    if allow_agent_procedures {
+        let allowed_steps: Vec<&str> = crate::application::workflow::registry::TYPES
+            .iter()
+            .copied()
+            .filter(|kind| *kind != "local_agent.run" && !deployment.refused_kinds().contains(kind))
+            .collect();
+        if let Value::Object(map) = &mut available {
+            map.insert(
+                "workflow_grammar".into(),
+                json!({
+                    "format_version": 1,
+                    "required_top_level_fields": [
+                        "format_version",
+                        "workflow_id",
+                        "input_schema",
+                        "parameter_schema",
+                        "output_schema",
+                        "resources",
+                        "entry",
+                        "steps",
+                        "limits"
+                    ],
+                    "allowed_step_types": allowed_steps,
+                    "resource_slots": {
+                        "yaml": "resources: [{slot: <name>, kind: http|mcp}]",
+                        "procedure_operations": "procedures[].operations: [{slot: <name>, http: {connection: <slug>, operation: <op>}} | {slot: <name>, mcp: {connection: <slug>, operation: <op>}}]",
+                        "binding_resources": "desks[].bindings[].resources: {<slot>: {http: <slug>} | {mcp: <slug>}}"
+                    },
+                    "expressions": {
+                        "literal": "{literal: <json>}",
+                        "ref": "{ref: \"/input/<field>\" | \"/steps/<step_id>/output/<field>\" | \"/params/<field>\"}",
+                        "object": "{object: {<key>: <expr>}}"
+                    },
+                    "step_inputs": {
+                        "http.request": "{connection: {literal: <slot>}, method: {literal: \"GET\"|\"HEAD\"|\"POST\"|\"PUT\"|\"PATCH\"|\"DELETE\"|\"OPTIONS\"}, path: <expr>, headers?: <expr>, body?: <expr>}",
+                        "mcp.call": "{connection: {literal: <slot>}, tool: {literal: <op>}, arguments: <expr>}",
+                        "agent.run": "{agent: {literal: <agent_slug>}, context: <expr>, output_schema: {literal: <json_schema>}}"
+                    },
+                    "routes": {
+                        "success": "{success: \"<next_step_id>\" | \"$end\"}",
+                        "choices": "{choices: {<choice>: \"<next_step_id>\" | \"$end\"}}"
+                    },
+                    "limits": {
+                        "max_agent_procedures_per_apply": 4,
+                        "max_agent_procedure_bytes": 16384
+                    }
+                }),
+            );
+        }
+    }
+    Ok(available)
 }
 
 const MAX_OPERATION_SUMMARY_CHARS: usize = 200;

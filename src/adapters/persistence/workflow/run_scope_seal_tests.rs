@@ -164,6 +164,7 @@ async fn foreign_root(f: &RoleFixture) -> DepartmentId {
         f.p(),
         f.admission.binding.target.actor.user_id(),
         CompanyWrite {
+            allow_agent_procedures: false,
             name: "Foreign scope owner".into(),
             slug: format!("foreign-scope-{}", Uuid::new_v4().simple()),
             avatar_url: None,

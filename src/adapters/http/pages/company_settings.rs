@@ -96,6 +96,7 @@ pub struct CompanyDraft<'a> {
     /// [`company_fields`], which is where it becomes an [`AvatarUrl`] again.
     pub avatar_url: &'a str,
     pub default_add_3rd_party: bool,
+    pub allow_agent_procedures: bool,
     pub model_connections: Vec<CompanyModelConnectionDraft>,
 }
 
@@ -117,6 +118,7 @@ impl Default for CompanyDraft<'_> {
             slug: "",
             avatar_url: "",
             default_add_3rd_party: true,
+            allow_agent_procedures: false,
             model_connections: Vec::new(),
         }
     }
@@ -519,6 +521,15 @@ fn company_fields(draft: &CompanyDraft<'_>) -> String {
                             </label>
                         </div>
                     </details>
+                    <div class="rounded-box border border-base-300 bg-base-200 p-4">
+                        <label class="label cursor-pointer items-start gap-3">
+                            <input type="checkbox" name="allow_agent_procedures" value="true" class="checkbox checkbox-sm"{allow_agent_procedures_checked}>
+                            <span class="flex flex-col gap-1">
+                                <span class="text-sm font-medium">Allow Agent Builder to author YAML procedures</span>
+                                <span class="text-xs opacity-70">Off by default. When enabled, Agent Builder may propose custom YAML procedures in blueprints, the person approving the blueprint sees each one in full, and desk bindings to a procedure the Builder adds or changes start paused until a person turns them on.</span>
+                            </span>
+                        </label>
+                    </div>
                     <details class="collapse-arrow collapse border border-base-300 bg-base-200"{overrides_open}>
                         <summary class="collapse-title text-sm font-medium">Model providers</summary>
                         <div class="collapse-content space-y-4">
@@ -545,6 +556,11 @@ fn company_fields(draft: &CompanyDraft<'_>) -> String {
             ""
         } else {
             " selected"
+        },
+        allow_agent_procedures_checked = if draft.allow_agent_procedures {
+            " checked"
+        } else {
+            ""
         },
     )
 }
@@ -651,6 +667,7 @@ fn stored_draft<'a>(
         slug: &company.slug,
         avatar_url: company.avatar_url.as_deref().unwrap_or(""),
         default_add_3rd_party: company.channel_defaults.add_3rd_party,
+        allow_agent_procedures: company.allow_agent_procedures,
         model_connections: model_connection_drafts(connections),
     }
 }

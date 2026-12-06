@@ -3,32 +3,46 @@
 //! is not refused. They are enforced in `plan`, so the preview, the tool and the apply agree.
 //! `blueprint.procedure_source` is the carried-procedure rule (`procedures.rs`). A person's plan
 //! shares one rule, [`check_person`].
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::super::document::DeskAccess;
 use super::super::operation::{
     AgentKey, BindingTarget, ChannelChanges, ChannelSettings, Operation, PrincipalRef, RefusalCode,
     Refusals, ResolvedTool, Step,
 };
-use crate::entities::department::Department;
+use crate::application::ports::blueprint::PlanInputs;
+use crate::entities::department::DepartmentId;
 use crate::entities::transport::PrincipalId;
 
-/// Refuse every operation of `steps` an agent's plan may not make. `target_chain` is the
+/// Refuse every operation of `steps` an agent's plan may not make. `inputs.target` is the
 /// target and its ancestors; `own_unit` is the run's unit, and `selected` its frozen agents.
 pub(super) fn check(
     steps: &[Step],
-    target_chain: &[Department],
-    own_unit: crate::entities::department::DepartmentId,
+    inputs: &PlanInputs,
+    own_unit: DepartmentId,
     selected: &[AgentKey],
     refusals: &mut Refusals,
 ) {
-    if !target_chain.iter().any(|unit| unit.id == own_unit) {
+    if !inputs.target.iter().any(|unit| unit.id == own_unit) {
         refusals.push(
             RefusalCode::OutsideRunUnit,
             "unit",
             "an agent plans at its run's unit or below it",
         );
     }
+    let root_unit = inputs.target.last().map(|unit| unit.id);
+    let chains: HashMap<DepartmentId, &[DepartmentId]> = inputs
+        .chains
+        .iter()
+        .map(|entry| (entry.unit, entry.chain.as_slice()))
+        .collect();
+    let created_agents: HashSet<&str> = steps
+        .iter()
+        .filter_map(|step| match &step.operation {
+            Operation::CreateAgent(agent) => Some(agent.slug.as_str()),
+            _ => None,
+        })
+        .collect();
     let principals: HashSet<PrincipalId> = selected.iter().map(|agent| agent.principal).collect();
     for (index, step) in steps.iter().enumerate() {
         let operation = &step.operation;
@@ -52,9 +66,118 @@ pub(super) fn check(
         if grants_provisioning(operation) {
             refusals.push(
                 RefusalCode::ProvisioningGrant,
-                path,
+                path.clone(),
                 "an agent's plan does not grant the tools that create agents or apply blueprints",
             );
+        }
+        let procedure_id = match operation {
+            Operation::CreateProcedure { id, .. }
+            | Operation::UpdateProcedure { procedure: id, .. } => Some(*id),
+            _ => None,
+        };
+        if let Some(id) = procedure_id
+            && let Some(Ok(bundle)) = inputs
+                .carried
+                .iter()
+                .find(|carried| carried.id == id)
+                .map(|carried| &carried.compiled)
+        {
+            check_procedure_audit(
+                &bundle.audit,
+                &path,
+                own_unit,
+                root_unit,
+                &chains,
+                selected,
+                &principals,
+                &created_agents,
+                refusals,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_procedure_audit(
+    audit: &crate::application::ports::blueprint::ProcedureAuditSummary,
+    path: &str,
+    own_unit: DepartmentId,
+    root_unit: Option<DepartmentId>,
+    chains: &HashMap<DepartmentId, &[DepartmentId]>,
+    selected: &[AgentKey],
+    principals: &HashSet<PrincipalId>,
+    created_agents: &HashSet<&str>,
+    refusals: &mut Refusals,
+) {
+    if !audit.agent_role_steps.is_empty() {
+        refusals.push(
+            RefusalCode::Invalid,
+            path,
+            format!(
+                "an agent's procedure may not select agents by unit role (steps: {}); name \
+                 explicit agents in this run's unit subtree",
+                audit.agent_role_steps.join(", ")
+            ),
+        );
+    }
+    for invoked in &audit.invoked_agents {
+        match &invoked.existing {
+            Some(existing) => {
+                if selected.iter().any(|key| key.agent == existing.agent)
+                    || principals.contains(&existing.principal)
+                {
+                    refusals.push(
+                        RefusalCode::SelfChange,
+                        path,
+                        format!(
+                            "an agent's procedure may not invoke `{}` because it is used by the \
+                             proposing run",
+                            invoked.slug
+                        ),
+                    );
+                }
+                if existing.has_provisioning_tool {
+                    refusals.push(
+                        RefusalCode::ProvisioningGrant,
+                        path,
+                        format!(
+                            "an agent's procedure may not invoke `{}` because it holds \
+                             provisioning tools",
+                            invoked.slug
+                        ),
+                    );
+                }
+                let effective_home = existing.home_unit.or(root_unit);
+                let in_subtree = effective_home.is_some_and(|home| {
+                    home == own_unit
+                        || chains
+                            .get(&home)
+                            .is_some_and(|chain| chain.contains(&own_unit))
+                });
+                if !in_subtree {
+                    refusals.push(
+                        RefusalCode::OutsideRunUnit,
+                        path,
+                        format!(
+                            "an agent's procedure may not invoke `{}` because it is outside this \
+                             run's unit subtree",
+                            invoked.slug
+                        ),
+                    );
+                }
+            }
+            None => {
+                if !created_agents.contains(invoked.slug.as_str()) {
+                    refusals.push(
+                        RefusalCode::UnknownReference,
+                        path,
+                        format!(
+                            "procedure invokes unknown agent `{}` not created by this blueprint",
+                            invoked.slug
+                        ),
+                    );
+                }
+            }
         }
     }
 }

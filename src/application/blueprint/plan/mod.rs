@@ -30,8 +30,8 @@ use super::document::{
     UnitSpec,
 };
 use super::operation::{
-    Authority, ChangePlan, MAX_PLAN_COST, Origin, PrincipalRef, RefusalCode, Refusals, SkillRef,
-    Skipped, Step, UnitRef,
+    Authority, ChangePlan, LiveDeskSwitch, MAX_PLAN_COST, Origin, PrincipalRef, RefusalCode,
+    Refusals, SkillRef, Skipped, Step, UnitRef,
 };
 use crate::app_error::AppResult;
 use crate::application::ports::blueprint::{
@@ -209,6 +209,7 @@ pub fn plan(
         mut refusals,
         phases,
         skipped,
+        live_desk_switches,
         index,
         ..
     } = planner;
@@ -217,13 +218,7 @@ pub fn plan(
         Origin::Agent {
             own_unit,
             selected_agents,
-        } => agent_rules::check(
-            &steps,
-            &inputs.target,
-            *own_unit,
-            selected_agents,
-            &mut refusals,
-        ),
+        } => agent_rules::check(&steps, inputs, *own_unit, selected_agents, &mut refusals),
         Origin::Person => agent_rules::check_person(&steps, &mut refusals),
     }
     let cost = cost::cost(&steps, inputs);
@@ -257,6 +252,8 @@ pub fn plan(
         plan_digest,
         document_digest,
         skipped,
+        live_desk_switches,
+        agent_origin: matches!(origin, Origin::Agent { .. }),
     }))
 }
 
@@ -554,8 +551,13 @@ struct Planner<'a> {
     carried: HashMap<Uuid, procedures::Carried>,
     /// `CreateBinding` steps so far: a new binding's `BindingRef::New` (B2).
     new_bindings: u32,
-    /// The plan is an agent's (proposal 2): it carries no procedure.
+    /// The plan is an agent's (`Origin::Agent`).
     agent_origin: bool,
+    /// Number of created/updated carried procedures in an agent's plan (bounded by
+    /// `procedures::MAX_AGENT_PROCEDURES`).
+    agent_procedures_changed: usize,
+    /// Active desk bindings kept live while switching to a newly changed procedure version.
+    live_desk_switches: Vec<LiveDeskSwitch>,
 }
 
 impl<'a> Planner<'a> {
@@ -572,6 +574,8 @@ impl<'a> Planner<'a> {
             carried: HashMap::new(),
             new_bindings: 0,
             agent_origin: false,
+            agent_procedures_changed: 0,
+            live_desk_switches: Vec::new(),
             index: Index::new(target, inputs, blueprint),
             refusals: Refusals::default(),
             phases: Default::default(),

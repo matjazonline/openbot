@@ -4,7 +4,7 @@
 //!
 //! Every collection is read with a bound one past the document's, so the pure export can refuse
 //! an over-bound subtree with `blueprint.too_large` instead of reading it whole or truncating it.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -149,6 +149,93 @@ pub struct CarriedProcedure {
 pub struct CarriedBundle {
     pub requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
     pub resource_requirements: Vec<ResourceRequirement>,
+    /// Structured audit facts extracted directly from the compiled workflow graph and its
+    /// transitive children (never regex over raw YAML).
+    pub audit: ProcedureAuditSummary,
+}
+
+/// Structured audit summary of a compiled procedure (and its transitive children) used by agent
+/// guardrails (`plan/agent_rules.rs`) and blueprint decision-page callouts (`preview.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ProcedureAuditSummary {
+    /// Every step type appearing in the compiled procedure or any transitive child workflow.
+    pub step_kinds: BTreeSet<String>,
+    /// Every agent invoked by `agent.run`, `ai.classify`, `decision.agent`, or as the direct
+    /// owner of a called child workflow (`workflow.call` / `flow.repeat`), sorted by slug.
+    pub invoked_agents: Vec<InvokedAgentSummary>,
+    /// Step ids across root or transitive children that select an agent by unit role
+    /// (`RoleNeed::Agent`), which agent-authored blueprints refuse.
+    pub agent_role_steps: Vec<String>,
+    /// Every `message.send`, `message.reply`, and `message.ask` step across root & children.
+    pub outbound_messages: Vec<OutboundMessageSummary>,
+    /// Every `channel.call` desk call (literal/dynamic `tool.call`, or via an invoked agent that
+    /// holds `AgentBuiltinTool::ChannelCall`).
+    pub desk_calls: Vec<DeskCallSummary>,
+    /// Every HTTP operation selected on the procedure (or transitive children).
+    pub http_operations: Vec<SelectedOperationSummary>,
+    /// Every MCP operation selected on the procedure (or transitive children).
+    pub mcp_operations: Vec<SelectedOperationSummary>,
+    /// Distinct child workflow ids pinned by `workflow.call` / `flow.repeat`.
+    pub child_workflows: Vec<Uuid>,
+    /// Whether any `decision.human` step appears in the compiled procedure or transitive children.
+    pub has_human_gate: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InvokedAgentSummary {
+    pub slug: String,
+    pub step_kinds: BTreeSet<String>,
+    pub uses_tools: bool,
+    pub existing: Option<InvokedExistingAgent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InvokedExistingAgent {
+    pub agent: AgentId,
+    pub principal: PrincipalId,
+    pub home_unit: Option<DepartmentId>,
+    pub has_provisioning_tool: bool,
+    pub has_channel_call_tool: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutboundMessageSummary {
+    pub step_id: String,
+    pub kind: String,
+    pub destination_kind: OutboundDestinationKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboundDestinationKind {
+    LiteralInternal,
+    Dynamic,
+    ReplyToSender,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeskCallSummary {
+    pub step_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_agent: Option<String>,
+    pub target: DeskCallTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DeskCallTarget {
+    Literal { desk_slug: String },
+    Dynamic,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SelectedOperationSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<ResourceName>,
+    pub connection_slug: String,
+    pub unit_slug: String,
+    pub access_level: crate::entities::access_level::AccessLevel,
+    pub operation: TypeName,
 }
 
 /// Why a carried source or its operations do not compile: the compiler or capture diagnostic.
@@ -231,6 +318,8 @@ pub struct PlanInputs {
     pub carried: Vec<CarriedProcedure>,
     /// The schedules on the desks in `channels` (B2).
     pub schedules: Vec<PlanSchedule>,
+    /// Owner-controlled company setting (`companies.allow_agent_procedures`).
+    pub allow_agent_procedures: bool,
     /// The database clock, read with the rest; outside the digest (r2.8).
     pub now: chrono::DateTime<chrono::Utc>,
 }
@@ -273,6 +362,8 @@ pub struct PlanBinding {
     pub active: bool,
     /// The pinned version and the definition it belongs to.
     pub version: Uuid,
+    /// The pinned version's revision number (`workflow_versions.draft_revision`).
+    pub version_number: u64,
     pub definition: Uuid,
     pub params: serde_json::Value,
     pub trigger: Option<crate::domain::workflow::MessageTrigger>,
@@ -337,6 +428,9 @@ pub struct PublishedProcedure {
     pub operations: Option<Vec<ProcedureOperationSpec>>,
     pub requirements: Vec<crate::application::workflow::roles::RoleRequirement>,
     pub resource_requirements: Vec<ResourceRequirement>,
+    /// Structured audit summary of the currently published version (used when an agent plan
+    /// activates a binding to an unchanged procedure).
+    pub audit: Option<ProcedureAuditSummary>,
 }
 
 /// The units a person manages, for a `run_as` that names them.
@@ -424,6 +518,7 @@ pub struct McpConnectionRecord {
     pub id: Uuid,
     pub slug: McpConnectionSlug,
     pub unit: DepartmentId,
+    pub access_level: crate::entities::access_level::AccessLevel,
     /// Matches `mcp::status_on`: enabled, at least one live tool grant, and bearer secret set when
     /// bearer auth is selected.
     pub ready: bool,

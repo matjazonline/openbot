@@ -457,6 +457,7 @@ async fn a_company_save_writes_every_field_to_its_own_column() {
                 channel_defaults: CompanyChannelDefaults {
                     add_3rd_party: false,
                 },
+                allow_agent_procedures: false,
                 avatar_url: Some(AvatarUrl::from("https://cdn.example.com/globex.png")),
             },
         )
@@ -507,6 +508,146 @@ async fn a_company_save_writes_every_field_to_its_own_column() {
             .expect("still there")
             .name,
         "Initech"
+    );
+
+    persistence.delete(company.id).await.ok();
+}
+
+#[tokio::test]
+async fn company_agent_procedures_toggle_defaults_false_and_enforces_owner_only() {
+    use crate::use_cases::company::CompanyUseCases;
+    use std::sync::Arc;
+
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let persistence = Arc::new(PostgresPersistence::new(pool.clone()));
+    let use_cases = CompanyUseCases::new(persistence.clone());
+    let owner = create_account(&persistence, "bw_owner").await;
+    let admin = create_account(&persistence, "bw_admin").await;
+    let member = create_account(&persistence, "bw_member").await;
+
+    let slug = format!("bw-toggle-{}", Uuid::new_v4().simple());
+    let company = use_cases
+        .create_company(
+            owner.0,
+            CompanyWrite {
+                name: "Toggle Corp".to_string(),
+                slug: slug.clone(),
+                ..CompanyWrite::default()
+            },
+        )
+        .await
+        .expect("company created");
+    assert!(
+        !company.allow_agent_procedures,
+        "new companies must default allow_agent_procedures to false"
+    );
+    assert!(
+        !CompanyPersistence::get_by_id(persistence.as_ref(), company.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .allow_agent_procedures
+    );
+
+    let mut tx = pool.begin().await.unwrap();
+    crate::adapters::persistence::company::join_root_on(
+        &mut tx,
+        crate::adapters::persistence::company::RootJoin {
+            company: crate::domain::workflow::CompanyId::new(company.id),
+            user: admin.0,
+            role: crate::entities::company_member::CompanyAccessRole::Admin,
+            access_level: crate::entities::access_level::AccessLevel::MAX,
+        },
+    )
+    .await
+    .unwrap();
+    crate::adapters::persistence::company::join_root_on(
+        &mut tx,
+        crate::adapters::persistence::company::RootJoin {
+            company: crate::domain::workflow::CompanyId::new(company.id),
+            user: member.0,
+            role: crate::entities::company_member::CompanyAccessRole::Member,
+            access_level: crate::entities::access_level::AccessLevel::L0,
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Non-owner admin and member are refused and cannot flip the toggle.
+    for non_owner in [admin.0, member.0] {
+        let err = use_cases
+            .update_company_for_user(
+                non_owner,
+                company.id,
+                CompanyWrite {
+                    name: company.name.clone(),
+                    slug: slug.clone(),
+                    channel_defaults: company.channel_defaults.clone(),
+                    allow_agent_procedures: true,
+                    avatar_url: None,
+                },
+            )
+            .await
+            .expect_err("non-owner must be refused");
+        assert!(matches!(err, AppError::NotFound(_)), "{err:?}");
+    }
+    assert!(
+        !CompanyPersistence::get_by_id(persistence.as_ref(), company.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .allow_agent_procedures
+    );
+
+    // Owner toggles false -> true -> false.
+    let enabled = use_cases
+        .update_company_for_user(
+            owner.0,
+            company.id,
+            CompanyWrite {
+                name: company.name.clone(),
+                slug: slug.clone(),
+                channel_defaults: company.channel_defaults.clone(),
+                allow_agent_procedures: true,
+                avatar_url: None,
+            },
+        )
+        .await
+        .expect("owner enables toggle");
+    assert!(enabled.allow_agent_procedures);
+    assert!(
+        CompanyPersistence::company_access(persistence.as_ref(), owner.0, company.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .company
+            .allow_agent_procedures
+    );
+
+    let disabled = use_cases
+        .update_company_for_user(
+            owner.0,
+            company.id,
+            CompanyWrite {
+                name: company.name.clone(),
+                slug: slug.clone(),
+                channel_defaults: company.channel_defaults.clone(),
+                allow_agent_procedures: false,
+                avatar_url: None,
+            },
+        )
+        .await
+        .expect("owner disables toggle");
+    assert!(!disabled.allow_agent_procedures);
+    assert!(
+        !CompanyPersistence::get_by_id(persistence.as_ref(), company.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .allow_agent_procedures
     );
 
     persistence.delete(company.id).await.ok();

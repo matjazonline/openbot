@@ -6,7 +6,7 @@ mod definitions;
 mod ports;
 mod provisioned;
 pub use contracts::*;
-pub use definitions::compile_bundle;
+pub use definitions::{RefusedStepKinds, compile_bundle, compile_bundle_with_policy};
 pub use ports::*;
 pub use provisioned::*;
 

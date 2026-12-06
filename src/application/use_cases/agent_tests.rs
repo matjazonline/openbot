@@ -263,6 +263,7 @@ fn fixture() -> Fixture {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(
         vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: owner_id,
@@ -375,6 +376,7 @@ async fn company_owner_agent_crud_flow_works() {
 
     let company_persistence = Arc::new(company_double(
         vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: owner_id,
@@ -561,6 +563,7 @@ async fn members_read_agents_and_admins_manage_them() {
     let other_company_id = Uuid::new_v4();
 
     let company = |id: Uuid, user_id: Uuid, slug: &str| Company {
+        allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id,
         user_id,
@@ -721,6 +724,7 @@ async fn a_library_pick_is_copied_into_the_company_with_a_model_it_can_run() {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(
         vec![Company {
+            allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
             user_id: owner_id,

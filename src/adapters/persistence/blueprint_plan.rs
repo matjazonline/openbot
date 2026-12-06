@@ -40,8 +40,12 @@ pub(super) struct Scope<'a> {
     pub target: DepartmentId,
     pub actor: Uuid,
     pub catalogue: &'a crate::application::workflow::templates::TemplateCatalogue,
-    /// The step kinds a carried procedure is compiled refusing (B2).
+    /// The deployment step kinds a carried procedure is compiled refusing (B2).
     pub refused_kinds: &'static [&'static str],
+    /// Whether this plan originates from an agent (`Origin::Agent`): adds `local_agent.run` to
+    /// agent-only refused kinds and short-circuits carried compile when `allow_agent_procedures`
+    /// is false.
+    pub agent_origin: bool,
 }
 
 pub(super) async fn read(
@@ -88,7 +92,53 @@ pub(super) async fn read(
         .collect();
     defaults_for.push(target.as_uuid());
     let default_models = default_models(db, company, &defaults_for).await?;
-    let workflows = workflows(db, scope, names, &units, &channels, &chains_read).await?;
+    let allow_agent_procedures: bool =
+        sqlx::query_scalar("SELECT allow_agent_procedures FROM companies WHERE id = $1")
+            .bind(company)
+            .fetch_one(&mut *db)
+            .await?;
+    let workflows = workflows(
+        db,
+        scope,
+        names,
+        &units,
+        &channels,
+        &chains_read,
+        allow_agent_procedures,
+    )
+    .await?;
+    // Load ancestor chains for any procedure managing units or invoked existing agent home units
+    // not already present in `chains_read` (builder-workflow BW-P02-D1 F4).
+    let have_chains: std::collections::HashSet<Uuid> = chains_read
+        .iter()
+        .map(|entry| entry.unit.as_uuid())
+        .collect();
+    let mut missing_chain_units: Vec<Uuid> = workflows
+        .procedures
+        .iter()
+        .flat_map(|proc| proc.managing_units.iter().map(|u| u.as_uuid()))
+        .chain(workflows.carried.iter().flat_map(|carried| {
+            carried
+                .compiled
+                .as_ref()
+                .ok()
+                .into_iter()
+                .flat_map(|bundle| {
+                    bundle
+                        .audit
+                        .invoked_agents
+                        .iter()
+                        .filter_map(|invoked| invoked.existing.as_ref().and_then(|e| e.home_unit))
+                        .map(|u| u.as_uuid())
+                })
+        }))
+        .filter(|id| !have_chains.contains(id))
+        .collect();
+    missing_chain_units.sort_unstable();
+    missing_chain_units.dedup();
+    if !missing_chain_units.is_empty() {
+        chains_read.extend(chains(db, company, &missing_chain_units).await?);
+    }
     let request_units = request_units(db, company, &names.request_units).await?;
     let actor_level = super::workflow::knowledge::actor_level_on(
         db,
@@ -120,6 +170,7 @@ pub(super) async fn read(
         request_units,
         carried: workflows.carried,
         schedules: workflows.schedules,
+        allow_agent_procedures,
         now: workflows.now,
     })
 }
@@ -184,6 +235,7 @@ async fn workflows(
     plan_units: &[PlanUnit],
     channels: &[ChannelRecord],
     chains: &[UnitChain],
+    allow_agent_procedures: bool,
 ) -> AppResult<Workflows> {
     use super::blueprint_bindings as bindings;
     let company = scope.company;
@@ -208,7 +260,11 @@ async fn workflows(
     let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *db)
         .await?;
-    let carried = carried_procedures(db, company, names, plan_units, scope).await?;
+    let carried = if scope.agent_origin && !allow_agent_procedures {
+        Vec::new()
+    } else {
+        carried_procedures(db, company, names, plan_units, scope).await?
+    };
     Ok(Workflows {
         holders: bindings::holders(db, company, &units).await?,
         bindings: bindings::desk_bindings(db, company, &desks, scope.catalogue).await?,
@@ -268,6 +324,15 @@ async fn carried_procedures(
                     .find_map(|slug| unit_by_slug.get(slug.as_str()).copied())
             })
             .unwrap_or(scope.target);
+        let refused = if scope.agent_origin {
+            crate::application::workflow::lifecycle::RefusedStepKinds::for_agent(
+                scope.refused_kinds,
+            )
+        } else {
+            crate::application::workflow::lifecycle::RefusedStepKinds::deployment(
+                scope.refused_kinds,
+            )
+        };
         // Boxed: each compiles a workflow, as the editor's publication does.
         carried.push(
             Box::pin(super::workflow::provisioning::carried_procedure_on(
@@ -275,7 +340,7 @@ async fn carried_procedures(
                 crate::domain::workflow::CompanyId::new(company),
                 source,
                 managing_unit,
-                scope.refused_kinds,
+                refused,
                 &assumed,
             ))
             .await?,
@@ -812,8 +877,9 @@ async fn mcp_connections(
         .iter()
         .map(ToString::to_string)
         .collect();
-    let rows: Vec<(Uuid, String, Uuid, bool)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, Uuid, i16, bool)> = sqlx::query_as(
         "SELECT connection.id, connection.slug, connection.unit_id, \
+                connection.access_level::smallint, \
                 (connection.enabled \
                  AND EXISTS(SELECT 1 FROM company_mcp_tool_grants AS grant_row \
                              WHERE grant_row.company_id = connection.company_id \
@@ -863,16 +929,20 @@ async fn mcp_connections(
                 remote_name,
             });
     }
-    Ok(rows
-        .into_iter()
-        .map(|(id, slug, unit, ready)| McpConnectionRecord {
-            id,
-            slug: McpConnectionSlug::from(slug),
-            unit: DepartmentId::new(unit),
-            ready,
-            operations: by_connection.remove(&id).unwrap_or_default(),
+    rows.into_iter()
+        .map(|(id, slug, unit, level, ready)| {
+            let access_level = crate::entities::access_level::AccessLevel::try_from(level)
+                .map_err(|_| malformed("MCP connection access level"))?;
+            Ok(McpConnectionRecord {
+                id,
+                slug: McpConnectionSlug::from(slug),
+                unit: DepartmentId::new(unit),
+                access_level,
+                ready,
+                operations: by_connection.remove(&id).unwrap_or_default(),
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// The named HTTP connections and those the named agents' bindings use, that a binding may name

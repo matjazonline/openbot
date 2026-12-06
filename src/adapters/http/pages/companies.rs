@@ -130,9 +130,10 @@ pub fn company_edit_fragment(company: &Company) -> String {
         r##"
         <form id="company-{id}" hx-put="/companies/{id}" hx-target="#company-{id}" hx-swap="outerHTML"
             class="bg-base-100 border border-primary/40 rounded-xl p-4 md:p-5 space-y-4 shadow-lg">
-            <!-- A save sets every column, so the picture -- which is picked in `/ui`, not here --
-                 rides along rather than being cleared by a rename. -->
+            <!-- A save sets every column, so the picture and owner-only settings -- which are
+                 configured in `/ui`, not here -- ride along rather than being cleared by a rename. -->
             <input type="hidden" name="avatar_url" value="{avatar_url}">
+            <input type="hidden" name="allow_agent_procedures" value="{allow_agent_procedures}">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-medium text-base-content/80 mb-1">Company Name</label>
@@ -162,6 +163,7 @@ pub fn company_edit_fragment(company: &Company) -> String {
         name = escape_html_attr(&company.name),
         slug = escape_html_attr(&company.slug),
         avatar_url = escape_html_attr(company.avatar_url.as_deref().unwrap_or("")),
+        allow_agent_procedures = company.allow_agent_procedures,
     )
 }
 
