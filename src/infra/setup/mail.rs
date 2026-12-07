@@ -2,19 +2,36 @@
 use super::*;
 pub(super) struct Mail {
     pub(super) email: Arc<EmailRenderer>,
+    pub(super) slack: Arc<crate::adapters::protocols::slack::SlackRenderer>,
+    pub(super) teams: Arc<crate::adapters::protocols::teams::TeamsRenderer>,
+    pub(super) whatsapp: Arc<crate::adapters::protocols::whatsapp::WhatsAppRenderer>,
     pub(super) renderers: Arc<TransportRenderers>,
     pub(super) composer: DeliveryComposer,
 }
 pub(super) fn build(f: &foundation::Foundation) -> anyhow::Result<Mail> {
     let email = Arc::new(EmailRenderer::new(&f.config.app_domain_name));
+    let slack = Arc::new(crate::adapters::protocols::slack::SlackRenderer::new());
+    let teams = Arc::new(crate::adapters::protocols::teams::TeamsRenderer::new());
+    let whatsapp = Arc::new(crate::adapters::protocols::whatsapp::WhatsAppRenderer::new());
     let renderers = Arc::new(
         TransportRenderers::new()
             .register(email.clone())
-            .map_err(|error| anyhow::anyhow!("Could not register the email renderer: {error}"))?,
+            .map_err(|error| anyhow::anyhow!("Could not register the email renderer: {error}"))?
+            .register(slack.clone())
+            .map_err(|error| anyhow::anyhow!("Could not register the slack renderer: {error}"))?
+            .register(teams.clone())
+            .map_err(|error| anyhow::anyhow!("Could not register the teams renderer: {error}"))?
+            .register(whatsapp.clone())
+            .map_err(|error| {
+                anyhow::anyhow!("Could not register the whatsapp renderer: {error}")
+            })?,
     );
     let composer = DeliveryComposer::new(renderers.clone(), f.persistence.clone());
     Ok(Mail {
         email,
+        slack,
+        teams,
+        whatsapp,
         renderers,
         composer,
     })
@@ -100,7 +117,37 @@ pub(super) fn transports(
     clients: &clients::Clients,
     mail: &Mail,
     threads: Arc<ThreadUseCases>,
+    slack_api: crate::adapters::protocols::slack::SlackApiClient,
+    teams_client: crate::adapters::protocols::teams::TeamsBotConnectorClient,
+    whatsapp_client: crate::adapters::protocols::whatsapp::WhatsAppCloudClient,
 ) -> anyhow::Result<Arc<TransportRegistry>> {
+    let rate_limiter = Arc::new(crate::transport::chat_kit::ChatRateLimiter::default());
+    let slack_sender = Arc::new(crate::transport::chat_kit::ChatDeliveryEngine::new(
+        crate::adapters::protocols::slack::SlackEgressClient::new(
+            slack_api,
+            f.persistence.clone(),
+            f.persistence.clone(),
+        ),
+        rate_limiter.clone(),
+    ));
+    let teams_sender = Arc::new(crate::transport::chat_kit::ChatDeliveryEngine::new(
+        crate::adapters::protocols::teams::TeamsEgressClient::new(
+            teams_client,
+            f.persistence.clone(),
+            f.persistence.clone(),
+            f.persistence.clone(),
+        ),
+        rate_limiter.clone(),
+    ));
+    let whatsapp_sender = Arc::new(crate::transport::chat_kit::ChatDeliveryEngine::new(
+        crate::adapters::protocols::whatsapp::WhatsAppEgressClient::new(
+            whatsapp_client,
+            f.persistence.clone(),
+            f.persistence.clone(),
+            f.persistence.clone(),
+        ),
+        rate_limiter,
+    ));
     Ok(Arc::new(
         TransportRegistry::new()
             .register(
@@ -113,6 +160,14 @@ pub(super) fn transports(
                     threads,
                 )),
             )
-            .map_err(|error| anyhow::anyhow!("Could not register the email transport: {error}"))?,
+            .map_err(|error| anyhow::anyhow!("Could not register the email transport: {error}"))?
+            .register(mail.slack.clone(), slack_sender)
+            .map_err(|error| anyhow::anyhow!("Could not register the slack transport: {error}"))?
+            .register(mail.teams.clone(), teams_sender)
+            .map_err(|error| anyhow::anyhow!("Could not register the teams transport: {error}"))?
+            .register(mail.whatsapp.clone(), whatsapp_sender)
+            .map_err(|error| {
+                anyhow::anyhow!("Could not register the whatsapp transport: {error}")
+            })?,
     ))
 }

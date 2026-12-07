@@ -187,10 +187,12 @@ impl Fixture {
             r#"INSERT INTO channel_bindings (
                     id, company_id, channel_id, installation_id, transport, namespace,
                     external_endpoint_key, display_label, access_policy, delivery_policy, status,
-                    created_by, access_snapshot
+                    created_by, access_snapshot,
+                    external_conversation_kind, observed_member_count,
+                    granted_by_user_id, granted_at
                ) VALUES ($1, $2, $3, $4, 'slack', $5, $6, 'Slack',
                          'conversation_members_read_and_participate', 'reply_only', 'active',
-                         $7, $8)
+                         $7, $8, 'private_channel', 1, $9, CURRENT_TIMESTAMP)
                RETURNING id"#,
         )
         .bind(Uuid::new_v4())
@@ -205,6 +207,7 @@ impl Fixture {
         .bind(serde_json::json!({
             "version": 1, "kind": "provider_conversation"
         }))
+        .bind(self.owner_id)
         .fetch_one(&self.pool)
         .await
         .unwrap();

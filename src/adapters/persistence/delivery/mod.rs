@@ -10,6 +10,7 @@ pub mod enqueue;
 pub(crate) mod evidence;
 pub mod queue;
 pub mod read;
+pub mod reconcile;
 
 #[cfg(test)]
 #[path = "tests.rs"]
@@ -34,9 +35,9 @@ use crate::{
         },
     },
     transport::{
-        DeliveryAttribution, DeliveryBackoff, DeliveryKey, DeliveryRecord, ExecutionId,
-        ExecutionLease, PartIndex, PartKey, RenderedPart, StoredPart, TransportPayload, WorkerId,
-        delivery::ContentDigest,
+        BindingNotificationAttribution, DeliveryAttribution, DeliveryBackoff, DeliveryKey,
+        DeliveryRecord, ExecutionId, ExecutionLease, PartIndex, PartKey, RenderedPart, StoredPart,
+        TransportPayload, WorkerId, delivery::ContentDigest,
     },
 };
 
@@ -226,24 +227,37 @@ impl DeliveryDb {
                     self.id
                 ))
             })?;
-        let attribution = match (
+        let (attribution, binding_notification) = match (
             AddressTarget::from_parts(self.channel_id, self.principal_id.map(PrincipalId::new)),
             self.message_id,
             self.source_binding_id,
             self.destination_binding_id,
         ) {
-            (Some(target), Some(message), Some(source), Some(destination)) => {
+            (Some(target), Some(message), Some(source), Some(destination)) => (
                 Some(DeliveryAttribution {
                     target,
                     message_id: CanonicalMessageId::new(message),
                     source_binding_id: ChannelBindingId::new(source),
                     destination_binding_id: ChannelBindingId::new(destination),
-                })
+                }),
+                None,
+            ),
+            (Some(target), None, None, Some(destination))
+                if external_destination.is_none()
+                    && self.purpose()? == DeliveryPurpose::Notification =>
+            {
+                (
+                    None,
+                    Some(BindingNotificationAttribution {
+                        target,
+                        destination_binding_id: ChannelBindingId::new(destination),
+                    }),
+                )
             }
             (None, None, None, None)
                 if self.channel_id.is_none() && self.principal_id.is_none() =>
             {
-                None
+                (None, None)
             }
             _ => {
                 return Err(AppError::Internal(format!(
@@ -256,6 +270,7 @@ impl DeliveryDb {
             id: DeliveryId::new(self.id),
             company_id: self.company_id,
             attribution,
+            binding_notification,
             external_destination,
             correlation_id: CorrelationId::from(self.correlation_id),
             transport,

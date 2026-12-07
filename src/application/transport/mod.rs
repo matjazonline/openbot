@@ -12,6 +12,7 @@
 //! dependency-direction test in `dependency_tests.rs` is what stops that returning.
 
 pub mod bounded;
+pub mod chat_kit;
 pub mod compose;
 pub mod delivery;
 pub mod inbox;
@@ -28,11 +29,11 @@ pub use crate::entities::transport::{
 };
 pub use bounded::{BoundedVec, BoundsError};
 pub use compose::{
-    ComposedDelivery, DeliveryComposer, DeliveryRequest, StandaloneDeliveryRequest, delivery_key,
-    email_context,
+    ComposedDelivery, DeliveryComposer, DeliveryRequest, StandaloneDeliveryRequest, chat_context,
+    delivery_key, email_context,
 };
 pub use delivery::{
-    CanonicalContentV1, ContentDigest, ContextMismatch, ConversationAnchor,
+    CanonicalContentV1, ChatDeliveryContext, ContentDigest, ContextMismatch, ConversationAnchor,
     DELIVERY_ENVELOPE_VERSION, DeliveryCandidate, DeliveryContext, DeliveryDestination,
     DeliveryEnvelope, DeliveryIntent, DeliveryKey, DeliveryPlanRequest, EmailDeliveryContext,
     EmailRelayTrace, EmailThreading, FailureDetail, MAX_DELIVERY_PARTS, MAX_PART_PAYLOAD_BYTES,
@@ -68,10 +69,11 @@ pub use ports::{
     TransportRenderer, TransportRenderers, TransportSender,
 };
 pub use queue::{
-    ClaimedDelivery, DELIVERY_CLAIM_BATCH, DELIVERY_LEASE_SECONDS, DeliveryAttribution,
-    DeliveryBackoff, DeliveryCreation, DeliveryFailure, DeliveryOutcome, DeliveryQueue,
-    DeliveryReaping, DeliveryRecord, Disposition, MAX_DELIVERY_ATTEMPTS, NewDelivery,
-    NewStandaloneDelivery, PartResult, StandaloneDeliveryEnqueuer, StoredPart,
+    BindingNotificationAttribution, ClaimedDelivery, DELIVERY_CLAIM_BATCH, DELIVERY_LEASE_SECONDS,
+    DeliveryAttribution, DeliveryBackoff, DeliveryCreation, DeliveryFailure, DeliveryOutcome,
+    DeliveryQueue, DeliveryReaping, DeliveryRecord, Disposition, MAX_DELIVERY_ATTEMPTS,
+    NewBindingNotificationDelivery, NewDelivery, NewStandaloneDelivery, PartResult,
+    StandaloneDeliveryEnqueuer, StoredPart,
 };
 
 #[cfg(test)]

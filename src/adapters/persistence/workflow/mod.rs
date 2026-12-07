@@ -68,7 +68,7 @@ mod child_waits;
 mod children;
 mod completion;
 mod completion_job;
-mod decisions;
+pub(crate) mod decisions;
 mod definitions;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
 mod escalation_handling;
@@ -122,7 +122,7 @@ pub(crate) mod schedule_test_support;
 pub(in crate::adapters::persistence) mod schedules;
 pub mod step_builtins;
 #[cfg(test)]
-mod tests;
+pub(in crate::adapters::persistence) mod tests;
 #[cfg(test)]
 pub(crate) use tests::native_mcp_remote_fixture;
 /// The uncertain HTTP action the reconciliation route tests start from (P08-D3).

@@ -13,10 +13,12 @@ mod admission_token_tests;
 mod attention_decision_tests;
 #[path = "batch_tests.rs"]
 mod batch_tests;
+#[path = "chat_kit_tests.rs"]
+mod chat_kit_tests;
 #[path = "child_test_support.rs"]
 mod child_support;
 #[path = "decision_tests.rs"]
-mod decision_tests;
+pub(in crate::adapters::persistence) mod decision_tests;
 #[path = "department_workspace_tests.rs"]
 mod department_workspace_tests;
 #[path = "goal_rollup_people_tests.rs"]
@@ -35,10 +37,16 @@ mod run_board_tests;
 mod run_finished_at_tests;
 #[path = "run_lineage_tests.rs"]
 mod run_lineage_tests;
+#[path = "slack_adapter_tests.rs"]
+mod slack_adapter_tests;
 #[path = "storage_tests.rs"]
 mod storage_tests;
+#[path = "teams_adapter_tests.rs"]
+mod teams_adapter_tests;
 #[path = "unit_budget_tests.rs"]
 mod unit_budget_tests;
+#[path = "whatsapp_adapter_tests.rs"]
+mod whatsapp_adapter_tests;
 use crate::domain::entities::correlation::CorrelationId;
 use binding_tests::BindingFixture;
 use serde_json::{Value, json};

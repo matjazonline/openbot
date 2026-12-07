@@ -6,6 +6,7 @@
 mod delivery;
 mod inbound;
 mod integration;
+mod interactive;
 
 pub use delivery::{
     DeliveryCancellation, DeliveryCancellationReason, DeliveryPartStatus, DeliveryPurpose,
@@ -13,9 +14,22 @@ pub use delivery::{
 };
 pub use inbound::{InboundEventErrorClass, InboundEventIgnoreReason, InboundEventStatus};
 pub use integration::{
-    BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
-    BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy, BindingStatus,
-    ChannelBinding, InstallationStatus, IntegrationCredentialKind, IntegrationInstallation,
+    BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
+    BindingAuditEvent, BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy,
+    BindingStatus, ChannelBinding, ExternalConversationKind, InstallationStatus,
+    IntegrationCredentialKind, IntegrationInstallation, validate_non_secret_metadata,
+};
+pub use interactive::{
+    CHAT_CARD_REFRESH_PAYLOAD_VERSION, InteractiveAction, InteractiveActionStyle,
+    InteractiveCallback, InteractiveCallbackAuditOutcome, InteractiveCardRefreshPayload,
+    InteractiveDecisionBinding, InteractiveMetadataPair, InteractivePrompt,
+    InteractivePromptDelivery, InteractivePromptDeliveryStatus, InteractivePromptId,
+    InteractivePromptKind, InteractiveValidationError, MAX_INTERACTIVE_ACTION_ID_BYTES,
+    MAX_INTERACTIVE_ACTION_LABEL_BYTES, MAX_INTERACTIVE_ACTIONS,
+    MAX_INTERACTIVE_CALLBACK_NOTE_BYTES, MAX_INTERACTIVE_CORRELATION_ID_BYTES,
+    MAX_INTERACTIVE_METADATA_KEY_BYTES, MAX_INTERACTIVE_METADATA_PAIRS,
+    MAX_INTERACTIVE_METADATA_VALUE_BYTES, MAX_INTERACTIVE_SETTLED_SUMMARY_BYTES,
+    MAX_INTERACTIVE_SUMMARY_BYTES, MAX_INTERACTIVE_TITLE_BYTES,
 };
 
 use std::{fmt, str::FromStr};
@@ -30,20 +44,32 @@ use crate::entities::{
 
 /// A deliberately supported transport. Adding a variant requires an adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum TransportKind {
+    #[serde(rename = "email")]
     Email,
+    #[serde(rename = "slack")]
     Slack,
+    #[serde(rename = "microsoft_teams")]
+    MicrosoftTeams,
+    #[serde(rename = "whatsapp")]
+    WhatsApp,
 }
 
 impl TransportKind {
     /// Every supported transport, so a test can assert the whole set against the database at once.
-    pub const ALL: &'static [Self] = &[Self::Email, Self::Slack];
+    pub const ALL: &'static [Self] = &[
+        Self::Email,
+        Self::Slack,
+        Self::MicrosoftTeams,
+        Self::WhatsApp,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Email => "email",
             Self::Slack => "slack",
+            Self::MicrosoftTeams => "microsoft_teams",
+            Self::WhatsApp => "whatsapp",
         }
     }
 
@@ -52,14 +78,16 @@ impl TransportKind {
         match self {
             Self::Email => "Email",
             Self::Slack => "Slack",
+            Self::MicrosoftTeams => "Microsoft Teams",
+            Self::WhatsApp => "WhatsApp",
         }
     }
 
     /// Whether reaching this transport needs a company-scoped provider account.
     ///
     /// Email is a *deployment* transport: the server owns its own MX namespace, so a channel is
-    /// reachable the moment it has an address. Slack is an *installed* transport: nothing can be
-    /// read or sent until a workspace has granted this company an installation.
+    /// reachable the moment it has an address. Installed chat transports (Slack, Microsoft Teams,
+    /// WhatsApp) require a company-scoped provider account before anything can be read or sent.
     ///
     /// `transport_requires_installation()` in the migration is the same decision in SQL, and
     /// `rust_and_sql_agree_on_which_transports_require_an_installation` proves the two agree for
@@ -68,7 +96,7 @@ impl TransportKind {
     pub const fn requires_installation(self) -> bool {
         match self {
             Self::Email => false,
-            Self::Slack => true,
+            Self::Slack | Self::MicrosoftTeams | Self::WhatsApp => true,
         }
     }
 }
@@ -86,6 +114,8 @@ impl FromStr for TransportKind {
         match value {
             "email" => Ok(Self::Email),
             "slack" => Ok(Self::Slack),
+            "microsoft_teams" => Ok(Self::MicrosoftTeams),
+            "whatsapp" => Ok(Self::WhatsApp),
             _ => Err(UnsupportedTransport(value.to_string())),
         }
     }
@@ -532,7 +562,9 @@ impl ExternalDestination {
     pub fn parse(transport: TransportKind, value: &str) -> Result<Self, UnsupportedTransport> {
         match transport {
             TransportKind::Email => Ok(Self::Email(EmailAddress::from(value))),
-            TransportKind::Slack => Err(UnsupportedTransport::new(transport.as_str())),
+            TransportKind::Slack | TransportKind::MicrosoftTeams | TransportKind::WhatsApp => {
+                Err(UnsupportedTransport::new(transport.as_str()))
+            }
         }
     }
 }

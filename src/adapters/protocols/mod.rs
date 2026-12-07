@@ -8,4 +8,8 @@
 //! invent a channel name and a company slug because the normalized message it was handed carried
 //! neither. `DeliveryEnvelope` exists so a renderer is given a resolved destination instead.
 
+pub mod chat_kit;
 pub mod email;
+pub mod slack;
+pub mod teams;
+pub mod whatsapp;

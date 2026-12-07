@@ -9,6 +9,7 @@ use crate::adapters::protocols::email::EmailIdentity;
 use crate::app_error::AppError;
 use crate::app_error::AppResult;
 use crate::application::ports::participant::IdentityObservation;
+use crate::application::ports::participant::ParticipantIdentityLinker;
 use crate::application::ports::participant::PrincipalAccessPersistence;
 use crate::entities::company_member::CompanyMembership;
 use crate::entities::participant::IdentityClaimMetadata;
@@ -727,6 +728,248 @@ impl PrincipalAccessPersistence for PostgresPersistence {
                     PrincipalGrantAuthority::WithheldUnverifiedEmail
                 },
             })
+        })
+        .transpose()
+    }
+}
+
+#[async_trait]
+impl ParticipantIdentityLinker for PostgresPersistence {
+    async fn link_verified_identity(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        identity: &QualifiedIdentity,
+        display_label: Option<&str>,
+        claimed_email: Option<&str>,
+    ) -> AppResult<PrincipalIdentity> {
+        let mut tx = self.pool.begin().await.map_err(AppError::from)?;
+
+        let member: Option<Uuid> = sqlx::query_scalar(
+            r#"SELECT p.id
+                 FROM principals AS p
+                 JOIN LATERAL public.membership_of(p.user_id, p.company_id) AS m ON true
+                WHERE p.company_id = $1
+                  AND p.user_id = $2
+                  AND p.kind = 'person'"#,
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::from)?;
+        let Some(principal_uuid) = member else {
+            return Err(AppError::Forbidden(
+                "Only active members of this company may link an external messaging identity."
+                    .into(),
+            ));
+        };
+        let principal_id = PrincipalId::new(principal_uuid);
+
+        lock_identity_key(&mut tx, company_id, identity).await?;
+
+        if let Some(existing) = load_resolution(&mut tx, company_id, identity).await?
+            && existing.identity.status == IdentityStatus::Verified
+            && existing.principal.id != principal_id
+        {
+            return Err(AppError::Conflict(
+                "That external messaging identity is already linked to another account.".into(),
+            ));
+        }
+
+        let label = checked_label(
+            display_label.map(ToOwned::to_owned),
+            identity.subject().as_str(),
+        )?;
+        let claimed_identity = claimed_email
+            .and_then(|raw| EmailIdentity::parse(EmailAddress::from(raw)).ok())
+            .map(EmailIdentity::qualify_default);
+        let claims = match claimed_identity {
+            Some(email) => IdentityClaimMetadata::provider_profile(Some(email)),
+            None => IdentityClaimMetadata::account(),
+        };
+        let claims_json =
+            serde_json::to_value(&claims).map_err(|error| AppError::Internal(error.to_string()))?;
+
+        let row: IdentityDb = sqlx::query_as(
+            r#"WITH linked AS (
+                   INSERT INTO participant_identities
+                       (id, company_id, principal_id, transport, namespace, subject, display_label,
+                        status, claim_metadata, provenance)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, 'verified', $8, 'account')
+                   ON CONFLICT (company_id, transport, namespace, subject) DO UPDATE SET
+                       principal_id = EXCLUDED.principal_id,
+                       display_label = EXCLUDED.display_label,
+                       status = 'verified',
+                       claim_metadata = EXCLUDED.claim_metadata,
+                       provenance = 'account',
+                       updated_at = CURRENT_TIMESTAMP
+                   RETURNING id, company_id, principal_id, transport, namespace, subject,
+                             display_label, status, claim_metadata, provenance,
+                             created_at, updated_at
+               ),
+               reattributed AS (
+                   UPDATE messages AS message
+                      SET author_principal_id = $3
+                     FROM linked
+                    WHERE message.company_id = $2
+                      AND message.authored_identity_id = linked.id
+                      AND message.author_principal_id <> $3
+               )
+               SELECT id, company_id, principal_id, transport, namespace, subject, display_label,
+                      status, claim_metadata, provenance, created_at, updated_at
+                 FROM linked"#,
+        )
+        .bind(ParticipantIdentityId::random().as_uuid())
+        .bind(company_id)
+        .bind(principal_id.as_uuid())
+        .bind(identity.transport().as_str())
+        .bind(identity.namespace().as_str())
+        .bind(identity.subject().as_str())
+        .bind(&label)
+        .bind(&claims_json)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(AppError::from)?;
+
+        tx.commit().await.map_err(AppError::from)?;
+        row.try_into()
+    }
+
+    async fn record_provider_profile_claim(
+        &self,
+        company_id: Uuid,
+        identity: &QualifiedIdentity,
+        display_label: Option<&str>,
+        claimed_email: Option<&str>,
+    ) -> AppResult<IdentityResolution> {
+        let claimed_identity = claimed_email
+            .and_then(|raw| EmailIdentity::parse(EmailAddress::from(raw)).ok())
+            .map(EmailIdentity::qualify_default);
+        let observation = IdentityObservation {
+            identity: identity.clone(),
+            display_label: display_label.map(ToOwned::to_owned),
+            claim_metadata: IdentityClaimMetadata::provider_profile(claimed_identity),
+            provenance: IdentityProvenance::ProviderProfileClaim,
+        };
+        let mut tx = self.pool.begin().await.map_err(AppError::from)?;
+        let resolution =
+            resolve_or_create_external_identity_on(&mut tx, company_id, observation).await?;
+        tx.commit().await.map_err(AppError::from)?;
+        Ok(resolution)
+    }
+
+    async fn list_verified_identities_for_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+    ) -> AppResult<Vec<PrincipalIdentity>> {
+        let rows = sqlx::query_as::<_, IdentityDb>(
+            r#"SELECT pi.id, pi.company_id, pi.principal_id, pi.transport, pi.namespace,
+                      pi.subject, pi.display_label, pi.status, pi.claim_metadata, pi.provenance,
+                      pi.created_at, pi.updated_at
+                 FROM participant_identities AS pi
+                 JOIN principals AS p
+                   ON (p.company_id, p.id) = (pi.company_id, pi.principal_id)
+                WHERE p.company_id = $1
+                  AND p.user_id = $2
+                  AND p.kind = 'person'
+                  AND pi.status = 'verified'
+                ORDER BY pi.transport ASC, pi.created_at ASC"#,
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(AppError::from)?;
+        rows.into_iter().map(TryInto::try_into).collect()
+    }
+
+    async fn unlink_verified_identity(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        transport: TransportKind,
+        namespace: &IdentityNamespace,
+        subject: &IdentitySubject,
+    ) -> AppResult<bool> {
+        if transport == TransportKind::Email {
+            return Err(AppError::BadRequest(
+                "Account email identities cannot be unlinked through the external transport route."
+                    .into(),
+            ));
+        }
+        let affected = sqlx::query(
+            r#"DELETE FROM participant_identities AS pi
+                USING principals AS p
+                WHERE pi.company_id = p.company_id
+                  AND pi.principal_id = p.id
+                  AND p.company_id = $1
+                  AND p.user_id = $2
+                  AND p.kind = 'person'
+                  AND pi.transport = $3
+                  AND pi.namespace = $4
+                  AND pi.subject = $5
+                  AND pi.status = 'verified'"#,
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .bind(transport.as_str())
+        .bind(namespace.as_str())
+        .bind(subject.as_str())
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::from)?
+        .rows_affected();
+        Ok(affected == 1)
+    }
+
+    async fn find_verified_principal_for_identity(
+        &self,
+        company_id: Uuid,
+        identity: &QualifiedIdentity,
+    ) -> AppResult<
+        Option<(
+            Principal,
+            Option<crate::entities::value_objects::ChannelSlug>,
+        )>,
+    > {
+        #[derive(sqlx::FromRow)]
+        struct VerifiedRow {
+            #[sqlx(flatten)]
+            principal: PrincipalDb,
+            slug: Option<String>,
+        }
+        let row = sqlx::query_as::<_, VerifiedRow>(
+            r#"SELECT p.id, p.company_id, p.kind, p.user_id, p.agent_id, p.display_label,
+                      p.created_at, p.updated_at, p.open_to_public, p.settings_revision,
+                      p.historical_person_user_id, a.slug::text AS slug
+                 FROM participant_identities AS pi
+                 JOIN principals AS p
+                   ON (p.company_id, p.id) = (pi.company_id, pi.principal_id)
+                 LEFT JOIN addresses AS a
+                   ON a.company_id = p.company_id
+                  AND a.principal_id = p.id
+                  AND a.is_primary = true
+                WHERE pi.company_id = $1
+                  AND pi.transport = $2
+                  AND pi.namespace = $3
+                  AND pi.subject = $4
+                  AND pi.status = 'verified'"#,
+        )
+        .bind(company_id)
+        .bind(identity.transport().as_str())
+        .bind(identity.namespace().as_str())
+        .bind(identity.subject().as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(AppError::from)?;
+        row.map(|row| {
+            Ok((
+                Principal::try_from(row.principal)?,
+                row.slug
+                    .map(crate::entities::value_objects::ChannelSlug::from),
+            ))
         })
         .transpose()
     }

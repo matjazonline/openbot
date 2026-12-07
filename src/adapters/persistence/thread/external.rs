@@ -17,7 +17,7 @@ use crate::{
         message::{CanonicalMessageId, ExternalMessageCollision},
         transport::{ChannelBindingId, ExternalMessageKey, ExternalThreadKey},
     },
-    transport::ExternalCorrelationStore,
+    transport::{ExternalCorrelationStore, chat_kit::CustomerCareWindowStore},
 };
 
 /// What a provider key already names, and the content it named it with.
@@ -255,6 +255,35 @@ pub(super) async fn upsert_external_thread(
     Ok(())
 }
 
+/// Updates `external_threads.last_inbound_customer_message_at` monotonically without altering
+/// `thread_id`, preserving the immutable conversation-to-thread binding invariant.
+pub(super) async fn touch_inbound_customer_message_at(
+    connection: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    binding_id: ChannelBindingId,
+    key: &ExternalThreadKey,
+    observed_at: chrono::DateTime<chrono::Utc>,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"UPDATE external_threads
+              SET last_inbound_customer_message_at = GREATEST(
+                      COALESCE(last_inbound_customer_message_at, $4),
+                      $4
+                  ),
+                  updated_at = CURRENT_TIMESTAMP
+            WHERE company_id = $1
+              AND binding_id = $2
+              AND external_thread_key = $3"#,
+    )
+    .bind(company_id)
+    .bind(binding_id.as_uuid())
+    .bind(key.as_str())
+    .bind(observed_at)
+    .execute(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    Ok(())
+}
 /// Read-only provider-key resolution, for the decisions that happen before the commit.
 ///
 /// Everything correctness-critical lives inside the inbound commit; this exists so a policy phase
@@ -333,6 +362,49 @@ impl ExternalCorrelationStore for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
         Ok(stored.map(CanonicalMessageId::new))
+    }
+}
+
+#[async_trait::async_trait]
+impl CustomerCareWindowStore for PostgresPersistence {
+    async fn last_inbound_customer_message_at(
+        &self,
+        company_id: Uuid,
+        binding_id: ChannelBindingId,
+        external_thread_key: &ExternalThreadKey,
+    ) -> AppResult<Option<chrono::DateTime<chrono::Utc>>> {
+        let ts: Option<Option<chrono::DateTime<chrono::Utc>>> = sqlx::query_scalar(
+            r#"SELECT last_inbound_customer_message_at
+                 FROM external_threads
+                WHERE company_id = $1
+                  AND binding_id = $2
+                  AND external_thread_key = $3"#,
+        )
+        .bind(company_id)
+        .bind(binding_id.as_uuid())
+        .bind(external_thread_key.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(AppError::from)?;
+        Ok(ts.flatten())
+    }
+
+    async fn record_inbound_customer_message_at(
+        &self,
+        company_id: Uuid,
+        binding_id: ChannelBindingId,
+        external_thread_key: &ExternalThreadKey,
+        observed_at: chrono::DateTime<chrono::Utc>,
+    ) -> AppResult<()> {
+        let mut conn = self.pool.acquire().await.map_err(AppError::from)?;
+        touch_inbound_customer_message_at(
+            &mut conn,
+            company_id,
+            binding_id,
+            external_thread_key,
+            observed_at,
+        )
+        .await
     }
 }
 

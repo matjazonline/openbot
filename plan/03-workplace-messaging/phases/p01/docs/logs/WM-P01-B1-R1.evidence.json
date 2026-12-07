@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "round": "WM-P01-B1-R1",
+  "artifact": "9072574415c92d59894f915ed40c42462da4cdf8a8dce2924690d68713b15765",
+  "checks": [
+    {
+      "criteria": ["01A-1", "01A-3", "01B-5"],
+      "command": "SQLX_OFFLINE=false cargo sqlx migrate run && cargo check --locked --offline --all-targets && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && cargo clippy --locked --offline --all-targets -- -D warnings && cargo fmt --all -- --check && git diff --check -- migrations/ src/",
+      "fixture": "disposable local PostgreSQL database openbot_wm_p01_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-build-checks.txt",
+          "sha256": "aa772faa715ff8e29c346d79c889490df39e0b38df10d4e1205670b171461b3b"
+        }
+      ]
+    },
+    {
+      "criteria": ["01A-1", "01A-2", "01A-3", "01B-1", "01B-2", "01B-3", "01B-4", "01B-5"],
+      "command": "cargo test --locked --offline --lib -- chat_transport_domain_ chat_kit_ every_stored_enum_matches_its_database_constraint rust_and_sql_agree_on_which_transports_require_an_installation a_stored_destination_is_read_through_its_own_transport stored_enums_have_one_spelling_across_sql_serde_and_parsing the_application_layer_imports_no_adapter_framework_or_provider_type workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports && cargo test --locked --offline --lib -- adapters::persistence::integration::tests && cargo test --locked --offline --lib -- application::use_cases::integration::tests && cargo test --locked --offline --lib -- application::services::inbound_event_worker::tests && cargo test --locked --offline --lib -- adapters::persistence::delivery::tests && cargo test --locked --offline --test source_modules",
+      "fixture": "disposable local PostgreSQL database openbot_wm_p01_* + isolated OwnDatabase per workflow test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-focused-tests.txt",
+          "sha256": "a96daf1f9e4f63a791f2d10c7d32d92c58b8ec18661e9a9d2e1f128afa03fd08"
+        }
+      ]
+    },
+    {
+      "criteria": ["01B-5"],
+      "command": "bash scripts/transport-boundary-check.sh",
+      "fixture": "host PATH check",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) binary not installed on host PATH; equivalent Rust AST/source dependency-direction checks ran and passed in dependency_tests"
+    }
+  ]
+}

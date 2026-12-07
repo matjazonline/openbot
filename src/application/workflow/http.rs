@@ -193,7 +193,7 @@ pub fn validate_secret(secret: &SecretString) -> AppResult<()> {
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
     Get,
@@ -217,8 +217,22 @@ impl HttpMethod {
         }
     }
 }
+#[derive(Debug, Clone)]
 pub struct HttpPath(String);
 impl HttpPath {
+    pub fn parse(path: &str) -> AppResult<Self> {
+        if !path.starts_with('/')
+            || path.starts_with("//")
+            || path.len() > 2048
+            || path.contains(['\\', '#'])
+            || path.contains("://")
+            || path.chars().any(|c| c.is_control() || c.is_whitespace())
+        {
+            return Err(AppError::BadRequest("Invalid HTTP path".into()));
+        }
+        Ok(Self(path.to_string()))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

@@ -142,7 +142,30 @@ stored_enum! {
         BotAccessToken => "bot_access_token",
         BotRefreshToken => "bot_refresh_token",
         UserAccessToken => "user_access_token",
+        WebhookSigningSecret => "webhook_signing_secret",
+        WebhookVerifyToken => "webhook_verify_token",
+        OauthClientSecret => "oauth_client_secret",
     }
+}
+
+stored_enum! {
+    /// Classification of an external chat conversation captured at manager consent time.
+    ExternalConversationKind as "external conversation kind" {
+        PrivateChannel => "private_channel",
+        DirectMessage => "direct_message",
+        StandardChannel => "standard_channel",
+        PublicChannel => "public_channel",
+        WhatsappNumber => "whatsapp_number",
+    }
+}
+
+/// Recorded manager consent for binding a non-email external conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BindingAccessGrant {
+    pub granted_by_user_id: Uuid,
+    pub granted_at: DateTime<Utc>,
+    pub external_conversation_kind: ExternalConversationKind,
+    pub observed_member_count: u32,
 }
 
 /// A provider account one company has installed.
@@ -164,6 +187,9 @@ pub struct IntegrationInstallation {
     /// provider's own authorization errors.
     #[serde(default)]
     pub granted_scopes: Vec<String>,
+    /// Bounded non-secret provider metadata (e.g., Slack `bot_user_id`, Teams `app_id`).
+    #[serde(default = "default_metadata_object")]
+    pub metadata: serde_json::Value,
     pub installed_by: CreationProvenance,
     pub installed_at: DateTime<Utc>,
     pub updated_by: CreationProvenance,
@@ -249,6 +275,12 @@ pub struct ChannelBinding {
     pub disabled_reason: Option<BindingChangeReason>,
     pub created_by: CreationProvenance,
     pub access_snapshot: BindingAccessSnapshot,
+    /// Recorded manager consent for installed chat transports; `None` for email bindings.
+    #[serde(default)]
+    pub access_grant: Option<BindingAccessGrant>,
+    /// Bounded non-secret provider metadata (e.g., Teams `service_url`, WhatsApp templates).
+    #[serde(default = "default_metadata_object")]
+    pub metadata: serde_json::Value,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -298,6 +330,29 @@ pub struct BindingAuditEvent {
     pub created_at: DateTime<Utc>,
 }
 
+fn default_metadata_object() -> serde_json::Value {
+    serde_json::json!({})
+}
+
+/// Validates a non-secret metadata JSON object against the 8 KiB schema bound.
+pub fn validate_non_secret_metadata(
+    field: &'static str,
+    value: &serde_json::Value,
+) -> Result<(), String> {
+    if !value.is_object() {
+        return Err(format!("{field} must be a JSON object"));
+    }
+    let encoded_len = serde_json::to_vec(value)
+        .map_err(|error| format!("{field} could not be encoded: {error}"))?
+        .len();
+    if encoded_len > 8192 {
+        return Err(format!(
+            "{field} is {encoded_len} bytes, exceeding the 8192-byte limit"
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,8 +386,36 @@ mod tests {
         assert_one_spelling(BindingChangeReason::ALL);
         assert_one_spelling(BindingAuditAction::ALL);
         assert_one_spelling(IntegrationCredentialKind::ALL);
+        assert_one_spelling(ExternalConversationKind::ALL);
 
         assert!(BindingStatus::from_str("enabled").is_err());
+    }
+
+    #[test]
+    fn chat_transport_domain_transport_kind_and_credential_kinds_round_trip() {
+        for transport in TransportKind::ALL {
+            assert_eq!(TransportKind::from_str(transport.as_str()), Ok(*transport));
+            let json = serde_json::to_string(transport).unwrap();
+            assert_eq!(json, format!("\"{}\"", transport.as_str()));
+            assert_eq!(
+                serde_json::from_str::<TransportKind>(&json).unwrap(),
+                *transport
+            );
+        }
+        assert!(!TransportKind::Email.requires_installation());
+        assert!(TransportKind::Slack.requires_installation());
+        assert!(TransportKind::MicrosoftTeams.requires_installation());
+        assert!(TransportKind::WhatsApp.requires_installation());
+        assert_eq!(TransportKind::WhatsApp.as_str(), "whatsapp");
+        assert_eq!(TransportKind::MicrosoftTeams.as_str(), "microsoft_teams");
+        assert_eq!(
+            IntegrationCredentialKind::OauthClientSecret.as_str(),
+            "oauth_client_secret"
+        );
+        assert_eq!(
+            serde_json::to_string(&IntegrationCredentialKind::OauthClientSecret).unwrap(),
+            "\"oauth_client_secret\""
+        );
     }
 
     #[test]

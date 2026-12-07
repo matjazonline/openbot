@@ -1,0 +1,27 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 34s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 14 tests
+test application::transport::dependency_tests::runtime_boundary_scanner_covers_direct_sdk_paths_without_internal_false_positives ... ok
+test application::transport::dependency_tests::scanner_tests::a_cfg_test_attribute_on_an_item_does_not_truncate_the_file ... ok
+test application::transport::dependency_tests::scanner_tests::the_inline_test_module_is_not_scanned ... ok
+test adapters::protocols::teams::ingress::tests::teams_strip_at_mentions_converts_tags_to_canonical_slugs ... ok
+test adapters::protocols::teams::config::tests::teams_service_url_allowlist_accepts_microsoft_subdomains_and_refuses_ssrf_targets ... ok
+test adapters::protocols::teams::cards::tests::teams_adaptive_card_renders_v15_execute_actions_and_settled_card_clears_buttons ... ok
+test application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports ... ok
+test application::transport::dependency_tests::the_application_layer_imports_no_adapter_framework_or_provider_type ... ok
+test application::transport::dependency_tests::the_application_layer_names_no_agent_runtime ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_egress_single_flight_token_refresh_under_concurrency_429_and_outcome_unknown_reconciliation ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_desk_non_override ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse_rejection ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_installation_tenant_pinning_service_url_allowlist_cross_company_isolation_and_disconnect ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_adaptive_card_execute_settles_human_decision_updates_card_and_rejects_unlinked_and_second_clicks ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 5823 filtered out; finished in 4.86s
+

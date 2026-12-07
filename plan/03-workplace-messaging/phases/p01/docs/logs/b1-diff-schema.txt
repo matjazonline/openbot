@@ -1,0 +1,239 @@
+diff --git a/migrations/20260817000000_init_schema.sql b/migrations/20260817000000_init_schema.sql
+index 5e782c08..e4ba1db6 100644
+--- a/migrations/20260817000000_init_schema.sql
++++ b/migrations/20260817000000_init_schema.sql
+@@ -1821,7 +1821,7 @@ END $$;
+ 
+ CREATE FUNCTION public.transport_requires_installation(transport text) RETURNS boolean
+     LANGUAGE sql IMMUTABLE
+-    RETURN (transport = 'slack'::text);
++    RETURN (transport = ANY (ARRAY['slack'::text, 'microsoft_teams'::text, 'whatsapp'::text]));
+ 
+ 
+ --
+@@ -1839,7 +1839,7 @@ CREATE FUNCTION public.valid_binding_change_reason(reason text) RETURNS boolean
+ 
+ CREATE FUNCTION public.valid_delivery_failure_class(class text) RETURNS boolean
+     LANGUAGE sql IMMUTABLE
+-    RETURN (class = ANY (ARRAY['authentication'::text, 'rate_limited'::text, 'invalid_payload'::text, 'destination_unavailable'::text, 'network'::text, 'timeout'::text, 'provider_fault'::text, 'internal'::text, 'dependency_failed'::text, 'superseded'::text, 'lease_expired'::text, 'reconciled_not_applied'::text, 'not_applied_exhausted'::text, 'reconciliation_proof_expired'::text]));
++    RETURN (class = ANY (ARRAY['authentication'::text, 'rate_limited'::text, 'invalid_payload'::text, 'destination_unavailable'::text, 'network'::text, 'timeout'::text, 'provider_fault'::text, 'internal'::text, 'dependency_failed'::text, 'superseded'::text, 'lease_expired'::text, 'reconciled_not_applied'::text, 'not_applied_exhausted'::text, 'reconciliation_proof_expired'::text, 'window_expired_template_required'::text, 'reconciled_part_continuation'::text]));
+ 
+ 
+ --
+@@ -3693,12 +3693,19 @@ CREATE TABLE public.channel_bindings (
+     disabled_reason text,
+     created_by jsonb NOT NULL,
+     access_snapshot jsonb NOT NULL,
++    granted_by_user_id uuid,
++    granted_at timestamp with time zone,
++    external_conversation_kind text,
++    observed_member_count integer,
++    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     CONSTRAINT channel_bindings_target_check CHECK (num_nonnulls(channel_id, principal_id) = 1),
+     CONSTRAINT channel_bindings_principal_email_check CHECK (
+         principal_id IS NULL OR (transport = 'email' AND installation_id IS NULL AND access_policy = 'target_acl')
+     ),
++    CONSTRAINT channel_bindings_conversation_kind_check CHECK (((external_conversation_kind IS NULL) OR (external_conversation_kind = ANY (ARRAY['private_channel'::text, 'direct_message'::text, 'standard_channel'::text, 'public_channel'::text, 'whatsapp_number'::text])))),
++    CONSTRAINT channel_bindings_access_grant_check CHECK ((((transport = 'email'::text) AND (granted_by_user_id IS NULL) AND (granted_at IS NULL) AND (external_conversation_kind IS NULL) AND (observed_member_count IS NULL)) OR ((transport <> 'email'::text) AND (granted_by_user_id IS NOT NULL) AND (granted_at IS NOT NULL) AND (external_conversation_kind IS NOT NULL) AND (observed_member_count IS NOT NULL) AND (observed_member_count >= 0)))),
+     CONSTRAINT channel_bindings_access_policy_check CHECK ((access_policy = ANY (ARRAY['target_acl'::text, 'conversation_members_read_and_participate'::text]))),
+     CONSTRAINT channel_bindings_access_snapshot_check CHECK (((jsonb_typeof(access_snapshot) = 'object'::text) AND ((access_snapshot -> 'version'::text) = '1'::jsonb) AND (jsonb_typeof((access_snapshot -> 'kind'::text)) = 'string'::text) AND ((access_snapshot ->> 'kind'::text) = ANY (ARRAY['deployment_endpoint'::text, 'provider_conversation'::text])) AND (octet_length((access_snapshot)::text) <= 4096))),
+     CONSTRAINT channel_bindings_created_by_check CHECK (public.valid_creation_provenance(created_by)),
+@@ -3707,9 +3714,10 @@ CREATE TABLE public.channel_bindings (
+     CONSTRAINT channel_bindings_display_label_check CHECK (((btrim(display_label) <> ''::text) AND (octet_length(display_label) <= 255))),
+     CONSTRAINT channel_bindings_endpoint_key_check CHECK (((btrim(external_endpoint_key) <> ''::text) AND (octet_length(external_endpoint_key) <= 512))),
+     CONSTRAINT channel_bindings_installation_coherence_check CHECK ((public.transport_requires_installation(transport) = (installation_id IS NOT NULL))),
++    CONSTRAINT channel_bindings_metadata_check CHECK (((jsonb_typeof(metadata) = 'object'::text) AND (octet_length((metadata)::text) <= 8192))),
+     CONSTRAINT channel_bindings_namespace_check CHECK (((btrim(namespace) <> ''::text) AND (octet_length(namespace) <= 255))),
+     CONSTRAINT channel_bindings_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'disabled'::text, 'orphaned'::text]))),
+-    CONSTRAINT channel_bindings_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text])))
++    CONSTRAINT channel_bindings_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text])))
+ );
+ 
+ 
+@@ -3943,6 +3951,7 @@ CREATE TABLE public.external_threads (
+     binding_id uuid NOT NULL,
+     external_thread_key text NOT NULL,
+     thread_id uuid NOT NULL,
++    last_inbound_customer_message_at timestamp with time zone,
+     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     CONSTRAINT external_threads_address_target_check CHECK (num_nonnulls(channel_id, principal_id) = 1),
+@@ -3992,7 +4001,7 @@ CREATE TABLE public.inbound_events (
+     CONSTRAINT inbound_events_processed_check CHECK (((status = ANY (ARRAY['completed'::text, 'ignored'::text, 'dead_letter'::text])) = (processed_at IS NOT NULL))),
+     CONSTRAINT inbound_events_safe_header_facts_check CHECK (public.valid_inbound_safe_header_facts(safe_header_facts)),
+     CONSTRAINT inbound_events_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'retryable'::text, 'completed'::text, 'ignored'::text, 'dead_letter'::text]))),
+-    CONSTRAINT inbound_events_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text])))
++    CONSTRAINT inbound_events_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text])))
+ );
+ 
+ 
+@@ -4008,7 +4017,7 @@ CREATE TABLE public.integration_credentials (
+     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     CONSTRAINT integration_credentials_envelope_check CHECK (((envelope ~ '^enc:v2:[1-9][0-9]{0,8}(:[A-Za-z0-9+/]+={0,2}){4}$'::text) AND (octet_length(envelope) <= 8192))),
+-    CONSTRAINT integration_credentials_kind_check CHECK ((credential_kind = ANY (ARRAY['bot_access_token'::text, 'bot_refresh_token'::text, 'user_access_token'::text])))
++    CONSTRAINT integration_credentials_kind_check CHECK ((credential_kind = ANY (ARRAY['bot_access_token'::text, 'bot_refresh_token'::text, 'user_access_token'::text, 'webhook_signing_secret'::text, 'webhook_verify_token'::text, 'oauth_client_secret'::text])))
+ );
+ 
+ 
+@@ -4024,6 +4033,7 @@ CREATE TABLE public.integration_installations (
+     display_name text NOT NULL,
+     status text NOT NULL,
+     granted_scopes text[] DEFAULT '{}'::text[] NOT NULL,
++    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+     installed_by jsonb NOT NULL,
+     installed_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     updated_by jsonb NOT NULL,
+@@ -4032,6 +4042,7 @@ CREATE TABLE public.integration_installations (
+     revoked_at timestamp with time zone,
+     CONSTRAINT integration_installations_display_name_check CHECK (((btrim(display_name) <> ''::text) AND (octet_length(display_name) <= 255))),
+     CONSTRAINT integration_installations_installed_by_check CHECK (public.valid_creation_provenance(installed_by)),
++    CONSTRAINT integration_installations_metadata_check CHECK (((jsonb_typeof(metadata) = 'object'::text) AND (octet_length((metadata)::text) <= 8192))),
+     CONSTRAINT integration_installations_revocation_check CHECK ((((status = 'revoked'::text) = (revoked_at IS NOT NULL)) AND ((revoked_at IS NULL) = (revoked_by IS NULL)) AND ((revoked_by IS NULL) OR public.valid_creation_provenance(revoked_by)))),
+     CONSTRAINT integration_installations_scopes_check CHECK (((array_position(granted_scopes, NULL::text) IS NULL) AND (NOT (''::text = ANY (granted_scopes))) AND (COALESCE(array_length(granted_scopes, 1), 0) <= 64) AND (octet_length(array_to_string(granted_scopes, ','::text)) <= 4096))),
+     CONSTRAINT integration_installations_status_check CHECK ((status = ANY (ARRAY['active'::text, 'reauthorization_required'::text, 'revoked'::text, 'disabled'::text]))),
+@@ -4118,7 +4129,7 @@ CREATE TABLE public.message_deliveries (
+     reopen_id uuid,
+     CONSTRAINT message_deliveries_address_target_check CHECK (num_nonnulls(channel_id, principal_id) <= 1),
+     CONSTRAINT message_deliveries_attempt_check CHECK (((attempt_count >= 0) AND (max_attempts > 0) AND (attempt_count <= max_attempts))),
+-    CONSTRAINT message_deliveries_attribution_check CHECK ((((num_nonnulls(channel_id, principal_id) = 1) AND (message_id IS NOT NULL) AND (source_binding_id IS NOT NULL) AND (destination_binding_id IS NOT NULL)) OR ((num_nonnulls(channel_id, principal_id) = 0) AND (message_id IS NULL) AND (source_binding_id IS NULL) AND (destination_binding_id IS NULL) AND (depends_on_delivery_id IS NULL) AND (external_destination IS NOT NULL) AND (purpose = 'notification'::text)))),
++    CONSTRAINT message_deliveries_attribution_check CHECK ((((num_nonnulls(channel_id, principal_id) = 1) AND (message_id IS NOT NULL) AND (source_binding_id IS NOT NULL) AND (destination_binding_id IS NOT NULL)) OR ((num_nonnulls(channel_id, principal_id) = 1) AND (message_id IS NULL) AND (source_binding_id IS NULL) AND (destination_binding_id IS NOT NULL) AND (depends_on_delivery_id IS NULL) AND (external_destination IS NULL) AND (purpose = 'notification'::text)) OR ((num_nonnulls(channel_id, principal_id) = 0) AND (message_id IS NULL) AND (source_binding_id IS NULL) AND (destination_binding_id IS NULL) AND (depends_on_delivery_id IS NULL) AND (external_destination IS NOT NULL) AND (purpose = 'notification'::text)))),
+     CONSTRAINT message_deliveries_cancellation_check CHECK ((((cancellation_requested_at IS NULL) = (cancellation_reason IS NULL)) AND ((cancellation_reason IS NULL) OR (cancellation_reason = ANY (ARRAY['workflow_cancelled'::text, 'workflow_expired'::text, 'workflow_revoked'::text, 'recipient_revoked'::text, 'evidence_conflict'::text, 'question_closed'::text]))) AND ((cancellation_requested_at IS NULL) OR (status <> ALL (ARRAY['pending'::text, 'retryable'::text]))))),
+     CONSTRAINT message_deliveries_delivered_at_check CHECK (((status = 'delivered'::text) = (delivered_at IS NOT NULL))),
+     CONSTRAINT message_deliveries_error_check CHECK (
+@@ -4132,7 +4143,7 @@ CREATE TABLE public.message_deliveries (
+     CONSTRAINT message_deliveries_no_self_dependency_check CHECK (((depends_on_delivery_id IS NULL) OR (depends_on_delivery_id <> id))),
+     CONSTRAINT message_deliveries_purpose_check CHECK ((purpose = ANY (ARRAY['notification'::text, 'workflow_send'::text, 'workflow_reply'::text]))),
+     CONSTRAINT message_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sending'::text, 'retryable'::text, 'delivered'::text, 'outcome_unknown'::text, 'dead_letter'::text]))),
+-    CONSTRAINT message_deliveries_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text])))
++    CONSTRAINT message_deliveries_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text])))
+ );
+ 
+ 
+@@ -4151,6 +4162,7 @@ CREATE TABLE public.message_delivery_parts (
+     provider_message_key text,
+     content_digest text NOT NULL,
+     attempt_count integer DEFAULT 0 NOT NULL,
++    reconcile_attempts integer DEFAULT 0 NOT NULL,
+     last_error_class text,
+     last_error_detail text,
+     request_started_at timestamp with time zone,
+@@ -4158,6 +4170,7 @@ CREATE TABLE public.message_delivery_parts (
+     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+     CONSTRAINT message_delivery_parts_attempt_check CHECK ((attempt_count >= 0)),
++    CONSTRAINT message_delivery_parts_reconcile_attempts_check CHECK ((reconcile_attempts >= 0)),
+     CONSTRAINT message_delivery_parts_delivered_at_check CHECK (((status = 'delivered'::text) = (delivered_at IS NOT NULL))),
+     CONSTRAINT message_delivery_parts_digest_check CHECK (((btrim(content_digest) <> ''::text) AND (octet_length(content_digest) <= 128))),
+     CONSTRAINT message_delivery_parts_error_check CHECK ((((last_error_class IS NULL) OR public.valid_delivery_failure_class(last_error_class)) AND ((last_error_detail IS NULL) OR (octet_length(last_error_detail) <= 512)) AND ((last_error_detail IS NULL) OR (last_error_class IS NOT NULL)))),
+@@ -4324,7 +4337,7 @@ CREATE TABLE public.participant_identities (
+     CONSTRAINT participant_identities_provenance_check CHECK ((provenance = ANY (ARRAY['account'::text, 'agent'::text, 'channel_allowlist'::text, 'transport_ingress'::text, 'provider_profile_claim'::text, 'system'::text]))),
+     CONSTRAINT participant_identities_status_check CHECK ((status = ANY (ARRAY['observed'::text, 'verified'::text]))),
+     CONSTRAINT participant_identities_subject_check CHECK (((btrim(subject) <> ''::text) AND (octet_length(subject) <= 320))),
+-    CONSTRAINT participant_identities_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text])))
++    CONSTRAINT participant_identities_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text])))
+ );
+ 
+ 
+@@ -23015,3 +23028,99 @@ CREATE VIEW public.channel_reply_owners AS
+     JOIN public.room_discussions AS discussion ON discussion.company_id=turn.company_id AND discussion.id=turn.discussion_id
+     JOIN public.workflow_message_intents AS intent ON intent.company_id=turn.company_id AND intent.id=turn.intent_id
+     WHERE owned.owner_kind='room_turn';
++
++-- Plan 03 Workplace Messaging (p01): transport-coherent channel binding key, manager-grant user FK,
++-- interactive_prompt_deliveries, and append-only interactive_callback_audits.
++ALTER TABLE ONLY public.channel_bindings
++    ADD CONSTRAINT channel_bindings_company_id_transport_key UNIQUE (company_id, id, transport);
++
++ALTER TABLE ONLY public.channel_bindings
++    ADD CONSTRAINT channel_bindings_granted_by_user_fk FOREIGN KEY (granted_by_user_id)
++    REFERENCES public.users(id) ON DELETE RESTRICT;
++
++CREATE TABLE public.interactive_prompt_deliveries (
++    company_id uuid NOT NULL,
++    prompt_id uuid NOT NULL,
++    binding_id uuid NOT NULL,
++    transport text NOT NULL,
++    prompt_kind text NOT NULL,
++    decision_id uuid,
++    expected_revision bigint,
++    expected_artifact text,
++    external_thread_key text,
++    external_message_key text NOT NULL,
++    status text DEFAULT 'active'::text NOT NULL,
++    settled_summary text,
++    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
++    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
++    CONSTRAINT interactive_prompt_deliveries_pkey PRIMARY KEY (company_id, prompt_id, binding_id),
++    CONSTRAINT interactive_prompt_deliveries_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text]))),
++    CONSTRAINT interactive_prompt_deliveries_kind_check CHECK ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text, 'connect_app_card'::text]))),
++    CONSTRAINT interactive_prompt_deliveries_status_check CHECK ((status = ANY (ARRAY['active'::text, 'updated'::text, 'closed'::text]))),
++    CONSTRAINT interactive_prompt_deliveries_decision_binding_check CHECK (
++        ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text])) = (decision_id IS NOT NULL))
++        AND ((decision_id IS NULL) = (expected_revision IS NULL))
++        AND ((decision_id IS NULL) = (expected_artifact IS NULL))
++        AND ((expected_revision IS NULL) OR (expected_revision > 0))
++        AND ((expected_artifact IS NULL) OR (expected_artifact ~ '^[0-9a-f]{64}$'::text))
++    ),
++    CONSTRAINT interactive_prompt_deliveries_message_key_check CHECK (((btrim(external_message_key) <> ''::text) AND (octet_length(external_message_key) <= 998))),
++    CONSTRAINT interactive_prompt_deliveries_thread_key_check CHECK (((external_thread_key IS NULL) OR ((btrim(external_thread_key) <> ''::text) AND (octet_length(external_thread_key) <= 998)))),
++    CONSTRAINT interactive_prompt_deliveries_summary_check CHECK (((settled_summary IS NULL) OR ((btrim(settled_summary) <> ''::text) AND (octet_length(settled_summary) <= 512)))),
++    CONSTRAINT interactive_prompt_deliveries_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE,
++    CONSTRAINT interactive_prompt_deliveries_binding_fk FOREIGN KEY (company_id, binding_id, transport) REFERENCES public.channel_bindings(company_id, id, transport) ON DELETE CASCADE,
++    CONSTRAINT interactive_prompt_deliveries_decision_fk FOREIGN KEY (company_id, decision_id) REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE
++);
++
++CREATE INDEX interactive_prompt_deliveries_company_prompt_idx
++    ON public.interactive_prompt_deliveries (company_id, prompt_id);
++CREATE INDEX interactive_prompt_deliveries_company_decision_idx
++    ON public.interactive_prompt_deliveries (company_id, decision_id)
++    WHERE (decision_id IS NOT NULL);
++
++CREATE TABLE public.interactive_callback_audits (
++    id uuid NOT NULL,
++    company_id uuid NOT NULL,
++    binding_id uuid NOT NULL,
++    transport text NOT NULL,
++    prompt_id uuid NOT NULL,
++    decision_id uuid,
++    actor_namespace text NOT NULL,
++    actor_subject text NOT NULL,
++    resolved_principal_id uuid,
++    action_id text NOT NULL,
++    callback_correlation_id text NOT NULL,
++    outcome text NOT NULL,
++    detail text,
++    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
++    CONSTRAINT interactive_callback_audits_pkey PRIMARY KEY (company_id, id),
++    CONSTRAINT interactive_callback_audits_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text]))),
++    CONSTRAINT interactive_callback_audits_actor_namespace_check CHECK (((btrim(actor_namespace) <> ''::text) AND (octet_length(actor_namespace) <= 255))),
++    CONSTRAINT interactive_callback_audits_actor_subject_check CHECK (((btrim(actor_subject) <> ''::text) AND (octet_length(actor_subject) <= 320))),
++    CONSTRAINT interactive_callback_audits_action_id_check CHECK (((btrim(action_id) <> ''::text) AND (octet_length(action_id) <= 128))),
++    CONSTRAINT interactive_callback_audits_correlation_id_check CHECK (((btrim(callback_correlation_id) <> ''::text) AND (octet_length(callback_correlation_id) <= 128))),
++    CONSTRAINT interactive_callback_audits_detail_check CHECK (((detail IS NULL) OR (octet_length(detail) <= 512))),
++    CONSTRAINT interactive_callback_audits_outcome_check CHECK ((outcome = ANY (ARRAY['settled'::text, 'already_settled'::text, 'replayed'::text, 'unlinked_actor'::text, 'unauthorized_actor'::text, 'inactive_binding'::text, 'prompt_not_found'::text, 'invalid_action'::text, 'stale_prompt'::text, 'connect_app_acknowledged'::text]))),
++    CONSTRAINT interactive_callback_audits_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE,
++    CONSTRAINT interactive_callback_audits_binding_fk FOREIGN KEY (company_id, binding_id, transport) REFERENCES public.channel_bindings(company_id, id, transport) ON DELETE CASCADE,
++    CONSTRAINT interactive_callback_audits_decision_fk FOREIGN KEY (company_id, decision_id) REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE,
++    CONSTRAINT interactive_callback_audits_principal_fk FOREIGN KEY (company_id, resolved_principal_id) REFERENCES public.principals(company_id, id) ON DELETE RESTRICT
++);
++
++CREATE INDEX interactive_callback_audits_company_prompt_idx
++    ON public.interactive_callback_audits (company_id, prompt_id, created_at DESC);
++
++CREATE FUNCTION public.reject_interactive_callback_audit_rewrite() RETURNS trigger
++    LANGUAGE plpgsql
++    AS $$
++BEGIN
++    IF TG_OP = 'UPDATE' OR pg_trigger_depth() <= 1 THEN
++        RAISE EXCEPTION 'interactive_callback_audits is append-only' USING ERRCODE = '23514';
++    END IF;
++    RETURN OLD;
++END;
++$$;
++
++CREATE TRIGGER interactive_callback_audits_append_only
++    BEFORE UPDATE OR DELETE ON public.interactive_callback_audits
++    FOR EACH ROW EXECUTE FUNCTION public.reject_interactive_callback_audit_rewrite();

@@ -35,6 +35,7 @@ pub(crate) mod department_roster;
 pub mod inbound_event;
 pub mod integration;
 pub(crate) mod integrations;
+pub mod interactive;
 pub mod knowledge;
 pub mod local_agents;
 pub mod memory;
@@ -53,6 +54,8 @@ pub mod skill;
 pub mod test_support;
 pub mod thread;
 pub mod thread_activity;
+#[cfg(test)]
+mod transport;
 pub(crate) mod unit_budgets;
 pub(crate) mod unit_resources;
 pub mod user;

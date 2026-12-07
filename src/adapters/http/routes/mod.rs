@@ -31,6 +31,8 @@ pub mod onboarding;
 pub mod rooms_api;
 pub mod schedule;
 pub mod skill_library;
+pub mod slack_oauth;
+pub mod teams_oauth;
 pub mod ui;
 pub mod ui_agents;
 pub mod ui_attachments;
@@ -44,6 +46,7 @@ pub mod ui_invites;
 pub mod ui_local_agents;
 pub mod ui_mcp;
 pub mod ui_message_diagnostics;
+pub mod ui_messaging;
 pub mod ui_profile;
 mod ui_room_stream;
 pub mod ui_rooms;
@@ -55,6 +58,7 @@ pub mod ui_vault;
 pub(crate) mod unit_resources;
 pub mod user;
 pub mod webhooks;
+pub mod whatsapp_admin;
 pub mod workflows;
 
 use std::sync::Arc;
@@ -125,6 +129,9 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(department::router())
         .merge(schedule::router())
         .merge(skill_library::router())
+        .merge(slack_oauth::router())
+        .merge(teams_oauth::router())
+        .merge(whatsapp_admin::router())
         .merge(agent::router())
         .merge(agent_library::router())
         .merge(assistant_channels::router())
@@ -148,6 +155,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(department_workspace::router())
         .merge(ui_invites::router())
         .merge(ui_deliveries::router())
+        .merge(ui_messaging::router())
         .merge(ui_profile::router())
         .merge(ui_vault::router())
         .merge(ui_run_counts::router())

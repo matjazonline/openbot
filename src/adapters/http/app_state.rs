@@ -103,6 +103,27 @@ pub struct AppState {
     pub deliveries: Arc<dyn DeliveryReader>,
     /// Committed messages, for the mailbox's live message stream.
     pub events: MailboxEvents,
+    /// Shared transport installation persistence & encrypted credential store for chat webhooks/OAuth.
+    pub integration_installations: Arc<dyn crate::use_cases::integration::InstallationPersistence>,
+    pub integration_credentials:
+        Arc<dyn crate::use_cases::integration::InstallationCredentialStore>,
+    pub channel_bindings:
+        Arc<dyn crate::application::ports::integration::ChannelBindingPersistence>,
+    pub participant_access:
+        Arc<dyn crate::application::ports::participant::PrincipalAccessPersistence>,
+    pub participant_identities:
+        Arc<dyn crate::application::ports::participant::ParticipantIdentityLinker>,
+    /// Slack App deployment configuration, signed OAuth state codec, and installation service.
+    pub slack_config: Arc<crate::adapters::protocols::slack::SlackAppConfig>,
+    pub slack_state_codec: Arc<crate::adapters::protocols::slack::SlackOAuthStateCodec>,
+    pub slack_service: Arc<crate::adapters::protocols::slack::SlackInstallationService>,
+    /// Microsoft Teams deployment configuration, JWT verifier, and installation service.
+    pub teams_config: Arc<crate::adapters::protocols::teams::TeamsAppConfig>,
+    pub teams_jwt_verifier: crate::adapters::protocols::teams::TeamsJwtVerifier,
+    pub teams_service: Arc<crate::adapters::protocols::teams::TeamsInstallationService>,
+    /// WhatsApp Business (Meta Cloud API) configuration and installation service.
+    pub whatsapp_config: Arc<crate::adapters::protocols::whatsapp::WhatsAppAppConfig>,
+    pub whatsapp_service: Arc<crate::adapters::protocols::whatsapp::WhatsAppInstallationService>,
 }
 
 impl FromRef<AppState> for Arc<crate::application::local_agents::management::LocalAgentManagement> {

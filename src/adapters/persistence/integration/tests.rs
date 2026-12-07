@@ -99,6 +99,7 @@ async fn slack_installation(
                 .unwrap(),
             display_name: "Acme Workspace".into(),
             granted_scopes: vec!["groups:history".into(), "chat:write".into()],
+            metadata: serde_json::json!({}),
             actor: CreationProvenance::user(company.owner_id),
         })
         .await
@@ -111,6 +112,10 @@ fn slack_binding_write(
     installation: &IntegrationInstallation,
     conversation: &str,
 ) -> BindingWrite {
+    let granted_by_user_id = installation
+        .installed_by
+        .actor_id
+        .unwrap_or_else(Uuid::new_v4);
     BindingWrite {
         company_id,
         target: AddressTarget::Desk(channel_id),
@@ -122,6 +127,14 @@ fn slack_binding_write(
         access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
         delivery_policy: BindingDeliveryPolicy::ReplyOnly,
         access_snapshot: BindingAccessSnapshot::provider_conversation(true, false, 4),
+        access_grant: Some(crate::entities::transport::BindingAccessGrant {
+            granted_by_user_id,
+            granted_at: chrono::Utc::now(),
+            external_conversation_kind:
+                crate::entities::transport::ExternalConversationKind::PrivateChannel,
+            observed_member_count: 4,
+        }),
+        metadata: serde_json::json!({}),
         created_by: CreationProvenance::system(),
     }
 }
@@ -548,6 +561,7 @@ async fn a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company() 
             external_tenant_key: installation.external_tenant_key.clone(),
             display_name: "Acme Workspace (renamed)".into(),
             granted_scopes: vec!["groups:history".into()],
+            metadata: serde_json::json!({}),
             actor: CreationProvenance::user(acme.owner_id),
         })
         .await
@@ -563,6 +577,7 @@ async fn a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company() 
             external_tenant_key: installation.external_tenant_key.clone(),
             display_name: "Not yours".into(),
             granted_scopes: Vec::new(),
+            metadata: serde_json::json!({}),
             actor: CreationProvenance::user(globex.owner_id),
         })
         .await;
@@ -977,6 +992,30 @@ async fn every_stored_enum_matches_its_database_constraint() {
         &pool,
         "integration_credentials_kind_check",
         IntegrationCredentialKind::ALL,
+    )
+    .await;
+    assert_variants(
+        &pool,
+        "channel_bindings_conversation_kind_check",
+        crate::entities::transport::ExternalConversationKind::ALL,
+    )
+    .await;
+    assert_variants(
+        &pool,
+        "interactive_prompt_deliveries_kind_check",
+        crate::entities::transport::InteractivePromptKind::ALL,
+    )
+    .await;
+    assert_variants(
+        &pool,
+        "interactive_prompt_deliveries_status_check",
+        crate::entities::transport::InteractivePromptDeliveryStatus::ALL,
+    )
+    .await;
+    assert_variants(
+        &pool,
+        "interactive_callback_audits_outcome_check",
+        crate::entities::transport::InteractiveCallbackAuditOutcome::ALL,
     )
     .await;
 

@@ -1,0 +1,947 @@
+diff --git a/src/adapters/persistence/delivery/enqueue.rs b/src/adapters/persistence/delivery/enqueue.rs
+index 81886a47..995cefe5 100644
+--- a/src/adapters/persistence/delivery/enqueue.rs
++++ b/src/adapters/persistence/delivery/enqueue.rs
+@@ -12,8 +12,11 @@ use uuid::Uuid;
+ use super::PART_COLUMNS;
+ use crate::{
+     app_error::{AppError, AppResult},
+-    entities::transport::{DeliveryId, DeliveryPartId},
+-    transport::{DeliveryCreation, NewDelivery, NewStandaloneDelivery, RenderedPart},
++    entities::transport::{DeliveryId, DeliveryPartId, DeliveryPurpose},
++    transport::{
++        DeliveryCreation, NewBindingNotificationDelivery, NewDelivery, NewStandaloneDelivery,
++        RenderedPart,
++    },
+ };
+ 
+ /// Write one delivery and its frozen parts, or recognise the one that is already queued.
+@@ -207,6 +210,71 @@ pub async fn insert_standalone_delivery_on(
+     Ok(DeliveryCreation::Created(DeliveryId::new(id)))
+ }
+ 
++/// Write one binding-attributed notification delivery (e.g., interactive card post or refresh)
++/// and its frozen parts, reusing the binding-scoped `(destination_binding_id, idempotency_key)`
++/// unique constraint and composite target/transport FKs.
++pub async fn insert_binding_notification_delivery_on(
++    tx: &mut sqlx::PgConnection,
++    delivery: &NewBindingNotificationDelivery,
++) -> AppResult<DeliveryCreation> {
++    let inserted: Option<Uuid> = sqlx::query_scalar(
++        r#"INSERT INTO message_deliveries (
++                id, company_id, channel_id, principal_id, destination_binding_id,
++                correlation_id, transport, purpose, idempotency_key, max_attempts
++           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
++           ON CONFLICT ON CONSTRAINT message_deliveries_destination_key_key DO NOTHING
++           RETURNING id"#,
++    )
++    .bind(delivery.id.as_uuid())
++    .bind(delivery.company_id)
++    .bind(delivery.target.desk_id())
++    .bind(delivery.target.principal_id().map(|id| id.as_uuid()))
++    .bind(delivery.destination_binding_id.as_uuid())
++    .bind(delivery.correlation_id.as_uuid())
++    .bind(delivery.transport.as_str())
++    .bind(DeliveryPurpose::Notification.as_str())
++    .bind(delivery.idempotency_key.as_str())
++    .bind(delivery.max_attempts)
++    .fetch_optional(&mut *tx)
++    .await
++    .map_err(AppError::from)?;
++
++    let Some(id) = inserted else {
++        let existing: Option<Uuid> = sqlx::query_scalar(
++            r#"SELECT id FROM message_deliveries
++                WHERE company_id = $1
++                  AND destination_binding_id = $2
++                  AND idempotency_key = $3"#,
++        )
++        .bind(delivery.company_id)
++        .bind(delivery.destination_binding_id.as_uuid())
++        .bind(delivery.idempotency_key.as_str())
++        .fetch_optional(&mut *tx)
++        .await
++        .map_err(AppError::from)?;
++        return existing
++            .map(|id| DeliveryCreation::Absorbed(DeliveryId::new(id)))
++            .ok_or_else(|| {
++                AppError::Internal(format!(
++                    "Binding notification delivery '{}' conflicted but no such delivery is visible",
++                    delivery.idempotency_key
++                ))
++            });
++    };
++
++    for part in delivery.parts.iter() {
++        insert_part_values(
++            tx,
++            delivery.id,
++            delivery.company_id,
++            delivery.transport,
++            part,
++        )
++        .await?;
++    }
++    Ok(DeliveryCreation::Created(DeliveryId::new(id)))
++}
++
+ async fn insert_part_values(
+     tx: &mut sqlx::PgConnection,
+     delivery_id: DeliveryId,
+diff --git a/src/adapters/persistence/delivery/mod.rs b/src/adapters/persistence/delivery/mod.rs
+index f3bb7743..8aae9c24 100644
+--- a/src/adapters/persistence/delivery/mod.rs
++++ b/src/adapters/persistence/delivery/mod.rs
+@@ -10,6 +10,7 @@ pub mod enqueue;
+ pub(crate) mod evidence;
+ pub mod queue;
+ pub mod read;
++pub mod reconcile;
+ 
+ #[cfg(test)]
+ #[path = "tests.rs"]
+@@ -34,9 +35,9 @@ use crate::{
+         },
+     },
+     transport::{
+-        DeliveryAttribution, DeliveryBackoff, DeliveryKey, DeliveryRecord, ExecutionId,
+-        ExecutionLease, PartIndex, PartKey, RenderedPart, StoredPart, TransportPayload, WorkerId,
+-        delivery::ContentDigest,
++        BindingNotificationAttribution, DeliveryAttribution, DeliveryBackoff, DeliveryKey,
++        DeliveryRecord, ExecutionId, ExecutionLease, PartIndex, PartKey, RenderedPart, StoredPart,
++        TransportPayload, WorkerId, delivery::ContentDigest,
+     },
+ };
+ 
+@@ -226,24 +227,37 @@ impl DeliveryDb {
+                     self.id
+                 ))
+             })?;
+-        let attribution = match (
++        let (attribution, binding_notification) = match (
+             AddressTarget::from_parts(self.channel_id, self.principal_id.map(PrincipalId::new)),
+             self.message_id,
+             self.source_binding_id,
+             self.destination_binding_id,
+         ) {
+-            (Some(target), Some(message), Some(source), Some(destination)) => {
++            (Some(target), Some(message), Some(source), Some(destination)) => (
+                 Some(DeliveryAttribution {
+                     target,
+                     message_id: CanonicalMessageId::new(message),
+                     source_binding_id: ChannelBindingId::new(source),
+                     destination_binding_id: ChannelBindingId::new(destination),
+-                })
++                }),
++                None,
++            ),
++            (Some(target), None, None, Some(destination))
++                if external_destination.is_none()
++                    && self.purpose()? == DeliveryPurpose::Notification =>
++            {
++                (
++                    None,
++                    Some(BindingNotificationAttribution {
++                        target,
++                        destination_binding_id: ChannelBindingId::new(destination),
++                    }),
++                )
+             }
+             (None, None, None, None)
+                 if self.channel_id.is_none() && self.principal_id.is_none() =>
+             {
+-                None
++                (None, None)
+             }
+             _ => {
+                 return Err(AppError::Internal(format!(
+@@ -256,6 +270,7 @@ impl DeliveryDb {
+             id: DeliveryId::new(self.id),
+             company_id: self.company_id,
+             attribution,
++            binding_notification,
+             external_destination,
+             correlation_id: CorrelationId::from(self.correlation_id),
+             transport,
+diff --git a/src/adapters/persistence/integration/binding.rs b/src/adapters/persistence/integration/binding.rs
+index e3294573..4dea30b0 100644
+--- a/src/adapters/persistence/integration/binding.rs
++++ b/src/adapters/persistence/integration/binding.rs
+@@ -50,12 +50,42 @@ impl ChannelBindingPersistence for PostgresPersistence {
+             .await?;
+         }
+ 
++        // Plan03 WM-P01-D1 §D1.2(2): the granting user on a non-email binding must belong to this company.
++        if let Some(grant) = &write.access_grant {
++            let member: bool =
++                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.membership_of($1, $2))")
++                    .bind(grant.granted_by_user_id)
++                    .bind(write.company_id)
++                    .fetch_one(&mut *transaction)
++                    .await
++                    .map_err(AppError::from)?;
++            if !member {
++                return Err(AppError::Forbidden(
++                    "Binding consent must be recorded by an active member of this company.".into(),
++                ));
++            }
++        }
++
++        let (granted_by_user_id, granted_at, external_conversation_kind, observed_member_count) =
++            match &write.access_grant {
++                Some(grant) => (
++                    Some(grant.granted_by_user_id),
++                    Some(grant.granted_at),
++                    Some(grant.external_conversation_kind.as_str()),
++                    Some(i32::try_from(grant.observed_member_count).map_err(|_| {
++                        AppError::BadRequest("observed_member_count exceeds supported range".into())
++                    })?),
++                ),
++                None => (None, None, None, None),
++            };
++
+         let query = format!(
+             r#"INSERT INTO channel_bindings
+                    (id, company_id, channel_id, installation_id, transport, namespace,
+                     external_endpoint_key, display_label, access_policy, delivery_policy,
+-                    status, created_by, access_snapshot, principal_id)
+-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12, $13)
++                    status, created_by, access_snapshot, granted_by_user_id, granted_at,
++                    external_conversation_kind, observed_member_count, metadata, principal_id)
++               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12, $13, $14, $15, $16, $17, $18)
+                RETURNING {}"#,
+             binding_columns_for_returning()
+         );
+@@ -72,6 +102,11 @@ impl ChannelBindingPersistence for PostgresPersistence {
+             .bind(write.delivery_policy.as_str())
+             .bind(&created_by)
+             .bind(&access_snapshot)
++            .bind(granted_by_user_id)
++            .bind(granted_at)
++            .bind(external_conversation_kind)
++            .bind(observed_member_count)
++            .bind(&write.metadata)
+             .bind(write.target.principal_id().map(|id| id.as_uuid()))
+             .fetch_one(&mut *transaction)
+             .await
+diff --git a/src/adapters/persistence/integration/installation.rs b/src/adapters/persistence/integration/installation.rs
+index 99386c07..838492aa 100644
+--- a/src/adapters/persistence/integration/installation.rs
++++ b/src/adapters/persistence/integration/installation.rs
+@@ -28,15 +28,21 @@ impl InstallationPersistence for PostgresPersistence {
+     /// difference between a re-install and one tenant quietly adopting another's workspace, and it
+     /// is settled by the database rather than by a read-then-write race.
+     async fn install(&self, write: InstallationWrite) -> AppResult<IntegrationInstallation> {
++        crate::entities::transport::validate_non_secret_metadata(
++            "integration_installations.metadata",
++            &write.metadata,
++        )
++        .map_err(AppError::BadRequest)?;
+         let actor = encoded_provenance(&write.actor)?;
+         let query = format!(
+             r#"INSERT INTO integration_installations
+                    (id, company_id, transport, external_tenant_key, display_name, status,
+-                    granted_scopes, installed_by, updated_by)
+-               VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $7)
++                    granted_scopes, metadata, installed_by, updated_by)
++               VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $8)
+                ON CONFLICT (transport, external_tenant_key) DO UPDATE
+                    SET display_name = EXCLUDED.display_name,
+                        granted_scopes = EXCLUDED.granted_scopes,
++                       metadata = EXCLUDED.metadata,
+                        status = 'active',
+                        updated_by = EXCLUDED.updated_by,
+                        updated_at = CURRENT_TIMESTAMP,
+@@ -54,6 +60,7 @@ impl InstallationPersistence for PostgresPersistence {
+             .bind(write.external_tenant_key.as_str())
+             .bind(&write.display_name)
+             .bind(&write.granted_scopes)
++            .bind(&write.metadata)
+             .bind(&actor)
+             .fetch_optional(&self.pool)
+             .await
+diff --git a/src/adapters/persistence/integration/mod.rs b/src/adapters/persistence/integration/mod.rs
+index 2cee6fb6..2b94563f 100644
+--- a/src/adapters/persistence/integration/mod.rs
++++ b/src/adapters/persistence/integration/mod.rs
+@@ -27,11 +27,11 @@ use crate::{
+         address::AddressTarget,
+         creation::CreationProvenance,
+         transport::{
+-            BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
+-            BindingAuditEventId, BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy,
+-            BindingStatus, ChannelBinding, ChannelBindingId, EndpointNamespace,
+-            ExternalEndpointKey, ExternalTenantKey, InstallationId, IntegrationInstallation,
+-            PrincipalId,
++            BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
++            BindingAuditEvent, BindingAuditEventId, BindingAuditMetadata, BindingChangeReason,
++            BindingDeliveryPolicy, BindingStatus, ChannelBinding, ChannelBindingId,
++            EndpointNamespace, ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey,
++            InstallationId, IntegrationInstallation, PrincipalId,
+         },
+     },
+ };
+@@ -41,15 +41,17 @@ use crate::{
+ const INSTALLATION_COLUMNS: &str = "\
+     installation.id, installation.company_id, installation.transport, \
+     installation.external_tenant_key, installation.display_name, installation.status, \
+-    installation.granted_scopes, installation.installed_by, installation.installed_at, \
+-    installation.updated_by, installation.updated_at, installation.revoked_by, \
+-    installation.revoked_at";
++    installation.granted_scopes, installation.metadata, installation.installed_by, \
++    installation.installed_at, installation.updated_by, installation.updated_at, \
++    installation.revoked_by, installation.revoked_at";
+ 
+ const BINDING_COLUMNS: &str = "\
+     binding.id, binding.company_id, binding.channel_id, binding.installation_id, \
+     binding.transport, binding.namespace, binding.external_endpoint_key, binding.display_label, \
+     binding.access_policy, binding.delivery_policy, binding.status, binding.disabled_reason, \
+-    binding.created_by, binding.access_snapshot, binding.created_at, binding.updated_at, binding.principal_id";
++    binding.created_by, binding.access_snapshot, binding.granted_by_user_id, binding.granted_at, \
++    binding.external_conversation_kind, binding.observed_member_count, binding.metadata, \
++    binding.created_at, binding.updated_at, binding.principal_id";
+ 
+ const AUDIT_EVENT_COLUMNS: &str = "\
+     event.id, event.company_id, event.binding_id, event.action, event.reason, event.actor, \
+@@ -90,6 +92,7 @@ struct InstallationDb {
+     display_name: String,
+     status: String,
+     granted_scopes: Vec<String>,
++    metadata: serde_json::Value,
+     installed_by: serde_json::Value,
+     installed_at: DateTime<Utc>,
+     updated_by: serde_json::Value,
+@@ -118,6 +121,7 @@ impl TryFrom<InstallationDb> for IntegrationInstallation {
+             display_name: row.display_name,
+             status: parsed(&row.status, "integration_installations.status", row.id)?,
+             granted_scopes: row.granted_scopes,
++            metadata: row.metadata,
+             installed_by: provenance(
+                 row.installed_by,
+                 "integration_installations.installed_by",
+@@ -156,6 +160,11 @@ struct BindingDb {
+     disabled_reason: Option<String>,
+     created_by: serde_json::Value,
+     access_snapshot: serde_json::Value,
++    granted_by_user_id: Option<Uuid>,
++    granted_at: Option<DateTime<Utc>>,
++    external_conversation_kind: Option<String>,
++    observed_member_count: Option<i32>,
++    metadata: serde_json::Value,
+     created_at: DateTime<Utc>,
+     updated_at: DateTime<Utc>,
+ }
+@@ -176,6 +185,39 @@ impl TryFrom<BindingDb> for ChannelBinding {
+             )));
+         }
+ 
++        let access_grant = match (
++            row.granted_by_user_id,
++            row.granted_at,
++            row.external_conversation_kind.as_deref(),
++            row.observed_member_count,
++        ) {
++            (None, None, None, None) => None,
++            (Some(granted_by_user_id), Some(granted_at), Some(kind), Some(member_count)) => {
++                let observed_member_count = u32::try_from(member_count).map_err(|_| {
++                    AppError::Internal(format!(
++                        "Negative observed_member_count on channel binding {}",
++                        row.id
++                    ))
++                })?;
++                Some(BindingAccessGrant {
++                    granted_by_user_id,
++                    granted_at,
++                    external_conversation_kind: parsed::<ExternalConversationKind>(
++                        kind,
++                        "channel_bindings.external_conversation_kind",
++                        row.id,
++                    )?,
++                    observed_member_count,
++                })
++            }
++            _ => {
++                return Err(AppError::Internal(format!(
++                    "Partial access_grant columns on channel binding {}",
++                    row.id
++                )));
++            }
++        };
++
+         Ok(Self {
+             id: ChannelBindingId::new(row.id),
+             company_id: row.company_id,
+@@ -223,6 +265,8 @@ impl TryFrom<BindingDb> for ChannelBinding {
+                 .transpose()?,
+             created_by: provenance(row.created_by, "channel_bindings.created_by", row.id)?,
+             access_snapshot,
++            access_grant,
++            metadata: row.metadata,
+             created_at: row.created_at,
+             updated_at: row.updated_at,
+         })
+diff --git a/src/adapters/persistence/integration/tests.rs b/src/adapters/persistence/integration/tests.rs
+index 58769431..829d58d9 100644
+--- a/src/adapters/persistence/integration/tests.rs
++++ b/src/adapters/persistence/integration/tests.rs
+@@ -99,6 +99,7 @@ async fn slack_installation(
+                 .unwrap(),
+             display_name: "Acme Workspace".into(),
+             granted_scopes: vec!["groups:history".into(), "chat:write".into()],
++            metadata: serde_json::json!({}),
+             actor: CreationProvenance::user(company.owner_id),
+         })
+         .await
+@@ -111,6 +112,10 @@ fn slack_binding_write(
+     installation: &IntegrationInstallation,
+     conversation: &str,
+ ) -> BindingWrite {
++    let granted_by_user_id = installation
++        .installed_by
++        .actor_id
++        .unwrap_or_else(Uuid::new_v4);
+     BindingWrite {
+         company_id,
+         target: AddressTarget::Desk(channel_id),
+@@ -122,6 +127,14 @@ fn slack_binding_write(
+         access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+         delivery_policy: BindingDeliveryPolicy::ReplyOnly,
+         access_snapshot: BindingAccessSnapshot::provider_conversation(true, false, 4),
++        access_grant: Some(crate::entities::transport::BindingAccessGrant {
++            granted_by_user_id,
++            granted_at: chrono::Utc::now(),
++            external_conversation_kind:
++                crate::entities::transport::ExternalConversationKind::PrivateChannel,
++            observed_member_count: 4,
++        }),
++        metadata: serde_json::json!({}),
+         created_by: CreationProvenance::system(),
+     }
+ }
+@@ -548,6 +561,7 @@ async fn a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company()
+             external_tenant_key: installation.external_tenant_key.clone(),
+             display_name: "Acme Workspace (renamed)".into(),
+             granted_scopes: vec!["groups:history".into()],
++            metadata: serde_json::json!({}),
+             actor: CreationProvenance::user(acme.owner_id),
+         })
+         .await
+@@ -563,6 +577,7 @@ async fn a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company()
+             external_tenant_key: installation.external_tenant_key.clone(),
+             display_name: "Not yours".into(),
+             granted_scopes: Vec::new(),
++            metadata: serde_json::json!({}),
+             actor: CreationProvenance::user(globex.owner_id),
+         })
+         .await;
+@@ -979,6 +994,30 @@ async fn every_stored_enum_matches_its_database_constraint() {
+         IntegrationCredentialKind::ALL,
+     )
+     .await;
++    assert_variants(
++        &pool,
++        "channel_bindings_conversation_kind_check",
++        crate::entities::transport::ExternalConversationKind::ALL,
++    )
++    .await;
++    assert_variants(
++        &pool,
++        "interactive_prompt_deliveries_kind_check",
++        crate::entities::transport::InteractivePromptKind::ALL,
++    )
++    .await;
++    assert_variants(
++        &pool,
++        "interactive_prompt_deliveries_status_check",
++        crate::entities::transport::InteractivePromptDeliveryStatus::ALL,
++    )
++    .await;
++    assert_variants(
++        &pool,
++        "interactive_callback_audits_outcome_check",
++        crate::entities::transport::InteractiveCallbackAuditOutcome::ALL,
++    )
++    .await;
+ 
+     // The reason vocabulary is a function rather than an inline list, so it is asserted by asking.
+     for reason in BindingChangeReason::ALL {
+diff --git a/src/application/ports/integration.rs b/src/application/ports/integration.rs
+index 8b4edc9f..ec42e73c 100644
+--- a/src/application/ports/integration.rs
++++ b/src/application/ports/integration.rs
+@@ -5,10 +5,10 @@ use crate::{
+         address::AddressTarget,
+         creation::CreationProvenance,
+         transport::{
+-            BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
+-            BindingChangeReason, BindingDeliveryPolicy, BindingStatus, ChannelBinding,
+-            ChannelBindingId, EndpointNamespace, ExternalEndpointKey, InstallationId,
+-            TransportKind,
++            BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
++            BindingAuditEvent, BindingChangeReason, BindingDeliveryPolicy, BindingStatus,
++            ChannelBinding, ChannelBindingId, EndpointNamespace, ExternalEndpointKey,
++            InstallationId, TransportKind, validate_non_secret_metadata,
+         },
+     },
+ };
+@@ -31,6 +31,8 @@ pub struct BindingWrite {
+     pub access_policy: BindingAccessPolicy,
+     pub delivery_policy: BindingDeliveryPolicy,
+     pub access_snapshot: BindingAccessSnapshot,
++    pub access_grant: Option<BindingAccessGrant>,
++    pub metadata: serde_json::Value,
+     pub created_by: CreationProvenance,
+ }
+ 
+@@ -58,6 +60,19 @@ impl BindingWrite {
+                 }
+             )));
+         }
++        if self.transport.requires_installation() != self.access_grant.is_some() {
++            return Err(AppError::BadRequest(format!(
++                "A {} binding {} record explicit manager consent.",
++                self.transport,
++                if self.transport.requires_installation() {
++                    "must"
++                } else {
++                    "cannot"
++                }
++            )));
++        }
++        validate_non_secret_metadata("channel_bindings.metadata", &self.metadata)
++            .map_err(AppError::BadRequest)?;
+         Ok(())
+     }
+ }
+diff --git a/src/application/transport/inbox.rs b/src/application/transport/inbox.rs
+index 813aa2e1..b329e0a7 100644
+--- a/src/application/transport/inbox.rs
++++ b/src/application/transport/inbox.rs
+@@ -405,6 +405,9 @@ pub enum InboundEventDecodeOutcome {
+     /// A fully planned canonical commit. The decoder leaves `claimed_event` empty; the worker is
+     /// the sole owner allowed to inject the live fence before calling `commit_inbound`.
+     Message(Box<InboundCommitRequest>),
++    /// A verified interactive card button click settled by `InteractiveCallbackRouter` under the
++    /// worker's live `ExecutionLease`.
++    InteractiveCallback(Box<crate::entities::transport::InteractiveCallback>),
+     Ignore(InboundEventIgnoreReason),
+     Retry {
+         class: InboundEventErrorClass,
+diff --git a/src/application/transport/queue.rs b/src/application/transport/queue.rs
+index a1184240..eeed2929 100644
+--- a/src/application/transport/queue.rs
++++ b/src/application/transport/queue.rs
+@@ -151,6 +151,22 @@ pub struct NewStandaloneDelivery {
+     pub parts: BoundedVec<RenderedPart, MAX_DELIVERY_PARTS>,
+ }
+ 
++/// A binding-attributed notification delivery (e.g., interactive card post or card refresh) that
++/// has no canonical `message_id` yet remains tenant-, target-, and transport-bound via composite
++/// FKs on `channel_bindings`.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct NewBindingNotificationDelivery {
++    pub id: DeliveryId,
++    pub company_id: Uuid,
++    pub target: AddressTarget,
++    pub destination_binding_id: ChannelBindingId,
++    pub correlation_id: CorrelationId,
++    pub transport: TransportKind,
++    pub idempotency_key: DeliveryKey,
++    pub max_attempts: i32,
++    pub parts: BoundedVec<RenderedPart, MAX_DELIVERY_PARTS>,
++}
++
+ impl NewDelivery {
+     /// Refuses a delivery that renders nothing.
+     ///
+@@ -202,6 +218,7 @@ pub struct DeliveryRecord {
+     /// [`Self::sending_company`].
+     pub company_id: Uuid,
+     pub attribution: Option<DeliveryAttribution>,
++    pub binding_notification: Option<BindingNotificationAttribution>,
+     pub external_destination: Option<ExternalDestination>,
+     pub correlation_id: CorrelationId,
+     pub transport: TransportKind,
+@@ -226,17 +243,25 @@ pub struct DeliveryAttribution {
+     pub destination_binding_id: ChannelBindingId,
+ }
+ 
++/// Attribution for a binding-scoped notification delivery (such as an interactive card refresh).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct BindingNotificationAttribution {
++    pub target: AddressTarget,
++    pub destination_binding_id: ChannelBindingId,
++}
++
+ impl DeliveryRecord {
+     /// Which company's own sending account this delivery goes out through, if any.
+     ///
+-    /// A channel-attributed delivery speaks for its company. `None` is a platform notice -- a
+-    /// bounce, a decision notice, a delivery-failure email -- which still *belongs* to a tenant
+-    /// (`company_id`) but is sent by the deployment, from deployment addresses, so it goes out over
+-    /// the deployment's own relay rather than a tenant's connected account.
++    /// A channel-attributed or binding-attributed delivery speaks for its company. `None` is a
++    /// platform notice -- a bounce, a decision notice, a delivery-failure email -- which still
++    /// *belongs* to a tenant (`company_id`) but is sent by the deployment, from deployment
++    /// addresses, so it goes out over the deployment's own relay rather than a tenant's connected
++    /// account.
+     pub const fn sending_company(&self) -> Option<Uuid> {
+-        match self.attribution {
+-            Some(_) => Some(self.company_id),
+-            None => None,
++        match (self.attribution, self.binding_notification) {
++            (Some(_), _) | (_, Some(_)) => Some(self.company_id),
++            (None, None) => None,
+         }
+     }
+ 
+@@ -492,6 +517,7 @@ mod tests {
+                 source_binding_id: ChannelBindingId::random(),
+                 destination_binding_id: ChannelBindingId::random(),
+             }),
++            binding_notification: None,
+             external_destination: None,
+             correlation_id: CorrelationId::new(),
+             transport: TransportKind::Email,
+diff --git a/src/application/use_cases/integration.rs b/src/application/use_cases/integration.rs
+index 670603f5..d6ada37c 100644
+--- a/src/application/use_cases/integration.rs
++++ b/src/application/use_cases/integration.rs
+@@ -36,6 +36,7 @@ pub struct InstallationWrite {
+     pub external_tenant_key: ExternalTenantKey,
+     pub display_name: String,
+     pub granted_scopes: Vec<String>,
++    pub metadata: serde_json::Value,
+     pub actor: CreationProvenance,
+ }
+ 
+@@ -213,6 +214,7 @@ mod tests {
+                     display_name: "Acme".into(),
+                     status,
+                     granted_scopes: Vec::new(),
++                    metadata: serde_json::json!({}),
+                     installed_by: CreationProvenance::system(),
+                     installed_at: Utc::now(),
+                     updated_by: CreationProvenance::system(),
+@@ -284,6 +286,8 @@ mod tests {
+                 disabled_reason: None,
+                 created_by: write.created_by.clone(),
+                 access_snapshot: write.access_snapshot.clone(),
++                access_grant: write.access_grant.clone(),
++                metadata: write.metadata.clone(),
+                 created_at: Utc::now(),
+                 updated_at: Utc::now(),
+             };
+@@ -413,6 +417,15 @@ mod tests {
+     }
+ 
+     fn write(transport: TransportKind, installation_id: Option<InstallationId>) -> BindingWrite {
++        let access_grant = transport.requires_installation().then(|| {
++            crate::entities::transport::BindingAccessGrant {
++                granted_by_user_id: Uuid::new_v4(),
++                granted_at: Utc::now(),
++                external_conversation_kind:
++                    crate::entities::transport::ExternalConversationKind::PrivateChannel,
++                observed_member_count: 3,
++            }
++        });
+         BindingWrite {
+             company_id: Uuid::new_v4(),
+             target: AddressTarget::Desk(Uuid::new_v4()),
+@@ -424,6 +437,8 @@ mod tests {
+             access_policy: BindingAccessPolicy::TargetAcl,
+             delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+             access_snapshot: BindingAccessSnapshot::deployment_endpoint(),
++            access_grant,
++            metadata: serde_json::json!({}),
+             created_by: CreationProvenance::system(),
+         }
+     }
+diff --git a/src/domain/entities/transport/delivery.rs b/src/domain/entities/transport/delivery.rs
+index ef999fbb..071870fb 100644
+--- a/src/domain/entities/transport/delivery.rs
++++ b/src/domain/entities/transport/delivery.rs
+@@ -212,6 +212,10 @@ stored_enum! {
+         NotAppliedExhausted => "not_applied_exhausted",
+         /// The reopening proof expired before the retried request reached the provider.
+         ReconciliationProofExpired => "reconciliation_proof_expired",
++        /// WhatsApp 24-hour customer-care window elapsed and no approved template was configured.
++        WindowExpiredTemplateRequired => "window_expired_template_required",
++        /// One ambiguous part reconciled as delivered while sibling parts remain queued.
++        ReconciledPartContinuation => "reconciled_part_continuation",
+     }
+ }
+ 
+@@ -284,7 +288,11 @@ impl FailureClass {
+     /// a payload the provider will always reject costs five backoffs and reaches the same verdict.
+     pub const fn is_worth_retrying(self) -> bool {
+         match self {
+-            Self::RateLimited | Self::Network | Self::Timeout | Self::ProviderFault => true,
++            Self::RateLimited
++            | Self::Network
++            | Self::Timeout
++            | Self::ProviderFault
++            | Self::ReconciledPartContinuation => true,
+             Self::Authentication
+             | Self::InvalidPayload
+             | Self::DestinationUnavailable
+@@ -294,7 +302,8 @@ impl FailureClass {
+             | Self::LeaseExpired
+             | Self::ReconciledNotApplied
+             | Self::NotAppliedExhausted
+-            | Self::ReconciliationProofExpired => false,
++            | Self::ReconciliationProofExpired
++            | Self::WindowExpiredTemplateRequired => false,
+         }
+     }
+ }
+diff --git a/src/domain/entities/transport/integration.rs b/src/domain/entities/transport/integration.rs
+index c05140e0..1b88004f 100644
+--- a/src/domain/entities/transport/integration.rs
++++ b/src/domain/entities/transport/integration.rs
+@@ -142,9 +142,32 @@ stored_enum! {
+         BotAccessToken => "bot_access_token",
+         BotRefreshToken => "bot_refresh_token",
+         UserAccessToken => "user_access_token",
++        WebhookSigningSecret => "webhook_signing_secret",
++        WebhookVerifyToken => "webhook_verify_token",
++        OauthClientSecret => "oauth_client_secret",
+     }
+ }
+ 
++stored_enum! {
++    /// Classification of an external chat conversation captured at manager consent time.
++    ExternalConversationKind as "external conversation kind" {
++        PrivateChannel => "private_channel",
++        DirectMessage => "direct_message",
++        StandardChannel => "standard_channel",
++        PublicChannel => "public_channel",
++        WhatsappNumber => "whatsapp_number",
++    }
++}
++
++/// Recorded manager consent for binding a non-email external conversation.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct BindingAccessGrant {
++    pub granted_by_user_id: Uuid,
++    pub granted_at: DateTime<Utc>,
++    pub external_conversation_kind: ExternalConversationKind,
++    pub observed_member_count: u32,
++}
++
+ /// A provider account one company has installed.
+ ///
+ /// `external_tenant_key` is the provider's own identifier for the account -- a Slack team id.
+@@ -164,6 +187,9 @@ pub struct IntegrationInstallation {
+     /// provider's own authorization errors.
+     #[serde(default)]
+     pub granted_scopes: Vec<String>,
++    /// Bounded non-secret provider metadata (e.g., Slack `bot_user_id`, Teams `app_id`).
++    #[serde(default = "default_metadata_object")]
++    pub metadata: serde_json::Value,
+     pub installed_by: CreationProvenance,
+     pub installed_at: DateTime<Utc>,
+     pub updated_by: CreationProvenance,
+@@ -249,6 +275,12 @@ pub struct ChannelBinding {
+     pub disabled_reason: Option<BindingChangeReason>,
+     pub created_by: CreationProvenance,
+     pub access_snapshot: BindingAccessSnapshot,
++    /// Recorded manager consent for installed chat transports; `None` for email bindings.
++    #[serde(default)]
++    pub access_grant: Option<BindingAccessGrant>,
++    /// Bounded non-secret provider metadata (e.g., Teams `service_url`, WhatsApp templates).
++    #[serde(default = "default_metadata_object")]
++    pub metadata: serde_json::Value,
+     pub created_at: DateTime<Utc>,
+     pub updated_at: DateTime<Utc>,
+ }
+@@ -298,6 +330,29 @@ pub struct BindingAuditEvent {
+     pub created_at: DateTime<Utc>,
+ }
+ 
++fn default_metadata_object() -> serde_json::Value {
++    serde_json::json!({})
++}
++
++/// Validates a non-secret metadata JSON object against the 8 KiB schema bound.
++pub fn validate_non_secret_metadata(
++    field: &'static str,
++    value: &serde_json::Value,
++) -> Result<(), String> {
++    if !value.is_object() {
++        return Err(format!("{field} must be a JSON object"));
++    }
++    let encoded_len = serde_json::to_vec(value)
++        .map_err(|error| format!("{field} could not be encoded: {error}"))?
++        .len();
++    if encoded_len > 8192 {
++        return Err(format!(
++            "{field} is {encoded_len} bytes, exceeding the 8192-byte limit"
++        ));
++    }
++    Ok(())
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -331,10 +386,38 @@ mod tests {
+         assert_one_spelling(BindingChangeReason::ALL);
+         assert_one_spelling(BindingAuditAction::ALL);
+         assert_one_spelling(IntegrationCredentialKind::ALL);
++        assert_one_spelling(ExternalConversationKind::ALL);
+ 
+         assert!(BindingStatus::from_str("enabled").is_err());
+     }
+ 
++    #[test]
++    fn chat_transport_domain_transport_kind_and_credential_kinds_round_trip() {
++        for transport in TransportKind::ALL {
++            assert_eq!(TransportKind::from_str(transport.as_str()), Ok(*transport));
++            let json = serde_json::to_string(transport).unwrap();
++            assert_eq!(json, format!("\"{}\"", transport.as_str()));
++            assert_eq!(
++                serde_json::from_str::<TransportKind>(&json).unwrap(),
++                *transport
++            );
++        }
++        assert!(!TransportKind::Email.requires_installation());
++        assert!(TransportKind::Slack.requires_installation());
++        assert!(TransportKind::MicrosoftTeams.requires_installation());
++        assert!(TransportKind::WhatsApp.requires_installation());
++        assert_eq!(TransportKind::WhatsApp.as_str(), "whatsapp");
++        assert_eq!(TransportKind::MicrosoftTeams.as_str(), "microsoft_teams");
++        assert_eq!(
++            IntegrationCredentialKind::OauthClientSecret.as_str(),
++            "oauth_client_secret"
++        );
++        assert_eq!(
++            serde_json::to_string(&IntegrationCredentialKind::OauthClientSecret).unwrap(),
++            "\"oauth_client_secret\""
++        );
++    }
++
+     #[test]
+     fn only_active_and_paused_bindings_claim_their_endpoint() {
+         assert!(BindingStatus::Active.holds_endpoint_claim());
+diff --git a/src/domain/entities/transport/mod.rs b/src/domain/entities/transport/mod.rs
+index de353ad2..6803f034 100644
+--- a/src/domain/entities/transport/mod.rs
++++ b/src/domain/entities/transport/mod.rs
+@@ -6,6 +6,7 @@
+ mod delivery;
+ mod inbound;
+ mod integration;
++mod interactive;
+ 
+ pub use delivery::{
+     DeliveryCancellation, DeliveryCancellationReason, DeliveryPartStatus, DeliveryPurpose,
+@@ -13,9 +14,22 @@ pub use delivery::{
+ };
+ pub use inbound::{InboundEventErrorClass, InboundEventIgnoreReason, InboundEventStatus};
+ pub use integration::{
+-    BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
+-    BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy, BindingStatus,
+-    ChannelBinding, InstallationStatus, IntegrationCredentialKind, IntegrationInstallation,
++    BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
++    BindingAuditEvent, BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy,
++    BindingStatus, ChannelBinding, ExternalConversationKind, InstallationStatus,
++    IntegrationCredentialKind, IntegrationInstallation, validate_non_secret_metadata,
++};
++pub use interactive::{
++    CHAT_CARD_REFRESH_PAYLOAD_VERSION, InteractiveAction, InteractiveActionStyle,
++    InteractiveCallback, InteractiveCallbackAuditOutcome, InteractiveCardRefreshPayload,
++    InteractiveDecisionBinding, InteractiveMetadataPair, InteractivePrompt,
++    InteractivePromptDelivery, InteractivePromptDeliveryStatus, InteractivePromptId,
++    InteractivePromptKind, InteractiveValidationError, MAX_INTERACTIVE_ACTION_ID_BYTES,
++    MAX_INTERACTIVE_ACTION_LABEL_BYTES, MAX_INTERACTIVE_ACTIONS,
++    MAX_INTERACTIVE_CALLBACK_NOTE_BYTES, MAX_INTERACTIVE_CORRELATION_ID_BYTES,
++    MAX_INTERACTIVE_METADATA_KEY_BYTES, MAX_INTERACTIVE_METADATA_PAIRS,
++    MAX_INTERACTIVE_METADATA_VALUE_BYTES, MAX_INTERACTIVE_SETTLED_SUMMARY_BYTES,
++    MAX_INTERACTIVE_SUMMARY_BYTES, MAX_INTERACTIVE_TITLE_BYTES,
+ };
+ 
+ use std::{fmt, str::FromStr};
+@@ -30,20 +44,32 @@ use crate::entities::{
+ 
+ /// A deliberately supported transport. Adding a variant requires an adapter.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+-#[serde(rename_all = "lowercase")]
+ pub enum TransportKind {
++    #[serde(rename = "email")]
+     Email,
++    #[serde(rename = "slack")]
+     Slack,
++    #[serde(rename = "microsoft_teams")]
++    MicrosoftTeams,
++    #[serde(rename = "whatsapp")]
++    WhatsApp,
+ }
+ 
+ impl TransportKind {
+     /// Every supported transport, so a test can assert the whole set against the database at once.
+-    pub const ALL: &'static [Self] = &[Self::Email, Self::Slack];
++    pub const ALL: &'static [Self] = &[
++        Self::Email,
++        Self::Slack,
++        Self::MicrosoftTeams,
++        Self::WhatsApp,
++    ];
+ 
+     pub const fn as_str(self) -> &'static str {
+         match self {
+             Self::Email => "email",
+             Self::Slack => "slack",
++            Self::MicrosoftTeams => "microsoft_teams",
++            Self::WhatsApp => "whatsapp",
+         }
+     }
+ 
+@@ -52,14 +78,16 @@ impl TransportKind {
+         match self {
+             Self::Email => "Email",
+             Self::Slack => "Slack",
++            Self::MicrosoftTeams => "Microsoft Teams",
++            Self::WhatsApp => "WhatsApp",
+         }
+     }
+ 
+     /// Whether reaching this transport needs a company-scoped provider account.
+     ///
+     /// Email is a *deployment* transport: the server owns its own MX namespace, so a channel is
+-    /// reachable the moment it has an address. Slack is an *installed* transport: nothing can be
+-    /// read or sent until a workspace has granted this company an installation.
++    /// reachable the moment it has an address. Installed chat transports (Slack, Microsoft Teams,
++    /// WhatsApp) require a company-scoped provider account before anything can be read or sent.
+     ///
+     /// `transport_requires_installation()` in the migration is the same decision in SQL, and
+     /// `rust_and_sql_agree_on_which_transports_require_an_installation` proves the two agree for
+@@ -68,7 +96,7 @@ impl TransportKind {
+     pub const fn requires_installation(self) -> bool {
+         match self {
+             Self::Email => false,
+-            Self::Slack => true,
++            Self::Slack | Self::MicrosoftTeams | Self::WhatsApp => true,
+         }
+     }
+ }
+@@ -86,6 +114,8 @@ impl FromStr for TransportKind {
+         match value {
+             "email" => Ok(Self::Email),
+             "slack" => Ok(Self::Slack),
++            "microsoft_teams" => Ok(Self::MicrosoftTeams),
++            "whatsapp" => Ok(Self::WhatsApp),
+             _ => Err(UnsupportedTransport(value.to_string())),
+         }
+     }
+@@ -532,7 +562,9 @@ impl ExternalDestination {
+     pub fn parse(transport: TransportKind, value: &str) -> Result<Self, UnsupportedTransport> {
+         match transport {
+             TransportKind::Email => Ok(Self::Email(EmailAddress::from(value))),
+-            TransportKind::Slack => Err(UnsupportedTransport::new(transport.as_str())),
++            TransportKind::Slack | TransportKind::MicrosoftTeams | TransportKind::WhatsApp => {
++                Err(UnsupportedTransport::new(transport.as_str()))
++            }
+         }
+     }
+ }

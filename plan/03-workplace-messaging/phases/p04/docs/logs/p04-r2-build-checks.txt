@@ -1,0 +1,10 @@
+=== cargo fmt --check ===
+=== git diff --check ===
+=== sqlx prepare --check ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 29.31s
+=== cargo check --all-targets (offline) ===
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.21s
+=== cargo clippy --all-targets -- -D warnings (offline) ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 36.34s

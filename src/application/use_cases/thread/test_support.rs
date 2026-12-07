@@ -1442,6 +1442,8 @@ impl InMemoryIngress {
             disabled_reason: None,
             created_by: CreationProvenance::system(),
             access_snapshot: BindingAccessSnapshot::deployment_endpoint(),
+            access_grant: None,
+            metadata: serde_json::json!({}),
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
@@ -1775,7 +1777,10 @@ fn inbound_message_write(envelope: &InboundEnvelope, thread_id: Uuid) -> Message
             display_label: None,
             claim_metadata: IdentityClaimMetadata::observation(),
             provenance: match envelope.author.transport() {
-                TransportKind::Email | TransportKind::Slack => IdentityProvenance::TransportIngress,
+                TransportKind::Email
+                | TransportKind::Slack
+                | TransportKind::MicrosoftTeams
+                | TransportKind::WhatsApp => IdentityProvenance::TransportIngress,
             },
         }),
         subject: envelope.content.subject().to_string(),

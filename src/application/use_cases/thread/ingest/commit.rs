@@ -139,6 +139,14 @@ impl CommitPlan {
         })
     }
 
+    pub(crate) fn content(&self) -> &crate::transport::CanonicalContent {
+        &self.envelope.content
+    }
+
+    pub(crate) fn set_deliveries(&mut self, deliveries: Vec<NewDelivery>) {
+        self.deliveries = deliveries;
+    }
+
     pub(crate) fn request(&self) -> InboundCommitRequest {
         InboundCommitRequest {
             company_id: self.company_id,

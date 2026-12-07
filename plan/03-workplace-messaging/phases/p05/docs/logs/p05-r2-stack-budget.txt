@@ -1,0 +1,36 @@
+=== stack-budget (messaging + ui_messaging + adapters) ===
+running the test suite with a 2048 KiB thread stack
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 22 tests
+test adapters::http::routes::ui_messaging::tests::ui_messaging_every_write_route_refuses_cross_origin_cookie_post ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_provider_clients_respect_guarded_http_egress_wall ... ok
+test adapters::http::routes::ui_messaging::tests::ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_linking ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_two_company_tenant_isolation_and_access_boundaries ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_identity_linking_and_profile_claim_never_auto_merges ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unknown_without_duplicates ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_refuses_shared_archived_public_unconfirmed_and_records_consent ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_agent_dm ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_cross_channel_approval_sync_and_late_click ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops ... ok
+test adapters::http::routes::webhooks::cross_transport_webhook_tests::cross_provider_webhooks_reject_unauthenticated_and_oversized_bodies_before_parse ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_webhook_guard_rejects_bad_sig_stale_timestamp_and_answers_challenge ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_competing_claimants_concurrency_and_rate_pacing ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_installation_oauth_encrypts_tokens_isolates_companies_and_disconnect_preserves_threads ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_interactivity_block_kit_approval_settles_decision_updates_card_and_rejects_second_and_unlinked_clicks ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_adaptive_card_execute_settles_human_decision_updates_card_and_rejects_unlinked_and_second_clicks ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_egress_single_flight_token_refresh_under_concurrency_429_and_outcome_unknown_reconciliation ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_desk_non_override ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse_rejection ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_installation_tenant_pinning_service_url_allowlist_cross_company_isolation_and_disconnect ... ok
+test adapters::persistence::workflow::tests::admission_tests::whatsapp_adapter_tests::whatsapp_egress_window_guard_templates_interactive_approval_and_status_receipt_reconciliation ... ok
+test adapters::persistence::workflow::tests::admission_tests::whatsapp_adapter_tests::whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tracking ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 5828 filtered out; finished in 12.51s
+=== DONE STACK BUDGET OK ===

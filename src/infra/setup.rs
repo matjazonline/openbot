@@ -69,8 +69,92 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
     let mail = mail::build(&foundation)?;
     let workflow = mail::workflow(&foundation, &clients, &mail, memory.as_ref())?;
     let threads = mail::threads(&foundation, &mail, &workflow);
-    let transports = mail::transports(&foundation, &clients, &mail, threads.clone())?;
-    let inbound = inbound::build(&foundation, &clients, threads.clone(), &workflow)?;
+    let slack_config = Arc::new(crate::adapters::protocols::slack::SlackAppConfig::from_env(
+        &foundation.config.app_domain_name,
+    ));
+    let chat_http_policy = match memory.as_ref() {
+        Some(config) => crate::adapters::guarded_http::HttpDestinationPolicy::default()
+            .reserving(&config.base_url)?,
+        None => crate::adapters::guarded_http::HttpDestinationPolicy::default(),
+    };
+    let chat_http = crate::adapters::protocols::chat_kit::ChatHttpClient::new(chat_http_policy);
+    let slack_api = crate::adapters::protocols::slack::SlackApiClient::new(
+        chat_http.clone(),
+        slack_config.api_origin.clone(),
+    );
+    let slack_state_codec = Arc::new(
+        crate::adapters::protocols::slack::SlackOAuthStateCodec::new(&foundation.config.jwt_secret),
+    );
+    let slack_service = Arc::new(
+        crate::adapters::protocols::slack::SlackInstallationService::new(
+            slack_config.clone(),
+            slack_api.clone(),
+            (*slack_state_codec).clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+        ),
+    );
+    let teams_config = Arc::new(crate::adapters::protocols::teams::TeamsAppConfig::from_env(
+        &foundation.config.app_domain_name,
+    ));
+    let teams_jwt_verifier = crate::adapters::protocols::teams::TeamsJwtVerifier::new(
+        chat_http.clone(),
+        teams_config.clone(),
+    );
+    let teams_client = crate::adapters::protocols::teams::TeamsBotConnectorClient::new(
+        chat_http.clone(),
+        teams_config.clone(),
+    );
+    let teams_state_codec = crate::adapters::protocols::teams::TeamsConsentStateCodec::new(
+        &foundation.config.jwt_secret,
+    );
+    let teams_service = Arc::new(
+        crate::adapters::protocols::teams::TeamsInstallationService::new(
+            teams_config.clone(),
+            teams_client.clone(),
+            teams_state_codec,
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+        ),
+    );
+    let whatsapp_config =
+        Arc::new(crate::adapters::protocols::whatsapp::WhatsAppAppConfig::from_env());
+    let whatsapp_client = crate::adapters::protocols::whatsapp::WhatsAppCloudClient::new(
+        chat_http,
+        whatsapp_config.clone(),
+    );
+    let whatsapp_service = Arc::new(
+        crate::adapters::protocols::whatsapp::WhatsAppInstallationService::new(
+            whatsapp_config.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+            foundation.persistence.clone(),
+        ),
+    );
+    let transports = mail::transports(
+        &foundation,
+        &clients,
+        &mail,
+        threads.clone(),
+        slack_api,
+        teams_client,
+        whatsapp_client.clone(),
+    )?;
+    let inbound = inbound::build(
+        &foundation,
+        &clients,
+        threads.clone(),
+        &workflow,
+        whatsapp_client,
+    )?;
     let cases = accounts::build(&foundation, &workflow.services())?;
     let workers = workers::build(
         &foundation,
@@ -92,6 +176,14 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             transports,
             inbox: inbound.inbox,
             wakeups: inbound.wakeups,
+            slack_config,
+            slack_state_codec,
+            slack_service,
+            teams_config,
+            teams_jwt_verifier,
+            teams_service,
+            whatsapp_config,
+            whatsapp_service,
         },
     )?;
     Ok(Application { http, workers })
@@ -154,6 +246,14 @@ struct HttpComponents {
     transports: Arc<TransportRegistry>,
     inbox: Arc<MonitoredInboundEventInbox>,
     wakeups: InboundEventWakeups,
+    slack_config: Arc<crate::adapters::protocols::slack::SlackAppConfig>,
+    slack_state_codec: Arc<crate::adapters::protocols::slack::SlackOAuthStateCodec>,
+    slack_service: Arc<crate::adapters::protocols::slack::SlackInstallationService>,
+    teams_config: Arc<crate::adapters::protocols::teams::TeamsAppConfig>,
+    teams_jwt_verifier: crate::adapters::protocols::teams::TeamsJwtVerifier,
+    teams_service: Arc<crate::adapters::protocols::teams::TeamsInstallationService>,
+    whatsapp_config: Arc<crate::adapters::protocols::whatsapp::WhatsAppAppConfig>,
+    whatsapp_service: Arc<crate::adapters::protocols::whatsapp::WhatsAppInstallationService>,
 }
 fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<AppState> {
     let p = f.persistence;
@@ -234,8 +334,21 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         sessions: f.sessions,
         file_storage: f.storage,
         transports: c.transports,
-        deliveries: p,
+        deliveries: p.clone(),
         events: MailboxEvents::new(),
+        integration_installations: p.clone(),
+        integration_credentials: p.clone(),
+        channel_bindings: p.clone(),
+        participant_access: p.clone(),
+        participant_identities: p,
+        slack_config: c.slack_config,
+        slack_state_codec: c.slack_state_codec,
+        slack_service: c.slack_service,
+        teams_config: c.teams_config,
+        teams_jwt_verifier: c.teams_jwt_verifier,
+        teams_service: c.teams_service,
+        whatsapp_config: c.whatsapp_config,
+        whatsapp_service: c.whatsapp_service,
     })
 }
 

@@ -75,7 +75,9 @@ impl TransportRenderer for TestRenderer {
         // wire representation to prove persistence follows the frozen part, not its input.
         if matches!(self.fault, Rendering::Anchored) {
             let mut anchored = envelope.clone();
-            let crate::transport::DeliveryContext::Email(context) = &mut anchored.context;
+            let crate::transport::DeliveryContext::Email(context) = &mut anchored.context else {
+                unreachable!("test fixture uses email context");
+            };
             context.threading = crate::transport::EmailThreading::Anchored(
                 crate::transport::ConversationAnchor::parse("p07-native-anchor").unwrap(),
             );

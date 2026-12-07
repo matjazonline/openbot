@@ -22,11 +22,11 @@ pub(super) fn decision_source(principals: &[Uuid]) -> Value {
     source
 }
 
-pub(super) struct DecisionFixture {
+pub(in crate::adapters::persistence) struct DecisionFixture {
     pub(super) admission: AdmissionFixture,
-    pub(super) scope: ActivationRequest,
-    pub(super) users: Vec<Uuid>,
-    pub(super) principals: Vec<Uuid>,
+    pub(in crate::adapters::persistence) scope: ActivationRequest,
+    pub(in crate::adapters::persistence) users: Vec<Uuid>,
+    pub(in crate::adapters::persistence) principals: Vec<Uuid>,
     pub(super) notices: DecisionNotices,
 }
 impl DecisionFixture {
@@ -40,7 +40,10 @@ impl DecisionFixture {
             }
         })
     }
-    async fn configured(count: usize, customize: impl FnOnce(&mut Value)) -> Self {
+    pub(in crate::adapters::persistence) async fn configured(
+        count: usize,
+        customize: impl FnOnce(&mut Value),
+    ) -> Self {
         let fixture = Fixture::new().await;
         let mut users = Vec::new();
         for _ in 0..count {
@@ -89,13 +92,16 @@ impl DecisionFixture {
             notices,
         }
     }
-    pub(super) fn persistence(&self) -> &PostgresPersistence {
+    pub(in crate::adapters::persistence) fn persistence(&self) -> &PostgresPersistence {
         self.admission.persistence()
+    }
+    pub(in crate::adapters::persistence) fn owner_id(&self) -> Uuid {
+        self.admission.binding.target.actor.user_id()
     }
     fn actor(&self, index: usize) -> WorkflowActor {
         WorkflowActor::authenticated(self.users[index]).unwrap()
     }
-    pub(super) async fn park(&self) -> DecisionView {
+    pub(in crate::adapters::persistence) async fn park(&self) -> DecisionView {
         self.persistence()
             .park_decision(self.scope, &self.notices)
             .await

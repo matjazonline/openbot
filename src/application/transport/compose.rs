@@ -24,6 +24,7 @@ use crate::entities::transport::DeliveryId;
 use crate::entities::transport::DeliveryPurpose;
 use crate::entities::transport::ExternalDestination;
 use crate::entities::transport::TransportKind;
+use crate::transport::ChatDeliveryContext;
 use crate::transport::DeliveryContext;
 use crate::transport::DeliveryDestination;
 use crate::transport::DeliveryEnvelope;
@@ -82,8 +83,7 @@ impl DeliveryRequest<'_> {
             DeliveryContext::Email(email) => DeliveryDestination::External(
                 ExternalDestination::Email(email.recipient_to.clone()),
             ),
-            #[allow(unreachable_patterns)]
-            _ => DeliveryDestination::Binding(binding.id),
+            DeliveryContext::Chat(_) => DeliveryDestination::Binding(binding.id),
         }
     }
 }
@@ -200,7 +200,13 @@ impl DeliveryComposer {
         request: StandaloneDeliveryRequest<'_>,
     ) -> AppResult<NewStandaloneDelivery> {
         let transport = request.context.transport();
-        let destination = DeliveryDestination::External(request.context.external_destination());
+        let external_destination = request.context.external_destination().ok_or_else(|| {
+            AppError::BadRequest(format!(
+                "Transport {} does not support unattributed standalone external deliveries.",
+                transport
+            ))
+        })?;
+        let destination = DeliveryDestination::External(external_destination.clone());
         let key = delivery_key(request.purpose, &request.source_key, &destination);
         let id = DeliveryId::random();
         let renderer = self.renderer(transport)?;
@@ -212,10 +218,6 @@ impl DeliveryComposer {
             request.content,
             request.context,
         );
-        let external_destination = match destination {
-            DeliveryDestination::External(destination) => destination,
-            DeliveryDestination::Binding(_) => unreachable!("constructed as external above"),
-        };
         Ok(NewStandaloneDelivery {
             id,
             company_id: request.company_id,
@@ -235,17 +237,24 @@ impl DeliveryComposer {
         request: &DeliveryRequest<'_>,
         transport: TransportKind,
     ) -> AppResult<ChannelBinding> {
-        self.bindings
+        let active = self
+            .bindings
             .active_bindings_for_target(request.company_id, request.target)
-            .await?
-            .into_iter()
-            .find(|binding| binding.transport == transport)
-            .ok_or_else(|| {
-                AppError::Internal(format!(
-                    "Inbox {} has no active {transport} interface to deliver through",
-                    request.target
-                ))
-            })
+            .await?;
+        let matched = match &request.context {
+            DeliveryContext::Chat(chat) => active
+                .into_iter()
+                .find(|binding| binding.id == chat.binding_id && binding.transport == transport),
+            DeliveryContext::Email(_) => active
+                .into_iter()
+                .find(|binding| binding.transport == transport),
+        };
+        matched.ok_or_else(|| {
+            AppError::Internal(format!(
+                "Inbox {} has no active {transport} interface to deliver through",
+                request.target
+            ))
+        })
     }
 }
 
@@ -281,4 +290,9 @@ pub fn delivery_key(
 /// A convenience for the common email context, so producers do not each spell the enum arm.
 pub fn email_context(context: EmailDeliveryContext) -> DeliveryContext {
     DeliveryContext::Email(context)
+}
+
+/// A convenience for an installed chat delivery context.
+pub fn chat_context(context: ChatDeliveryContext) -> DeliveryContext {
+    DeliveryContext::Chat(Box::new(context))
 }

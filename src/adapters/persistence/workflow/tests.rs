@@ -4,7 +4,7 @@ mod action_outcome_support;
 #[path = "admission_binding_tests.rs"]
 mod admission_binding_tests;
 #[path = "admission_tests.rs"]
-mod admission_tests;
+pub(in crate::adapters::persistence) mod admission_tests;
 #[path = "approval_test_support.rs"]
 mod approval_test_support;
 #[path = "binding_association_tests.rs"]

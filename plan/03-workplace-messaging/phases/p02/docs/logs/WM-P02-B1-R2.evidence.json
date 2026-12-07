@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "round": "WM-P02-B1-R2",
+  "artifact": "ce97540b5f1428681d0d3a9ec205c6b99c2cf2646e958de02b614c3987300950",
+  "checks": [
+    {
+      "criteria": ["02A-1", "02A-2", "02A-3", "02B-1", "02B-2", "02B-3"],
+      "command": "cargo sqlx migrate run && cargo fmt --check && git diff --check && cargo sqlx prepare --check -- --all-targets && SQLX_OFFLINE=true cargo check --all-targets && cargo clippy --all-targets -- -D warnings && cargo test --locked --test source_modules",
+      "fixture": "disposable local PostgreSQL database open_bots_p02r2_verify",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-build-checks.txt",
+          "sha256": "c814070d72451022f975ea129f94b6e503c015a01da12787ee46ef2c48c0efb4"
+        }
+      ]
+    },
+    {
+      "criteria": ["02A-1", "02A-2", "02A-3", "02B-1", "02B-2", "02B-3"],
+      "command": "cargo test --locked --lib -- slack_installation_ slack_binding_ slack_ingress_ slack_egress_ slack_interactivity_ slack_blocks_ dependency_tests",
+      "fixture": "disposable local PostgreSQL database open_bots_p02r2_verify + isolated OwnDatabase per Slack DB test + local axum Slack API mock",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-focused-tests.txt",
+          "sha256": "ce01b7517cc65672206a3dc4a1e676c14613a5e5654227761765eeaa3ee48b74"
+        }
+      ]
+    },
+    {
+      "criteria": ["02B-3"],
+      "command": "bash scripts/transport-boundary-check.sh",
+      "fixture": "host PATH check",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) binary not installed on host PATH; equivalent Rust AST/source dependency-direction checks ran and passed in dependency_tests"
+    }
+  ]
+}

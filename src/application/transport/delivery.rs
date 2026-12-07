@@ -18,7 +18,9 @@ use crate::{
         message::CanonicalMessageId,
         transport::{
             ChannelBinding, ChannelBindingId, DeliveryId, DeliveryPartStatus, DeliveryPurpose,
-            ExternalDestination, ExternalMessageKey, FailureClass, TransportKind, bounded_string,
+            ExternalDestination, ExternalEndpointKey, ExternalMessageKey, ExternalThreadKey,
+            FailureClass, InstallationId, InteractiveCardRefreshPayload, InteractivePrompt,
+            TransportKind, bounded_string,
         },
         value_objects::{EmailAddress, MessageId},
     },
@@ -389,6 +391,7 @@ pub struct RenderedPart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeliveryContext {
     Email(EmailDeliveryContext),
+    Chat(Box<ChatDeliveryContext>),
 }
 
 impl DeliveryContext {
@@ -397,21 +400,46 @@ impl DeliveryContext {
     pub const fn transport(&self) -> TransportKind {
         match self {
             Self::Email(_) => TransportKind::Email,
+            Self::Chat(context) => context.transport,
         }
     }
 
     pub const fn email(&self) -> Option<&EmailDeliveryContext> {
         match self {
             Self::Email(context) => Some(context),
+            Self::Chat(_) => None,
+        }
+    }
+
+    pub fn chat(&self) -> Option<&ChatDeliveryContext> {
+        match self {
+            Self::Chat(context) => Some(context.as_ref()),
+            Self::Email(_) => None,
         }
     }
 
     /// The explicitly addressed destination carried by a standalone notification.
-    pub fn external_destination(&self) -> ExternalDestination {
+    pub fn external_destination(&self) -> Option<ExternalDestination> {
         match self {
-            Self::Email(context) => ExternalDestination::Email(context.recipient_to.clone()),
+            Self::Email(context) => Some(ExternalDestination::Email(context.recipient_to.clone())),
+            Self::Chat(_) => None,
         }
     }
+}
+
+/// Transport-neutral addressing and interactive card facts for an installed chat delivery
+/// (Slack, Microsoft Teams, WhatsApp).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatDeliveryContext {
+    pub transport: TransportKind,
+    pub installation_id: InstallationId,
+    pub binding_id: ChannelBindingId,
+    pub external_endpoint_key: ExternalEndpointKey,
+    pub external_thread_key: Option<ExternalThreadKey>,
+    pub reply_to_message_key: Option<ExternalMessageKey>,
+    pub interactive_prompt: Option<InteractivePrompt>,
+    pub card_refresh: Option<InteractiveCardRefreshPayload>,
+    pub author_label: Option<String>,
 }
 
 /// Everything mail addressing needs that a canonical message does not carry.

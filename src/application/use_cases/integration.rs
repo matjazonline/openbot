@@ -36,6 +36,7 @@ pub struct InstallationWrite {
     pub external_tenant_key: ExternalTenantKey,
     pub display_name: String,
     pub granted_scopes: Vec<String>,
+    pub metadata: serde_json::Value,
     pub actor: CreationProvenance,
 }
 
@@ -213,6 +214,7 @@ mod tests {
                     display_name: "Acme".into(),
                     status,
                     granted_scopes: Vec::new(),
+                    metadata: serde_json::json!({}),
                     installed_by: CreationProvenance::system(),
                     installed_at: Utc::now(),
                     updated_by: CreationProvenance::system(),
@@ -284,6 +286,8 @@ mod tests {
                 disabled_reason: None,
                 created_by: write.created_by.clone(),
                 access_snapshot: write.access_snapshot.clone(),
+                access_grant: write.access_grant.clone(),
+                metadata: write.metadata.clone(),
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
             };
@@ -413,6 +417,15 @@ mod tests {
     }
 
     fn write(transport: TransportKind, installation_id: Option<InstallationId>) -> BindingWrite {
+        let access_grant = transport.requires_installation().then(|| {
+            crate::entities::transport::BindingAccessGrant {
+                granted_by_user_id: Uuid::new_v4(),
+                granted_at: Utc::now(),
+                external_conversation_kind:
+                    crate::entities::transport::ExternalConversationKind::PrivateChannel,
+                observed_member_count: 3,
+            }
+        });
         BindingWrite {
             company_id: Uuid::new_v4(),
             target: AddressTarget::Desk(Uuid::new_v4()),
@@ -424,6 +437,8 @@ mod tests {
             access_policy: BindingAccessPolicy::TargetAcl,
             delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
             access_snapshot: BindingAccessSnapshot::deployment_endpoint(),
+            access_grant,
+            metadata: serde_json::json!({}),
             created_by: CreationProvenance::system(),
         }
     }

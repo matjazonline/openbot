@@ -212,6 +212,10 @@ stored_enum! {
         NotAppliedExhausted => "not_applied_exhausted",
         /// The reopening proof expired before the retried request reached the provider.
         ReconciliationProofExpired => "reconciliation_proof_expired",
+        /// WhatsApp 24-hour customer-care window elapsed and no approved template was configured.
+        WindowExpiredTemplateRequired => "window_expired_template_required",
+        /// One ambiguous part reconciled as delivered while sibling parts remain queued.
+        ReconciledPartContinuation => "reconciled_part_continuation",
     }
 }
 
@@ -284,7 +288,11 @@ impl FailureClass {
     /// a payload the provider will always reject costs five backoffs and reaches the same verdict.
     pub const fn is_worth_retrying(self) -> bool {
         match self {
-            Self::RateLimited | Self::Network | Self::Timeout | Self::ProviderFault => true,
+            Self::RateLimited
+            | Self::Network
+            | Self::Timeout
+            | Self::ProviderFault
+            | Self::ReconciledPartContinuation => true,
             Self::Authentication
             | Self::InvalidPayload
             | Self::DestinationUnavailable
@@ -294,7 +302,8 @@ impl FailureClass {
             | Self::LeaseExpired
             | Self::ReconciledNotApplied
             | Self::NotAppliedExhausted
-            | Self::ReconciliationProofExpired => false,
+            | Self::ReconciliationProofExpired
+            | Self::WindowExpiredTemplateRequired => false,
         }
     }
 }

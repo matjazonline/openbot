@@ -76,13 +76,64 @@ impl WorkflowDecisions for PostgresPersistence {
     }
 }
 
+/// Typed settlement failure so interactive callbacks never parse error text (WM-P01-D1 §D1.5).
+#[derive(Debug)]
+pub(crate) enum DecisionSubmitFailure {
+    Closed,
+    StalePrompt,
+    RetryAccountPrelock,
+    Unauthorized,
+    InvalidAction(String),
+    TransientDb(AppError),
+    Internal(AppError),
+}
+
+impl DecisionSubmitFailure {
+    pub(crate) fn into_app_error(self) -> AppError {
+        match self {
+            Self::Closed => closed(),
+            Self::StalePrompt | Self::RetryAccountPrelock => stale(),
+            Self::Unauthorized => missing(),
+            Self::InvalidAction(detail) => AppError::BadRequest(detail),
+            Self::TransientDb(error) | Self::Internal(error) => error,
+        }
+    }
+}
+
+fn classify_submit_app_error(error: AppError) -> DecisionSubmitFailure {
+    match error {
+        AppError::NotFound(_) | AppError::Forbidden(_) => DecisionSubmitFailure::Unauthorized,
+        AppError::BadRequest(detail) => DecisionSubmitFailure::InvalidAction(detail),
+        AppError::DatabaseTimeout(_) => DecisionSubmitFailure::TransientDb(error),
+        other => DecisionSubmitFailure::Internal(other),
+    }
+}
+
+fn classify_submit_sqlx_error(error: sqlx::Error) -> DecisionSubmitFailure {
+    if is_transient_sqlx_error(&error) {
+        DecisionSubmitFailure::TransientDb(AppError::from(error))
+    } else {
+        classify_submit_app_error(AppError::from(error))
+    }
+}
+
+pub(crate) fn is_transient_sqlx_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| matches!(code.as_ref(), "55P03" | "57014" | "40001" | "40P01"))
+}
+
+pub(crate) fn is_check_violation_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "23514")
+}
+
 /// The deferred wait guard refuses a settlement that crossed a deadline before commit.
 fn closed_at_commit(error: sqlx::Error) -> AppError {
-    if error
-        .as_database_error()
-        .and_then(|database| database.code())
-        .is_some_and(|code| code == "23514")
-    {
+    if is_check_violation_error(&error) {
         return closed();
     }
     AppError::from(error)
@@ -540,37 +591,44 @@ async fn account_purpose_on(
     )
 }
 
-async fn lock_decision(
+async fn lock_decision_typed(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     actor: WorkflowActor,
     decision: DecisionId,
     purpose: DecisionPurpose<'_>,
-) -> AppResult<Locked> {
-    sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut **tx).await?;
+) -> Result<Locked, DecisionSubmitFailure> {
+    sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(classify_submit_sqlx_error)?;
     let head: DecisionHead = sqlx::query_as(
         "SELECT run_id,execution_id FROM workflow_decisions WHERE company_id=$1 AND id=$2",
     )
     .bind(company.as_uuid())
     .bind(decision.0)
     .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(missing)?;
+    .await
+    .map_err(classify_submit_sqlx_error)?
+    .ok_or(DecisionSubmitFailure::Unauthorized)?;
     let job: Uuid = sqlx::query_scalar(
         "SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2 ",
     )
     .bind(company.as_uuid())
     .bind(head.execution_id)
     .fetch_optional(&mut **tx)
-    .await?
-    .ok_or_else(missing)?;
+    .await
+    .map_err(classify_submit_sqlx_error)?
+    .ok_or(DecisionSubmitFailure::Unauthorized)?;
     let scope = ActivationRequest {
         company,
         run: RunId::new(head.run_id),
         execution: ExecutionId::new(head.execution_id),
         job: WorkflowJobId(job),
     };
-    let accounts = account_purpose_on(tx, scope, purpose).await?;
+    let accounts = account_purpose_on(tx, scope, purpose)
+        .await
+        .map_err(classify_submit_app_error)?;
     if matches!(accounts, DecisionAccounts::Reply) {
         action_authority::prelock_reply_on(
             tx,
@@ -581,29 +639,42 @@ async fn lock_decision(
             },
             Some(actor),
         )
-        .await?;
+        .await
+        .map_err(classify_submit_app_error)?;
     } else {
         // Display, discussion and recorded replays depend only on the current viewer.
         // Historical actor/policy/reviewer mappings are not current authorization facts.
         let viewer: Option<Uuid> = sqlx::query_scalar("SELECT id FROM users WHERE id=$1 FOR SHARE")
             .bind(actor.user_id())
             .fetch_optional(&mut **tx)
-            .await?;
-        viewer.ok_or_else(missing)?;
+            .await
+            .map_err(classify_submit_sqlx_error)?;
+        viewer.ok_or(DecisionSubmitFailure::Unauthorized)?;
     }
-    let reviewer = authority::authorize_reviewer_on(tx, company, actor).await?;
+    let reviewer = authority::authorize_reviewer_on(tx, company, actor)
+        .await
+        .map_err(classify_submit_app_error)?;
     // A concurrent settlement can reduce this to replay under the accounts already owned.
     // A newly applicable final effect requires a fresh transaction with its full account union.
-    if account_purpose_on(tx, scope, purpose).await? != accounts
+    if account_purpose_on(tx, scope, purpose)
+        .await
+        .map_err(classify_submit_app_error)?
+        != accounts
         && matches!(accounts, DecisionAccounts::Viewer)
     {
-        return Err(stale());
+        return Err(DecisionSubmitFailure::RetryAccountPrelock);
     }
     // Run → execution → job, as `waits::lock`, but whatever the job's state: a settled
     // decision still answers reads and replays.
     let run: waits::WaitRun = sqlx::query_as("SELECT binding_id,state,deadline,max_steps FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR UPDATE")
-        .bind(company.as_uuid()).bind(head.run_id).fetch_one(&mut **tx).await?;
-    authorize_run_association(tx, scope, actor, &reviewer).await?;
+        .bind(company.as_uuid())
+        .bind(head.run_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(classify_submit_sqlx_error)?;
+    authorize_run_association(tx, scope, actor, &reviewer)
+        .await
+        .map_err(classify_submit_app_error)?;
     sqlx::query(
         "SELECT id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3 FOR UPDATE",
     )
@@ -611,17 +682,31 @@ async fn lock_decision(
     .bind(head.run_id)
     .bind(head.execution_id)
     .execute(&mut **tx)
-    .await?;
+    .await
+    .map_err(classify_submit_sqlx_error)?;
     sqlx::query("SELECT id FROM background_tasks WHERE company_id=$1 AND id=$2 FOR UPDATE")
         .bind(company.as_uuid())
         .bind(job)
         .execute(&mut **tx)
-        .await?;
+        .await
+        .map_err(classify_submit_sqlx_error)?;
     Ok(Locked {
         scope,
         run,
         reviewer,
     })
+}
+
+async fn lock_decision(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    decision: DecisionId,
+    purpose: DecisionPurpose<'_>,
+) -> AppResult<Locked> {
+    lock_decision_typed(tx, company, actor, decision, purpose)
+        .await
+        .map_err(DecisionSubmitFailure::into_app_error)
 }
 
 async fn authorize_run_association(
@@ -655,11 +740,25 @@ async fn submit_on(
     command: &SubmitDecision,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<DecisionSubmission> {
+    Box::pin(submit_on_typed(tx, app_domain, command, notices))
+        .await
+        .map_err(DecisionSubmitFailure::into_app_error)
+}
+
+/// Identical authorization, lock order, and state transition to [`submit_on`], returning a typed
+/// [`DecisionSubmitFailure`] so interactive callbacks distinguish closed, stale, retryable,
+/// unauthorized, and invalid-action outcomes without parsing error strings.
+pub(crate) async fn submit_on_typed(
+    tx: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
+    command: &SubmitDecision,
+    notices: Option<&DecisionNotices>,
+) -> Result<DecisionSubmission, DecisionSubmitFailure> {
     let Locked {
         scope,
         run,
         reviewer,
-    } = lock_decision(
+    } = lock_decision_typed(
         tx,
         command.company,
         command.actor,
@@ -667,9 +766,15 @@ async fn submit_on(
         DecisionPurpose::Submit(command),
     )
     .await?;
-    let wait = decision_wait(tx, scope, command.decision).await?;
+    let wait = decision_wait(tx, scope, command.decision)
+        .await
+        .map_err(classify_submit_app_error)?;
     let row: DecisionRow = sqlx::query_as("SELECT reply_proposal_id,subject_kind,choice,revision,proposal_digest,submitted_by,command_key,command_fingerprint FROM workflow_decisions WHERE company_id=$1 AND id=$2 FOR UPDATE")
-        .bind(scope.company.as_uuid()).bind(command.decision.0).fetch_one(&mut **tx).await?;
+        .bind(scope.company.as_uuid())
+        .bind(command.decision.0)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(classify_submit_sqlx_error)?;
     // Any listed member person may settle an `apply_blueprint`: each of its operations rechecks
     // the approver's own authority (plan 10 p05 D1.4). Other approvals need an owner or admin.
     if matches!(
@@ -678,12 +783,14 @@ async fn submit_on(
     ) && !reviewer.privileged
         && !(row.subject_kind == "action_approval"
             && approvals::approves_as_actor(
-                &approvals::action_of(tx, scope, command.decision).await?,
+                &approvals::action_of(tx, scope, command.decision)
+                    .await
+                    .map_err(classify_submit_app_error)?,
             ))
     {
-        return Err(missing());
+        return Err(DecisionSubmitFailure::Unauthorized);
     }
-    let fingerprint = command.fingerprint()?;
+    let fingerprint = command.fingerprint().map_err(classify_submit_app_error)?;
     if row.submitted_by.is_some() {
         return if row.submitted_by == Some(reviewer.principal)
             && row.command_key.as_deref() == Some(command.command_key.as_str())
@@ -698,34 +805,47 @@ async fn submit_on(
                 {
                     None
                 } else {
-                    successor_of(tx, scope).await?
+                    successor_of(tx, scope)
+                        .await
+                        .map_err(classify_submit_app_error)?
                 },
             })
         } else {
-            Err(closed())
+            Err(DecisionSubmitFailure::Closed)
         };
     }
-    let now = waits::now(tx).await?;
+    let now = waits::now(tx).await.map_err(classify_submit_app_error)?;
     if !decision_is_open(&run, &wait, now) {
-        return Err(closed());
+        return Err(DecisionSubmitFailure::Closed);
     }
     let listed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_decision_reviewers WHERE company_id=$1 AND decision_id=$2 AND principal_id=$3)")
-        .bind(scope.company.as_uuid()).bind(command.decision.0).bind(reviewer.principal).fetch_one(&mut **tx).await?;
+        .bind(scope.company.as_uuid())
+        .bind(command.decision.0)
+        .bind(reviewer.principal)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(classify_submit_sqlx_error)?;
     if !listed {
-        return Err(missing());
+        return Err(DecisionSubmitFailure::Unauthorized);
     }
     if row.reply_proposal_id.is_some() {
-        channel_reply_approvals::require_clearance_on(tx, scope, command.actor.user_id()).await?;
+        channel_reply_approvals::require_clearance_on(tx, scope, command.actor.user_id())
+            .await
+            .map_err(classify_submit_app_error)?;
     }
     if command.expected_revision != row.revision || command.expected_artifact != row.proposal_digest
     {
-        return Err(stale());
+        return Err(DecisionSubmitFailure::StalePrompt);
     }
     if row.subject_kind == "token_allowance" {
-        return tokens::submit(tx, scope, reviewer.principal, command, &fingerprint).await;
+        return tokens::submit(tx, scope, reviewer.principal, command, &fingerprint)
+            .await
+            .map_err(classify_submit_app_error);
     }
     if row.subject_kind == "action_approval" {
-        return approvals::submit(tx, scope, reviewer.principal, command, &fingerprint).await;
+        return approvals::submit(tx, scope, reviewer.principal, command, &fingerprint)
+            .await
+            .map_err(classify_submit_app_error);
     }
     // Box the business completion phase; approvals never activate or complete this step.
     Box::pin(submit_business_on(
@@ -739,6 +859,7 @@ async fn submit_on(
         notices,
     ))
     .await
+    .map_err(classify_submit_app_error)
 }
 
 #[allow(clippy::too_many_arguments)]

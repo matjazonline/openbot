@@ -1,0 +1,86 @@
+=== LIST FOCUSED ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 08s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+adapters::persistence::delivery::tests::a_stored_destination_is_read_through_its_own_transport: test
+adapters::persistence::integration::tests::every_stored_enum_matches_its_database_constraint: test
+adapters::persistence::integration::tests::rust_and_sql_agree_on_which_transports_require_an_installation: test
+adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unknown: test
+adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants: test
+adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_webhook_guard_enforces_cap_hmac_replay_challenge_and_atomic_store: test
+adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_transport_domain_db_consent_and_composite_fks: test
+adapters::persistence::workflow::tests::message_tests::delivery_tests::chat_kit_delivery_reconciler_refuses_workflow_owned_delivery: test
+adapters::protocols::chat_kit::tests::chat_kit_hmac_and_replay_window_checks: test
+application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_bounds_tracked_scopes: test
+application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_isolates_installations_clamps_and_evicts: test
+application::transport::chat_kit::tests::chat_kit_delivery_chunking_preserves_code_fences_and_determinism: test
+application::transport::chat_kit::tests::chat_kit_delivery_chunking_respects_utf8_and_max_parts: test
+application::transport::dependency_tests::the_application_layer_imports_no_adapter_framework_or_provider_type: test
+application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports: test
+domain::entities::transport::integration::tests::chat_transport_domain_transport_kind_and_credential_kinds_round_trip: test
+domain::entities::transport::integration::tests::stored_enums_have_one_spelling_across_sql_serde_and_parsing: test
+domain::entities::transport::interactive::tests::chat_transport_domain_interactive_callback_validation_enforces_bounds: test
+domain::entities::transport::interactive::tests::chat_transport_domain_interactive_enums_round_trip: test
+domain::entities::transport::interactive::tests::chat_transport_domain_interactive_prompt_validation_enforces_bounds_and_bindings: test
+
+20 tests, 0 benchmarks
+=== RUN FOCUSED ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 20 tests
+test adapters::persistence::delivery::tests::a_stored_destination_is_read_through_its_own_transport ... ok
+test application::transport::chat_kit::tests::chat_kit_delivery_chunking_respects_utf8_and_max_parts ... ok
+test adapters::protocols::chat_kit::tests::chat_kit_hmac_and_replay_window_checks ... ok
+test application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_isolates_installations_clamps_and_evicts ... ok
+test application::transport::chat_kit::tests::chat_kit_delivery_chunking_preserves_code_fences_and_determinism ... ok
+test domain::entities::transport::integration::tests::chat_transport_domain_transport_kind_and_credential_kinds_round_trip ... ok
+test domain::entities::transport::integration::tests::stored_enums_have_one_spelling_across_sql_serde_and_parsing ... ok
+test domain::entities::transport::interactive::tests::chat_transport_domain_interactive_callback_validation_enforces_bounds ... ok
+test domain::entities::transport::interactive::tests::chat_transport_domain_interactive_enums_round_trip ... ok
+test domain::entities::transport::interactive::tests::chat_transport_domain_interactive_prompt_validation_enforces_bounds_and_bindings ... ok
+test application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_bounds_tracked_scopes ... ok
+test application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports ... ok
+test application::transport::dependency_tests::the_application_layer_imports_no_adapter_framework_or_provider_type ... ok
+test adapters::persistence::integration::tests::rust_and_sql_agree_on_which_transports_require_an_installation ... ok
+test adapters::persistence::integration::tests::every_stored_enum_matches_its_database_constraint ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_webhook_guard_enforces_cap_hmac_replay_challenge_and_atomic_store ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unknown ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::chat_kit_delivery_reconciler_refuses_workflow_owned_delivery ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_transport_domain_db_consent_and_composite_fks ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 5800 filtered out; finished in 3.74s
+
+=== SOURCE MODULES ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 51.73s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test comments_and_strings_do_not_declare_modules ... ok
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
+

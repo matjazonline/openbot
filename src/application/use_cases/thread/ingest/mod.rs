@@ -326,6 +326,241 @@ impl ThreadUseCases {
         })))
     }
 
+    /// Preflight an inbound message arriving on an already-resolved active installed-transport
+    /// [`ChannelBinding`] (Slack, Microsoft Teams, WhatsApp), enforcing ingress guards, desk ACLs
+    /// (`ChannelAccessMode::Members` non-override), room `@handle` addressing, bounds, and durable
+    /// multi-transport mirroring onto sibling bindings (excluding `binding.id`).
+    pub async fn preflight_binding_inbound(
+        &self,
+        binding: &crate::entities::transport::ChannelBinding,
+        draft: InboundDraft,
+        reply_delivery: ReplyDelivery,
+    ) -> AppResult<InboundPreflight> {
+        let origin = IngressOrigin::ExternalTransport;
+        if let Err(rejection) = policy::guard_ingress(&draft, origin) {
+            warn!(%rejection, "Refusing an installed-binding inbound message at the ingress guard");
+            return Ok(InboundPreflight::Rejected(Box::new(
+                InboundIngestResult::rejected(rejection),
+            )));
+        }
+        let mut directory = DirectoryCache::new(self);
+        let resolved = match self
+            .resolve_bound_target(binding, &draft, &mut directory)
+            .await?
+        {
+            Ok(resolved) => resolved,
+            Err(rejection) => {
+                return Ok(InboundPreflight::Rejected(Box::new(
+                    InboundIngestResult::rejected(rejection),
+                )));
+            }
+        };
+        let routing = InboundRouting::default();
+        let prepared = match self
+            .prepare_channels(&draft, &routing, &resolved, origin, &mut directory)
+            .await?
+        {
+            Ok(prepared) => prepared,
+            Err(rejection) => {
+                return Ok(InboundPreflight::Rejected(Box::new(
+                    InboundIngestResult::rejected(rejection),
+                )));
+            }
+        };
+        let mut plan = CommitPlan::build(&draft, &resolved, prepared, reply_delivery, origin)?;
+        let mirror_deliveries = self
+            .plan_binding_mirrors(binding, &draft, plan.content(), &resolved)
+            .await?;
+        if !mirror_deliveries.is_empty() {
+            plan.set_deliveries(mirror_deliveries);
+        }
+        Ok(InboundPreflight::Accepted(Box::new(PreparedInbound {
+            plan,
+            stored_attachment_count: 0,
+            failed_attachment_count: 0,
+        })))
+    }
+
+    /// Plans durable mirror deliveries to every other active binding on the same desk, strictly
+    /// excluding `source_binding.id` (binding-ID source exclusion per `docs/transport_architecture.md`).
+    async fn plan_binding_mirrors(
+        &self,
+        source_binding: &crate::entities::transport::ChannelBinding,
+        draft: &InboundDraft,
+        canonical_content: &crate::transport::CanonicalContent,
+        resolved: &routing::ResolvedAddresses,
+    ) -> AppResult<Vec<crate::transport::NewDelivery>> {
+        use crate::entities::{
+            message::{CanonicalMessageId, MessageAudience},
+            transport::{DeliveryId, DeliveryPurpose, ExternalDestination, TransportKind},
+            value_objects::EmailAddress,
+        };
+        use crate::transport::{
+            ChatDeliveryContext, ContentDigest, DeliveryCandidate, DeliveryContext,
+            DeliveryDestination, DeliveryEnvelope, DeliveryKey, DeliveryPlanRequest,
+            EmailDeliveryContext, EmailThreading, MAX_DELIVERY_ATTEMPTS, NewDelivery,
+            plan_deliveries,
+        };
+
+        let active = self
+            .binding_persistence
+            .active_bindings_for_target(resolved.company.id, source_binding.target)
+            .await?;
+        if active.len() <= 1 {
+            return Ok(Vec::new());
+        }
+        let candidates: Vec<DeliveryCandidate<'_>> = active
+            .iter()
+            .map(|binding| DeliveryCandidate {
+                binding,
+                installation_usable: true,
+            })
+            .collect();
+        let placeholder_msg = CanonicalMessageId::new(Uuid::nil());
+        let planned = plan_deliveries(&DeliveryPlanRequest {
+            message_id: placeholder_msg,
+            source_binding_id: source_binding.id,
+            purpose: DeliveryPurpose::Notification,
+            candidates: &candidates,
+            explicit: &[],
+        });
+
+        let desk = resolved
+            .candidates
+            .first()
+            .and_then(|target| target.inbox.desk());
+
+        let mut deliveries = Vec::new();
+        for mut intent in planned {
+            let DeliveryDestination::Binding(dest_id) = intent.destination else {
+                continue;
+            };
+            let Some(dest_binding) = active.iter().find(|b| b.id == dest_id) else {
+                continue;
+            };
+            let Ok(renderer) = self.deliveries.renderer(dest_binding.transport) else {
+                continue;
+            };
+
+            let (context, external_destination) = match dest_binding.transport {
+                TransportKind::Slack | TransportKind::MicrosoftTeams => {
+                    let Some(installation_id) = dest_binding.installation_id else {
+                        continue;
+                    };
+                    (
+                        DeliveryContext::Chat(Box::new(ChatDeliveryContext {
+                            transport: dest_binding.transport,
+                            installation_id,
+                            binding_id: dest_binding.id,
+                            external_endpoint_key: dest_binding.external_endpoint_key.clone(),
+                            external_thread_key: None,
+                            reply_to_message_key: None,
+                            interactive_prompt: None,
+                            card_refresh: None,
+                            author_label: Some(draft.author.subject().as_str().to_string()),
+                        })),
+                        None,
+                    )
+                }
+                TransportKind::WhatsApp => {
+                    // WhatsApp 1:1 customer threads require an explicit customer E.164 recipient
+                    // inside a live 24h customer-care window and are never broadcast-mirrored.
+                    continue;
+                }
+                TransportKind::Email => {
+                    let Some(channel) = desk else {
+                        continue;
+                    };
+                    let mirror_recipient = channel
+                        .participant_emails
+                        .as_deref()
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|raw| raw.trim())
+                        .find(|entry| !entry.is_empty() && !entry.eq_ignore_ascii_case("@public"))
+                        .map(EmailAddress::from);
+                    let Some(recipient_to) = mirror_recipient else {
+                        continue;
+                    };
+                    let from = EmailAddress::from(format!(
+                        "{}@{}.{}",
+                        dest_binding.external_endpoint_key.as_str(),
+                        resolved.company.slug.as_str(),
+                        self.settings.mail_domain
+                    ));
+                    (
+                        DeliveryContext::Email(EmailDeliveryContext {
+                            from,
+                            from_name: Some(channel.name.clone()),
+                            recipient_to: recipient_to.clone(),
+                            recipients_cc: Vec::new(),
+                            threading: EmailThreading::Standalone,
+                            relay: None,
+                        }),
+                        Some(ExternalDestination::Email(recipient_to)),
+                    )
+                }
+            };
+
+            let raw_key = format!(
+                "mirror:{}:{}:{}",
+                source_binding.id,
+                draft.message_key.as_str(),
+                dest_binding.id
+            );
+            let key = if raw_key.len() <= 200 {
+                DeliveryKey::parse(raw_key)
+                    .map_err(|e| AppError::Internal(format!("Invalid mirror delivery key: {e}")))?
+            } else {
+                let digest = ContentDigest::sha256_of(raw_key.as_bytes());
+                DeliveryKey::parse(format!(
+                    "mirror:{}:{}:{}",
+                    source_binding.id,
+                    dest_binding.id,
+                    digest.as_str()
+                ))
+                .map_err(|e| {
+                    AppError::Internal(format!("Invalid hashed mirror delivery key: {e}"))
+                })?
+            };
+            intent.key = key.clone();
+            if let Some(ext) = external_destination.clone() {
+                intent.destination = DeliveryDestination::External(ext);
+            }
+
+            let id = DeliveryId::random();
+            let envelope = DeliveryEnvelope::new(
+                id,
+                intent,
+                dest_binding.transport,
+                draft.correlation_id,
+                canonical_content,
+                context,
+            )
+            .map_err(|error| AppError::Internal(error.to_string()))?;
+            let parts = renderer.render(&envelope)?;
+            deliveries.push(NewDelivery {
+                id,
+                company_id: resolved.company.id,
+                target: source_binding.target,
+                message_id: placeholder_msg,
+                message_audience: MessageAudience::ExternalConversation,
+                source_binding_id: source_binding.id,
+                destination_binding_id: dest_binding.id,
+                external_destination,
+                depends_on_delivery_id: None,
+                correlation_id: draft.correlation_id,
+                transport: dest_binding.transport,
+                purpose: DeliveryPurpose::Notification,
+                idempotency_key: key,
+                max_attempts: MAX_DELIVERY_ATTEMPTS,
+                parts: NewDelivery::frozen_parts(parts)?,
+            });
+        }
+
+        Ok(deliveries)
+    }
+
     /// Persist a preflighted message. Object-storage failures are already reflected in its
     /// metadata; a database failure records successfully uploaded objects as reconciliation
     /// candidates because no message row can reference them.

@@ -92,7 +92,7 @@ fn explicit_mentions(
     if !product {
         refuse_structured(draft)?;
         return Ok(ExplicitMentions::Text(authored_mention_tokens(
-            &email_mention_body(draft),
+            &mention_body(draft),
         )));
     }
     if structured.is_empty() {
@@ -119,14 +119,20 @@ fn refuse_structured(draft: &InboundDraft) -> AppResult<()> {
     }
 }
 
-/// The authored text an email adapter rendered for mentions; anything else (a transport with no
-/// such adapter output) is not guessed at.
-fn email_mention_body(draft: &InboundDraft) -> MentionBody {
-    match &draft.extension {
-        crate::application::ports::thread::ProtocolExtension::Email { metadata, .. } => metadata
-            .mention_body
-            .clone()
-            .unwrap_or(MentionBody::Unseparable),
+/// The authored text an external transport produced for room `@handle` mention resolution:
+/// email adapters supply their separated `mention_body`; installed chat conversations supply
+/// their normalized authored message body directly; anything else is not guessed at.
+fn mention_body(draft: &InboundDraft) -> MentionBody {
+    match (&draft.policy, &draft.extension) {
+        (_, crate::application::ports::thread::ProtocolExtension::Email { metadata, .. }) => {
+            metadata
+                .mention_body
+                .clone()
+                .unwrap_or(MentionBody::Unseparable)
+        }
+        (crate::transport::IngressPolicyFacts::InstalledConversation, _) => {
+            MentionBody::Authored(draft.content.body_text().to_string())
+        }
         _ => MentionBody::Unseparable,
     }
 }

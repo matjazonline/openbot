@@ -554,6 +554,7 @@ fn record() -> DeliveryRecord {
             source_binding_id: ChannelBindingId::random(),
             destination_binding_id: ChannelBindingId::random(),
         }),
+        binding_notification: None,
         external_destination: None,
         correlation_id: CorrelationId::new(),
         transport: TransportKind::Email,

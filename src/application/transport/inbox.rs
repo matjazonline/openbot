@@ -405,6 +405,9 @@ pub enum InboundEventDecodeOutcome {
     /// A fully planned canonical commit. The decoder leaves `claimed_event` empty; the worker is
     /// the sole owner allowed to inject the live fence before calling `commit_inbound`.
     Message(Box<InboundCommitRequest>),
+    /// A verified interactive card button click settled by `InteractiveCallbackRouter` under the
+    /// worker's live `ExecutionLease`.
+    InteractiveCallback(Box<crate::entities::transport::InteractiveCallback>),
     Ignore(InboundEventIgnoreReason),
     Retry {
         class: InboundEventErrorClass,

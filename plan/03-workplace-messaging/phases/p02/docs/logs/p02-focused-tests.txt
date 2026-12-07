@@ -1,0 +1,28 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 01s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 15 tests
+test application::transport::dependency_tests::scanner_tests::the_inline_test_module_is_not_scanned ... ok
+test application::transport::dependency_tests::scanner_tests::a_cfg_test_attribute_on_an_item_does_not_truncate_the_file ... ok
+test application::transport::dependency_tests::runtime_boundary_scanner_covers_direct_sdk_paths_without_internal_false_positives ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_markdown_preserves_fences_and_converts_links_and_bold ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_interactive_prompt_and_refresh_render_cleanly ... ok
+test application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports ... ok
+test application::transport::dependency_tests::the_application_layer_imports_no_adapter_framework_or_provider_type ... ok
+test application::transport::dependency_tests::the_application_layer_names_no_agent_runtime ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_installation_oauth_encrypts_tokens_isolates_companies_and_disconnect_preserves_threads ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_webhook_guard_rejects_bad_sig_stale_timestamp_and_answers_challenge ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_refuses_shared_archived_public_unconfirmed_and_records_consent ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_interactivity_block_kit_approval_settles_decision_updates_card_and_rejects_second_and_unlinked_clicks ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_identity_linking_and_profile_claim_never_auto_merges ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_agent_dm ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unknown_without_duplicates ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 5814 filtered out; finished in 5.79s
+

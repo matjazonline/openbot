@@ -672,3 +672,53 @@ async fn department_workspace_attention_delivery_link_only_for_administrators() 
         "a root lead is not a company administrator"
     );
 }
+
+#[tokio::test]
+async fn chat_kit_delivery_reconciler_refuses_workflow_owned_delivery() {
+    use crate::entities::transport::{DeliveryId, FailureClass as DeliveryFailureClass};
+    use crate::transport::{
+        FailureDetail,
+        chat_kit::{ChatDeliveryReconciler, ChatReconcileOutcome, ChatReconcileSettlement},
+    };
+
+    let (setup, delivery_uuid) = Box::pin(parked_user(&[To::User])).await;
+    let p = &setup.fixture.persistence;
+    let claimed = claim(p, delivery_uuid).await;
+    let part = claimed.parts[0].id;
+    assert!(
+        p.begin_part(&claimed.lease, part)
+            .await
+            .unwrap()
+            .lease_held()
+    );
+    let ambiguous = ProviderSendOutcome::OutcomeUnknown {
+        class: DeliveryFailureClass::Timeout,
+        detail: FailureDetail::parse("provider timed out").unwrap(),
+    };
+    let done = p
+        .complete_part(PartResult {
+            fence: &claimed.lease,
+            part_id: part,
+            outcome: &ambiguous,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        done,
+        DeliveryOutcome::Applied(DeliveryStatus::OutcomeUnknown)
+    );
+
+    let company_id = setup.fixture.target.company.as_uuid();
+    let res = p
+        .settle_unknown_part(
+            company_id,
+            DeliveryId::new(delivery_uuid),
+            part,
+            ChatReconcileOutcome::ConfirmedNotApplied,
+        )
+        .await
+        .unwrap();
+    assert_eq!(res, ChatReconcileSettlement::WorkflowOwnedRequiresEvidence);
+    let row = delivery_row(setup.pool(), delivery_uuid).await;
+    assert_eq!(row.status, "outcome_unknown");
+}

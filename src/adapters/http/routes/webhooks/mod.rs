@@ -1,5 +1,12 @@
+pub mod guard;
 pub mod resend_api;
 pub mod sendgrid;
+pub mod slack;
+pub mod teams;
+pub mod whatsapp;
+
+#[cfg(test)]
+mod cross_transport_webhook_tests;
 
 use axum::Router;
 
@@ -9,4 +16,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(resend_api::router())
         .merge(sendgrid::router())
+        .merge(slack::router())
+        .merge(teams::router())
+        .merge(whatsapp::router())
 }

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "round": "WM-P03-B1-R2",
+  "artifact": "97f45ce59dc77b04a70be960d83a1aa3673b2331c2af2cd862865ce6dfd3ea14",
+  "checks": [
+    {
+      "criteria": ["03A-1", "03A-2", "03A-3", "03B-1", "03B-2", "03B-3"],
+      "command": "cargo fmt --check && git diff --check && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && SQLX_OFFLINE=true cargo check --all-targets && SQLX_OFFLINE=true cargo clippy --all-targets -- -D warnings && SQLX_OFFLINE=true cargo test --locked --test source_modules",
+      "fixture": "disposable local PostgreSQL database open_bots_p03r2_verify (freshly migrated with 20260817000000_init_schema.sql)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-r2-build-checks.txt",
+          "sha256": "3692b893f5f3117b078629c12c7f8b85a522b3f65fbd97dc02467ead73f518f3"
+        }
+      ]
+    },
+    {
+      "criteria": ["03A-1", "03A-2", "03A-3", "03B-1", "03B-2", "03B-3"],
+      "command": "SQLX_OFFLINE=true cargo test --locked --lib -- teams_installation_ teams_ingress_ teams_egress_ teams_adaptive_card_ teams_service_url_ teams_strip_at_ dependency_tests",
+      "fixture": "disposable local PostgreSQL database open_bots_p03r2_verify + isolated OwnDatabase per Teams DB test + local axum OpenID/JWKS/Entra/Bot Connector mock",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-r2-focused-tests.txt",
+          "sha256": "264ff1ce0aa212324ea6588fb6a7d8e30f2e217a1a21a4142db2fa5980b2b632"
+        }
+      ]
+    },
+    {
+      "criteria": ["03B-3"],
+      "command": "bash scripts/transport-boundary-check.sh",
+      "fixture": "host PATH check",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) binary not installed on host PATH; equivalent Rust AST/source dependency-direction checks ran and passed in dependency_tests"
+    }
+  ]
+}

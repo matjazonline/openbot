@@ -2,8 +2,12 @@
 use crate::{
     app_error::AppResult,
     entities::{
-        participant::{IdentityClaimMetadata, IdentityProvenance, PrincipalAccessContext},
-        transport::QualifiedIdentity,
+        participant::{
+            IdentityClaimMetadata, IdentityProvenance, Principal, PrincipalAccessContext,
+            PrincipalIdentity,
+        },
+        transport::{IdentityNamespace, IdentitySubject, QualifiedIdentity, TransportKind},
+        value_objects::ChannelSlug,
     },
 };
 use async_trait::async_trait;
@@ -71,4 +75,58 @@ pub trait PrincipalAccessPersistence:
         company_id: Uuid,
         user_id: Uuid,
     ) -> AppResult<Option<PrincipalAccessContext>>;
+}
+
+/// Explicit member identity linking and provider-profile-claim recording for installed chat
+/// transports (Slack, Microsoft Teams, WhatsApp).
+///
+/// Provider profile emails are recorded strictly as `provider_profile_claim` metadata and NEVER
+/// auto-merge into a `person` principal or confer authorization.
+#[async_trait]
+pub trait ParticipantIdentityLinker: Send + Sync {
+    /// Explicitly links `identity` to the active company member `user_id`'s `person` principal as
+    /// `status = 'verified'`, `provenance = 'account'`. Refuses hijacking an identity already
+    /// verified to another person principal (`Conflict`).
+    async fn link_verified_identity(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        identity: &QualifiedIdentity,
+        display_label: Option<&str>,
+        claimed_email: Option<&str>,
+    ) -> AppResult<PrincipalIdentity>;
+
+    /// Records an observed external identity with `provenance = 'provider_profile_claim'` and
+    /// diagnostic email claim metadata without merging into any `person` principal.
+    async fn record_provider_profile_claim(
+        &self,
+        company_id: Uuid,
+        identity: &QualifiedIdentity,
+        display_label: Option<&str>,
+        claimed_email: Option<&str>,
+    ) -> AppResult<crate::use_cases::participant::IdentityResolution>;
+
+    /// Lists every verified non-email (or all) external identity linked to `user_id` in `company_id`.
+    async fn list_verified_identities_for_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+    ) -> AppResult<Vec<PrincipalIdentity>>;
+
+    /// Removes a previously linked external identity belonging to `user_id` in `company_id`.
+    async fn unlink_verified_identity(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        transport: TransportKind,
+        namespace: &IdentityNamespace,
+        subject: &IdentitySubject,
+    ) -> AppResult<bool>;
+
+    /// Resolves a verified external identity to its `person` principal and primary handle slug, if any.
+    async fn find_verified_principal_for_identity(
+        &self,
+        company_id: Uuid,
+        identity: &QualifiedIdentity,
+    ) -> AppResult<Option<(Principal, Option<ChannelSlug>)>>;
 }

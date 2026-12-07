@@ -31,6 +31,7 @@ use crate::{
         INBOUND_EVENT_LEASE_SECONDS, InboundEventDecodeOutcome, InboundEventDecoderRegistry,
         InboundEventFailure, InboundEventQueue, InboundEventRecord, InboundEventTransition,
         InboundFailureDetail, InboundMessageCommitter, InboundRetentionPolicy, WorkerId,
+        chat_kit::{InteractiveCallbackExecution, InteractiveCallbackRouter},
     },
 };
 
@@ -77,10 +78,13 @@ pub struct InboundEventWorker {
     queue: Arc<dyn InboundEventQueue>,
     committer: Arc<dyn InboundMessageCommitter>,
     decoders: Arc<InboundEventDecoderRegistry>,
+    interactive_callbacks: Option<Arc<InteractiveCallbackRouter>>,
     monitoring: Option<Arc<dyn MonitoringService>>,
     wakeups: InboundEventWakeups,
-    /// Woken after a commit wrote workflow admission intents (p08 D1.4.8).
+    /// Woken after a commit wrote workflow admission intents (p08 D1.4.8) or settled a decision.
     intent_wakeups: Option<Arc<tokio::sync::Notify>>,
+    /// Woken after an interactive callback enqueued card-refresh deliveries.
+    delivery_wakeups: Option<Arc<tokio::sync::Notify>>,
     worker_id: WorkerId,
 }
 
@@ -95,11 +99,18 @@ impl InboundEventWorker {
             queue,
             committer,
             decoders,
+            interactive_callbacks: None,
             monitoring: None,
             wakeups,
             intent_wakeups: None,
+            delivery_wakeups: None,
             worker_id: WorkerId::random(),
         }
+    }
+
+    pub fn with_interactive_callbacks(mut self, router: Arc<InteractiveCallbackRouter>) -> Self {
+        self.interactive_callbacks = Some(router);
+        self
     }
 
     pub fn with_monitoring(mut self, monitoring: Arc<dyn MonitoringService>) -> Self {
@@ -109,6 +120,11 @@ impl InboundEventWorker {
 
     pub fn with_intent_wakeups(mut self, wakeups: Arc<tokio::sync::Notify>) -> Self {
         self.intent_wakeups = Some(wakeups);
+        self
+    }
+
+    pub fn with_delivery_wakeups(mut self, wakeups: Arc<tokio::sync::Notify>) -> Self {
+        self.delivery_wakeups = Some(wakeups);
         self
     }
 
@@ -156,6 +172,19 @@ impl InboundEventWorker {
                 return;
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn drain_once(
+        self: &Arc<Self>,
+        shutdown: broadcast::Receiver<()>,
+    ) -> Result<usize, AppError> {
+        let claimed = self.claim().await?;
+        let count = claimed.len();
+        if count > 0 {
+            let _ = self.process_batch(claimed, shutdown).await;
+        }
+        Ok(count)
     }
 
     async fn claim(&self) -> Result<Vec<ClaimedInboundEvent>, AppError> {
@@ -288,6 +317,47 @@ impl InboundEventWorker {
             InboundEventDecodeOutcome::Terminal { class, detail } => {
                 WorkResult::Terminal(class, detail.into_string())
             }
+            InboundEventDecodeOutcome::InteractiveCallback(callback) => {
+                if let Err(detail) = validate_interactive_callback(event, &callback) {
+                    return WorkResult::Terminal(InboundEventErrorClass::InvalidPayload, detail);
+                }
+                let Some(router) = &self.interactive_callbacks else {
+                    return WorkResult::Terminal(
+                        InboundEventErrorClass::UnsupportedTransport,
+                        "No interactive callback router is configured for this worker".into(),
+                    );
+                };
+                match router
+                    .process_claimed(&callback, event.installation_id, &fence)
+                    .await
+                {
+                    Ok(InteractiveCallbackExecution::Completed(outcome)) => {
+                        if outcome.wakes_workflow()
+                            && let Some(wakeups) = &self.intent_wakeups
+                        {
+                            wakeups.notify_one();
+                        }
+                        if outcome.refresh_enqueued() > 0
+                            && let Some(wakeups) = &self.delivery_wakeups
+                        {
+                            wakeups.notify_one();
+                        }
+                        WorkResult::Committed
+                    }
+                    Ok(InteractiveCallbackExecution::LeaseLost) => WorkResult::LeaseLost,
+                    Ok(InteractiveCallbackExecution::Retryable { class, detail }) => {
+                        WorkResult::Retry(class, detail)
+                    }
+                    Err(error) => {
+                        let (class, terminal) = classify_commit_error(&error);
+                        if terminal {
+                            WorkResult::Terminal(class, error.to_string())
+                        } else {
+                            WorkResult::Retry(class, error.to_string())
+                        }
+                    }
+                }
+            }
             InboundEventDecodeOutcome::Message(request) => {
                 let mut request = *request;
                 if let Err(detail) = validate_commit_request(event, &request) {
@@ -323,6 +393,10 @@ impl InboundEventWorker {
             // completion here would create the crash window this inbox exists to remove.
             WorkResult::Committed => {
                 self.record_transition(claimed, InboundEventStatus::Completed, None);
+                return;
+            }
+            WorkResult::LeaseLost => {
+                self.record_lease_lost(claimed, "callback_settlement_refused");
                 return;
             }
             WorkResult::Ignore(reason) => {
@@ -519,6 +593,7 @@ impl InboundEventWorker {
 #[derive(Debug)]
 enum WorkResult {
     Committed,
+    LeaseLost,
     Ignore(InboundEventIgnoreReason),
     Retry(InboundEventErrorClass, String),
     Terminal(InboundEventErrorClass, String),
@@ -634,6 +709,38 @@ fn next_schedulable(
             && active_companies.get(&scope.0).copied().unwrap_or(0) < PER_COMPANY_CONCURRENCY
     })?;
     waiting.remove(position)
+}
+
+fn validate_interactive_callback(
+    event: &InboundEventRecord,
+    callback: &crate::entities::transport::InteractiveCallback,
+) -> Result<(), String> {
+    if callback.company_id != event.company_id {
+        return Err("The decoded callback belongs to a different company than its event".into());
+    }
+    if callback.actor_identity.transport() != event.transport {
+        return Err("The decoded callback transport does not match its event".into());
+    }
+    if callback.installation_id != event.installation_id {
+        return Err("The decoded callback installation does not match its event".into());
+    }
+    if event.transport.requires_installation() {
+        if event.installation_id.is_none() {
+            return Err(
+                "An installed-transport callback event must carry an installation id".into(),
+            );
+        }
+        if callback
+            .actor_identity
+            .namespace()
+            .as_str()
+            .trim()
+            .is_empty()
+        {
+            return Err("An installed-transport callback actor must carry a namespace".into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_commit_request(

@@ -1,0 +1,13 @@
+=== MIGRATE ===
+Applied 20260817000000/migrate init schema (535.130209ms)
+=== CHECK ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.56s
+=== SQLX PREPARE CHECK ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.18s
+=== CLIPPY ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.93s
+=== FMT ===
+=== GIT DIFF CHECK ===

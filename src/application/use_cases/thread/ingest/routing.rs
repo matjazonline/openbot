@@ -258,6 +258,112 @@ impl ThreadUseCases {
         }))
     }
 
+    /// Resolve a single already-authenticated installed chat binding (Slack, Teams, WhatsApp)
+    /// into its authorized target without re-parsing email address syntax.
+    ///
+    /// Honors the organization-plan invariant: `ConversationMembersReadAndParticipate` grants
+    /// access on explicitly bound non-department desks, and NEVER overrides department-derived
+    /// grants on members-only desks or room rosters.
+    pub(super) async fn resolve_bound_target(
+        &self,
+        binding: &crate::entities::transport::ChannelBinding,
+        draft: &InboundDraft,
+        directory: &mut DirectoryCache<'_>,
+    ) -> AppResult<Result<ResolvedAddresses, IngestRejection>> {
+        if !binding.is_active() {
+            return Ok(Err(IngestRejection::Unauthorized));
+        }
+        let Some(company) = self
+            .company_persistence
+            .get_by_id(binding.company_id)
+            .await?
+        else {
+            return Ok(Err(IngestRejection::UnknownRecipient));
+        };
+        let inbox = match binding.target {
+            AddressTarget::Desk(channel_id) => {
+                let Some(channel) = self
+                    .channel_persistence
+                    .get_by_id(channel_id)
+                    .await?
+                    .filter(|channel| channel.company_id == company.id && channel.enabled)
+                else {
+                    return Ok(Err(IngestRejection::UnknownRecipient));
+                };
+                super::super::Inbox::Desk(Box::new(channel))
+            }
+            AddressTarget::Principal(principal_id) => {
+                let Some(principal) = self
+                    .participant_persistence
+                    .principal_by_id(company.id, principal_id)
+                    .await?
+                else {
+                    return Ok(Err(IngestRejection::UnknownRecipient));
+                };
+                let slug = self
+                    .channel_persistence
+                    .address_for_target(company.id, AddressTarget::Principal(principal_id))
+                    .await?
+                    .map(|resolved| resolved.slug)
+                    .unwrap_or_else(|| {
+                        ChannelSlug::from(principal.display_label.to_ascii_lowercase())
+                    });
+                super::super::Inbox::Direct {
+                    principal: Box::new(principal),
+                    slug,
+                }
+            }
+        };
+
+        let context = directory.access_context(company.id, &draft.author).await?;
+        let origin = IngressOrigin::ExternalTransport;
+        let conversation_grant_permitted = binding.access_policy
+            == crate::entities::transport::BindingAccessPolicy::ConversationMembersReadAndParticipate
+            && inbox.desk().is_some_and(|desk| {
+                desk.kind == crate::entities::channel::ChannelKind::Desk
+                    && desk.access_mode != crate::entities::channel::ChannelAccessMode::Members
+            });
+
+        let access = match self
+            .authorize_channel(&inbox, binding.id, draft, origin, context)
+            .await?
+        {
+            ChannelVerdict::Accept => inbox.participant_access(context),
+            ChannelVerdict::Reject(rejection) => return Ok(Err(rejection)),
+            ChannelVerdict::Unauthorized if conversation_grant_permitted => {
+                crate::entities::channel::ParticipantAccess {
+                    authorized: true,
+                    trusted: context.membership.is_team(),
+                }
+            }
+            ChannelVerdict::Unauthorized => return Ok(Err(IngestRejection::Unauthorized)),
+        };
+
+        let matched_slug = inbox.slug().clone();
+        let handle = QualifiedIdentity::new(
+            binding.transport,
+            crate::entities::transport::IdentityNamespace::parse(binding.namespace.as_str())
+                .map_err(|error| AppError::Internal(error.to_string()))?,
+            crate::entities::transport::IdentitySubject::parse(
+                binding.external_endpoint_key.as_str(),
+            )
+            .map_err(|error| AppError::Internal(error.to_string()))?,
+        );
+        Ok(Ok(ResolvedAddresses {
+            company: company.clone(),
+            candidates: vec![ChannelCandidate {
+                company,
+                inbox,
+                binding_id: binding.id,
+                matched_slug,
+                handle,
+                role: RecipientRole::To,
+                step: PipelineStep::only(),
+                access,
+            }],
+        }))
+    }
+
     /// The relay write rule for an agent sender (plan 11 03B), asked of the database so routing
     /// and the commit agree; `None` for every sender that is not an agent relay.
     async fn agent_relay_admits(

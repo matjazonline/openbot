@@ -272,7 +272,9 @@ async fn commit_as_on(
     }
 
     let threads = resolve_threads(tx, request).await?;
-    bind_conversations(tx, request, &threads).await?;
+    let record_customer_window = matches!(author, InboundAuthor::Observed)
+        && matches!(request.origin, crate::transport::InboundOrigin::External);
+    bind_conversations(tx, request, &threads, record_customer_window).await?;
 
     let write = message_write(request, threads[0].thread_id, author)?;
     let stamp = match author {
@@ -305,7 +307,7 @@ async fn commit_as_on(
             .execute(&mut **tx)
             .await?;
     }
-    let delivery_ids = create_deliveries(tx, request).await?;
+    let delivery_ids = create_deliveries(tx, request, stored.id).await?;
     complete_claimed_event(tx, request).await?;
 
     Ok(InboundCommitOutcome {
@@ -892,6 +894,7 @@ async fn bind_conversations(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
     threads: &[ResolvedThread],
+    record_customer_window: bool,
 ) -> AppResult<()> {
     let thread_key = &request.envelope.source.thread_key;
     for thread in threads {
@@ -906,6 +909,16 @@ async fn bind_conversations(
             },
         )
         .await?;
+        if record_customer_window {
+            external::touch_inbound_customer_message_at(
+                tx,
+                request.company_id,
+                thread.binding_id,
+                thread_key,
+                chrono::Utc::now(),
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -1164,6 +1177,7 @@ async fn create_intents(
 async fn create_deliveries(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
+    message_id: CanonicalMessageId,
 ) -> AppResult<Vec<DeliveryId>> {
     let mut created = Vec::with_capacity(request.deliveries.len());
     for delivery in &request.deliveries {
@@ -1173,7 +1187,11 @@ async fn create_deliveries(
                 delivery.idempotency_key
             )));
         }
-        created.push(insert_delivery_on(tx, delivery).await?.delivery_id());
+        let mut bound = delivery.clone();
+        if bound.message_id.as_uuid().is_nil() {
+            bound.message_id = message_id;
+        }
+        created.push(insert_delivery_on(tx, &bound).await?.delivery_id());
     }
     Ok(created)
 }
@@ -1301,7 +1319,11 @@ fn correlation_of(envelope: &InboundEnvelope) -> MessageCorrelation {
 fn observation(identity: QualifiedIdentity) -> IdentityObservation {
     let provenance = match identity.transport() {
         crate::entities::transport::TransportKind::Email
-        | crate::entities::transport::TransportKind::Slack => IdentityProvenance::TransportIngress,
+        | crate::entities::transport::TransportKind::Slack
+        | crate::entities::transport::TransportKind::MicrosoftTeams
+        | crate::entities::transport::TransportKind::WhatsApp => {
+            IdentityProvenance::TransportIngress
+        }
     };
     IdentityObservation {
         identity,

@@ -27,11 +27,11 @@ use crate::{
         address::AddressTarget,
         creation::CreationProvenance,
         transport::{
-            BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
-            BindingAuditEventId, BindingAuditMetadata, BindingChangeReason, BindingDeliveryPolicy,
-            BindingStatus, ChannelBinding, ChannelBindingId, EndpointNamespace,
-            ExternalEndpointKey, ExternalTenantKey, InstallationId, IntegrationInstallation,
-            PrincipalId,
+            BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
+            BindingAuditEvent, BindingAuditEventId, BindingAuditMetadata, BindingChangeReason,
+            BindingDeliveryPolicy, BindingStatus, ChannelBinding, ChannelBindingId,
+            EndpointNamespace, ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey,
+            InstallationId, IntegrationInstallation, PrincipalId,
         },
     },
 };
@@ -41,15 +41,17 @@ use crate::{
 const INSTALLATION_COLUMNS: &str = "\
     installation.id, installation.company_id, installation.transport, \
     installation.external_tenant_key, installation.display_name, installation.status, \
-    installation.granted_scopes, installation.installed_by, installation.installed_at, \
-    installation.updated_by, installation.updated_at, installation.revoked_by, \
-    installation.revoked_at";
+    installation.granted_scopes, installation.metadata, installation.installed_by, \
+    installation.installed_at, installation.updated_by, installation.updated_at, \
+    installation.revoked_by, installation.revoked_at";
 
 const BINDING_COLUMNS: &str = "\
     binding.id, binding.company_id, binding.channel_id, binding.installation_id, \
     binding.transport, binding.namespace, binding.external_endpoint_key, binding.display_label, \
     binding.access_policy, binding.delivery_policy, binding.status, binding.disabled_reason, \
-    binding.created_by, binding.access_snapshot, binding.created_at, binding.updated_at, binding.principal_id";
+    binding.created_by, binding.access_snapshot, binding.granted_by_user_id, binding.granted_at, \
+    binding.external_conversation_kind, binding.observed_member_count, binding.metadata, \
+    binding.created_at, binding.updated_at, binding.principal_id";
 
 const AUDIT_EVENT_COLUMNS: &str = "\
     event.id, event.company_id, event.binding_id, event.action, event.reason, event.actor, \
@@ -90,6 +92,7 @@ struct InstallationDb {
     display_name: String,
     status: String,
     granted_scopes: Vec<String>,
+    metadata: serde_json::Value,
     installed_by: serde_json::Value,
     installed_at: DateTime<Utc>,
     updated_by: serde_json::Value,
@@ -118,6 +121,7 @@ impl TryFrom<InstallationDb> for IntegrationInstallation {
             display_name: row.display_name,
             status: parsed(&row.status, "integration_installations.status", row.id)?,
             granted_scopes: row.granted_scopes,
+            metadata: row.metadata,
             installed_by: provenance(
                 row.installed_by,
                 "integration_installations.installed_by",
@@ -156,6 +160,11 @@ struct BindingDb {
     disabled_reason: Option<String>,
     created_by: serde_json::Value,
     access_snapshot: serde_json::Value,
+    granted_by_user_id: Option<Uuid>,
+    granted_at: Option<DateTime<Utc>>,
+    external_conversation_kind: Option<String>,
+    observed_member_count: Option<i32>,
+    metadata: serde_json::Value,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -175,6 +184,39 @@ impl TryFrom<BindingDb> for ChannelBinding {
                 row.id
             )));
         }
+
+        let access_grant = match (
+            row.granted_by_user_id,
+            row.granted_at,
+            row.external_conversation_kind.as_deref(),
+            row.observed_member_count,
+        ) {
+            (None, None, None, None) => None,
+            (Some(granted_by_user_id), Some(granted_at), Some(kind), Some(member_count)) => {
+                let observed_member_count = u32::try_from(member_count).map_err(|_| {
+                    AppError::Internal(format!(
+                        "Negative observed_member_count on channel binding {}",
+                        row.id
+                    ))
+                })?;
+                Some(BindingAccessGrant {
+                    granted_by_user_id,
+                    granted_at,
+                    external_conversation_kind: parsed::<ExternalConversationKind>(
+                        kind,
+                        "channel_bindings.external_conversation_kind",
+                        row.id,
+                    )?,
+                    observed_member_count,
+                })
+            }
+            _ => {
+                return Err(AppError::Internal(format!(
+                    "Partial access_grant columns on channel binding {}",
+                    row.id
+                )));
+            }
+        };
 
         Ok(Self {
             id: ChannelBindingId::new(row.id),
@@ -223,6 +265,8 @@ impl TryFrom<BindingDb> for ChannelBinding {
                 .transpose()?,
             created_by: provenance(row.created_by, "channel_bindings.created_by", row.id)?,
             access_snapshot,
+            access_grant,
+            metadata: row.metadata,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })

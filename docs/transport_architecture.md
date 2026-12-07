@@ -3,7 +3,7 @@
 - Status: accepted
 - Decision date: 2026-09-02
 - Scope: canonical transport, identity, access, correlation, ingress, and delivery architecture
-- Applies to: email, Slack v1, and later transport adapters
+- Applies to: email, Slack, Microsoft Teams, WhatsApp Business, and later transport adapters
 
 > **Terminology.** "Desk" is the product word for a channel: the UI and these documents say desk,
 > while the code, tables, columns, URLs, JSON fields and `X-MailAgents-Channel-*` headers keep
@@ -21,7 +21,7 @@ model and an explicit amendment to this record before implementation.
 | Term | Meaning |
 |---|---|
 | `Channel` | The company-scoped desk or room that owns policy, memory configuration, threads and access rules. A desk's workflow bindings select its agents; a room's roster names its members, and each agent member answers through its own room member binding. |
-| `TransportKind` | The supported interface family, initially `email` or `slack`. It replaces `ChannelType`; “channel” is reserved for the business object, the product’s desk. |
+| `TransportKind` | The supported interface family: `email`, `slack`, `microsoft_teams`, or `whatsapp`. It replaces `ChannelType`; “channel” is reserved for the business object, the product’s desk. |
 | `ChannelBinding` | One independently addressable transport interface on a desk or principal, identified by `AddressTarget`. |
 | `Principal` | A stable actor within one company: app user/person, agent, external person, or system actor. |
 | `QualifiedIdentity` | A transport-qualified name for a principal, unique by `(transport, namespace, subject)`. The persisted identity row is `participant_identities`. |
@@ -235,8 +235,10 @@ Provider correlation is represented as follows:
 
 | Transport | `external_thread_key` | `external_message_key` | Qualification |
 |---|---|---|---|
-| Slack | `thread_ts.unwrap_or(ts)` | `ts` | desk binding |
 | Email | Adapter-selected RFC/Thread-Index thread key or validated reference candidate | normalized RFC Message-ID | email binding |
+| Slack | `thread_ts.unwrap_or(ts)` | `ts` | desk binding |
+| Microsoft Teams | `conversation.id` (channel thread or DM conversation ID) | Bot Framework `activity.id` | desk binding |
+| WhatsApp Business | normalized E.164 customer `wa_id` (`+<digits>`) | Meta Graph `wamid` | desk binding |
 
 Both keys are opaque outside their adapter. `(binding_id, external_thread_key)` identifies at most
 one canonical thread. `(binding_id, external_message_key)` identifies at most one canonical
@@ -790,3 +792,43 @@ The following are intentionally unsupported, not undecided migration details:
 
 Supporting any deferred item requires an explicit product decision, access/disclosure threat model,
 state transition and recovery design, and amendment to this contract before schema or adapter work.
+
+## Workplace messaging adapters (Chat Transport Kit, Teams, and WhatsApp)
+
+Slack, Microsoft Teams, and WhatsApp Business share the transport-neutral **Chat Transport Kit**
+(`src/application/transport/chat_kit/` and `src/adapters/protocols/chat_kit/`) while keeping all
+provider wire schemas, auth verification, and card layouts strictly inside `src/adapters/protocols/`:
+
+- **Pre-parse webhook authentication (`WebhookAdmissionGuard`):** Every public webhook route
+  (`/webhooks/slack/events`, `/webhooks/slack/interactions`, `/webhooks/teams/messages`,
+  `/webhooks/whatsapp`) verifies its cryptographic proof (Slack `X-Slack-Signature` HMAC-SHA256 +
+  replay window, Teams Bot Framework RS256 JWT against cached OIDC JWKS, or Meta
+  `X-Hub-Signature-256` HMAC-SHA256) and body size limit **before** parsing untrusted JSON or
+  mutating Postgres. Multi-item webhook batches (such as WhatsApp `entry[]` / `changes[]` /
+  `messages[]` / `statuses[]`) fan out into normalized single-item `inbound_events` rows with
+  independent deterministic deduplication keys.
+- **Shared egress boundary (`ChatHttpClient`):** Every outbound Slack Web API, Teams Bot Connector,
+  Entra OAuth token, and Meta Graph Cloud API / media request traverses `ChatHttpClient`, which
+  builds HTTP clients exclusively through `src/adapters/guarded_http.rs` (`HttpDestinationPolicy`),
+  enforcing SSRF/host allowlists, bounded streaming downloads, and sandbox-company zero-egress walls.
+- **Interactive approvals & cross-channel sync:** A `decision.human` step can publish one
+  `InteractivePrompt` (rendered as Slack Block Kit, Teams Adaptive Card v1.4, or WhatsApp
+  Interactive Reply Buttons) across multiple bindings simultaneously, tracked in
+  `interactive_prompt_deliveries`. Only an active company member whose transport identity is
+  explicitly linked to their company person principal can settle the decision through
+  `InteractiveCallbackRouter`. Settlement atomically updates `workflow_decisions`, audits the
+  callback in `interactive_callback_audits`, and enqueues `InteractiveCardRefreshPayload` deliveries
+  so every sibling channel card updates to its settled state; late clicks record `already_settled`
+  without mutating workflow state.
+- **WhatsApp 24-hour customer-care window & media bridging:** Genuine external inbound messages
+  atomically advance `external_threads.last_inbound_customer_message_at` inside `commit_inbound`
+  (never extended by application-originated or relayed messages). `WhatsAppEgressClient` evaluates
+  `CustomerCareWindowGuard` before issuing any HTTP call: free-form text and interactive buttons
+  dispatch only inside the open 24-hour window; outside it, approved Meta templates are used when
+  configured, or the delivery dead-letters immediately as `window_expired_template_required` with
+  zero outbound HTTP calls. Inbound media downloads run only **after** `preflight_binding_inbound`
+  accepts the message and enforce strict host allowlists, closed MIME allowlists, and streaming
+  byte caps into private `FileStorage`.
+- **Unified management UI:** `/ui/integrations/messaging` provides company-scoped installation
+  management, desk binding creation with explicit manager access-grant confirmation, active-member
+  chat identity linking, and live transport health / rate-limit diagnostics.

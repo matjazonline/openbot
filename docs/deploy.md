@@ -1049,3 +1049,55 @@ provider requests across crashes. Tests use real PostgreSQL transactions, separa
 scripted loopback endpoints, including lost commit acknowledgements; they do not establish live
 Google project readiness. Local disconnect never automatically revokes the project's combined
 Google authorization.
+
+## Workplace messaging integrations (Slack, Microsoft Teams, WhatsApp)
+
+Workplace messaging adapters are optional at deployment level and leave inactive providers disabled
+when their environment variables are absent. Per-company tokens and signing secrets live encrypted
+at rest in `integration_credentials` (`enc:v2` using `CREDENTIAL_ENCRYPTION_KEYS` /
+`CREDENTIAL_ENCRYPTION_ACTIVE_VERSION`) and are managed per company through
+`/ui/integrations/messaging` or the authenticated `/api/companies/{company_id}/integrations/*`
+endpoints.
+
+### Slack (`src/adapters/protocols/slack/config.rs`)
+
+| Variable | Notes |
+| --- | --- |
+| `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET` | Optional Slack OAuth v2 app credentials. Startup asserts that both are set together or both are absent. |
+| `SLACK_SIGNING_SECRET` | Optional app-level Slack webhook signing secret (used for `url_verification` or installations without a per-installation `WebhookSigningSecret` override). |
+| `SLACK_API_ORIGIN` | Optional HTTPS origin for Slack Web API (defaults to `https://slack.com`). Startup asserts a valid `https://` origin. |
+| `SLACK_OAUTH_REDIRECT_URI` | Optional OAuth callback override; defaults to `https://<APP_DOMAIN_NAME>/api/integrations/slack/oauth/callback` (or `http://` for localhost) when `SLACK_CLIENT_ID` is set. |
+| `SLACK_WEBHOOK_MAX_AGE_SECS` | Optional replay-window bound in seconds (defaults to `300`). Startup asserts a positive integer when set. |
+
+Configure your Slack App's Events Request URL to `https://<APP_DOMAIN_NAME>/webhooks/slack/events`
+and Interactivity Request URL to `https://<APP_DOMAIN_NAME>/webhooks/slack/interactions`.
+
+### Microsoft Teams (`src/adapters/protocols/teams/config.rs`)
+
+| Variable | Notes |
+| --- | --- |
+| `TEAMS_APP_ID` | Optional Azure Bot / Entra application ID. When unset, Teams JWT verification fails closed (rejecting inbound Bot Framework tokens) and admin-consent start is disabled. |
+| `TEAMS_CLIENT_SECRET` | Optional deployment-level Entra client secret fallback when an installation does not store its own `OauthClientSecret`. |
+| `TEAMS_OPENID_CONFIG_URL` | Optional Bot Framework OpenID configuration URL (defaults to `https://login.botframework.com/v1/.well-known/openidconfiguration`). |
+| `TEAMS_TOKEN_URL` | Optional Entra OAuth2 token URL template containing `{tenant_id}` (defaults to `https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token`). |
+| `TEAMS_OAUTH_SCOPE` | Optional OAuth2 scope (defaults to `https://api.botframework.com/.default`). |
+| `TEAMS_ALLOWED_SERVICE_HOSTS` | Optional comma-separated host suffix allowlist for Bot Connector `serviceUrl` SSRF checks (defaults to `botframework.com,teams.microsoft.com`). |
+| `TEAMS_REDIRECT_URI` | Optional admin-consent callback override (defaults to `https://<APP_DOMAIN_NAME>/api/integrations/teams/callback`). |
+
+Configure your Azure Bot Messaging Endpoint to `https://<APP_DOMAIN_NAME>/webhooks/teams/messages`.
+Startup does not contact Microsoft Entra or Bot Framework to validate credentials or app approval.
+
+### WhatsApp Business (`src/adapters/protocols/whatsapp/config.rs`)
+
+| Variable | Notes |
+| --- | --- |
+| `WHATSAPP_GRAPH_API_BASE_URL` | Optional Meta Graph API base URL (defaults to `https://graph.facebook.com/v21.0`). |
+| `WHATSAPP_APP_SECRET` | Optional global Meta App Secret fallback for `X-Hub-Signature-256` verification when a per-installation `WebhookSigningSecret` is not used. |
+| `WHATSAPP_VERIFY_TOKEN` | Optional global hub challenge token fallback for `GET /webhooks/whatsapp` when `?waba_id=` per-installation verification is not used. |
+| `WHATSAPP_MAX_MEDIA_BYTES` | Optional inbound media download safety cap in bytes (defaults to `5242880` / 5 MiB; clamped to at most `16777216` / 16 MiB). Invalid or zero values fall back to the default without stopping startup. |
+
+Configure your Meta App webhook callback URL to `https://<APP_DOMAIN_NAME>/webhooks/whatsapp` (or
+`https://<APP_DOMAIN_NAME>/webhooks/whatsapp?waba_id=<WABA_ID>` for per-installation verify token
+challenges). Inbound media downloads are restricted to `fbsbx.com`, `whatsapp.net`, and
+`graph.facebook.com` over HTTPS. Startup does not contact Meta Graph API to verify credentials or
+template approvals.

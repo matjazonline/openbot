@@ -55,6 +55,8 @@ fn binding(
         disabled_reason: None,
         created_by: CreationProvenance::system(),
         access_snapshot: BindingAccessSnapshot::deployment_endpoint(),
+        access_grant: None,
+        metadata: serde_json::json!({}),
         created_at: Utc::now(),
         updated_at: Utc::now(),
     }
@@ -307,6 +309,7 @@ fn record(transport: TransportKind) -> DeliveryRecord {
             source_binding_id: ChannelBindingId::random(),
             destination_binding_id: ChannelBindingId::random(),
         }),
+        binding_notification: None,
         external_destination: None,
         correlation_id: CorrelationId::new(),
         transport,

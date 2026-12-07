@@ -151,6 +151,22 @@ pub struct NewStandaloneDelivery {
     pub parts: BoundedVec<RenderedPart, MAX_DELIVERY_PARTS>,
 }
 
+/// A binding-attributed notification delivery (e.g., interactive card post or card refresh) that
+/// has no canonical `message_id` yet remains tenant-, target-, and transport-bound via composite
+/// FKs on `channel_bindings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBindingNotificationDelivery {
+    pub id: DeliveryId,
+    pub company_id: Uuid,
+    pub target: AddressTarget,
+    pub destination_binding_id: ChannelBindingId,
+    pub correlation_id: CorrelationId,
+    pub transport: TransportKind,
+    pub idempotency_key: DeliveryKey,
+    pub max_attempts: i32,
+    pub parts: BoundedVec<RenderedPart, MAX_DELIVERY_PARTS>,
+}
+
 impl NewDelivery {
     /// Refuses a delivery that renders nothing.
     ///
@@ -202,6 +218,7 @@ pub struct DeliveryRecord {
     /// [`Self::sending_company`].
     pub company_id: Uuid,
     pub attribution: Option<DeliveryAttribution>,
+    pub binding_notification: Option<BindingNotificationAttribution>,
     pub external_destination: Option<ExternalDestination>,
     pub correlation_id: CorrelationId,
     pub transport: TransportKind,
@@ -226,17 +243,25 @@ pub struct DeliveryAttribution {
     pub destination_binding_id: ChannelBindingId,
 }
 
+/// Attribution for a binding-scoped notification delivery (such as an interactive card refresh).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BindingNotificationAttribution {
+    pub target: AddressTarget,
+    pub destination_binding_id: ChannelBindingId,
+}
+
 impl DeliveryRecord {
     /// Which company's own sending account this delivery goes out through, if any.
     ///
-    /// A channel-attributed delivery speaks for its company. `None` is a platform notice -- a
-    /// bounce, a decision notice, a delivery-failure email -- which still *belongs* to a tenant
-    /// (`company_id`) but is sent by the deployment, from deployment addresses, so it goes out over
-    /// the deployment's own relay rather than a tenant's connected account.
+    /// A channel-attributed or binding-attributed delivery speaks for its company. `None` is a
+    /// platform notice -- a bounce, a decision notice, a delivery-failure email -- which still
+    /// *belongs* to a tenant (`company_id`) but is sent by the deployment, from deployment
+    /// addresses, so it goes out over the deployment's own relay rather than a tenant's connected
+    /// account.
     pub const fn sending_company(&self) -> Option<Uuid> {
-        match self.attribution {
-            Some(_) => Some(self.company_id),
-            None => None,
+        match (self.attribution, self.binding_notification) {
+            (Some(_), _) | (_, Some(_)) => Some(self.company_id),
+            (None, None) => None,
         }
     }
 
@@ -492,6 +517,7 @@ mod tests {
                 source_binding_id: ChannelBindingId::random(),
                 destination_binding_id: ChannelBindingId::random(),
             }),
+            binding_notification: None,
             external_destination: None,
             correlation_id: CorrelationId::new(),
             transport: TransportKind::Email,

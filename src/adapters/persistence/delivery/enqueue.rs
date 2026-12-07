@@ -12,8 +12,11 @@ use uuid::Uuid;
 use super::PART_COLUMNS;
 use crate::{
     app_error::{AppError, AppResult},
-    entities::transport::{DeliveryId, DeliveryPartId},
-    transport::{DeliveryCreation, NewDelivery, NewStandaloneDelivery, RenderedPart},
+    entities::transport::{DeliveryId, DeliveryPartId, DeliveryPurpose},
+    transport::{
+        DeliveryCreation, NewBindingNotificationDelivery, NewDelivery, NewStandaloneDelivery,
+        RenderedPart,
+    },
 };
 
 /// Write one delivery and its frozen parts, or recognise the one that is already queued.
@@ -189,6 +192,71 @@ pub async fn insert_standalone_delivery_on(
             .ok_or_else(|| {
                 AppError::Internal(format!(
                     "Standalone delivery '{}' conflicted but no such delivery is visible",
+                    delivery.idempotency_key
+                ))
+            });
+    };
+
+    for part in delivery.parts.iter() {
+        insert_part_values(
+            tx,
+            delivery.id,
+            delivery.company_id,
+            delivery.transport,
+            part,
+        )
+        .await?;
+    }
+    Ok(DeliveryCreation::Created(DeliveryId::new(id)))
+}
+
+/// Write one binding-attributed notification delivery (e.g., interactive card post or refresh)
+/// and its frozen parts, reusing the binding-scoped `(destination_binding_id, idempotency_key)`
+/// unique constraint and composite target/transport FKs.
+pub async fn insert_binding_notification_delivery_on(
+    tx: &mut sqlx::PgConnection,
+    delivery: &NewBindingNotificationDelivery,
+) -> AppResult<DeliveryCreation> {
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        r#"INSERT INTO message_deliveries (
+                id, company_id, channel_id, principal_id, destination_binding_id,
+                correlation_id, transport, purpose, idempotency_key, max_attempts
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT ON CONSTRAINT message_deliveries_destination_key_key DO NOTHING
+           RETURNING id"#,
+    )
+    .bind(delivery.id.as_uuid())
+    .bind(delivery.company_id)
+    .bind(delivery.target.desk_id())
+    .bind(delivery.target.principal_id().map(|id| id.as_uuid()))
+    .bind(delivery.destination_binding_id.as_uuid())
+    .bind(delivery.correlation_id.as_uuid())
+    .bind(delivery.transport.as_str())
+    .bind(DeliveryPurpose::Notification.as_str())
+    .bind(delivery.idempotency_key.as_str())
+    .bind(delivery.max_attempts)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::from)?;
+
+    let Some(id) = inserted else {
+        let existing: Option<Uuid> = sqlx::query_scalar(
+            r#"SELECT id FROM message_deliveries
+                WHERE company_id = $1
+                  AND destination_binding_id = $2
+                  AND idempotency_key = $3"#,
+        )
+        .bind(delivery.company_id)
+        .bind(delivery.destination_binding_id.as_uuid())
+        .bind(delivery.idempotency_key.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::from)?;
+        return existing
+            .map(|id| DeliveryCreation::Absorbed(DeliveryId::new(id)))
+            .ok_or_else(|| {
+                AppError::Internal(format!(
+                    "Binding notification delivery '{}' conflicted but no such delivery is visible",
                     delivery.idempotency_key
                 ))
             });

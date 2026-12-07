@@ -5,10 +5,10 @@ use crate::{
         address::AddressTarget,
         creation::CreationProvenance,
         transport::{
-            BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction, BindingAuditEvent,
-            BindingChangeReason, BindingDeliveryPolicy, BindingStatus, ChannelBinding,
-            ChannelBindingId, EndpointNamespace, ExternalEndpointKey, InstallationId,
-            TransportKind,
+            BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,
+            BindingAuditEvent, BindingChangeReason, BindingDeliveryPolicy, BindingStatus,
+            ChannelBinding, ChannelBindingId, EndpointNamespace, ExternalEndpointKey,
+            InstallationId, TransportKind, validate_non_secret_metadata,
         },
     },
 };
@@ -31,6 +31,8 @@ pub struct BindingWrite {
     pub access_policy: BindingAccessPolicy,
     pub delivery_policy: BindingDeliveryPolicy,
     pub access_snapshot: BindingAccessSnapshot,
+    pub access_grant: Option<BindingAccessGrant>,
+    pub metadata: serde_json::Value,
     pub created_by: CreationProvenance,
 }
 
@@ -58,6 +60,19 @@ impl BindingWrite {
                 }
             )));
         }
+        if self.transport.requires_installation() != self.access_grant.is_some() {
+            return Err(AppError::BadRequest(format!(
+                "A {} binding {} record explicit manager consent.",
+                self.transport,
+                if self.transport.requires_installation() {
+                    "must"
+                } else {
+                    "cannot"
+                }
+            )));
+        }
+        validate_non_secret_metadata("channel_bindings.metadata", &self.metadata)
+            .map_err(AppError::BadRequest)?;
         Ok(())
     }
 }

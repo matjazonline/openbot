@@ -28,15 +28,21 @@ impl InstallationPersistence for PostgresPersistence {
     /// difference between a re-install and one tenant quietly adopting another's workspace, and it
     /// is settled by the database rather than by a read-then-write race.
     async fn install(&self, write: InstallationWrite) -> AppResult<IntegrationInstallation> {
+        crate::entities::transport::validate_non_secret_metadata(
+            "integration_installations.metadata",
+            &write.metadata,
+        )
+        .map_err(AppError::BadRequest)?;
         let actor = encoded_provenance(&write.actor)?;
         let query = format!(
             r#"INSERT INTO integration_installations
                    (id, company_id, transport, external_tenant_key, display_name, status,
-                    granted_scopes, installed_by, updated_by)
-               VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $7)
+                    granted_scopes, metadata, installed_by, updated_by)
+               VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $8)
                ON CONFLICT (transport, external_tenant_key) DO UPDATE
                    SET display_name = EXCLUDED.display_name,
                        granted_scopes = EXCLUDED.granted_scopes,
+                       metadata = EXCLUDED.metadata,
                        status = 'active',
                        updated_by = EXCLUDED.updated_by,
                        updated_at = CURRENT_TIMESTAMP,
@@ -54,6 +60,7 @@ impl InstallationPersistence for PostgresPersistence {
             .bind(write.external_tenant_key.as_str())
             .bind(&write.display_name)
             .bind(&write.granted_scopes)
+            .bind(&write.metadata)
             .bind(&actor)
             .fetch_optional(&self.pool)
             .await

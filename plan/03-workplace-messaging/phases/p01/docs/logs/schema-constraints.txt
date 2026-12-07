@@ -1,0 +1,110 @@
+6316:    ADD CONSTRAINT channel_bindings_company_id_id_key UNIQUE (company_id, id);
+6324:    ADD CONSTRAINT channel_bindings_channel_transport_key UNIQUE (company_id, channel_id, id, transport);
+6331:    ADD CONSTRAINT channel_bindings_channel_key UNIQUE (company_id, channel_id, id);
+6339:    ADD CONSTRAINT channel_bindings_pkey PRIMARY KEY (id);
+6525:    ADD CONSTRAINT external_threads_binding_key_key UNIQUE (binding_id, external_thread_key);
+6533:    ADD CONSTRAINT external_threads_company_id_id_key UNIQUE (company_id, id);
+6541:    ADD CONSTRAINT external_threads_pkey PRIMARY KEY (id);
+6549:    ADD CONSTRAINT inbound_events_company_id_id_key UNIQUE (company_id, id);
+6557:    ADD CONSTRAINT inbound_events_pkey PRIMARY KEY (id);
+6565:    ADD CONSTRAINT inbound_events_company_external_event_key UNIQUE (company_id, transport, external_event_key);
+6573:    ADD CONSTRAINT integration_credentials_pkey PRIMARY KEY (company_id, installation_id, credential_kind);
+6581:    ADD CONSTRAINT integration_installations_company_id_id_key UNIQUE (company_id, id);
+6589:    ADD CONSTRAINT integration_installations_company_transport_key UNIQUE (company_id, id, transport);
+6597:    ADD CONSTRAINT integration_installations_pkey PRIMARY KEY (id);
+6605:    ADD CONSTRAINT integration_installations_tenant_key UNIQUE (transport, external_tenant_key);
+6669:    ADD CONSTRAINT message_deliveries_company_id_id_key UNIQUE (company_id, id);
+6677:    ADD CONSTRAINT message_deliveries_company_message_key UNIQUE (company_id, id, message_id);
+6685:    ADD CONSTRAINT message_deliveries_destination_key_key UNIQUE (destination_binding_id, idempotency_key);
+6693:    ADD CONSTRAINT message_deliveries_pkey PRIMARY KEY (id);
+6701:    ADD CONSTRAINT message_delivery_parts_company_id_id_key UNIQUE (company_id, id);
+6709:    ADD CONSTRAINT message_delivery_parts_delivery_index_key UNIQUE (delivery_id, part_index);
+6717:    ADD CONSTRAINT message_delivery_parts_delivery_key_key UNIQUE (delivery_id, part_key);
+6725:    ADD CONSTRAINT message_delivery_parts_pkey PRIMARY KEY (id);
+7520:CREATE UNIQUE INDEX workflow_decision_execution ON public.workflow_decisions(company_id,run_id,execution_id) WHERE subject_kind='business';
+7521:CREATE UNIQUE INDEX workflow_decision_action ON public.workflow_decisions(company_id,run_id,execution_id,action_invocation_id) WHERE subject_kind='action_approval';
+7524:CREATE UNIQUE INDEX workflow_decision_id ON public.workflow_decisions(id);
+7528:CREATE INDEX workflow_decisions_open ON public.workflow_decisions(company_id, run_id) WHERE submitted_at IS NULL;
+7530:CREATE INDEX workflow_decisions_history ON public.workflow_decisions(company_id, run_id, created_at DESC, id DESC);
+7542:    ADD CONSTRAINT workflow_decisions_pkey PRIMARY KEY (company_id, id);
+8126:CREATE UNIQUE INDEX channel_bindings_canonical_deployment_idx ON public.channel_bindings USING btree (company_id, channel_id, transport) WHERE ((installation_id IS NULL) AND (status = ANY (ARRAY['active'::text, 'paused'::text])));
+8133:CREATE INDEX channel_bindings_channel_idx ON public.channel_bindings USING btree (company_id, channel_id, transport, status);
+8140:CREATE UNIQUE INDEX channel_bindings_deployment_endpoint_idx ON public.channel_bindings USING btree (transport, namespace, external_endpoint_key) WHERE ((installation_id IS NULL) AND (status = ANY (ARRAY['active'::text, 'paused'::text])));
+8147:CREATE INDEX channel_bindings_installation_idx ON public.channel_bindings USING btree (installation_id, status) WHERE (installation_id IS NOT NULL);
+8154:CREATE UNIQUE INDEX channel_bindings_installed_endpoint_idx ON public.channel_bindings USING btree (installation_id, transport, namespace, external_endpoint_key) WHERE ((installation_id IS NOT NULL) AND (status = ANY (ARRAY['active'::text, 'paused'::text])));
+8296:CREATE INDEX external_threads_thread_idx ON public.external_threads USING btree (company_id, thread_id, binding_id);
+8303:CREATE INDEX inbound_events_claimable_idx ON public.inbound_events USING btree (available_at, received_at, id) WHERE (status = ANY (ARRAY['pending'::text, 'retryable'::text]));
+8310:CREATE INDEX inbound_events_company_installation_created_idx ON public.inbound_events USING btree (company_id, installation_id, created_at DESC, id DESC);
+8317:CREATE INDEX inbound_events_processed_retention_idx ON public.inbound_events USING btree (status, processed_at, id) WHERE (status = ANY (ARRAY['completed'::text, 'ignored'::text, 'dead_letter'::text]));
+8324:CREATE INDEX inbound_events_processing_lease_idx ON public.inbound_events USING btree (lock_expires_at, id) WHERE (status = 'processing'::text);
+8331:CREATE INDEX integration_installations_company_idx ON public.integration_installations USING btree (company_id, transport, installed_at DESC, id DESC);
+8338:CREATE INDEX message_deliveries_claimable_idx ON public.message_deliveries USING btree (available_at, id) WHERE (status = ANY (ARRAY['pending'::text, 'retryable'::text]));
+8345:CREATE INDEX message_deliveries_company_channel_created_idx ON public.message_deliveries USING btree (company_id, channel_id, created_at DESC, id DESC);
+8352:CREATE INDEX message_deliveries_company_created_idx ON public.message_deliveries USING btree (company_id, created_at DESC, id DESC);
+8359:CREATE INDEX message_deliveries_company_status_idx ON public.message_deliveries USING btree (company_id, status);
+8366:CREATE INDEX message_deliveries_company_updated_idx ON public.message_deliveries USING btree (company_id, updated_at DESC);
+8373:CREATE INDEX message_deliveries_correlation_idx ON public.message_deliveries USING btree (correlation_id, created_at);
+8380:CREATE INDEX message_deliveries_dependency_idx ON public.message_deliveries USING btree (depends_on_delivery_id) WHERE (depends_on_delivery_id IS NOT NULL);
+8387:CREATE INDEX message_deliveries_message_idx ON public.message_deliveries USING btree (company_id, message_id);
+8394:CREATE INDEX message_deliveries_sending_lease_idx ON public.message_deliveries USING btree (lock_expires_at, id) WHERE (status = 'sending'::text);
+8401:CREATE UNIQUE INDEX message_deliveries_standalone_key_key ON public.message_deliveries USING btree (transport, idempotency_key) WHERE (destination_binding_id IS NULL);
+8408:CREATE INDEX message_delivery_parts_delivery_idx ON public.message_delivery_parts USING btree (delivery_id, part_index);
+8415:CREATE UNIQUE INDEX message_delivery_parts_provider_key_idx ON public.message_delivery_parts USING btree (company_id, provider_message_key) WHERE (provider_message_key IS NOT NULL);
+8422:CREATE INDEX message_delivery_parts_unfinished_idx ON public.message_delivery_parts USING btree (delivery_id, part_index) WHERE (status = ANY (ARRAY['prepared'::text, 'retryable'::text]));
+8754:CREATE TRIGGER delivery_actionable_notification AFTER DELETE OR UPDATE OF status ON public.message_deliveries FOR EACH ROW EXECUTE FUNCTION public.notification_from_delivery();
+8763:CREATE TRIGGER inbound_events_notify_ready AFTER INSERT OR UPDATE OF status, available_at ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION public.notify_inbound_event_ready();
+8805:CREATE TRIGGER message_deliveries_notify_attention AFTER INSERT OR DELETE OR UPDATE OF status ON public.message_deliveries FOR EACH ROW EXECUTE FUNCTION public.notify_attention_changed('delivery');
+8812:CREATE TRIGGER message_deliveries_preserve_cancellation BEFORE UPDATE OF cancellation_requested_at, cancellation_reason ON public.message_deliveries FOR EACH ROW EXECUTE FUNCTION public.preserve_delivery_cancellation();
+9353:CREATE TRIGGER workflow_message_delivery_event AFTER UPDATE OF status ON public.message_deliveries FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) AND ((new.status = ANY (ARRAY['delivered'::text, 'dead_letter'::text, 'outcome_unknown'::text])) OR (old.status = 'outcome_unknown'::text)))) EXECUTE FUNCTION public.workflow_message_delivery_event();
+9360:CREATE TRIGGER workflow_message_delivery_transition_guard BEFORE UPDATE OF status ON public.message_deliveries FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.workflow_message_delivery_transition_guard();
+9399:CREATE TRIGGER workflow_message_part_transition_guard BEFORE UPDATE OF status ON public.message_delivery_parts FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION public.workflow_message_part_transition_guard();
+9637:CREATE TRIGGER workflow_decision_submit_identity BEFORE INSERT OR UPDATE ON public.workflow_decisions FOR EACH ROW EXECUTE FUNCTION public.workflow_decision_submit_identity();
+9660:CREATE TRIGGER workflow_decision_immutable BEFORE UPDATE ON public.workflow_decisions FOR EACH ROW EXECUTE FUNCTION public.workflow_decision_immutable();
+9746:    ADD CONSTRAINT binding_audit_events_binding_fk FOREIGN KEY (company_id, binding_id) REFERENCES public.channel_bindings(company_id, id) ON DELETE CASCADE;
+9754:    ADD CONSTRAINT channel_bindings_channel_fk FOREIGN KEY (company_id, channel_id) REFERENCES public.channels(company_id, id) ON DELETE CASCADE;
+9762:    ADD CONSTRAINT channel_bindings_installation_fk FOREIGN KEY (company_id, installation_id, transport) REFERENCES public.integration_installations(company_id, id, transport) ON DELETE CASCADE;
+9922:    ADD CONSTRAINT external_messages_binding_fk FOREIGN KEY (company_id, binding_id) REFERENCES public.channel_bindings(company_id, id) ON DELETE CASCADE;
+9938:    ADD CONSTRAINT external_threads_binding_fk FOREIGN KEY (company_id, channel_id, binding_id) REFERENCES public.channel_bindings(company_id, channel_id, id) ON DELETE CASCADE;
+9946:    ADD CONSTRAINT external_threads_thread_fk FOREIGN KEY (company_id, channel_id, thread_id) REFERENCES public.threads(company_id, channel_id, id) ON DELETE CASCADE;
+9954:    ADD CONSTRAINT inbound_events_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+9962:    ADD CONSTRAINT inbound_events_installation_fk FOREIGN KEY (company_id, installation_id, transport) REFERENCES public.integration_installations(company_id, id, transport) ON DELETE CASCADE;
+9970:    ADD CONSTRAINT integration_credentials_installation_fk FOREIGN KEY (company_id, installation_id) REFERENCES public.integration_installations(company_id, id) ON DELETE CASCADE;
+9978:    ADD CONSTRAINT integration_installations_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+10041:    ADD CONSTRAINT message_deliveries_channel_fk FOREIGN KEY (company_id, channel_id) REFERENCES public.channels(company_id, id) ON DELETE CASCADE;
+10049:    ADD CONSTRAINT message_deliveries_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+10057:    ADD CONSTRAINT message_deliveries_dependency_fk FOREIGN KEY (company_id, depends_on_delivery_id) REFERENCES public.message_deliveries(company_id, id) ON DELETE SET NULL (depends_on_delivery_id);
+10065:    ADD CONSTRAINT message_deliveries_destination_binding_fk FOREIGN KEY (company_id, channel_id, destination_binding_id, transport) REFERENCES public.channel_bindings(company_id, channel_id, id, transport) ON DELETE CASCADE;
+10073:    ADD CONSTRAINT message_deliveries_message_fk FOREIGN KEY (company_id, message_id, message_audience) REFERENCES public.messages(company_id, id, audience) ON DELETE CASCADE;
+10081:    ADD CONSTRAINT message_deliveries_reopen FOREIGN KEY (company_id, reopen_id) REFERENCES public.workflow_message_delivery_reopens(company_id, id) ON DELETE SET NULL (reopen_id);
+10089:    ADD CONSTRAINT message_deliveries_settled_evidence FOREIGN KEY (company_id, settled_evidence_id) REFERENCES public.workflow_action_evidence(company_id, id) ON DELETE SET NULL (settled_evidence_id);
+10097:    ADD CONSTRAINT message_deliveries_source_binding_fk FOREIGN KEY (company_id, channel_id, source_binding_id) REFERENCES public.channel_bindings(company_id, channel_id, id) ON DELETE CASCADE;
+10105:    ADD CONSTRAINT message_delivery_parts_delivery_fk FOREIGN KEY (company_id, delivery_id) REFERENCES public.message_deliveries(company_id, id) ON DELETE CASCADE;
+10113:    ADD CONSTRAINT message_delivery_parts_delivery_id_fk FOREIGN KEY (delivery_id) REFERENCES public.message_deliveries(id) ON DELETE CASCADE;
+10209:    ADD CONSTRAINT notifications_email_delivery_id_fkey FOREIGN KEY (company_id, email_delivery_id) REFERENCES public.message_deliveries(company_id, id) ON DELETE SET NULL (email_delivery_id);
+10972:    ADD CONSTRAINT workflow_decision_comments_decision_fkey FOREIGN KEY (company_id, decision_id) REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE;
+10980:    ADD CONSTRAINT workflow_decision_reviewers_decision_fkey FOREIGN KEY (company_id, decision_id) REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE;
+10988:    ADD CONSTRAINT workflow_decision_reviewers_notice_fkey FOREIGN KEY (company_id, notice_delivery_id) REFERENCES public.message_deliveries(company_id, id) DEFERRABLE INITIALLY DEFERRED;
+11002:    ADD CONSTRAINT workflow_decisions_wait_fkey FOREIGN KEY (company_id, run_id, execution_id, wait_id) REFERENCES public.workflow_waits(company_id, run_id, execution_id, id) ON DELETE CASCADE;
+11155:    ADD CONSTRAINT workflow_message_destination_delivery FOREIGN KEY (company_id, delivery_id, message_id) REFERENCES public.message_deliveries(company_id, id, message_id) DEFERRABLE INITIALLY DEFERRED;
+11588:ALTER TABLE public.workflow_decisions ADD CONSTRAINT workflow_decisions_action_identity
+11795:CREATE TRIGGER apply_workflow_token_decision AFTER UPDATE ON public.workflow_decisions
+11852:ALTER TABLE public.workflow_decisions ADD CONSTRAINT workflow_token_proposal_shape
+11892:CREATE TRIGGER guard_workflow_token_proposal BEFORE INSERT ON public.workflow_decisions
+13525:    ADD CONSTRAINT workflow_decisions_subject_kind_check CHECK (
+13966:CREATE TRIGGER workflow_owned_delivery_intent BEFORE INSERT OR UPDATE OR DELETE ON public.message_deliveries
+13999:CREATE TRIGGER workflow_owned_delivery_part BEFORE INSERT OR UPDATE OR DELETE ON public.message_delivery_parts
+14635:CREATE TRIGGER channel_response_delivery_notify_changed AFTER UPDATE OF status ON public.message_deliveries
+14641:CREATE TRIGGER channel_response_review_notify_inserted AFTER INSERT ON public.workflow_decisions
+18304:CREATE TRIGGER workflow_follow_submission_cleanup AFTER UPDATE OF submitted_at ON public.workflow_decisions
+20623:    ADD CONSTRAINT channel_bindings_principal_fk FOREIGN KEY (company_id, principal_id)
+20625:    ADD CONSTRAINT channel_bindings_principal_key UNIQUE (company_id, principal_id),
+20626:    ADD CONSTRAINT channel_bindings_company_principal_id_key UNIQUE (company_id, principal_id, id),
+20627:    ADD CONSTRAINT channel_bindings_principal_transport_key UNIQUE (company_id, principal_id, id, transport);
+20649:CREATE TRIGGER channel_bindings_principal_guard BEFORE INSERT OR UPDATE ON public.channel_bindings
+20721:ALTER TABLE public.external_threads ADD CONSTRAINT external_threads_binding_fk_principal_fk FOREIGN KEY (company_id, principal_id, binding_id) REFERENCES public.channel_bindings(company_id, principal_id, id) ON DELETE CASCADE;
+20722:ALTER TABLE public.external_threads ADD CONSTRAINT external_threads_thread_fk_principal_fk FOREIGN KEY (company_id, principal_id, thread_id) REFERENCES public.threads(company_id, principal_id, id) ON DELETE CASCADE;
+20723:ALTER TABLE public.external_threads ADD CONSTRAINT external_threads_target_principal_fk FOREIGN KEY (company_id, principal_id) REFERENCES public.principals(company_id, id) DEFERRABLE INITIALLY DEFERRED;
+20727:ALTER TABLE public.message_deliveries ADD CONSTRAINT message_deliveries_destination_binding_fk_principal_fk FOREIGN KEY (company_id, principal_id, destination_binding_id, transport) REFERENCES public.channel_bindings(company_id, principal_id, id, transport) ON DELETE CASCADE;
+20728:ALTER TABLE public.message_deliveries ADD CONSTRAINT message_deliveries_source_binding_fk_principal_fk FOREIGN KEY (company_id, principal_id, source_binding_id) REFERENCES public.channel_bindings(company_id, principal_id, id) ON DELETE CASCADE;
+20729:ALTER TABLE public.message_deliveries ADD CONSTRAINT message_deliveries_target_principal_fk FOREIGN KEY (company_id, principal_id) REFERENCES public.principals(company_id, id) DEFERRABLE INITIALLY DEFERRED;
+20783:CREATE TRIGGER channel_bindings_principal_revision AFTER UPDATE OF status ON public.channel_bindings

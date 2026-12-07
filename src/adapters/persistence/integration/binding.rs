@@ -50,12 +50,42 @@ impl ChannelBindingPersistence for PostgresPersistence {
             .await?;
         }
 
+        // Plan03 WM-P01-D1 §D1.2(2): the granting user on a non-email binding must belong to this company.
+        if let Some(grant) = &write.access_grant {
+            let member: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.membership_of($1, $2))")
+                    .bind(grant.granted_by_user_id)
+                    .bind(write.company_id)
+                    .fetch_one(&mut *transaction)
+                    .await
+                    .map_err(AppError::from)?;
+            if !member {
+                return Err(AppError::Forbidden(
+                    "Binding consent must be recorded by an active member of this company.".into(),
+                ));
+            }
+        }
+
+        let (granted_by_user_id, granted_at, external_conversation_kind, observed_member_count) =
+            match &write.access_grant {
+                Some(grant) => (
+                    Some(grant.granted_by_user_id),
+                    Some(grant.granted_at),
+                    Some(grant.external_conversation_kind.as_str()),
+                    Some(i32::try_from(grant.observed_member_count).map_err(|_| {
+                        AppError::BadRequest("observed_member_count exceeds supported range".into())
+                    })?),
+                ),
+                None => (None, None, None, None),
+            };
+
         let query = format!(
             r#"INSERT INTO channel_bindings
                    (id, company_id, channel_id, installation_id, transport, namespace,
                     external_endpoint_key, display_label, access_policy, delivery_policy,
-                    status, created_by, access_snapshot, principal_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12, $13)
+                    status, created_by, access_snapshot, granted_by_user_id, granted_at,
+                    external_conversation_kind, observed_member_count, metadata, principal_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12, $13, $14, $15, $16, $17, $18)
                RETURNING {}"#,
             binding_columns_for_returning()
         );
@@ -72,6 +102,11 @@ impl ChannelBindingPersistence for PostgresPersistence {
             .bind(write.delivery_policy.as_str())
             .bind(&created_by)
             .bind(&access_snapshot)
+            .bind(granted_by_user_id)
+            .bind(granted_at)
+            .bind(external_conversation_kind)
+            .bind(observed_member_count)
+            .bind(&write.metadata)
             .bind(write.target.principal_id().map(|id| id.as_uuid()))
             .fetch_one(&mut *transaction)
             .await

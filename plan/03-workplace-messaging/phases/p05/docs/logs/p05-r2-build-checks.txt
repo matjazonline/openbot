@@ -1,0 +1,17 @@
+=== fmt --check ===
+=== git diff --check ===
+=== check-integration-docs.py ===
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+=== integration-boundary.py ===
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+=== workflow-sample-boundary.py ===
+workflow sample capability boundary passed
+=== sqlx prepare --check ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 25s
+=== cargo check --locked --offline --all-targets ===
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.66s
+=== cargo clippy --locked --offline --all-targets -- -D warnings ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 37s
+=== DONE BUILD OK ===
