@@ -11,7 +11,7 @@ manual dispatch from a Desk, Room, or chat thread, and (2) explicit opt-in **Cal
 backed by Google Calendar and Microsoft Outlook OAuth grants from Plan 05.
 
 Depends on [01 — Meeting bot contracts, consent, and provider port](01-meeting-bot-contracts-consent-and-provider-port.md)
-and [plan/05-saas-integration-catalog](../05-saas-integration-catalog/01-declarative-oauth-and-connector-registry.md).
+and [plan/.archive/05-saas-integration-catalog](../.archive/05-saas-integration-catalog/01-declarative-oauth-and-connector-registry.md).
 
 ## Batch 02A — Manual dispatch and concurrent meeting quota guard
 

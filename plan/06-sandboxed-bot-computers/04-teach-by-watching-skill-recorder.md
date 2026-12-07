@@ -13,7 +13,7 @@ OpenBots' existing review and publication gates.
 
 Depends on [02 — Browser, shell, and file workflow steps](02-browser-shell-and-file-workflow-steps.md),
 [03 — Live viewer and human takeover gates](03-live-viewer-and-human-takeover-gates.md),
-`src/domain/entities/skill.rs`, and [plan/builder-workflow](../builder-workflow/README.md).
+`src/domain/entities/skill.rs`, and [plan/.archive/builder-workflow](../.archive/builder-workflow/README.md).
 
 ## Batch 04A — Opt-in demonstration recording with `Protected Input` masking
 

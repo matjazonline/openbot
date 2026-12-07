@@ -1,8 +1,0 @@
-Drop and recreate 'open_bots_openbot' 'open_bots_openbot_test' ? [y/N] Database 'open_bots_openbot' recreated.
-NOTICE:  database "open_bots_openbot_test" does not exist, skipping
-Database 'open_bots_openbot_test' recreated.
-Applying development database migrations...
-Applied 20260817000000/migrate init schema (562.229542ms)
-
-Reset complete. The development database is ready for cargo run.
-The test schema will be rebuilt by the first cargo test run that reaches it.

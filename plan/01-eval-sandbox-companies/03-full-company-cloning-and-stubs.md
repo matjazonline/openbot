@@ -6,7 +6,7 @@
 
 ## Outcome and dependency
 
-Depends on 01–02 and [blueprint-integration-portability](../blueprint-integration-portability/README.md),
+Depends on 01–02 and [blueprint-integration-portability](../.archive/blueprint-integration-portability/README.md),
 which makes agent HTTP grants, HTTP/MCP binding resources, and procedures with HTTP/MCP operations
 travel in the ordinary Blueprint by connection slug. Build an atomic, authorized **Clone Company
 Setup** use case that populates a
