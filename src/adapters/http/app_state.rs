@@ -42,6 +42,8 @@ pub struct AppState {
     pub integration_bindings:
         Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings>,
     pub integrations: Arc<dyn crate::application::integrations::IntegrationGateway>,
+    pub integration_catalog: Arc<crate::application::integrations::catalog::CatalogService>,
+    pub spec_fetcher: Arc<crate::adapters::integrations::spec_import::GuardedSpecFetcher>,
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     pub auth_admission: Arc<AuthAdmission>,
     /// Workflow commands and read models, without worker handlers or spawn capability.
@@ -318,6 +320,18 @@ impl FromRef<AppState>
 {
     fn from_ref(state: &AppState) -> Self {
         state.integration_bindings.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<crate::application::integrations::catalog::CatalogService> {
+    fn from_ref(state: &AppState) -> Self {
+        state.integration_catalog.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<crate::adapters::integrations::spec_import::GuardedSpecFetcher> {
+    fn from_ref(state: &AppState) -> Self {
+        state.spec_fetcher.clone()
     }
 }
 

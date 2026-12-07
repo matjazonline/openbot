@@ -22,7 +22,7 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-pub(super) async fn http_snapshot(
+pub(in crate::adapters::persistence) async fn http_snapshot(
     db: &mut PgConnection,
     connection: &crate::application::workflow::http::HttpConnection,
 ) -> AppResult<Option<AuthorizationSnapshot>> {
@@ -112,7 +112,11 @@ pub(super) fn check_snapshot(
     current: Option<AuthorizationSnapshot>,
 ) -> AppResult<()> {
     if request.context.integration != current
-        || current.is_some() && request.context.origin != ToolCallOrigin::Workflow
+        || current.is_some()
+            && !matches!(
+                request.context.origin,
+                ToolCallOrigin::Workflow | ToolCallOrigin::Agent(_)
+            )
     {
         return Err(missing());
     }
@@ -170,9 +174,11 @@ impl HostDispatchAuthority {
         let authorized = dispatch
             .authorize_prelocked_on(tx, &self.request, Duration::from_secs(2), prefix)
             .await?;
-        if authorized.approval_required
-            || authorized.action.request().context.origin != ToolCallOrigin::Workflow
-        {
+        if authorized.approval_required {
+            return Err(missing());
+        }
+        let origin = authorized.action.request().context.origin;
+        if !matches!(origin, ToolCallOrigin::Workflow | ToolCallOrigin::Agent(_)) {
             return Err(missing());
         }
         let facts = http::runtime::facts(tx, self.request.scope()).await?;
@@ -193,11 +199,19 @@ impl HostDispatchAuthority {
             .steps
             .get(&step)
             .ok_or_else(missing)?;
-        let permitted = match self.kind {
-            BindingKind::Http => {
+        let permitted = match (self.kind, origin) {
+            (BindingKind::Http, ToolCallOrigin::Workflow) => {
                 matches!(definition.step_type.as_str(), "http.request" | "tool.call")
             }
-            BindingKind::Mcp => definition.step_type.as_str() == "mcp.call",
+            (BindingKind::Http, ToolCallOrigin::Agent(_)) => {
+                definition.step_type.as_str() == "agent.run"
+            }
+            (BindingKind::Mcp, ToolCallOrigin::Workflow) => {
+                definition.step_type.as_str() == "mcp.call"
+            }
+            (BindingKind::Mcp, ToolCallOrigin::Agent(_)) | (_, ToolCallOrigin::ChannelFinal(_)) => {
+                false
+            }
         };
         if !permitted {
             return Err(missing());
@@ -229,12 +243,16 @@ impl DispatchAuthority for HostDispatchAuthority {
             .await
             .map_err(host_error)?;
         let current = self.current(&mut tx).await.map_err(host_error)?;
+        let expected_wire_args = wire_arguments_on(&mut tx, &current, self.kind)
+            .await
+            .map_err(host_error)?;
         if digest(current.operation_digest().as_str()).map_err(host_error)?
             != invocation.request_digest
-            || current.request().arguments != *invocation.arguments.value()
+            || expected_wire_args != *invocation.arguments.value()
             || current.request().operation_key.as_str() != invocation.operation.as_str()
             || current.request().context.integration.as_ref() != Some(&invocation.authorization)
-            || operation_target(&current, self.kind).map_err(host_error)? != invocation.target
+            || operation_target(&current, self.kind, &expected_wire_args).map_err(host_error)?
+                != invocation.target
         {
             return Err(integration::IntegrationError::Denied);
         }
@@ -337,11 +355,14 @@ impl PostgresPersistence {
             return Err(missing());
         }
         let owner = Uuid::parse_str(grant.owner.subject.as_str()).map_err(|_| missing())?;
+        let mut tx = http::begin_http(self).await?;
+        let wire_args = wire_arguments_on(&mut tx, &action, kind).await?;
+        let target = operation_target(&action, kind, &wire_args)?;
         let invocation = AuthorizedInvocation {
             authorization,
             operation: integration::OperationId::parse(action.operation_key().as_str())?,
-            target: operation_target(&action, kind)?,
-            arguments: OperationArguments::new(action.request().arguments.clone())?,
+            target,
+            arguments: OperationArguments::new(wire_args)?,
             request_digest: digest(action.operation_digest().as_str())?,
             correlation: integration::CorrelationId::parse(correlation)?,
             dispatch,
@@ -356,7 +377,6 @@ impl PostgresPersistence {
             owner,
             kind,
         };
-        let mut tx = http::begin_http(self).await?;
         authority.current(&mut tx).await?;
         tx.rollback().await?;
         Ok((
@@ -372,10 +392,44 @@ impl PostgresPersistence {
     }
 }
 
-fn operation_target(action: &FrozenAction, kind: BindingKind) -> AppResult<OperationTarget> {
+async fn wire_arguments_on(
+    tx: &mut Transaction<'_, Postgres>,
+    action: &FrozenAction,
+    kind: BindingKind,
+) -> AppResult<Value> {
+    if kind == BindingKind::Http {
+        let connection_id = match &action.request().target {
+            ActionTarget::Connection { resource, .. } | ActionTarget::Local { resource, .. } => {
+                *resource
+            }
+        };
+        if let Some(spec_op) = http::load_spec_operation_on(
+            tx,
+            action.request().scope.company,
+            connection_id,
+            action.operation_key().as_str(),
+        )
+        .await?
+        {
+            let compiled =
+                crate::application::integrations::spec_import::compile_operation_request(
+                    &spec_op,
+                    &action.request().arguments,
+                )?;
+            return serde_json::to_value(&compiled).map_err(|_| invalid());
+        }
+    }
+    Ok(action.request().arguments.clone())
+}
+
+fn operation_target(
+    action: &FrozenAction,
+    kind: BindingKind,
+    wire_args: &Value,
+) -> AppResult<OperationTarget> {
     match kind {
         BindingKind::Http => {
-            crate::application::workflow::http::HttpRequest::parse(&action.request().arguments)?;
+            crate::application::workflow::http::HttpRequest::parse(wire_args)?;
             Ok(OperationTarget::Http)
         }
         BindingKind::Mcp => {
@@ -398,13 +452,47 @@ fn operation_target(action: &FrozenAction, kind: BindingKind) -> AppResult<Opera
 
 /// Reclaim preserves the integration authority already frozen in the exact
 /// deterministic action; a changed binding cannot create a replacement action.
+/// For `ToolCallOrigin::Agent(_)` tool calls, lookups are scoped via `workflow_action_model_calls`
+/// by `model_call_id` so repeated calls to the same HTTP tool within one `agent.run` execution
+/// each preserve their own frozen integration snapshot cleanly.
 pub(super) async fn frozen_snapshot_on(
     db: &mut PgConnection,
     request: &ActionRequest,
     current: Option<AuthorizationSnapshot>,
+    model_call: Option<&ModelToolCallId>,
 ) -> AppResult<Option<AuthorizationSnapshot>> {
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT operation FROM workflow_action_intents WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND operation_key=$4 ORDER BY created_at,id LIMIT 2")
-        .bind(request.scope.company.as_uuid()).bind(request.scope.run.as_uuid()).bind(request.scope.execution.as_uuid()).bind(request.operation_key.as_str()).fetch_all(db).await?;
+    let rows: Vec<Value> = if let Some(call_id) = model_call {
+        sqlx::query_scalar(
+            "SELECT intent.operation \
+               FROM workflow_action_model_calls AS call_row \
+               JOIN workflow_action_intents AS intent \
+                 ON intent.company_id = call_row.company_id \
+                AND intent.run_id = call_row.run_id \
+                AND intent.execution_id = call_row.execution_id \
+                AND intent.id = call_row.invocation_id \
+              WHERE call_row.company_id = $1 AND call_row.run_id = $2 \
+                AND call_row.execution_id = $3 AND call_row.model_call_id = $4 \
+              LIMIT 2",
+        )
+        .bind(request.scope.company.as_uuid())
+        .bind(request.scope.run.as_uuid())
+        .bind(request.scope.execution.as_uuid())
+        .bind(call_id.as_str())
+        .fetch_all(db)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT operation FROM workflow_action_intents \
+              WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND operation_key=$4 \
+              ORDER BY created_at,id LIMIT 2",
+        )
+        .bind(request.scope.company.as_uuid())
+        .bind(request.scope.run.as_uuid())
+        .bind(request.scope.execution.as_uuid())
+        .bind(request.operation_key.as_str())
+        .fetch_all(db)
+        .await?
+    };
     if rows.len() > 1 {
         return Err(missing());
     }

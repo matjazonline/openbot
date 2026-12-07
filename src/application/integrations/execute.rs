@@ -20,6 +20,16 @@ pub(crate) trait AuthenticatedTransports: Send + Sync {
         work: crate::application::services::mcp_client::McpPreparation,
     ) -> ResolutionResult<Box<dyn discovery::PreparedCatalog>>;
     fn http_url(&self, invocation: &AuthorizedInvocation) -> IntegrationResult<url::Url>;
+    fn http_method(&self, invocation: &AuthorizedInvocation) -> IntegrationResult<String> {
+        invocation
+            .arguments
+            .value()
+            .get("method")
+            .and_then(|value| value.as_str())
+            .map(|method| method.trim().to_ascii_uppercase())
+            .filter(|method| !method.is_empty())
+            .ok_or(IntegrationError::Invalid)
+    }
     async fn prepare_http(
         &self,
         invocation: &AuthorizedInvocation,
@@ -56,7 +66,14 @@ impl AuthenticatedExecution {
             return Err(IntegrationError::Denied);
         }
         match &i.target {
-            OperationTarget::Http => entry.app.transport.http(&self.transports.http_url(i)?),
+            OperationTarget::Http => {
+                let url = self.transports.http_url(i)?;
+                let method = self.transports.http_method(i)?;
+                entry
+                    .app
+                    .transport
+                    .http_request(&method, &url, &entry.app.capabilities)
+            }
             OperationTarget::Mcp { .. } => {
                 entry.app.transport.mcp()?;
                 self.transports
@@ -137,6 +154,22 @@ impl AuthenticatedExecution {
         };
         // Native dispatch supervises the actual work and settles bounded late truth. Do not
         // drop its settlement with another timeout here; native cancellation owns that boundary.
+        tracing::info!(
+            event = "credential.used",
+            correlation = i.correlation.as_str(),
+            dispatch = %i.dispatch.as_uuid(),
+            app = i.authorization.app.as_str(),
+            grant_id = %i.authorization.grant.as_uuid(),
+            "Injecting vault credential at outbound integration dispatch"
+        );
+        tracing::info!(
+            event = "tool.call",
+            correlation = i.correlation.as_str(),
+            dispatch = %i.dispatch.as_uuid(),
+            app = i.authorization.app.as_str(),
+            operation = i.operation.as_str(),
+            "Dispatching authenticated integration operation"
+        );
         let outcome = match c.dispatch.dispatch(&i, &guarded).await {
             Ok(outcome) => outcome,
             Err(_) => ExecutionOutcome::Uncertain,

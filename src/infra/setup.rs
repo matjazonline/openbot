@@ -291,6 +291,8 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         ),
         integrations: c.clients.integrations,
         integration_bindings: c.clients.integration_bindings,
+        integration_catalog: c.clients.integration_catalog,
+        spec_fetcher: c.clients.spec_fetcher,
         knowledge: f.knowledge,
         auth_admission: Arc::new(crate::adapters::http::auth_admission::AuthAdmission::from_env()?),
         workflow: c.workflow,

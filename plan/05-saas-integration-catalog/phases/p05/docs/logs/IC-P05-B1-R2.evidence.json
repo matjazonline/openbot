@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "round": "IC-P05-B1-R2",
+  "artifact": "c040f6a5ab7cfa3f285e0a368ab38b8a72bb3161b078e0f93998b474b19e9c35",
+  "checks": [
+    {
+      "criteria": ["05A-1", "05A-2", "05A-3", "05A-4", "05B-1", "05B-2"],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check && python3 scripts/check-integration-docs.py && python3 scripts/integration-boundary.py && python3 scripts/tests/integration-boundary.py && python3 scripts/workflow-sample-boundary.py && DATABASE_URL=postgres://localhost:5432/open_bots_05p05_verify TEST_DATABASE_URL=postgres://localhost:5432/open_bots_05p05_verify SQLX_OFFLINE=true cargo test --locked --offline --lib -- catalog_e2e_ blueprint_docs_fields_ && scripts/stack-budget.sh --offline -- catalog_e2e_ blueprint_docs_fields_ && SQLX_OFFLINE=true cargo test --locked --offline --test source_modules && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && SQLX_OFFLINE=true cargo check --locked --offline --all-targets && SQLX_OFFLINE=true cargo clippy --locked --all-targets -- -D warnings && trail build",
+      "fixture": "fresh disposable PostgreSQL database open_bots_05p05_verify after R2 remediation of F1-F4; 6/6 catalog_e2e_ + blueprint_docs_fields_ PASS (3.26s), 6/6 at 2 MiB stack-budget PASS (3.96s), 8/8 source_modules PASS (9.88s), integration-docs 6-gate & integration-boundary 22/22 PASS, SQLx offline cache & Clippy (-D warnings) PASS with zero warnings, trail build PASS",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-r2-all-checks.txt",
+          "sha256": "394ec9437eec6bd9ca461098ff243cf22069b992806d137614be9e1f1482dba9"
+        }
+      ]
+    },
+    {
+      "criteria": ["05B-1", "05B-2"],
+      "command": "R1 retained baseline (zero production/SQL changes since R1; R2 touched only catalog_e2e_tests.rs, docs/blueprints.md, docs/vault-integrations.md): check-runner.py 10/10, 12 non-Playwright Node protocol tests, deploy.sh, credential-key-rotation.sh, workflow-sample-boundary.py 6/6, workflow-evidence.py 12/12, Plan 05 p01-p04 manifests, fresh DB migration open_bots_05p05_verify, full DB-backed --lib suite (5,834/5,834 non-cloudroom-plugin tests), --bins (6/6), 2 MiB stack-budget on 24 Plan 05 + Blueprint tests, lease-budget.sh (139/139), blueprint-hold-budget.sh (5/5)",
+      "fixture": "open_bots_05p05_verify retained R1 baseline (unaffected by R2 test+doc-only delta)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p05-static-gates.txt",
+          "sha256": "ed12203780b89bcea919ee0aea84be838875d3900f77a5252c08c0625870f1aa"
+        },
+        {
+          "path": "logs/p05-build-sqlx-clippy.txt",
+          "sha256": "c534fc4ce7e8edbb031000f7af45a4252f68a57e6fadb45ab8ea7e980e72f553"
+        },
+        {
+          "path": "logs/p05-full-cargo-test.txt",
+          "sha256": "0d6e29556f91090e3ddad1dec1857a7fff9433482577e3d17e73c2826807188b"
+        },
+        {
+          "path": "logs/p05-post-fix-and-budgets.txt",
+          "sha256": "d8fe0b43c91ad37272ec813856ada94e7ed5cb41e7b01b2cac8bbe00ae37e7f2"
+        },
+        {
+          "path": "logs/p05-final-post-fix-sanity.txt",
+          "sha256": "219a9459c9c663ffecfa8716b82ab1158fd6f44dac57ba1ae94ac6b96066aad9"
+        }
+      ]
+    },
+    {
+      "criteria": ["05B-2"],
+      "command": "./scripts/check.sh gates requiring missing host prerequisites: node_modules (tailwindcss, @playwright/test), integrations/cloudroom-plugin/node_modules (zod + built plugin test entries: 8 cloudroom_* tests), ripgrep (rg for scripts/transport-boundary-check.sh), Docker daemon (service container images), and Linux network-isolation namespace",
+      "fixture": "macOS host without node_modules, cloudroom-plugin node_modules, rg, Docker daemon, or Linux netns — explicitly reported as NOT EXERCISED locally; required in CI",
+      "status": "NOT EXERCISED",
+      "reason": "Host lacks node_modules (tailwindcss, @playwright/test), integrations/cloudroom-plugin/node_modules (zod + built plugin test entries), ripgrep (rg), Docker daemon, and Linux netns; required in CI.",
+      "files": [
+        {
+          "path": "logs/p05-full-cargo-test.txt",
+          "sha256": "0d6e29556f91090e3ddad1dec1857a7fff9433482577e3d17e73c2826807188b"
+        }
+      ]
+    }
+  ]
+}

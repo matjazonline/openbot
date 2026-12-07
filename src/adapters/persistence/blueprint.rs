@@ -114,6 +114,7 @@ pub(super) async fn read(
             bindings: Vec::new(),
             schedules: Vec::new(),
             procedures: Vec::new(),
+            http_connection_operations: Vec::new(),
         });
     }
     let ids: Vec<Uuid> = departments.iter().map(|unit| unit.id.as_uuid()).collect();
@@ -183,6 +184,8 @@ pub(super) async fn read(
     let bindings = super::blueprint_bindings::desk_bindings(db, company, &desks, catalogue).await?;
     let schedules = super::blueprint_bindings::desk_schedules(db, company, &desks).await?;
     let procedures = super::blueprint_bindings::unit_procedures(db, company, &ids).await?;
+    let http_connection_operations =
+        http_connection_operations_for_units(db, company, &ids).await?;
 
     let principals = addresses(db, company, &referenced(&records, &channels, &bindings)).await?;
 
@@ -196,7 +199,67 @@ pub(super) async fn read(
         bindings,
         schedules,
         procedures,
+        http_connection_operations,
     })
+}
+
+async fn http_connection_operations_for_units(
+    db: &mut PgConnection,
+    company: Uuid,
+    units: &[Uuid],
+) -> AppResult<Vec<crate::application::ports::blueprint::HttpConnectionOperationRecord>> {
+    use crate::application::blueprint::document::HttpConnectionOperationSpec;
+    use crate::application::ports::blueprint::HttpConnectionOperationRecord;
+    let rows = sqlx::query(
+        "SELECT connection.unit_id, connection.id AS connection_id, connection.slug, connection.origin, \
+                op.operation_slug, op.display_name, op.description, op.method, op.path_template, \
+                op.protocol, op.input_schema, op.output_schema, op.read_only, op.requires_approval \
+           FROM http_connection_operations AS op \
+           JOIN workflow_http_connections AS connection \
+             ON connection.company_id = op.company_id \
+            AND connection.id = op.http_connection_id \
+          WHERE op.company_id = $1 AND connection.unit_id = ANY($2) \
+            AND op.revoked_at IS NULL \
+          ORDER BY connection.slug, op.operation_slug \
+          LIMIT 513",
+    )
+    .bind(company)
+    .bind(units)
+    .fetch_all(&mut *db)
+    .await?;
+    if rows.len() > 512 {
+        return Err(crate::application::blueprint::parse::too_large(
+            "the subtree holds more than 512 generated HTTP operations; a document carries at most 512",
+        ));
+    }
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let unit_id: Uuid = row.try_get("unit_id")?;
+        let connection_id: Uuid = row.try_get("connection_id")?;
+        let slug: String = row.try_get("slug")?;
+        let origin: String = row.try_get("origin")?;
+        let operation_slug: String = row.try_get("operation_slug")?;
+        out.push(HttpConnectionOperationRecord {
+            unit: DepartmentId::new(unit_id),
+            connection_id,
+            spec: HttpConnectionOperationSpec {
+                connection: HttpConnectionSlug::from(slug),
+                origin,
+                operation_slug: TypeName::parse(operation_slug)
+                    .map_err(|_| malformed("http operation slug"))?,
+                display_name: row.try_get("display_name")?,
+                description: row.try_get("description")?,
+                method: row.try_get("method")?,
+                path_template: row.try_get("path_template")?,
+                protocol: row.try_get("protocol")?,
+                input_schema: row.try_get("input_schema")?,
+                output_schema: row.try_get("output_schema")?,
+                read_only: row.try_get("read_only")?,
+                requires_approval: row.try_get("requires_approval")?,
+            },
+        });
+    }
+    Ok(out)
 }
 
 /// Every principal a unit, role, room roster or desk binding names, once.

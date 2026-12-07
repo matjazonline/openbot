@@ -1,0 +1,153 @@
+{
+  "id": "stripe",
+  "display_name": "Stripe",
+  "description": "Read customers, invoices, and subscriptions, and create approval-gated payment links and refunds.",
+  "category": "payments",
+  "auth_kind": {
+    "kind": "bearer_token"
+  },
+  "allowed_origins": [
+    "https://api.stripe.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/customers",
+      "exact": true,
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/customers/",
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/invoices",
+      "exact": true,
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/invoices/",
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/subscriptions",
+      "exact": true,
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/subscriptions/",
+      "required_capabilities": ["stripe.billing.read"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1/payment_links",
+      "exact": true,
+      "required_capabilities": ["stripe.billing.write"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1/refunds",
+      "exact": true,
+      "required_capabilities": ["stripe.refunds.write"]
+    }
+  ],
+  "capabilities": [
+    "stripe.billing.read",
+    "stripe.billing.write",
+    "stripe.refunds.write"
+  ],
+  "presets": [
+    {
+      "name": "stripe.list_customers",
+      "description": "List Stripe customers.",
+      "method": "GET",
+      "path_template": "/v1/customers",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "email": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["stripe.billing.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "stripe.list_invoices",
+      "description": "List Stripe invoices.",
+      "method": "GET",
+      "path_template": "/v1/invoices",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["stripe.billing.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "stripe.list_subscriptions",
+      "description": "List Stripe subscriptions.",
+      "method": "GET",
+      "path_template": "/v1/subscriptions",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer": { "type": "string" },
+          "status": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["stripe.billing.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "stripe.create_payment_link",
+      "description": "Create a Stripe payment link for one or more line items.",
+      "method": "POST",
+      "path_template": "/v1/payment_links",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "line_items": { "type": "array" }
+        },
+        "required": ["line_items"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["stripe.billing.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    },
+    {
+      "name": "stripe.create_refund",
+      "description": "Issue a Stripe refund for a payment intent or charge.",
+      "method": "POST",
+      "path_template": "/v1/refunds",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payment_intent": { "type": "string", "minLength": 1 },
+          "amount": { "type": "integer", "minimum": 1 },
+          "reason": { "type": "string" }
+        },
+        "required": ["payment_intent"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["stripe.refunds.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

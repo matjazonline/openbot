@@ -60,6 +60,11 @@ fn normalize_unit(unit: &mut UnitSpec) {
         }
     }
     unit.procedures.sort_by_key(|procedure| procedure.id);
+    unit.http_operations.sort_by(|left, right| {
+        left.connection
+            .cmp(&right.connection)
+            .then_with(|| left.operation_slug.cmp(&right.operation_slug))
+    });
     unit.desks.sort_by(|a, b| a.slug.cmp(&b.slug));
     for room in &mut unit.rooms {
         sort(&mut room.aliases);

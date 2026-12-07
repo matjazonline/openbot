@@ -1,0 +1,13 @@
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.034s
+
+OK
+workflow sample capability boundary passed
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.57s
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.90s
+=== POST-FIX SANITY CHECKS PASSED ===

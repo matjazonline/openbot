@@ -252,6 +252,7 @@ pub(super) fn built() -> Built {
             bindings: Vec::new(),
             schedules: Vec::new(),
             procedures: Vec::new(),
+            http_connection_operations: Vec::new(),
         },
     }
 }
@@ -451,6 +452,7 @@ fn blueprint_export_of_a_root_states_no_members() {
         bindings: Vec::new(),
         schedules: Vec::new(),
         procedures: Vec::new(),
+        http_connection_operations: Vec::new(),
     };
     let document = export(&state).unwrap();
     assert_eq!(document.unit.members, None);
@@ -670,6 +672,7 @@ fn blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_sta
         bindings,
         schedules: Vec::new(),
         procedures: Vec::new(),
+        http_connection_operations: Vec::new(),
     };
     let document = export(&state).unwrap();
     let desk = |slug: &str| {

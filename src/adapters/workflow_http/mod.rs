@@ -132,14 +132,19 @@ impl RemoteAction for HttpProvider {
         None
     }
     async fn invoke(&self, action: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
-        let request = HttpRequest::parse(&action.request().arguments)?;
         tokio::time::timeout(Duration::from_secs(30), async {
-            let (connection, authentication) = self.persistence.http_for_action(action).await?;
+            let (connection, authentication, _) = self
+                .persistence
+                .http_for_action_with_request(action)
+                .await?;
             authentication.into_owned()?;
             let client = client(&self.policy, &connection.origin).await?;
-            // DNS may have waited: reload revocation and rotated credentials after resolution,
-            // immediately before polling the HTTP request. The origin itself is immutable.
-            let (connection, authentication) = self.persistence.http_for_action(action).await?;
+            // DNS may have waited: reload revocation, rotated credentials, and compiled spec
+            // operation atomically after resolution, immediately before sending HTTP.
+            let (connection, authentication, request) = self
+                .persistence
+                .http_for_action_with_request(action)
+                .await?;
             let secret = authentication.into_owned()?;
             send(client, &connection, secret.as_ref(), request).await
         })

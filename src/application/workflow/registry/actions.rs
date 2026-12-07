@@ -74,6 +74,44 @@ impl Registration<'_> {
     }
     fn http(&mut self) -> Result<Contract, Diagnostic> {
         let connection = self.resource("http")?;
+        if self.parsed.definition.steps[self.id]
+            .inputs
+            .contains_key("operation")
+        {
+            let op = self.literal("operation")?;
+            let Some(op_name) = op.as_str() else {
+                return Err(self.error(
+                    "registry.tool",
+                    "Operation must name a supplied HTTP connection operation",
+                    "operation",
+                ));
+            };
+            let tool = self
+                .facts
+                .tools
+                .iter()
+                .find(|t| {
+                    t.name.as_str() == op_name
+                        && t.connection.as_ref().map(ResourceName::as_str) == connection.as_str()
+                })
+                .ok_or_else(|| {
+                    self.error(
+                        "registry.tool",
+                        "Supply the selected HTTP operation argument and result contract",
+                        "operation",
+                    )
+                })?;
+            self.effective["tool"] = json!({"name":tool.name.as_str(),"input_schema":tool.input_schema,"output_schema":tool.output_schema});
+            let arguments = json!({"allOf":[{"type":"object"},embedded(tool.input_schema.clone(),"tool-input")]});
+            return Ok(contract(
+                json!({"connection":{"const":connection},"operation":{"const":op_name},"arguments":arguments}),
+                &["connection", "operation", "arguments"],
+                object(
+                    json!({"status":{"type":"integer","minimum":100,"maximum":599},"headers":headers(),"body":true}),
+                    &["status", "headers", "body"],
+                ),
+            ));
+        }
         self.check(InputCheck::Http)?;
         Ok(contract(
             json!({"connection":{"const":connection},"method":{"enum":["GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"]},"path":text(MAX_PATH),"headers":headers(),"body":true}),

@@ -1,0 +1,19 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 47.11s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 6 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_hostile_openapi_and_ssrf_fail_closed_bounded ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_competing_oauth_refresh_and_concurrent_grant_revocation ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_blueprint_portability_and_guarded_http_zero_egress ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_zero_trust_non_leakage_across_hubspot_stripe_and_openapi ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 5875 filtered out; finished in 3.23s
+

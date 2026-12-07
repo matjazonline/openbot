@@ -2685,6 +2685,12 @@ fn unrestricted_message_bubble(
         && message.audience == MessageAudience::InternalOnly;
     let body = if note_state.is_some_and(|note| note.tombstoned_at.is_some()) {
         r#"<div class="italic opacity-60">This internal note was removed. Its audit record is retained.</div>"#.to_string()
+    } else if matches!(message.role, MessageRole::Agent | MessageRole::System)
+        && message.direction == MessageDirection::Outbound
+        && let Some(card) =
+            crate::entities::transport::InteractivePrompt::decode_in_app_card(&message.body)
+    {
+        super::render_chat_integration_card(&card)
     } else if message.response_contract.is_some() {
         format!(
             "<pre class=\"whitespace-pre-wrap\">{}</pre>",

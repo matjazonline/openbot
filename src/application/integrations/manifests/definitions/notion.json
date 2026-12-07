@@ -1,0 +1,143 @@
+{
+  "id": "notion",
+  "display_name": "Notion",
+  "description": "Search workspace content, query databases, read pages, and create pages in Notion.",
+  "category": "docs",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "notion",
+    "config_id": "notion-oauth",
+    "env_prefix": "NOTION",
+    "credential_schema": "oauth2-v1",
+    "authorize_url": "https://api.notion.com/v1/oauth/authorize",
+    "token_url": "https://api.notion.com/v1/oauth/token",
+    "default_scopes": [],
+    "scope_bundles": {
+      "workspace_default": []
+    },
+    "capability_scopes": {},
+    "pkce_required": false,
+    "extra_auth_params": {
+      "owner": "user"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": false,
+    "token_auth_method": "basic_header",
+    "identity_extractor": {
+      "mode": "token_response",
+      "subject_field": "bot_id",
+      "label_field": "workspace_name"
+    }
+  },
+  "allowed_origins": [
+    "https://api.notion.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1/search",
+      "exact": true,
+      "required_capabilities": ["notion.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1/pages/",
+      "required_capabilities": ["notion.read"]
+    },
+    {
+      "methods": ["GET", "POST"],
+      "path_prefix": "/v1/databases/",
+      "required_capabilities": ["notion.read"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1/pages",
+      "exact": true,
+      "required_capabilities": ["notion.write"]
+    },
+    {
+      "methods": ["PATCH"],
+      "path_prefix": "/v1/pages/",
+      "required_capabilities": ["notion.write"]
+    }
+  ],
+  "capabilities": [
+    "notion.read",
+    "notion.write"
+  ],
+  "presets": [
+    {
+      "name": "notion.search",
+      "description": "Search Notion pages and databases accessible to the integration.",
+      "method": "POST",
+      "path_template": "/v1/search",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 512 },
+          "page_size": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["notion.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "notion.query_database",
+      "description": "Query rows in a Notion database.",
+      "method": "POST",
+      "path_template": "/v1/databases/{database_id}/query",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "database_id": { "type": "string", "minLength": 1 },
+          "filter": { "type": "object" },
+          "page_size": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "required": ["database_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["notion.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "notion.get_page",
+      "description": "Retrieve a Notion page by ID.",
+      "method": "GET",
+      "path_template": "/v1/pages/{page_id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page_id": { "type": "string", "minLength": 1 }
+        },
+        "required": ["page_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["notion.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "notion.create_page",
+      "description": "Create a new Notion page inside a parent page or database.",
+      "method": "POST",
+      "path_template": "/v1/pages",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "parent": { "type": "object" },
+          "properties": { "type": "object" }
+        },
+        "required": ["parent", "properties"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["notion.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

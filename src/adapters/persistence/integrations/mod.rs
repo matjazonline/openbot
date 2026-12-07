@@ -23,12 +23,14 @@ use std::sync::Arc;
 pub(crate) struct PostgresVault {
     pub(super) persistence: PostgresPersistence,
     pub(super) registry: Arc<CodeOwnedRegistry>,
+    pub(super) renewal_locks: crate::adapters::integrations::renewal_lock::RenewalLockRegistry,
 }
 impl PostgresVault {
     pub fn new(persistence: PostgresPersistence) -> Self {
         Self {
             persistence,
             registry: Arc::new(static_registry()),
+            renewal_locks: crate::adapters::integrations::renewal_lock::RenewalLockRegistry::new(),
         }
     }
     pub(crate) fn with_registry(
@@ -38,6 +40,7 @@ impl PostgresVault {
         Self {
             persistence,
             registry,
+            renewal_locks: crate::adapters::integrations::renewal_lock::RenewalLockRegistry::new(),
         }
     }
     pub fn gateway(

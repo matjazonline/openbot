@@ -162,6 +162,11 @@ impl PostgresVault {
             _=cancellation.cancelled()=>Err(ResolutionError::Cancelled),
             _=tokio::time::sleep(remaining)=>Err(ResolutionError::Retry(RetryReason::Unavailable,None)),
             result=async {
+                let _single_flight = self
+                    .renewal_locks
+                    .acquire(i.authorization.account, cancellation)
+                    .await
+                    .ok_or(ResolutionError::Cancelled)?;
                 i.check(self).await?;
                 let resolved=Box::pin(under_lock(self,i,&work)).await?;
                 i.check(self).await?;

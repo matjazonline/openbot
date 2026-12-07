@@ -69,12 +69,14 @@ pub fn render_adaptive_card(prompt: &InteractivePrompt) -> Value {
         }));
     }
 
-    body.push(json!({
-        "type": "Input.Text",
-        "id": "openbot_note",
-        "placeholder": "Optional note",
-        "isMultiline": false,
-    }));
+    if prompt.kind.requires_decision_binding() {
+        body.push(json!({
+            "type": "Input.Text",
+            "id": "openbot_note",
+            "placeholder": "Optional note",
+            "isMultiline": false,
+        }));
+    }
 
     let decision_id = prompt.decision_binding.as_ref().map(|b| b.decision_id);
     let revision = prompt
@@ -91,6 +93,14 @@ pub fn render_adaptive_card(prompt: &InteractivePrompt) -> Value {
                 InteractiveActionStyle::Danger => "destructive",
                 InteractiveActionStyle::Secondary => "default",
             };
+            if let Some(url) = &action.action_url {
+                return json!({
+                    "type": "Action.OpenUrl",
+                    "title": action.label,
+                    "url": url,
+                    "style": style,
+                });
+            }
             let data = TeamsActionData {
                 prompt_id: prompt.prompt_id,
                 action_id: action.action_id.clone(),
@@ -199,12 +209,14 @@ mod tests {
                     label: "Approve".into(),
                     style: InteractiveActionStyle::Primary,
                     confirm_required: false,
+                    action_url: None,
                 },
                 InteractiveAction {
                     action_id: "revise".into(),
                     label: "Request changes".into(),
                     style: InteractiveActionStyle::Danger,
                     confirm_required: false,
+                    action_url: None,
                 },
             ],
             decision_binding: None,

@@ -198,3 +198,78 @@ async fn vault_binding_agent_publication_refuses_an_integration_http_source() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn vault_binding_agent_runtime_and_native_broker_refuse_post_publication_vault_attach_on_manual_http_tool()
+ {
+    let f = Fixture::new().await;
+    let connection = source_at(&f, false, "https://api.example.test").await;
+    let revision =
+        f.p.publish_agent(f.request("before-vault").await)
+            .await
+            .unwrap();
+    let published_tool = revision
+        .definition
+        .tools
+        .iter()
+        .find(|t| matches!(t.binding.source, AgentBindingSource::Http { .. }))
+        .expect("published manual HTTP tool")
+        .clone();
+
+    // Before attaching a vault grant, both runtime check and SQL broker liveness pass.
+    let mut tx = f.p.pool().begin().await.unwrap();
+    assert!(
+        crate::adapters::persistence::agent_publication::tools::direct_registration_with_locks_on(
+            &mut tx,
+            f.scope.company,
+            &published_tool.binding.source,
+            crate::adapters::persistence::workflow::row_locks::RowLocks::Wait,
+        )
+        .await
+        .is_ok()
+    );
+    let tool_json = serde_json::to_value(&published_tool).unwrap();
+    let live_before: bool = sqlx::query_scalar("SELECT public.native_mcp_tool_source_live($1, $2)")
+        .bind(f.scope.company.as_uuid())
+        .bind(&tool_json)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(live_before);
+    tx.commit().await.unwrap();
+
+    // Attach a personal vault grant post-publication.
+    attach_vault(
+        &f,
+        connection.id,
+        connection.revision,
+        crate::application::use_cases::integration_binding::BindingKind::Http,
+    )
+    .await;
+
+    // Post-publication runtime check (`http_tool` via `direct_registration_with_locks_on`) AND
+    // SQL broker liveness (`native_mcp_tool_source_live`) must BOTH refuse generic manual HTTP tools.
+    let mut tx = f.p.pool().begin().await.unwrap();
+    assert!(
+        crate::adapters::persistence::agent_publication::tools::direct_registration_with_locks_on(
+            &mut tx,
+            f.scope.company,
+            &published_tool.binding.source,
+            crate::adapters::persistence::workflow::row_locks::RowLocks::Wait,
+        )
+        .await
+        .is_err(),
+        "runtime http_tool must refuse generic manual HTTP tool once vault grant is attached (F3)"
+    );
+    let live_after: bool = sqlx::query_scalar("SELECT public.native_mcp_tool_source_live($1, $2)")
+        .bind(f.scope.company.as_uuid())
+        .bind(&tool_json)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        !live_after,
+        "native_mcp_tool_source_live must refuse generic manual HTTP tool once vault grant is attached (F3)"
+    );
+    tx.commit().await.unwrap();
+}

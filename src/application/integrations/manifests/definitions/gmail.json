@@ -1,0 +1,131 @@
+{
+  "id": "gmail",
+  "display_name": "Gmail",
+  "description": "Read threads, draft replies, and send email through a verified Google Workspace or personal Gmail account.",
+  "category": "email",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google",
+    "config_id": "google-personal",
+    "env_prefix": "GOOGLE",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "scope_bundles": {
+      "read_only": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "draft_only": [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose"
+      ],
+      "send_and_write": [
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.send"
+      ]
+    },
+    "capability_scopes": {
+      "gmail.read": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "gmail.send": [
+        "https://www.googleapis.com/auth/gmail.send"
+      ]
+    },
+    "scope_aliases": {
+      "email": "https://www.googleapis.com/auth/userinfo.email"
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "include_granted_scopes": "true",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "allowed_origins": [
+    "https://gmail.googleapis.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/gmail/v1/",
+      "required_capabilities": ["gmail.read"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/gmail/v1/",
+      "required_capabilities": ["gmail.send"]
+    }
+  ],
+  "capabilities": [
+    "gmail.read",
+    "gmail.send"
+  ],
+  "presets": [
+    {
+      "name": "gmail.list_messages",
+      "description": "List messages in the connected Gmail mailbox.",
+      "method": "GET",
+      "path_template": "/gmail/v1/users/me/messages",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "q": { "type": "string", "maxLength": 512 },
+          "maxResults": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["gmail.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "gmail.get_message",
+      "description": "Fetch a single Gmail message by ID.",
+      "method": "GET",
+      "path_template": "/gmail/v1/users/me/messages/{message_id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "required": ["message_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["gmail.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "gmail.send_message",
+      "description": "Send an RFC 2822 email message through Gmail.",
+      "method": "POST",
+      "path_template": "/gmail/v1/users/me/messages/send",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "raw": { "type": "string", "minLength": 1 }
+        },
+        "required": ["raw"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["gmail.send"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

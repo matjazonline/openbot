@@ -23,6 +23,7 @@ pub const MAX_INTERACTIVE_METADATA_VALUE_BYTES: usize = 256;
 pub const MAX_INTERACTIVE_ACTIONS: usize = 10;
 pub const MAX_INTERACTIVE_ACTION_ID_BYTES: usize = 128;
 pub const MAX_INTERACTIVE_ACTION_LABEL_BYTES: usize = 75;
+pub const MAX_INTERACTIVE_ACTION_URL_BYTES: usize = 1_024;
 pub const MAX_INTERACTIVE_CALLBACK_NOTE_BYTES: usize = 4_096;
 pub const MAX_INTERACTIVE_CORRELATION_ID_BYTES: usize = 128;
 pub const MAX_INTERACTIVE_SETTLED_SUMMARY_BYTES: usize = 512;
@@ -38,6 +39,7 @@ stored_enum! {
         HumanDecision => "human_decision",
         ActionApproval => "action_approval",
         ConnectAppCard => "connect_app_card",
+        RequestSecretCard => "request_secret_card",
     }
 }
 
@@ -111,6 +113,10 @@ pub enum InteractiveValidationError {
     InvalidDecisionRevision,
     #[error("interactive decision expected_artifact must be 64 lowercase hex characters")]
     InvalidDecisionArtifact,
+    #[error(
+        "interactive action_url must target an OpenBots HTTPS or relative /ui/profile/vault/ path"
+    )]
+    InvalidActionUrl,
 }
 
 fn validate_bounded_text(
@@ -148,6 +154,44 @@ fn validate_ascii_token(
     }
     if !value.bytes().all(|b| (33..=126).contains(&b)) {
         return Err(InteractiveValidationError::InvalidCharacters { field });
+    }
+    Ok(())
+}
+
+fn validate_safe_action_url(value: &str) -> Result<(), InteractiveValidationError> {
+    if value.is_empty() {
+        return Err(InteractiveValidationError::Blank {
+            field: "action.action_url",
+        });
+    }
+    if value.len() > MAX_INTERACTIVE_ACTION_URL_BYTES {
+        return Err(InteractiveValidationError::TooLarge {
+            field: "action.action_url",
+            actual: value.len(),
+            max: MAX_INTERACTIVE_ACTION_URL_BYTES,
+        });
+    }
+    if !value.bytes().all(|b| (33..=126).contains(&b)) {
+        return Err(InteractiveValidationError::InvalidCharacters {
+            field: "action.action_url",
+        });
+    }
+    if value.starts_with("/ui/profile/vault/") {
+        if value.contains("..") || value.starts_with("//") {
+            return Err(InteractiveValidationError::InvalidActionUrl);
+        }
+        return Ok(());
+    }
+    let parsed =
+        url::Url::parse(value).map_err(|_| InteractiveValidationError::InvalidActionUrl)?;
+    if parsed.scheme() != "https"
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || !parsed.path().starts_with("/ui/profile/vault/")
+        || parsed.path().contains("..")
+    {
+        return Err(InteractiveValidationError::InvalidActionUrl);
     }
     Ok(())
 }
@@ -194,6 +238,11 @@ pub struct InteractiveAction {
     pub label: String,
     pub style: InteractiveActionStyle,
     pub confirm_required: bool,
+    /// Optional OpenBots authenticated HTTPS/relative URL (`/ui/profile/vault/...`) opened
+    /// directly by link-button cards (`ConnectAppCard`, `RequestSecretCard`) so credentials
+    /// never pass through external chat platforms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_url: Option<String>,
 }
 
 impl InteractiveAction {
@@ -208,6 +257,24 @@ impl InteractiveAction {
             label: label.into(),
             style,
             confirm_required,
+            action_url: None,
+        };
+        action.validate()?;
+        Ok(action)
+    }
+
+    pub fn parse_link(
+        action_id: impl Into<String>,
+        label: impl Into<String>,
+        style: InteractiveActionStyle,
+        action_url: impl Into<String>,
+    ) -> Result<Self, InteractiveValidationError> {
+        let action = Self {
+            action_id: action_id.into(),
+            label: label.into(),
+            style,
+            confirm_required: false,
+            action_url: Some(action_url.into()),
         };
         action.validate()?;
         Ok(action)
@@ -224,6 +291,9 @@ impl InteractiveAction {
             &self.label,
             MAX_INTERACTIVE_ACTION_LABEL_BYTES,
         )?;
+        if let Some(url) = &self.action_url {
+            validate_safe_action_url(url)?;
+        }
         Ok(())
     }
 }
@@ -357,6 +427,214 @@ impl InteractivePrompt {
         }
         Ok(())
     }
+
+    /// Builds a validated [`InteractivePromptKind::ConnectAppCard`] directing a member to
+    /// OpenBots' authenticated `/ui/profile/vault/connect` consent screen.
+    pub fn connect_app_card(spec: &ConnectAppCardSpec) -> Result<Self, InteractiveValidationError> {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("company_id", &spec.company_id.to_string());
+        query.append_pair("app", &spec.app_slug);
+        query.append_pair("destination", &spec.destination_origin);
+        if !spec.scopes.is_empty() {
+            query.append_pair("scopes", &spec.scopes.join(" "));
+        }
+        if let Some(proposal_id) = spec.proposal_id {
+            query.append_pair("proposal_id", &proposal_id.to_string());
+        }
+        if let Some(run_id) = spec.run_id {
+            query.append_pair("run_id", &run_id.to_string());
+        }
+        if let Some(correlation) = spec.correlation.as_deref().filter(|s| !s.trim().is_empty()) {
+            query.append_pair("correlation", correlation);
+        }
+        let path = format!("/ui/profile/vault/connect?{}", query.finish());
+        let action_url = match spec.public_origin.as_deref() {
+            Some(origin) => format!("{}{path}", origin.trim_end_matches('/')),
+            None => path,
+        };
+
+        let mut metadata = vec![
+            InteractiveMetadataPair::parse("Company", &spec.company_name)?,
+            InteractiveMetadataPair::parse("App", &spec.app_display_name)?,
+            InteractiveMetadataPair::parse("Destination", &spec.destination_origin)?,
+        ];
+        if !spec.scopes.is_empty() {
+            metadata.push(InteractiveMetadataPair::parse(
+                "Scopes",
+                spec.scopes.join(", "),
+            )?);
+        }
+        if let Some(run_id) = spec.run_id {
+            metadata.push(InteractiveMetadataPair::parse(
+                "Workflow Run",
+                run_id.to_string(),
+            )?);
+        }
+
+        let summary = format!(
+            "Connect **{}** for **{}** at `{}` to continue. Review requested permissions on OpenBots' authenticated consent page.",
+            spec.app_display_name, spec.company_name, spec.destination_origin
+        );
+        let action_label = format!("Connect {}", spec.app_display_name);
+        let label = if action_label.len() > MAX_INTERACTIVE_ACTION_LABEL_BYTES {
+            "Connect app".to_string()
+        } else {
+            action_label
+        };
+
+        Self::parse(
+            spec.prompt_id,
+            InteractivePromptKind::ConnectAppCard,
+            format!("Connect {}", spec.app_display_name),
+            summary,
+            metadata,
+            vec![InteractiveAction::parse_link(
+                "connect_app",
+                label,
+                InteractiveActionStyle::Primary,
+                action_url,
+            )?],
+            None,
+        )
+    }
+
+    /// Builds a validated [`InteractivePromptKind::RequestSecretCard`] directing a member to
+    /// OpenBots' authenticated `/ui/profile/vault/request-secret` HTTPS page so credentials never
+    /// enter chat transcripts or model context.
+    pub fn request_secret_card(
+        spec: &RequestSecretCardSpec,
+    ) -> Result<Self, InteractiveValidationError> {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("company_id", &spec.company_id.to_string());
+        query.append_pair("key", &spec.secret_key);
+        query.append_pair("app", &spec.auth_app);
+        query.append_pair("label", &spec.credential_label);
+        query.append_pair("destination", &spec.destination_origin);
+        if let Some(proposal_id) = spec.proposal_id {
+            query.append_pair("proposal_id", &proposal_id.to_string());
+        }
+        if let Some(run_id) = spec.run_id {
+            query.append_pair("run_id", &run_id.to_string());
+        }
+        if let Some(correlation) = spec.correlation.as_deref().filter(|s| !s.trim().is_empty()) {
+            query.append_pair("correlation", correlation);
+        }
+        let path = format!("/ui/profile/vault/request-secret?{}", query.finish());
+        let action_url = match spec.public_origin.as_deref() {
+            Some(origin) => format!("{}{path}", origin.trim_end_matches('/')),
+            None => path,
+        };
+
+        let mut metadata = vec![
+            InteractiveMetadataPair::parse("Company", &spec.company_name)?,
+            InteractiveMetadataPair::parse("Credential", &spec.credential_label)?,
+            InteractiveMetadataPair::parse("Destination", &spec.destination_origin)?,
+        ];
+        if let Some(run_id) = spec.run_id {
+            metadata.push(InteractiveMetadataPair::parse(
+                "Workflow Run",
+                run_id.to_string(),
+            )?);
+        }
+
+        let summary = format!(
+            "**{}** needs **{}** for `{}`. Enter this secret only on OpenBots' authenticated HTTPS vault page — never paste credentials into chat.",
+            spec.company_name, spec.credential_label, spec.destination_origin
+        );
+
+        Self::parse(
+            spec.prompt_id,
+            InteractivePromptKind::RequestSecretCard,
+            format!("Provide credential: {}", spec.credential_label),
+            summary,
+            metadata,
+            vec![InteractiveAction::parse_link(
+                "provide_secret",
+                "Open secure vault form",
+                InteractiveActionStyle::Primary,
+                action_url,
+            )?],
+            None,
+        )
+    }
+
+    /// Encodes a validated `ConnectAppCard` or `RequestSecretCard` into the canonical JSON
+    /// envelope stored in an outbound agent/system thread message so `/ui` Mailbox and Rooms
+    /// render it natively as a server-rendered HTMX card fragment.
+    pub fn encode_in_app_card(&self) -> Result<String, InteractiveValidationError> {
+        self.validate()?;
+        if !matches!(
+            self.kind,
+            InteractivePromptKind::ConnectAppCard | InteractivePromptKind::RequestSecretCard
+        ) {
+            return Err(InteractiveValidationError::InvalidActionUrl);
+        }
+        serde_json::to_string(&serde_json::json!({
+            "openbot_interactive_card_v1": self,
+        }))
+        .map_err(|_| InteractiveValidationError::InvalidActionUrl)
+    }
+
+    /// Decodes and strictly validates an in-app `ConnectAppCard` or `RequestSecretCard` envelope
+    /// from an outbound agent/system message body. Returns `None` for ordinary text or invalid
+    /// payloads.
+    pub fn decode_in_app_card(body: &str) -> Option<Self> {
+        let trimmed = body.trim();
+        if !trimmed.starts_with('{') || !trimmed.contains("\"openbot_interactive_card_v1\"") {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+        let obj = value.as_object()?;
+        if obj.len() != 1 {
+            return None;
+        }
+        let prompt: Self =
+            serde_json::from_value(obj.get("openbot_interactive_card_v1")?.clone()).ok()?;
+        if !matches!(
+            prompt.kind,
+            InteractivePromptKind::ConnectAppCard | InteractivePromptKind::RequestSecretCard
+        ) {
+            return None;
+        }
+        prompt.validate().ok()?;
+        Some(prompt)
+    }
+}
+
+/// Non-secret specification for an in-chat `ConnectAppCard`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectAppCardSpec {
+    pub prompt_id: InteractivePromptId,
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub app_slug: String,
+    pub app_display_name: String,
+    pub destination_origin: String,
+    pub scopes: Vec<String>,
+    pub proposal_id: Option<Uuid>,
+    pub run_id: Option<Uuid>,
+    pub correlation: Option<String>,
+    /// Optional `https://...` public origin of OpenBots (used for external Slack/Teams links;
+    /// omitted for in-app `/ui` relative links).
+    pub public_origin: Option<String>,
+}
+
+/// Non-secret specification for an in-chat `RequestSecretCard` (`request_secret` flow).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestSecretCardSpec {
+    pub prompt_id: InteractivePromptId,
+    pub company_id: Uuid,
+    pub company_name: String,
+    pub secret_key: String,
+    pub auth_app: String,
+    pub credential_label: String,
+    pub destination_origin: String,
+    pub proposal_id: Option<Uuid>,
+    pub run_id: Option<Uuid>,
+    pub correlation: Option<String>,
+    /// Optional `https://...` public origin of OpenBots (used for external Slack/Teams links;
+    /// omitted for in-app `/ui` relative links).
+    pub public_origin: Option<String>,
 }
 
 /// A verified interactive button click normalized by a provider decoder.

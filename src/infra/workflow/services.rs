@@ -178,6 +178,34 @@ impl WorkflowServices {
         &self.persistence
     }
 
+    pub fn http_connection_operations(
+        &self,
+    ) -> &dyn crate::application::workflow::http::HttpConnectionOperations {
+        &self.persistence
+    }
+
+    pub fn waits(&self) -> &dyn crate::application::workflow::waits::WorkflowWaits {
+        &self.persistence
+    }
+
+    /// Authorizes an authenticated user to emit an integration-card resume event for a parked
+    /// workflow run, checking company membership, desk/room/thread visibility, and company-admin
+    /// privilege for company-scoped runs.
+    pub async fn authorize_run_event_resume(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        run: crate::domain::workflow::RunId,
+        actor: crate::application::workflow::WorkflowActor,
+    ) -> crate::app_error::AppResult<()> {
+        crate::adapters::persistence::workflow::association::authorize_run_event_resume(
+            self.persistence.pool(),
+            company,
+            run,
+            actor,
+        )
+        .await
+    }
+
     pub fn mcp_operations(&self) -> &dyn crate::application::workflow::mcp::McpOperations {
         &self.persistence
     }

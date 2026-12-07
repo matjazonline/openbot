@@ -326,11 +326,37 @@ async fn http_tool(
             "Selected HTTP connection is unavailable".into(),
         ));
     }
-    if matches!(
-        current.credential_source,
-        crate::domain::integrations::authority::CredentialSource::Integration(_)
-    ) {
-        return Err(unavailable());
+    if let crate::domain::integrations::authority::CredentialSource::Integration(reference) =
+        &current.credential_source
+    {
+        // Generic manual HTTP model tools cannot consume personal vault credentials at either
+        // publication (`!native_only` / `native_only`) or runtime (`check_source_with_locks_on`);
+        // only deterministic, origin-pinned OpenAPI/GraphQL operations recorded in
+        // `http_connection_operations` may bind to a vault-backed HTTP connection.
+        let spec_op: Option<String> = sqlx::query_scalar(&locks.sql(
+            "SELECT operation_slug FROM http_connection_operations \
+             WHERE company_id=$1 AND http_connection_id=$2 AND operation_slug=$3 AND revoked_at IS NULL FOR SHARE",
+        ))
+        .bind(company.as_uuid())
+        .bind(connection)
+        .bind(operation.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if spec_op.is_none() {
+            return Err(unavailable());
+        }
+        super::super::workflow::integration_authority::http_snapshot(tx, &current).await?;
+        let ready = super::super::integrations::PostgresVault::http_reference_ready_on(
+            tx,
+            company.as_uuid(),
+            current.id,
+            current.origin.as_str(),
+            reference,
+        )
+        .await?;
+        if !ready {
+            return Err(unavailable());
+        }
     }
     if current.uses_owned_bearer() {
         credential_ready(tx, company, connection, CredentialOwner::Http, locks).await?;

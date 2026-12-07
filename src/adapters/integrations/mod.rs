@@ -1,11 +1,10 @@
-//! Provider-specific integration adapters, distinct from login OAuth.
+//! Declarative integration adapters, distinct from login OAuth.
+pub(crate) mod catalog;
 pub(crate) mod execution;
-pub(crate) mod google_credentials;
-pub(crate) mod owner;
-pub(crate) mod workflow_dispatch;
-
-pub(crate) mod google_authorization;
-pub(crate) mod google_http;
+pub(crate) mod gateways;
+pub(crate) mod oauth_engine;
 pub(crate) mod oauth_state;
-
-pub(crate) mod google_renewal;
+pub(crate) mod owner;
+pub(crate) mod renewal_lock;
+pub(crate) mod spec_import;
+pub(crate) mod workflow_dispatch;

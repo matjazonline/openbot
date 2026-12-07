@@ -28,6 +28,7 @@ pub(crate) trait CredentialStore: Send + Sync {
 pub(crate) enum InjectionMethod {
     Bearer,
     ApiKeyHeader(String),
+    Basic,
 }
 #[derive(Debug)]
 pub(crate) struct TypedInjection {

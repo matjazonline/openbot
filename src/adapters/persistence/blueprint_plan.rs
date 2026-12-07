@@ -147,6 +147,9 @@ pub(super) async fn read(
     )
     .await?;
 
+    let http_connection_operations =
+        http_connection_operations(db, company, &http_connections, &names.http_operations).await?;
+
     units.sort_by(|a, b| a.department.slug.cmp(&b.department.slug));
     Ok(PlanInputs {
         target: target_rows,
@@ -158,6 +161,7 @@ pub(super) async fn read(
         principals,
         mcp_connections,
         http_connections,
+        http_connection_operations,
         models,
         chains: chains_read,
         default_models,
@@ -961,16 +965,16 @@ async fn http_connections(
         .iter()
         .map(ToString::to_string)
         .collect();
-    let rows: Vec<(Uuid, String, Uuid, i16, bool)> = sqlx::query_as(
-        "SELECT connection.id, connection.slug, connection.unit_id, \
-                connection.access_level::smallint, \
+    let rows: Vec<(Uuid, String, String, Uuid, i16, bool, bool)> = sqlx::query_as(
+        "SELECT connection.id, connection.slug, connection.origin, connection.unit_id, \
+                connection.access_level::smallint, connection.enabled, \
                 (connection.enabled \
                  AND (NOT (connection.bearer AND connection.integration_grant_id IS NULL) \
                       OR EXISTS(SELECT 1 FROM workflow_http_credentials AS credential \
                                  WHERE credential.company_id = connection.company_id \
                                    AND credential.connection_id = connection.id))) AS ready \
            FROM workflow_http_connections AS connection \
-          WHERE connection.company_id = $1 AND connection.enabled \
+          WHERE connection.company_id = $1 \
             AND (connection.slug = ANY($2) OR connection.id = ANY($3))",
     )
     .bind(company)
@@ -1003,18 +1007,78 @@ async fn http_connections(
             .push(TypeName::parse(name).map_err(|_| malformed("HTTP operation"))?);
     }
     rows.into_iter()
-        .map(|(id, slug, unit, access_level, ready)| {
+        .map(|(id, slug, origin, unit, access_level, enabled, ready)| {
             Ok(HttpConnectionRecord {
                 id,
                 slug: HttpConnectionSlug::from(slug),
+                origin,
                 unit: DepartmentId::new(unit),
                 access_level: AccessLevel::try_from(access_level)
                     .map_err(|_| malformed("HTTP connection access level"))?,
+                enabled,
                 ready,
                 operations: by_connection.remove(&id).unwrap_or_default(),
             })
         })
         .collect()
+}
+
+async fn http_connection_operations(
+    db: &mut PgConnection,
+    company: Uuid,
+    connections: &[HttpConnectionRecord],
+    operation_names: &[String],
+) -> AppResult<Vec<crate::application::ports::blueprint::HttpConnectionOperationRecord>> {
+    use crate::application::blueprint::document::HttpConnectionOperationSpec;
+    use crate::application::ports::blueprint::HttpConnectionOperationRecord;
+    use sqlx::Row;
+    if connections.is_empty() || operation_names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = connections.iter().map(|c| c.id).collect();
+    let by_id: HashMap<Uuid, &HttpConnectionRecord> =
+        connections.iter().map(|c| (c.id, c)).collect();
+    let rows = sqlx::query(
+        "SELECT http_connection_id, operation_slug, display_name, description, method, \
+                path_template, protocol, input_schema, output_schema, read_only, requires_approval \
+           FROM http_connection_operations \
+          WHERE company_id = $1 AND http_connection_id = ANY($2) \
+            AND operation_slug = ANY($3) AND revoked_at IS NULL \
+          ORDER BY http_connection_id, operation_slug",
+    )
+    .bind(company)
+    .bind(&ids)
+    .bind(operation_names)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let connection_id: Uuid = row.try_get("http_connection_id")?;
+        let Some(conn) = by_id.get(&connection_id) else {
+            continue;
+        };
+        let operation_slug: String = row.try_get("operation_slug")?;
+        out.push(HttpConnectionOperationRecord {
+            unit: conn.unit,
+            connection_id,
+            spec: HttpConnectionOperationSpec {
+                connection: conn.slug.clone(),
+                origin: conn.origin.clone(),
+                operation_slug: TypeName::parse(operation_slug)
+                    .map_err(|_| malformed("HTTP operation slug"))?,
+                display_name: row.try_get("display_name")?,
+                description: row.try_get("description")?,
+                method: row.try_get("method")?,
+                path_template: row.try_get("path_template")?,
+                protocol: row.try_get("protocol")?,
+                input_schema: row.try_get("input_schema")?,
+                output_schema: row.try_get("output_schema")?,
+                read_only: row.try_get("read_only")?,
+                requires_approval: row.try_get("requires_approval")?,
+            },
+        });
+    }
+    Ok(out)
 }
 
 /// `ready_models_on` with each connection's unit.

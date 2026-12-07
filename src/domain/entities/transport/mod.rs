@@ -20,16 +20,17 @@ pub use integration::{
     IntegrationCredentialKind, IntegrationInstallation, validate_non_secret_metadata,
 };
 pub use interactive::{
-    CHAT_CARD_REFRESH_PAYLOAD_VERSION, InteractiveAction, InteractiveActionStyle,
-    InteractiveCallback, InteractiveCallbackAuditOutcome, InteractiveCardRefreshPayload,
-    InteractiveDecisionBinding, InteractiveMetadataPair, InteractivePrompt,
-    InteractivePromptDelivery, InteractivePromptDeliveryStatus, InteractivePromptId,
-    InteractivePromptKind, InteractiveValidationError, MAX_INTERACTIVE_ACTION_ID_BYTES,
-    MAX_INTERACTIVE_ACTION_LABEL_BYTES, MAX_INTERACTIVE_ACTIONS,
-    MAX_INTERACTIVE_CALLBACK_NOTE_BYTES, MAX_INTERACTIVE_CORRELATION_ID_BYTES,
-    MAX_INTERACTIVE_METADATA_KEY_BYTES, MAX_INTERACTIVE_METADATA_PAIRS,
-    MAX_INTERACTIVE_METADATA_VALUE_BYTES, MAX_INTERACTIVE_SETTLED_SUMMARY_BYTES,
-    MAX_INTERACTIVE_SUMMARY_BYTES, MAX_INTERACTIVE_TITLE_BYTES,
+    CHAT_CARD_REFRESH_PAYLOAD_VERSION, ConnectAppCardSpec, InteractiveAction,
+    InteractiveActionStyle, InteractiveCallback, InteractiveCallbackAuditOutcome,
+    InteractiveCardRefreshPayload, InteractiveDecisionBinding, InteractiveMetadataPair,
+    InteractivePrompt, InteractivePromptDelivery, InteractivePromptDeliveryStatus,
+    InteractivePromptId, InteractivePromptKind, InteractiveValidationError,
+    MAX_INTERACTIVE_ACTION_ID_BYTES, MAX_INTERACTIVE_ACTION_LABEL_BYTES,
+    MAX_INTERACTIVE_ACTION_URL_BYTES, MAX_INTERACTIVE_ACTIONS, MAX_INTERACTIVE_CALLBACK_NOTE_BYTES,
+    MAX_INTERACTIVE_CORRELATION_ID_BYTES, MAX_INTERACTIVE_METADATA_KEY_BYTES,
+    MAX_INTERACTIVE_METADATA_PAIRS, MAX_INTERACTIVE_METADATA_VALUE_BYTES,
+    MAX_INTERACTIVE_SETTLED_SUMMARY_BYTES, MAX_INTERACTIVE_SUMMARY_BYTES,
+    MAX_INTERACTIVE_TITLE_BYTES, RequestSecretCardSpec,
 };
 
 use std::{fmt, str::FromStr};

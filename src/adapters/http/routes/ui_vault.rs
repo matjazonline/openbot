@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
     mutation_router()
         .merge(super::ui_vault_bindings::router())
         .merge(super::ui_vault_connect::router())
+        .merge(super::ui_vault_cards::router())
         .route("/ui/profile/vault", get(page))
         .route("/ui/profile/vault/{entry_id}", get(detail))
 }

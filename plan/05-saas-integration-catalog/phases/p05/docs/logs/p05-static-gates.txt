@@ -1,0 +1,78 @@
+=== Formatting ===
+=== Patch whitespace ===
+=== Runner test coverage ===
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.161s
+
+OK
+memory image passed: non-root, offline/read-only model, RSS budget, database refusal
+=== Non-Playwright Node protocol tests ===
+✔ library payload carries the agent's own fields and no retired runtime fields (1.350459ms)
+✔ accepted library writes show progress, prevent duplicate submits, and restore on failure (1.121125ms)
+(node:4931) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/dev/openbot/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/dev/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (5.622333ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (0.32775ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (0.306542ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.172666ms)
+✔ stream_reconnect_backoff_doubles_from_one_second_to_a_thirty_second_cap (0.084667ms)
+✔ ordinary page links release every stream before navigation (2.185875ms)
+✔ HTMX/prevented clicks, modified clicks, downloads and new tabs keep streams (1.817208ms)
+✔ anchors and non-document protocols keep streams (0.856625ms)
+✔ native filter submissions release all streams on every navigation (5.373792ms)
+✔ cancelled, HTMX, dialog and other-window submissions retain streams (1.863541ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 200.031959
+=== Deployment script tests ===
+deployment model-stage/non-root/missing-model gate assertions passed
+deploy script tests passed
+credential key rollout script tests passed
+=== Workflow sample boundary ===
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.064s
+
+OK
+workflow sample capability boundary passed
+=== Integration boundary ===
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.040s
+
+OK
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+=== Integration documentation ===
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+=== Workflow evidence validator fixtures ===
+............
+----------------------------------------------------------------------
+Ran 12 tests in 1.154s
+
+OK
+=== Plan 05 retained evidence manifests (p01-p04) ===
+plan/05-saas-integration-catalog/phases/p01/docs/logs/IC-P01-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p01/docs/logs/IC-P01-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p02/docs/logs/IC-P02-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p02/docs/logs/IC-P02-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p03/docs/logs/IC-P03-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p03/docs/logs/IC-P03-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p04/docs/logs/IC-P04-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 2}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/05-saas-integration-catalog/phases/p04/docs/logs/IC-P04-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 1}
+1 evidence manifest(s) validated; declared results are not acceptance
+=== ALL HOST-AVAILABLE STATIC, BOUNDARY, AND DOC GATES PASSED ===

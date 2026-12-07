@@ -1,0 +1,143 @@
+{
+  "id": "github",
+  "display_name": "GitHub",
+  "description": "Inspect repositories, issues, and pull requests (read-only default bundle) with explicit opt-in for issue/PR comments.",
+  "category": "code",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "github",
+    "config_id": "github-oauth",
+    "env_prefix": "GITHUB",
+    "credential_schema": "oauth2-v1",
+    "authorize_url": "https://github.com/login/oauth/authorize",
+    "token_url": "https://github.com/login/oauth/access_token",
+    "default_scopes": [
+      "read:user"
+    ],
+    "scope_bundles": {
+      "read_only": [
+        "read:user",
+        "public_repo"
+      ],
+      "issue_pr_write": [
+        "read:user",
+        "repo"
+      ]
+    },
+    "capability_scopes": {
+      "github.repo.read": ["read:user"],
+      "github.issues.write": ["repo"]
+    },
+    "pkce_required": true,
+    "refresh_policy": "reusable",
+    "require_refresh_token": false,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://api.github.com/user",
+    "identity_extractor": {
+      "mode": "json_path",
+      "subject_field": "id",
+      "label_field": "login"
+    }
+  },
+  "allowed_origins": [
+    "https://api.github.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/repos/",
+      "required_capabilities": ["github.repo.read"]
+    },
+    {
+      "methods": ["POST", "PATCH"],
+      "path_prefix": "/repos/",
+      "required_capabilities": ["github.issues.write"]
+    }
+  ],
+  "capabilities": [
+    "github.repo.read",
+    "github.issues.write"
+  ],
+  "presets": [
+    {
+      "name": "github.list_repo_issues",
+      "description": "List open or closed issues for a GitHub repository.",
+      "method": "GET",
+      "path_template": "/repos/{owner}/{repo}/issues",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "string", "minLength": 1 },
+          "repo": { "type": "string", "minLength": 1 },
+          "state": { "type": "string", "enum": ["open", "closed", "all"] }
+        },
+        "required": ["owner", "repo"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["github.repo.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "github.get_pull_request",
+      "description": "Fetch metadata for a single GitHub pull request.",
+      "method": "GET",
+      "path_template": "/repos/{owner}/{repo}/pulls/{pull_number}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "string", "minLength": 1 },
+          "repo": { "type": "string", "minLength": 1 },
+          "pull_number": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["owner", "repo", "pull_number"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["github.repo.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "github.create_issue",
+      "description": "Create a new GitHub issue in a repository.",
+      "method": "POST",
+      "path_template": "/repos/{owner}/{repo}/issues",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "string", "minLength": 1 },
+          "repo": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "body": { "type": "string" }
+        },
+        "required": ["owner", "repo", "title"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["github.issues.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    },
+    {
+      "name": "github.create_issue_comment",
+      "description": "Post a comment on a GitHub issue or pull request.",
+      "method": "POST",
+      "path_template": "/repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "string", "minLength": 1 },
+          "repo": { "type": "string", "minLength": 1 },
+          "issue_number": { "type": "integer", "minimum": 1 },
+          "body": { "type": "string", "minLength": 1 }
+        },
+        "required": ["owner", "repo", "issue_number", "body"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["github.issues.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

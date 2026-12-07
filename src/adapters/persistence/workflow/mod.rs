@@ -31,7 +31,7 @@ mod agent_manifest;
 mod agent_origin;
 mod agent_preparation;
 pub mod agent_publication;
-pub(super) mod association;
+pub(crate) mod association;
 mod authoring_reads;
 pub(crate) mod authority;
 mod batch;

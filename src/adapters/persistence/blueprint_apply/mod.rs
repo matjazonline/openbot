@@ -33,6 +33,7 @@ mod agents;
 mod bindings;
 mod channels;
 mod hold;
+mod http_operations;
 mod procedures;
 mod record;
 mod schedules;
@@ -316,6 +317,8 @@ struct Bound {
     procedures: HashMap<Uuid, crate::domain::workflow::VersionId>,
     /// Each `CreateBinding`'s binding and desk, in plan order: `BindingRef::New`.
     bindings: Vec<(Uuid, Uuid)>,
+    /// Unbound HTTP connection slots ensured during this apply, by slug.
+    http_connections: HashMap<String, Uuid>,
 }
 
 impl Bound {
@@ -560,5 +563,15 @@ fn apply_step<'a>(
         Operation::SetScheduleEnabled { schedule, enabled } => {
             Box::pin(schedules::set_enabled(tx, context, *schedule, *enabled))
         }
+        Operation::EnsureUnboundHttpConnection { unit, slug, origin } => Box::pin(
+            http_operations::ensure_unbound(tx, context, bound, unit, slug, origin),
+        ),
+        Operation::UpsertHttpConnectionOperation {
+            unit,
+            connection,
+            spec,
+        } => Box::pin(http_operations::upsert_operation(
+            tx, context, bound, unit, connection, spec,
+        )),
     }
 }

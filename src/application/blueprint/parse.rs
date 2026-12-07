@@ -301,6 +301,10 @@ struct Totals {
     skill_slugs: BTreeSet<String>,
     /// Desks, rooms, their aliases and agents: one company address namespace (plan 03).
     addresses: BTreeSet<String>,
+    /// Generated HTTP operations by `(connection_slug, operation_slug)`.
+    http_operations: BTreeSet<(String, String)>,
+    /// Count of generated HTTP operations per connection slug.
+    http_operations_per_connection: std::collections::BTreeMap<String, usize>,
 }
 
 /// Validate the tidied document; the first violation is refused with its path.
@@ -484,6 +488,64 @@ fn validate_contents(unit: &UnitSpec, path: &str, totals: &mut Totals) -> AppRes
     }
     for (index, procedure) in unit.procedures.iter().enumerate() {
         validate_procedure(procedure, &format!("{path}.procedures[{index}]"), totals)?;
+    }
+    for (index, op) in unit.http_operations.iter().enumerate() {
+        validate_http_operation(op, &format!("{path}.http_operations[{index}]"), totals)?;
+    }
+    Ok(())
+}
+
+fn validate_http_operation(
+    op: &super::document::HttpConnectionOperationSpec,
+    path: &str,
+    totals: &mut Totals,
+) -> AppResult<()> {
+    use crate::application::integrations::{
+        catalog::mcp_directory::validate_https_public_origin,
+        spec_import::MAX_SPEC_OPERATIONS_PER_CONNECTION,
+    };
+    use crate::application::workflow::http::HttpOrigin;
+    let parsed_origin = HttpOrigin::parse(&op.origin).map_err(|_| {
+        invalid(
+            &format!("{path}.origin"),
+            "must be a pinned public HTTPS origin without credentials, path, or query",
+        )
+    })?;
+    if !parsed_origin.as_str().starts_with("https://")
+        || validate_https_public_origin(parsed_origin.as_str()).is_err()
+    {
+        return Err(invalid(
+            &format!("{path}.origin"),
+            "must be a pinned public HTTPS origin without credentials, path, or query",
+        ));
+    }
+    op.to_generated()
+        .map_err(|err| invalid(path, format!("invalid generated HTTP operation: {err}")))?;
+    let key = (
+        op.connection.as_str().to_owned(),
+        op.operation_slug.as_str().to_owned(),
+    );
+    if !totals.http_operations.insert(key.clone()) {
+        return Err(invalid(
+            path,
+            format!(
+                "duplicate HTTP operation `{}` on connection `{}`",
+                op.operation_slug, op.connection
+            ),
+        ));
+    }
+    let count = totals
+        .http_operations_per_connection
+        .entry(key.0)
+        .or_default();
+    *count += 1;
+    if *count > MAX_SPEC_OPERATIONS_PER_CONNECTION {
+        return Err(invalid(
+            path,
+            format!(
+                "at most {MAX_SPEC_OPERATIONS_PER_CONNECTION} generated HTTP operations per connection"
+            ),
+        ));
     }
     Ok(())
 }

@@ -5661,6 +5661,36 @@ CREATE TABLE public.workflow_http_operations (
 
 
 --
+-- Name: http_connection_operations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.http_connection_operations (
+    company_id uuid NOT NULL,
+    http_connection_id uuid NOT NULL,
+    operation_slug text NOT NULL,
+    display_name text NOT NULL,
+    description text NOT NULL DEFAULT ''::text,
+    method text NOT NULL,
+    path_template text NOT NULL,
+    protocol jsonb NOT NULL,
+    input_schema jsonb NOT NULL,
+    output_schema jsonb NOT NULL,
+    read_only boolean NOT NULL,
+    requires_approval boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    revoked_at timestamp with time zone,
+    PRIMARY KEY (company_id, http_connection_id, operation_slug),
+    CONSTRAINT http_connection_operations_slug_check CHECK (((octet_length(operation_slug) >= 1) AND (octet_length(operation_slug) <= 64))),
+    CONSTRAINT http_connection_operations_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text]))),
+    CONSTRAINT http_connection_operations_path_check CHECK (((octet_length(path_template) >= 1) AND (octet_length(path_template) <= 1024))),
+    CONSTRAINT http_connection_operations_protocol_check CHECK (((jsonb_typeof(protocol) = 'object'::text) AND (octet_length((protocol)::text) <= 32768))),
+    CONSTRAINT http_connection_operations_input_schema_check CHECK ((octet_length((input_schema)::text) <= 65536)),
+    CONSTRAINT http_connection_operations_output_schema_check CHECK ((octet_length((output_schema)::text) <= 65536))
+);
+
+
+--
 -- Name: workflow_mcp_operations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -15768,7 +15798,7 @@ CREATE TABLE public.integration_accounts (
     UNIQUE (owner_namespace, owner_subject, provider_id, authorization_key),
     FOREIGN KEY (owner_namespace, owner_subject) REFERENCES public.integration_owner_states(owner_namespace, owner_subject),
     CHECK ((auth_method = 'static_secret' AND credential_schema = 'static-v1' AND external_identity IS NULL AND authorization_key IS NULL)
-        OR (auth_method = 'oauth_authorization_code' AND credential_schema IN ('google-v1', 'workspace-fixture-v1', 'workspace-rotating-fixture-v1')
+        OR (auth_method = 'oauth_authorization_code' AND credential_schema IN ('google-v1', 'oauth2-v1', 'workspace-fixture-v1', 'workspace-rotating-fixture-v1')
             AND external_identity IS NOT NULL AND authorization_key IS NOT NULL)),
     CHECK (external_identity IS NULL OR (external_identity::jsonb ?& ARRAY['kind','subject','authorization_key']
         AND external_identity::jsonb - ARRAY['kind','subject','authorization_key'] = '{}'::jsonb
@@ -15893,6 +15923,32 @@ CREATE FUNCTION public.integration_mcp_reference_ready(
             AND consent.host_binding='mcp/' || tenant::text || '/' || connection::text
             AND consent.destination=endpoint AND consent.purpose='mcp')
 $$;
+
+CREATE FUNCTION public.integration_http_reference_ready(
+    tenant uuid, connection uuid, origin text, selected_account uuid,
+    selected_authorization bigint, selected_grant uuid, selected_revision bigint
+) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.integration_use_grants AS consent
+        JOIN public.integration_accounts AS account ON account.id=consent.account_id
+            AND account.owner_namespace=consent.owner_namespace AND account.owner_subject=consent.owner_subject
+        JOIN public.integration_owner_states AS owner ON owner.owner_namespace=account.owner_namespace
+            AND owner.owner_subject=account.owner_subject
+        WHERE consent.id=selected_grant AND consent.account_id=selected_account
+            AND consent.owner_namespace='openbot' AND consent.enabled AND NOT owner.retired
+            AND consent.account_authorization=selected_authorization AND consent.revision=selected_revision
+            AND account.authorization_revision=selected_authorization
+            AND account.status='ready' AND account.envelope IS NOT NULL
+            AND consent.host_scope='company/' || tenant::text
+            AND consent.host_binding='http/' || tenant::text || '/' || connection::text
+            AND rtrim(consent.destination, '/')=rtrim(origin, '/') AND consent.purpose='http')
+$$;
+
+ALTER TABLE public.http_connection_operations
+    ADD CONSTRAINT http_connection_operations_connection_fkey
+    FOREIGN KEY (company_id, http_connection_id)
+    REFERENCES public.workflow_http_connections (company_id, id)
+    ON DELETE CASCADE;
 
 ALTER TABLE public.workflow_http_connections
     ADD COLUMN integration_account_id uuid,
@@ -21427,8 +21483,16 @@ CREATE FUNCTION public.native_mcp_tool_source_live(tenant uuid, tool jsonb) RETU
     WHEN 'http' THEN EXISTS(SELECT 1 FROM public.workflow_http_connections AS connection
         JOIN public.workflow_http_operations AS operation ON operation.company_id=connection.company_id AND operation.connection_id=connection.id
         WHERE connection.company_id=tenant AND connection.id=(tool#>>'{binding,source,connection}')::uuid
-            AND connection.enabled AND connection.integration_grant_id IS NULL
-            AND (NOT connection.bearer OR EXISTS(SELECT 1 FROM public.workflow_http_credentials WHERE company_id=tenant AND connection_id=connection.id))
+            AND connection.enabled
+            AND ((connection.integration_grant_id IS NULL
+                    AND (NOT connection.bearer OR EXISTS(SELECT 1 FROM public.workflow_http_credentials WHERE company_id=tenant AND connection_id=connection.id)))
+                OR (connection.integration_grant_id IS NOT NULL AND public.integration_http_reference_ready(
+                    tenant, connection.id, connection.origin, connection.integration_account_id,
+                    connection.integration_authorization, connection.integration_grant_id,
+                    connection.integration_grant_revision)
+                    AND EXISTS(SELECT 1 FROM public.http_connection_operations AS spec
+                        WHERE spec.company_id=connection.company_id AND spec.http_connection_id=connection.id
+                            AND spec.operation_slug=operation.name AND spec.revoked_at IS NULL)))
             AND operation.name=tool#>>'{binding,source,operation}' AND operation.revoked_at IS NULL
             AND operation.snapshot#>'{contract,input_schema}'=tool->'input_schema'
             AND operation.snapshot#>'{contract,output_schema}'=tool->'output_schema'
@@ -23055,7 +23119,7 @@ CREATE TABLE public.interactive_prompt_deliveries (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT interactive_prompt_deliveries_pkey PRIMARY KEY (company_id, prompt_id, binding_id),
     CONSTRAINT interactive_prompt_deliveries_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text]))),
-    CONSTRAINT interactive_prompt_deliveries_kind_check CHECK ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text, 'connect_app_card'::text]))),
+    CONSTRAINT interactive_prompt_deliveries_kind_check CHECK ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text, 'connect_app_card'::text, 'request_secret_card'::text]))),
     CONSTRAINT interactive_prompt_deliveries_status_check CHECK ((status = ANY (ARRAY['active'::text, 'updated'::text, 'closed'::text]))),
     CONSTRAINT interactive_prompt_deliveries_decision_binding_check CHECK (
         ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text])) = (decision_id IS NOT NULL))
@@ -23124,3 +23188,25 @@ $$;
 CREATE TRIGGER interactive_callback_audits_append_only
     BEFORE UPDATE OR DELETE ON public.interactive_callback_audits
     FOR EACH ROW EXECUTE FUNCTION public.reject_interactive_callback_audit_rewrite();
+
+CREATE TABLE public.connect_card_sessions (
+    id uuid PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    app_id text NOT NULL,
+    destination text NOT NULL,
+    scopes text NOT NULL DEFAULT ''::text,
+    proposal_id uuid,
+    run_id uuid,
+    correlation text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT connect_card_sessions_app_check CHECK (((btrim(app_id) <> ''::text) AND (octet_length(app_id) <= 128))),
+    CONSTRAINT connect_card_sessions_destination_check CHECK (((btrim(destination) <> ''::text) AND (octet_length(destination) <= 2048))),
+    CONSTRAINT connect_card_sessions_scopes_check CHECK ((octet_length(scopes) <= 2048)),
+    CONSTRAINT connect_card_sessions_correlation_check CHECK (((correlation IS NULL) OR (octet_length(correlation) <= 256))),
+    CONSTRAINT connect_card_sessions_expiry_check CHECK ((expires_at > created_at))
+);
+
+CREATE INDEX connect_card_sessions_user_expires_idx
+    ON public.connect_card_sessions (user_id, expires_at);

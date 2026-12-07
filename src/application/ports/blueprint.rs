@@ -293,6 +293,8 @@ pub struct PlanInputs {
     pub mcp_connections: Vec<McpConnectionRecord>,
     /// The named HTTP connections an agent may bind: enabled.
     pub http_connections: Vec<HttpConnectionRecord>,
+    /// Active generated OpenAPI/GraphQL operations on the named HTTP connections.
+    pub http_connection_operations: Vec<HttpConnectionOperationRecord>,
     /// Ready models: a keyed connection's models, with the connection's unit.
     pub models: Vec<ReadyModel>,
     /// The ancestor chain (self first) of every unit the read names or reaches.
@@ -537,12 +539,23 @@ pub struct McpOperationRecord {
 pub struct HttpConnectionRecord {
     pub id: Uuid,
     pub slug: HttpConnectionSlug,
+    pub origin: String,
     pub unit: DepartmentId,
     pub access_level: crate::entities::access_level::AccessLevel,
+    /// Whether the connection is currently enabled (`workflow_http_connections.enabled`).
+    pub enabled: bool,
     /// Matches `http::status_on`: enabled and owned-bearer secret present when required.
     pub ready: bool,
     /// Active (non-revoked) registered HTTP operations on this connection.
     pub operations: Vec<TypeName>,
+}
+
+/// Active generated OpenAPI/GraphQL operation on a company HTTP connection (no credentials).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HttpConnectionOperationRecord {
+    pub unit: DepartmentId,
+    pub connection_id: Uuid,
+    pub spec: crate::application::blueprint::document::HttpConnectionOperationSpec,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -592,6 +605,9 @@ pub struct UnitState {
     /// The procedures the subtree's units manage, but agent-owned definitions, template copies
     /// and provisioning copies (D1.6).
     pub procedures: Vec<UnitProcedure>,
+    /// Active generated OpenAPI/GraphQL operations on HTTP connections owned by units in the
+    /// subtree (zero secrets).
+    pub http_connection_operations: Vec<HttpConnectionOperationRecord>,
 }
 
 /// A publish-time selection whose captured connection was deleted or soft-deleted.

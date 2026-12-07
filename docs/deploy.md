@@ -978,6 +978,25 @@ Limits:
   deadline, and its lifecycle fails `tenant_conflict`. That company's memory stays failed until
   the service database is restored or reset. This is an unsupported operator action.
 
+### Connected apps and SaaS integration catalog
+
+Google mailbox and calendar consent can reuse `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET`, or use dedicated per-vendor pairs read from the environment:
+
+- `INTEGRATION_GOOGLE_CLIENT_ID` / `INTEGRATION_GOOGLE_CLIENT_SECRET` (`gmail`, `google_calendar`)
+- `INTEGRATION_MICROSOFT_CLIENT_ID` / `INTEGRATION_MICROSOFT_CLIENT_SECRET` (`microsoft_outlook`)
+- `INTEGRATION_HUBSPOT_CLIENT_ID` / `INTEGRATION_HUBSPOT_CLIENT_SECRET` (`hubspot`)
+- `INTEGRATION_LINEAR_CLIENT_ID` / `INTEGRATION_LINEAR_CLIENT_SECRET` (`linear`)
+- `INTEGRATION_NOTION_CLIENT_ID` / `INTEGRATION_NOTION_CLIENT_SECRET` (`notion`)
+- `INTEGRATION_GITHUB_CLIENT_ID` / `INTEGRATION_GITHUB_CLIENT_SECRET` (`github`)
+- `MCP_DIRECTORY_URL` (optional public HTTPS MCP directory index for `/ui/integrations`; omit for air-gapped deployments)
+
+Each OAuth vendor pair must be either both set or both absent (a half-configured pair fails
+startup). Register `<public-base>/auth/integrations/<provider>/callback` on each vendor's OAuth
+client (`google`, `microsoft`, `hubspot`, `linear`, `notion`, `github`); the public base comes
+from `APP_DOMAIN_NAME`. Use HTTPS for public deployments. See
+[Vault integrations](vault-integrations.md) for consent, key rotation, and custody details.
+
 ### Google connected apps
 
 Google mailbox consent uses the existing `GOOGLE_OAUTH_CLIENT_ID` and

@@ -163,8 +163,96 @@ pub struct UnitSpec {
     /// Procedures the unit manages, carried as source (04C).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub procedures: Vec<ProcedureSpec>,
+    /// Compiled OpenAPI/GraphQL HTTP connection operations (never credentials).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http_operations: Vec<HttpConnectionOperationSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<UnitSpec>,
+}
+
+/// Portable definition of a generated OpenAPI/GraphQL HTTP operation bound to a connection slot
+/// slug and pinned origin (never carries secrets or vault grants).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpConnectionOperationSpec {
+    pub connection: HttpConnectionSlug,
+    pub origin: String,
+    pub operation_slug: TypeName,
+    pub display_name: String,
+    #[serde(default)]
+    pub description: String,
+    pub method: String,
+    pub path_template: String,
+    pub protocol: serde_json::Value,
+    pub input_schema: serde_json::Value,
+    pub output_schema: serde_json::Value,
+    pub read_only: bool,
+    pub requires_approval: bool,
+}
+
+impl HttpConnectionOperationSpec {
+    pub fn from_generated(
+        connection: HttpConnectionSlug,
+        origin: String,
+        op: &crate::application::integrations::spec_import::GeneratedConnectionOperation,
+    ) -> crate::app_error::AppResult<Self> {
+        let operation_slug = TypeName::parse(op.operation_slug.as_str()).map_err(|_| {
+            crate::app_error::AppError::BadRequest("Invalid generated operation slug".into())
+        })?;
+        let protocol = serde_json::to_value(&op.protocol).map_err(|_| {
+            crate::app_error::AppError::BadRequest("Invalid generated operation protocol".into())
+        })?;
+        Ok(Self {
+            connection,
+            origin,
+            operation_slug,
+            display_name: op.display_name.clone(),
+            description: op.description.clone(),
+            method: op.method.as_str().to_owned(),
+            path_template: op.path_template.clone(),
+            protocol,
+            input_schema: op.input_schema.clone(),
+            output_schema: op.output_schema.clone(),
+            read_only: op.read_only,
+            requires_approval: op.requires_approval,
+        })
+    }
+
+    pub fn to_generated(
+        &self,
+    ) -> crate::app_error::AppResult<
+        crate::application::integrations::spec_import::GeneratedConnectionOperation,
+    > {
+        use crate::application::integrations::{
+            destinations::HttpMethodPolicy,
+            spec_import::{GeneratedConnectionOperation, GeneratedOperationProtocol},
+        };
+        let method = HttpMethodPolicy::parse(&self.method).map_err(|_| {
+            crate::app_error::AppError::BadRequest(
+                "Invalid HTTP method in blueprint operation".into(),
+            )
+        })?;
+        let protocol: GeneratedOperationProtocol = serde_json::from_value(self.protocol.clone())
+            .map_err(|_| {
+                crate::app_error::AppError::BadRequest(
+                    "Invalid protocol payload in blueprint HTTP operation".into(),
+                )
+            })?;
+        let op = GeneratedConnectionOperation {
+            operation_slug: self.operation_slug.as_str().to_owned(),
+            display_name: self.display_name.clone(),
+            description: self.description.clone(),
+            method,
+            path_template: self.path_template.clone(),
+            protocol,
+            input_schema: self.input_schema.clone(),
+            output_schema: self.output_schema.clone(),
+            read_only: self.read_only,
+            requires_approval: self.requires_approval,
+        };
+        op.validate()?;
+        Ok(op)
+    }
 }
 
 impl UnitSpec {
@@ -188,6 +276,7 @@ impl UnitSpec {
             desks: Vec::new(),
             rooms: Vec::new(),
             procedures: Vec::new(),
+            http_operations: Vec::new(),
             units: Vec::new(),
         }
     }

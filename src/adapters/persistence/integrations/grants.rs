@@ -147,6 +147,26 @@ impl PostgresVault {
             .map_err(storage_error)
     }
 
+    pub(crate) async fn http_reference_ready_on(
+        db: &mut PgConnection,
+        company: uuid::Uuid,
+        connection: uuid::Uuid,
+        origin: &str,
+        reference: &IntegrationReference,
+    ) -> IntegrationResult<bool> {
+        sqlx::query_scalar("SELECT public.integration_http_reference_ready($1,$2,$3,$4,$5,$6,$7)")
+            .bind(company)
+            .bind(connection)
+            .bind(origin)
+            .bind(reference.account.as_uuid())
+            .bind(reference.authorization.get())
+            .bind(reference.grant.as_uuid())
+            .bind(reference.grant_revision.get())
+            .fetch_one(db)
+            .await
+            .map_err(storage_error)
+    }
+
     pub(crate) async fn grant_metadata_on(
         db: &mut PgConnection,
         id: UseGrantId,

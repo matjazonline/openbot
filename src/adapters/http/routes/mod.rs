@@ -41,6 +41,7 @@ pub mod ui_companies;
 pub mod ui_dashboard;
 pub mod ui_deliveries;
 pub mod ui_departments;
+pub mod ui_integrations;
 mod ui_internal_notes;
 pub mod ui_invites;
 pub mod ui_local_agents;
@@ -55,6 +56,7 @@ pub mod ui_schedules;
 pub mod ui_team;
 pub mod ui_uploads;
 pub mod ui_vault;
+mod ui_vault_cards;
 pub(crate) mod unit_resources;
 pub mod user;
 pub mod webhooks;
@@ -155,6 +157,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(department_workspace::router())
         .merge(ui_invites::router())
         .merge(ui_deliveries::router())
+        .merge(ui_integrations::router())
         .merge(ui_messaging::router())
         .merge(ui_profile::router())
         .merge(ui_vault::router())

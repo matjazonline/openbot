@@ -30,6 +30,28 @@ pub(in crate::adapters::persistence::workflow) async fn facts(
         resources: serde_json::from_value(resources).map_err(|_| invalid())?,
     })
 }
+async fn validate_http_arguments_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    connection_id: Uuid,
+    operation_name: &str,
+    arguments: &Value,
+) -> AppResult<()> {
+    if let Some(spec_op) =
+        load_spec_operation_on(tx, company, connection_id, operation_name).await?
+    {
+        let compiled = crate::application::integrations::spec_import::compile_operation_request(
+            &spec_op, arguments,
+        )?;
+        let value = serde_json::to_value(&compiled).map_err(|_| invalid())?;
+        HttpRequest::parse(&value)?;
+        Ok(())
+    } else {
+        HttpRequest::parse(arguments)?;
+        Ok(())
+    }
+}
+
 fn request(
     scope: ActionScope,
     facts: &RunFacts,
@@ -37,7 +59,6 @@ fn request(
     tool: publication::ToolSnapshot,
     arguments: Value,
 ) -> AppResult<ActionRequest> {
-    HttpRequest::parse(&arguments)?;
     let target = if tool.contract.connection.is_some() {
         ActionTarget::Connection {
             resource: id,
@@ -134,11 +155,16 @@ impl HttpActionPreparation for PostgresPersistence {
                     .get("connection")
                     .and_then(Value::as_str)
                     .ok_or_else(invalid)?;
-                let mut arguments = inputs.clone();
-                let arguments_object = arguments.as_object_mut().ok_or_else(invalid)?;
-                arguments_object.remove("connection");
-                arguments_object.remove("approval");
-                ("http.request", Some(slot), arguments)
+                if let Some(op_name) = inputs.get("operation").and_then(Value::as_str) {
+                    let args = inputs.get("arguments").cloned().ok_or_else(invalid)?;
+                    (op_name, Some(slot), args)
+                } else {
+                    let mut arguments = inputs.clone();
+                    let arguments_object = arguments.as_object_mut().ok_or_else(invalid)?;
+                    arguments_object.remove("connection");
+                    arguments_object.remove("approval");
+                    ("http.request", Some(slot), arguments)
+                }
             }
             "tool.call" => (
                 inputs
@@ -171,6 +197,14 @@ impl HttpActionPreparation for PostgresPersistence {
             }
         };
         policy_on(&mut tx, scope.company, id, &tool).await?;
+        validate_http_arguments_on(
+            &mut tx,
+            scope.company,
+            id,
+            tool.contract.name.as_str(),
+            &arguments,
+        )
+        .await?;
         let mut result = request(scope, &facts, id, tool, arguments)?;
         let connection = connection_on(&mut tx, scope.company, id)
             .await?
@@ -181,6 +215,7 @@ impl HttpActionPreparation for PostgresPersistence {
             &mut tx,
             &result,
             current.clone(),
+            None,
         )
         .await?;
         super::super::integration_authority::check_snapshot(&result, current)?;
@@ -202,7 +237,7 @@ impl HttpActionPreparation for PostgresPersistence {
         let mut tx = begin_http(self).await?;
         let facts = facts(&mut tx, scope).await?;
         if let crate::application::agent::ToolCallOrigin::Agent(origin) = call.origin {
-            let result = super::super::agent_origin::request_on(
+            let mut result = super::super::agent_origin::request_on(
                 &mut tx,
                 scope,
                 &facts,
@@ -216,15 +251,27 @@ impl HttpActionPreparation for PostgresPersistence {
             {
                 return Err(missing());
             }
-            if matches!(
-                connection_on(&mut tx, scope.company, call.connection)
-                    .await?
-                    .ok_or_else(missing)?
-                    .credential_source,
-                crate::domain::integrations::authority::CredentialSource::Integration(_)
-            ) {
-                return Err(missing());
-            }
+            validate_http_arguments_on(
+                &mut tx,
+                scope.company,
+                call.connection,
+                call.operation.as_str(),
+                &result.arguments,
+            )
+            .await?;
+            let connection = connection_on(&mut tx, scope.company, call.connection)
+                .await?
+                .ok_or_else(missing)?;
+            let current =
+                super::super::integration_authority::http_snapshot(&mut tx, &connection).await?;
+            result.context.integration = super::super::integration_authority::frozen_snapshot_on(
+                &mut tx,
+                &result,
+                current.clone(),
+                Some(&call.call),
+            )
+            .await?;
+            super::super::integration_authority::check_snapshot(&result, current)?;
             ready_on(&mut tx, &result).await?;
             tx.commit().await?;
             return Ok(result);
@@ -254,6 +301,14 @@ impl HttpActionPreparation for PostgresPersistence {
         ) {
             return Err(missing());
         }
+        validate_http_arguments_on(
+            &mut tx,
+            scope.company,
+            call.connection,
+            tool.contract.name.as_str(),
+            &call.arguments,
+        )
+        .await?;
         let result = request(scope, &facts, call.connection, tool, call.arguments.clone())?;
         ready_on(&mut tx, &result).await?;
         tx.commit().await?;

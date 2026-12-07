@@ -30,6 +30,7 @@ pub(super) struct ScriptedTransport {
     pub(super) calls: Arc<AtomicUsize>,
     closes: Arc<AtomicUsize>,
     delivery: Delivery,
+    observed: Arc<std::sync::Mutex<Vec<Value>>>,
 }
 impl ScriptedTransport {
     pub(super) fn new(secret: &str, method: &'static str, delivery: Delivery) -> Arc<Self> {
@@ -40,7 +41,11 @@ impl ScriptedTransport {
             calls: Arc::new(AtomicUsize::new(0)),
             closes: Arc::new(AtomicUsize::new(0)),
             delivery,
+            observed: Arc::new(std::sync::Mutex::new(Vec::new())),
         })
+    }
+    pub(super) fn observed_requests(&self) -> Vec<Value> {
+        self.observed.lock().unwrap().clone()
     }
 }
 #[async_trait]
@@ -66,11 +71,15 @@ impl AuthenticatedTransports for ScriptedTransport {
     }
     async fn prepare_http(
         &self,
-        _: &AuthorizedInvocation,
+        invocation: &AuthorizedInvocation,
         _: &ExecutionContext,
         injection: TypedInjection,
     ) -> ResolutionResult<Box<dyn PreparedBusinessCall>> {
         self.preparations.fetch_add(1, Ordering::SeqCst);
+        self.observed
+            .lock()
+            .unwrap()
+            .push(invocation.arguments.value().clone());
         assert_eq!(
             injection.value.expose_secret(),
             self.expected.expose_secret()
@@ -78,6 +87,7 @@ impl AuthenticatedTransports for ScriptedTransport {
         match injection.method {
             InjectionMethod::Bearer => assert_eq!(self.method, "bearer"),
             InjectionMethod::ApiKeyHeader(header) => assert_eq!(self.method, header),
+            InjectionMethod::Basic => assert_eq!(self.method, "basic"),
         }
         match &self.delivery {
             Delivery::PreparationUnavailable => {

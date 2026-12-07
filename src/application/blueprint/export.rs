@@ -157,6 +157,11 @@ struct Context<'a> {
     schedules: HashMap<uuid::Uuid, Vec<&'a PlanSchedule>>,
     /// Each unit's procedures (B2).
     procedures: HashMap<DepartmentId, Vec<&'a UnitProcedure>>,
+    /// Each unit's generated OpenAPI/GraphQL HTTP operations (never credentials).
+    http_operations: HashMap<
+        DepartmentId,
+        Vec<&'a crate::application::ports::blueprint::HttpConnectionOperationRecord>,
+    >,
     /// Whether the procedures are written, or each is listed as left out (B2-F4).
     write_procedures: bool,
 }
@@ -202,6 +207,10 @@ impl<'a> Context<'a> {
                 .or_default()
                 .push(procedure);
         }
+        let mut http_operations: HashMap<_, Vec<_>> = HashMap::new();
+        for op in &state.http_connection_operations {
+            http_operations.entry(op.unit).or_default().push(op);
+        }
         Self {
             children,
             archived,
@@ -220,6 +229,7 @@ impl<'a> Context<'a> {
             bindings,
             schedules,
             procedures,
+            http_operations,
             write_procedures: true,
         }
     }
@@ -303,6 +313,9 @@ impl<'a> Context<'a> {
 
         self.skills_of(department.id, &mut unit, omitted);
         self.procedures_of(department.id, &mut unit, omitted);
+        if let Some(ops) = self.http_operations.get(&department.id) {
+            unit.http_operations = ops.iter().map(|row| row.spec.clone()).collect();
+        }
 
         for member in &record.members {
             if let Some(agent) = self.agents.get(member)

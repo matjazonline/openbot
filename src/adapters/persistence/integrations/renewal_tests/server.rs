@@ -89,14 +89,14 @@ impl TokenServer {
         self.state.calls.load(Ordering::SeqCst)
     }
     pub fn google_entry(&self) -> crate::application::integrations::registry::Registration {
-        crate::adapters::integrations::google_authorization::registration(
+        crate::adapters::integrations::oauth_engine::gmail_registration(
             crate::domain::integrations::ExternalSubject::parse("google-client-fixture").unwrap(),
             secrecy::SecretString::from("client-secret-sentinel"),
             url::Url::parse("http://localhost/auth/integrations/google/callback").unwrap(),
             Arc::new(
-                crate::adapters::integrations::google_http::GoogleHttp::scripted(
+                crate::adapters::integrations::oauth_engine::OAuthHttpClient::scripted(
                     self.url.clone(),
-                    self.url.replace("/token", "/identity"),
+                    Some(self.url.replace("/token", "/identity")),
                 ),
             ),
         )

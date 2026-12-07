@@ -111,6 +111,9 @@ impl PreparedBusinessCall for HttpCall {
             InjectionMethod::ApiKeyHeader(header) => {
                 guarded_http::HttpAuthentication::Header(header, &self.injection.value)
             }
+            InjectionMethod::Basic => {
+                guarded_http::HttpAuthentication::Basic(&self.injection.value)
+            }
         };
         let data =
             guarded_http::send_authenticated(self.client.clone(), &self.origin, auth, request)

@@ -61,6 +61,7 @@ impl World {
                 principals: Vec::new(),
                 mcp_connections: Vec::new(),
                 http_connections: Vec::new(),
+                http_connection_operations: Vec::new(),
                 models: vec![ReadyModel {
                     provider: gpt().provider,
                     model: gpt().model,
@@ -542,8 +543,10 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
                             crate::application::ports::blueprint::HttpConnectionRecord {
                                 id: *connection_id,
                                 slug: connection.clone(),
+                                origin: format!("https://{}.example.com", connection.as_str()),
                                 unit,
                                 access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+                                enabled: true,
                                 ready: true,
                                 operations: vec![operation.clone()],
                             },
@@ -599,6 +602,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
         principals: state.principals.clone(),
         mcp_connections,
         http_connections,
+        http_connection_operations: state.http_connection_operations.clone(),
         models,
         chains: all
             .iter()
@@ -1845,8 +1849,10 @@ fn blueprint_plan_a_removed_placement_checks_the_unstated_model_and_http_tools()
         crate::application::ports::blueprint::HttpConnectionRecord {
             id: weather,
             slug: crate::entities::value_objects::HttpConnectionSlug::from("weather"),
+            origin: "https://weather.example.com".into(),
             unit: sibling,
             access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            enabled: true,
             ready: true,
             operations: vec![TypeName::parse("weather.get").unwrap()],
         },
@@ -2463,16 +2469,20 @@ fn blueprint_http_grant_parse_plan_callouts_and_refusals() {
     world.inputs.http_connections.push(HttpConnectionRecord {
         id: stripe_id,
         slug: HttpConnectionSlug::from("stripe-eu"),
+        origin: "https://eu.stripe.example.com".into(),
         unit: team,
         access_level: AccessLevel::L2,
+        enabled: true,
         ready: true,
         operations: vec![TypeName::parse("invoices.get").unwrap()],
     });
     world.inputs.http_connections.push(HttpConnectionRecord {
         id: other_id,
         slug: HttpConnectionSlug::from("other-api"),
+        origin: "https://other.example.com".into(),
         unit: other,
         access_level: AccessLevel::L1,
+        enabled: true,
         ready: true,
         operations: vec![TypeName::parse("records.get").unwrap()],
     });

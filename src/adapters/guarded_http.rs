@@ -57,12 +57,13 @@ pub(crate) enum HttpAuthentication<'a> {
     None,
     Bearer(&'a SecretString),
     Header(&'a str, &'a SecretString),
+    Basic(&'a SecretString),
 }
 impl HttpAuthentication<'_> {
     fn secret(&self) -> Option<&SecretString> {
         match self {
             Self::None => None,
-            Self::Bearer(value) | Self::Header(_, value) => Some(value),
+            Self::Bearer(value) | Self::Header(_, value) | Self::Basic(value) => Some(value),
         }
     }
 }
@@ -94,6 +95,10 @@ pub(crate) async fn send_authenticated(
         HttpAuthentication::None => outgoing,
         HttpAuthentication::Bearer(secret) => outgoing.bearer_auth(secret.expose_secret()),
         HttpAuthentication::Header(name, secret) => outgoing.header(*name, secret.expose_secret()),
+        HttpAuthentication::Basic(secret) => outgoing.header(
+            reqwest::header::AUTHORIZATION,
+            format!("Basic {}", secret.expose_secret()),
+        ),
     };
     if let Some(body) = request.body {
         outgoing = outgoing.json(&body);

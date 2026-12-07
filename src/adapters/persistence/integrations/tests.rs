@@ -253,9 +253,13 @@ fn google_registry() -> Arc<CodeOwnedRegistry> {
                 capabilities: vec![],
             },
             adapter: Arc::new(
-                crate::adapters::integrations::google_credentials::GoogleCredentialAdapter {
+                crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
+                    crate::application::integrations::manifests::builtin_manifest("gmail")
+                        .unwrap()
+                        .oauth
+                        .unwrap(),
                     client,
-                },
+                ),
             ),
         })
         .unwrap();

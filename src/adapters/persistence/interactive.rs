@@ -383,8 +383,11 @@ impl InteractiveCallbackStore for PostgresPersistence {
             ));
         };
 
-        // 4. `ConnectAppCard` branch (no workflow decision attached).
-        if prompt.prompt_kind == InteractivePromptKind::ConnectAppCard {
+        // 4. `ConnectAppCard` / `RequestSecretCard` branch (no workflow decision attached).
+        if matches!(
+            prompt.prompt_kind,
+            InteractivePromptKind::ConnectAppCard | InteractivePromptKind::RequestSecretCard
+        ) {
             insert_audit_row(
                 &mut tx,
                 callback,

@@ -117,6 +117,12 @@ fn kind(method: &Method, path: &str) -> Option<Kind> {
         | (&Method::POST | &Method::DELETE, "/ui/profile/changes/{kind}")
         | (
             &Method::POST,
+            "/ui/profile/vault/connect/confirm"
+            | "/ui/profile/vault/request-secret"
+            | "/ui/integrations/static-connect",
+        )
+        | (
+            &Method::POST,
             "/v1/local-machines/pair"
             | "/api/companies/{company}/local-machine-pairings"
             | "/api/companies/{company}/local-machines/{machine}/replacement-pairing",

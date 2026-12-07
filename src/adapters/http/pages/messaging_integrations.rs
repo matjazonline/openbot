@@ -64,11 +64,16 @@ pub fn messaging_integrations_content(page: &MessagingIntegrationsPage<'_>) -> S
     let header_actions = if page.can_manage {
         format!(
             r##"<div class="flex flex-wrap items-center gap-2">
+    <a class="btn btn-sm btn-ghost" href="/ui/integrations?company_id={company_id}">Integrations catalog</a>
     <a class="btn btn-sm btn-ghost" href="/ui/deliveries?company_id={company_id}">View delivery queue</a>
   </div>"##
         )
     } else {
-        String::new()
+        format!(
+            r##"<div class="flex flex-wrap items-center gap-2">
+    <a class="btn btn-sm btn-ghost" href="/ui/integrations?company_id={company_id}">Integrations catalog</a>
+  </div>"##
+        )
     };
     let subtitle = if page.can_manage {
         format!(

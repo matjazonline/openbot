@@ -36,8 +36,43 @@ pub(crate) struct Registration {
 #[derive(Default)]
 pub(crate) struct CodeOwnedRegistry {
     entries: BTreeMap<AppId, Registration>,
+    manifests: BTreeMap<AppId, super::manifests::ConnectorManifest>,
 }
 impl CodeOwnedRegistry {
+    pub fn register_with_manifest(
+        &mut self,
+        entry: Registration,
+        manifest: super::manifests::ConnectorManifest,
+    ) -> IntegrationResult<()> {
+        manifest.validate()?;
+        if manifest.app_id()? != entry.app.id {
+            return Err(IntegrationError::Invalid);
+        }
+        let app_id = entry.app.id.clone();
+        self.register(entry)?;
+        self.manifests.insert(app_id, manifest);
+        Ok(())
+    }
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Manifest lookup is consumed by CatalogSource and authoring UI in Phases 02 and 04"
+        )
+    )]
+    pub fn manifest(&self, app: &AppId) -> Option<&super::manifests::ConnectorManifest> {
+        self.manifests.get(app)
+    }
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "Manifest listing is consumed by FirstPartyManifestSource in Phase 02"
+        )
+    )]
+    pub fn manifests(&self) -> Vec<&super::manifests::ConnectorManifest> {
+        self.manifests.values().collect()
+    }
     pub(crate) fn binding_apps(&self) -> Vec<super::BindingApp> {
         use crate::domain::integrations::authority::InvocationKind;
         self.entries
@@ -184,12 +219,26 @@ impl CodeOwnedRegistry {
     }
 }
 
+#[derive(Clone)]
+enum StaticSecretMode {
+    Bearer,
+    ApiKeyHeader(String),
+    BasicAuth,
+}
+
 pub(crate) struct StaticCredentialAdapter {
-    header: Option<String>,
+    mode: StaticSecretMode,
 }
 impl StaticCredentialAdapter {
     pub fn bearer() -> Self {
-        Self { header: None }
+        Self {
+            mode: StaticSecretMode::Bearer,
+        }
+    }
+    pub fn basic() -> Self {
+        Self {
+            mode: StaticSecretMode::BasicAuth,
+        }
     }
     pub fn api_key_header(header: &str) -> IntegrationResult<Self> {
         if header.len() > 128
@@ -206,13 +255,57 @@ impl StaticCredentialAdapter {
             return Err(IntegrationError::Invalid);
         }
         Ok(Self {
-            header: Some(header.into()),
+            mode: StaticSecretMode::ApiKeyHeader(header.into()),
         })
     }
+    fn is_http_only(&self) -> bool {
+        !matches!(self.mode, StaticSecretMode::Bearer)
+    }
     fn secret(&self, payload: &SecretString) -> IntegrationResult<SecretString> {
+        use base64::Engine as _;
         let raw = payload.expose_secret();
         if raw.is_empty() || raw.len() > MAX_CREDENTIAL_BYTES {
             return Err(IntegrationError::Invalid);
+        }
+        if matches!(self.mode, StaticSecretMode::BasicAuth) {
+            let trimmed = raw.trim_start();
+            let pair = if trimmed.starts_with('{') {
+                let parsed: serde_json::Value =
+                    serde_json::from_str(raw).map_err(|_| IntegrationError::Invalid)?;
+                let obj = parsed.as_object().ok_or(IntegrationError::Invalid)?;
+                if obj.len() != 2 {
+                    return Err(IntegrationError::Invalid);
+                }
+                let username = obj
+                    .get("username")
+                    .and_then(|v| v.as_str())
+                    .ok_or(IntegrationError::Invalid)?;
+                let password = obj
+                    .get("password")
+                    .and_then(|v| v.as_str())
+                    .ok_or(IntegrationError::Invalid)?;
+                if username.is_empty()
+                    || username.contains(':')
+                    || username.chars().any(char::is_control)
+                    || password.chars().any(char::is_control)
+                {
+                    return Err(IntegrationError::Invalid);
+                }
+                format!("{username}:{password}")
+            } else {
+                let Some((username, _password)) = raw.split_once(':') else {
+                    return Err(IntegrationError::Invalid);
+                };
+                if username.is_empty() || raw.chars().any(char::is_control) {
+                    return Err(IntegrationError::Invalid);
+                }
+                raw.to_owned()
+            };
+            let encoded = base64::engine::general_purpose::STANDARD.encode(pair.as_bytes());
+            if encoded.len() > MAX_CREDENTIAL_BYTES {
+                return Err(IntegrationError::Invalid);
+            }
+            return Ok(SecretString::from(encoded));
         }
         // Structured credentials are accepted only in this adapter's exact supported shape.
         let structured = raw.trim_start();
@@ -225,7 +318,7 @@ impl StaticCredentialAdapter {
             match parsed {
                 serde_json::Value::String(value) => value,
                 serde_json::Value::Object(mut object) if object.len() == 1 => object
-                    .remove(if self.header.is_some() {
+                    .remove(if matches!(self.mode, StaticSecretMode::ApiKeyHeader(_)) {
                         "api_key"
                     } else {
                         "token"
@@ -248,7 +341,12 @@ impl StaticCredentialAdapter {
 }
 impl CredentialAdapter for StaticCredentialAdapter {
     fn policy_identity(&self, _: &AppDefinition) -> IntegrationResult<String> {
-        Ok(format!("static-v1/{:?}", self.header))
+        let label = match &self.mode {
+            StaticSecretMode::Bearer => "None".to_owned(),
+            StaticSecretMode::ApiKeyHeader(h) => format!("Some({h:?})"),
+            StaticSecretMode::BasicAuth => "Basic".to_owned(),
+        };
+        Ok(format!("static-v1/{label}"))
     }
     fn validate_use(&self, payload: &SecretString, _: &AppDefinition) -> IntegrationResult<()> {
         self.secret(payload)?;
@@ -262,10 +360,13 @@ impl CredentialAdapter for StaticCredentialAdapter {
         Err(IntegrationError::Denied)
     }
     fn injection(&self, payload: &SecretString) -> IntegrationResult<TypedInjection> {
+        let method = match &self.mode {
+            StaticSecretMode::Bearer => InjectionMethod::Bearer,
+            StaticSecretMode::ApiKeyHeader(h) => InjectionMethod::ApiKeyHeader(h.clone()),
+            StaticSecretMode::BasicAuth => InjectionMethod::Basic,
+        };
         Ok(TypedInjection {
-            method: self.header.as_ref().map_or(InjectionMethod::Bearer, |h| {
-                InjectionMethod::ApiKeyHeader(h.clone())
-            }),
+            method,
             value: self.secret(payload)?,
         })
     }
@@ -283,6 +384,7 @@ pub(crate) fn static_registry() -> CodeOwnedRegistry {
         let provider = ProviderId::parse(name).unwrap();
         let config = AuthConfigId::parse(name).unwrap();
         let app = AppId::parse(name).unwrap();
+        let is_http_only = adapter.is_http_only();
         registry
             .register(Registration {
                 authorization: None,
@@ -304,7 +406,7 @@ pub(crate) fn static_registry() -> CodeOwnedRegistry {
                     config,
                     destinations: vec![],
                     capabilities: vec![],
-                    transport: if adapter.header.is_some() {
+                    transport: if is_http_only {
                         super::destinations::AppTransportPolicy::OwnerApprovedHttp
                     } else {
                         super::destinations::AppTransportPolicy::OwnerApproved

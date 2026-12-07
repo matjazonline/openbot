@@ -188,9 +188,13 @@ fn google_payload() -> serde_json::Value {
 }
 #[test]
 fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
-    let adapter = crate::adapters::integrations::google_credentials::GoogleCredentialAdapter {
-        client: ExternalSubject::parse("client-identity").unwrap(),
-    };
+    let adapter = crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
+        crate::application::integrations::manifests::builtin_manifest("gmail")
+            .unwrap()
+            .oauth
+            .unwrap(),
+        ExternalSubject::parse("client-identity").unwrap(),
+    );
     let raw = SecretString::from(google_payload().to_string());
     let identity = adapter.validate(&raw).unwrap().unwrap();
     assert_eq!(identity.subject.as_str(), "google-subject");
@@ -222,9 +226,13 @@ fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
                     capabilities: vec![],
                 },
                 adapter: Arc::new(
-                    crate::adapters::integrations::google_credentials::GoogleCredentialAdapter {
-                        client: ExternalSubject::parse("client-identity").unwrap(),
-                    },
+                    crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
+                        crate::application::integrations::manifests::builtin_manifest("gmail")
+                            .unwrap()
+                            .oauth
+                            .unwrap(),
+                        ExternalSubject::parse("client-identity").unwrap(),
+                    ),
                 ),
             })
             .unwrap();
@@ -253,9 +261,13 @@ fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
 }
 #[test]
 fn vault_contract_managed_scope_and_aggregate_bounds() {
-    let adapter = crate::adapters::integrations::google_credentials::GoogleCredentialAdapter {
-        client: ExternalSubject::parse("client-identity").unwrap(),
-    };
+    let adapter = crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
+        crate::application::integrations::manifests::builtin_manifest("gmail")
+            .unwrap()
+            .oauth
+            .unwrap(),
+        ExternalSubject::parse("client-identity").unwrap(),
+    );
     for scopes in [
         vec!["s".to_string(); 65],
         vec!["x".repeat(257)],

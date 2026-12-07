@@ -217,23 +217,36 @@ pub fn render_interactive_prompt_blocks(prompt: &InteractivePrompt) -> Vec<Value
         .actions
         .iter()
         .map(|action| {
-            let value = SlackActionValue {
-                prompt_id: prompt.prompt_id,
-                action_id: action.action_id.clone(),
-                choice: Some(action.action_id.clone()),
-                opens_modal: action.confirm_required,
+            let mut button = if let Some(url) = &action.action_url {
+                json!({
+                    "type": "button",
+                    "action_id": format!("openbot:{}", action.action_id),
+                    "text": {
+                        "type": "plain_text",
+                        "text": truncate_plain(&action.label, 75),
+                        "emoji": true
+                    },
+                    "url": url
+                })
+            } else {
+                let value = SlackActionValue {
+                    prompt_id: prompt.prompt_id,
+                    action_id: action.action_id.clone(),
+                    choice: Some(action.action_id.clone()),
+                    opens_modal: action.confirm_required,
+                };
+                let encoded = serde_json::to_string(&value).unwrap_or_default();
+                json!({
+                    "type": "button",
+                    "action_id": format!("openbot:{}", action.action_id),
+                    "text": {
+                        "type": "plain_text",
+                        "text": truncate_plain(&action.label, 75),
+                        "emoji": true
+                    },
+                    "value": encoded
+                })
             };
-            let encoded = serde_json::to_string(&value).unwrap_or_default();
-            let mut button = json!({
-                "type": "button",
-                "action_id": format!("openbot:{}", action.action_id),
-                "text": {
-                    "type": "plain_text",
-                    "text": truncate_plain(&action.label, 75),
-                    "emoji": true
-                },
-                "value": encoded
-            });
             match action.style {
                 InteractiveActionStyle::Primary => {
                     button["style"] = json!("primary");
@@ -386,12 +399,14 @@ mod tests {
                     label: "Approve".into(),
                     style: InteractiveActionStyle::Primary,
                     confirm_required: false,
+                    action_url: None,
                 },
                 InteractiveAction {
                     action_id: "reject".into(),
                     label: "Reject".into(),
                     style: InteractiveActionStyle::Danger,
                     confirm_required: false,
+                    action_url: None,
                 },
             ],
         };

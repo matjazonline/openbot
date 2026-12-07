@@ -1,0 +1,140 @@
+{
+  "id": "hubspot",
+  "display_name": "HubSpot CRM",
+  "description": "Read and update HubSpot contacts, companies, deals, and engagement notes.",
+  "category": "crm",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "hubspot",
+    "config_id": "hubspot-oauth",
+    "env_prefix": "HUBSPOT",
+    "credential_schema": "oauth2-v1",
+    "authorize_url": "https://app.hubspot.com/oauth/authorize",
+    "token_url": "https://api.hubapi.com/oauth/v1/token",
+    "default_scopes": [],
+    "scope_bundles": {
+      "read_only": [
+        "crm.objects.contacts.read",
+        "crm.objects.companies.read",
+        "crm.objects.deals.read"
+      ],
+      "crm_write": [
+        "crm.objects.contacts.read",
+        "crm.objects.contacts.write",
+        "crm.objects.companies.read",
+        "crm.objects.deals.read",
+        "crm.objects.deals.write"
+      ]
+    },
+    "capability_scopes": {
+      "hubspot.crm.read": [
+        "crm.objects.contacts.read",
+        "crm.objects.companies.read",
+        "crm.objects.deals.read"
+      ],
+      "hubspot.crm.write": [
+        "crm.objects.contacts.write",
+        "crm.objects.deals.write"
+      ]
+    },
+    "pkce_required": true,
+    "refresh_policy": "strict_rotating",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://api.hubapi.com/account-info/v3/details",
+    "identity_extractor": {
+      "mode": "json_path",
+      "subject_field": "portalId",
+      "label_field": "uiDomain"
+    }
+  },
+  "allowed_origins": [
+    "https://api.hubapi.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/crm/v3/objects/",
+      "required_capabilities": ["hubspot.crm.read"]
+    },
+    {
+      "methods": ["POST", "PATCH"],
+      "path_prefix": "/crm/v3/objects/",
+      "required_capabilities": ["hubspot.crm.write"]
+    }
+  ],
+  "capabilities": [
+    "hubspot.crm.read",
+    "hubspot.crm.write"
+  ],
+  "presets": [
+    {
+      "name": "hubspot.list_contacts",
+      "description": "List HubSpot CRM contacts.",
+      "method": "GET",
+      "path_template": "/crm/v3/objects/contacts",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["hubspot.crm.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "hubspot.list_deals",
+      "description": "List HubSpot CRM deals.",
+      "method": "GET",
+      "path_template": "/crm/v3/objects/deals",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["hubspot.crm.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "hubspot.create_contact",
+      "description": "Create a new HubSpot CRM contact.",
+      "method": "POST",
+      "path_template": "/crm/v3/objects/contacts",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "properties": { "type": "object" }
+        },
+        "required": ["properties"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["hubspot.crm.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    },
+    {
+      "name": "hubspot.create_note",
+      "description": "Create an engagement note in HubSpot CRM.",
+      "method": "POST",
+      "path_template": "/crm/v3/objects/notes",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "properties": { "type": "object" }
+        },
+        "required": ["properties"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["hubspot.crm.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

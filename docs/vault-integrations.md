@@ -1,29 +1,54 @@
-# Private integration accounts and Gmail operations
+# Private integration accounts, SaaS catalog, and OAuth connectors
 
-Openbot ships `LocalIntegrationGateway`: account custody, consent, renewal and
-authenticated HTTP/MCP transports run in the application process. Production
-methods are static bearer, the registered static API-key header, and Google OAuth
-for Gmail HTTP. The workspace OAuth, second Google app and custom API-key app in
-tests are extension fixtures. They do not enable production vendors or Gmail MCP.
-The registered API-key app permits HTTP only; MCP consent is rejected before a
-session opens. Static bearer and separately registered OAuth MCP app fixtures
-exercise the same workflow syntax without adding a provider-specific handler.
+Openbot ships `LocalIntegrationGateway`: account custody, consent, renewal, catalog search,
+and authenticated HTTP/MCP transports run in the application process. Production methods cover:
 
-## Ownership and connection use
+- **Static credentials:** `static-bearer`, `static-api-key`, and first-party static manifests
+  (`stripe`).
+- **Declarative first-party OAuth 2.0 + PKCE connectors:** `gmail`, `google_calendar`,
+  `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
+  manifests in `src/application/integrations/manifests/definitions/` with pinned HTTPS origins,
+  closed method/path rules, and per-account single-flight token renewal.
+- **Public MCP server directory & OpenAPI 3.x / GraphQL tool generation:** optional public MCP
+  directory indexing (`MCP_DIRECTORY_URL`, disabled by default for air-gapped deployments) and
+  bounded OpenAPI/GraphQL operation generation pinned to one HTTPS origin per company HTTP
+  connection.
 
-Open `/ui/profile/vault` while signed in. Save a static credential or connect
-Gmail. The external mailbox can differ from your Openbot login; Google subject
-and OAuth client identify its authorization, rather than matching login email.
-Names and optional addresses are private metadata. Forms accept credentials but
-never return them; existing secret inputs remain blank. A company administrator
-cannot browse another user's private accounts or recover their token.
+The workspace OAuth, second Google app and custom API-key app in tests are extension fixtures.
+They do not enable unconfigured vendors or Gmail MCP. The registered API-key app permits HTTP
+only; MCP consent is rejected before a session opens. Static bearer and separately registered
+OAuth MCP app fixtures exercise the same workflow syntax without adding a provider-specific
+handler.
+
+## Ownership, `/ui/integrations`, and in-chat connect cards
+
+Open `/ui/integrations` to search connectors by keyword or category, inspect pinned HTTPS
+origins and scopes, connect personal accounts, or (for company administrators) manage company
+HTTP/MCP connections, import OpenAPI 3.x / GraphQL specifications, and toggle per-operation
+**Auto-allow** vs. **Require approval** defaults. Open `/ui/profile/vault` at any time to manage
+or revoke your personal credentials and company grants.
+
+The external account can differ from your Openbot login; provider subject and OAuth client
+identify its authorization, rather than matching login email. Names and optional addresses are
+private metadata. Forms accept credentials over authenticated HTTPS with `Cache-Control: no-store`
+and `Referrer-Policy: no-referrer`, never reflect secrets back in HTML, and keep secret inputs
+blank. A company administrator cannot browse another user's private accounts or recover their
+token.
+
+When a workflow or agent needs a user credential, Openbot emits a structured `ConnectAppCard`
+or `RequestSecretCard` rendered natively in `/ui` Mailbox/Rooms and as clean link cards in Slack
+and Microsoft Teams. Clicking the card opens Openbot's authenticated `/ui/profile/vault/connect`
+or `/ui/profile/vault/request-secret` HTTPS page (never collecting secrets inside Slack, Teams,
+chat transcripts, or model context), verifies authoritative company/app/destination binding
+proposals and desk/thread access, saves encrypted credentials directly to the personal vault,
+and resumes the parked workflow with a strictly non-secret event payload.
 
 Connecting an account grants no company access. In an HTTP/MCP connection's
-credential-source page, choose the app, review the company and exact destination,
-and confirm use with your own account. The grant is workflow-only and constrained
-by the registered app and connection operations. Review the selection again after
-a connection or account authorization changes. One account can support several
-consented connections and companies without copying its credential.
+credential-source page (or a verified binding proposal), choose the app, review the company and
+exact destination, and confirm use with your own account. The grant is constrained by the
+registered app and connection operations. Review the selection again after a connection or
+account authorization changes. One account can support several consented connections and
+companies without copying its credential.
 
 Use [the Gmail read/prepare and reviewed-send examples](gmail-workflows.md).
 The read operation and separately protected send operation should be narrowly
@@ -31,30 +56,42 @@ registered before consent. Business approval covers the frozen operation,
 arguments and account authorization; routine access-token renewal preserves that
 approval. Changing consent, account, operation or membership does not.
 
-Direct generic agent tools, nested model tools and sealed samples cannot borrow
-workflow vault grants. Samples use scripted responses without contacting Google.
-Operation registration remains authoritative. A general action catalog, triggers
-and arbitrary agent access to private accounts are separate future work.
+Generic manually registered HTTP model tools, nested model tools and sealed samples cannot
+borrow workflow vault grants. Only deterministic, schema-validated, origin-pinned OpenAPI/GraphQL
+operations recorded in `http_connection_operations` may bind to a vault-backed company HTTP
+connection for published agents (enforced identically at publication, runtime authority check,
+and `native_mcp_tool_source_live`). Samples use scripted responses without contacting external
+providers. Operation registration remains authoritative.
 
-## Configuration and Google setup
+## Configuration and OAuth setup
 
 Configure secrets through your deployment's secret store, not checked-in files.
 
 | Key read by the application | Behavior |
 | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Both nonempty or both absent; a partial pair fails configuration. The same pair is reused for Google login and integration authorization. Absence leaves Gmail connection unavailable. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Both nonempty or both absent; a partial pair fails configuration. Reused for Google login and Google integration authorization (`gmail`, `google_calendar`) unless overridden by `INTEGRATION_GOOGLE_*`. Absence leaves Google OAuth connection unavailable. |
+| `INTEGRATION_GOOGLE_CLIENT_ID`, `INTEGRATION_GOOGLE_CLIENT_SECRET` | Optional pair for Google connectors (`gmail`, `google_calendar`). Both nonempty or both absent; a partial pair panics at startup. |
+| `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair panics at startup. |
+| `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair panics at startup. |
+| `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair panics at startup. |
+| `INTEGRATION_NOTION_CLIENT_ID`, `INTEGRATION_NOTION_CLIENT_SECRET` | Optional pair for `notion`. Both nonempty or both absent; a partial pair panics at startup. |
+| `INTEGRATION_GITHUB_CLIENT_ID`, `INTEGRATION_GITHUB_CLIENT_SECRET` | Optional pair for `github`. Both nonempty or both absent; a partial pair panics at startup. |
+| `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index displayed in `/ui/integrations`. Omitted by default (air-gapped deployments perform zero outbound catalog fetches). |
 | `APP_DOMAIN_NAME` | Integration callback base. An explicit URL is used as supplied; otherwise local hosts use HTTP and other hosts HTTPS. Startup rejects an unsafe integration callback URL. |
 | `CREDENTIAL_ENCRYPTION_KEYS` | Comma-separated positive `version:base64-key` entries; each key must decode to 32 bytes. Empty entries, duplicate versions and invalid keys fail loading. |
 | `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION` | Positive version present in that key ring; new encryption uses it. |
 | `AUTH_ATTEMPT_SECRET` | Independent authentication-attempt signing secret, at least 32 bytes and different from `JWT_SECRET`. Keep it stable when rotating session signing keys. |
 | `RUST_LOG` | Application tracing filter. Native MCP SDK targets are additionally suppressed to prevent raw protocol debug records from exposing peer content. |
 
-For a deployment with `APP_DOMAIN_NAME=https://openbot.example`, register the
-exact redirect `https://openbot.example/auth/integrations/google/callback` on the
-Google web OAuth client. This is distinct from the login redirect
-`/auth/google/callback`; register both if using both flows. Development HTTP
-callbacks are limited to the accepted local hosts. Do not add a separate,
-unimplemented integration-client environment variable.
+For a deployment with `APP_DOMAIN_NAME=https://openbot.example`, register the exact redirect
+`https://openbot.example/auth/integrations/<provider>/callback` on each configured OAuth client
+(for example `/auth/integrations/google/callback`, `/auth/integrations/microsoft/callback`,
+`/auth/integrations/hubspot/callback`, `/auth/integrations/github/callback`,
+`/auth/integrations/linear/callback`, `/auth/integrations/notion/callback`). This is distinct
+from the login redirect `/auth/google/callback`; register both if using both Google flows.
+Development HTTP callbacks are limited to the accepted local hosts. Startup validates pair
+completeness and local callback syntax; it does not verify live vendor app registration,
+consent-screen publication, or scope approval.
 
 Enable the Gmail API and configure the consent screen with the requested scopes
 and approved test users. The Gmail app maps `gmail.read` to `gmail.readonly` and
@@ -216,9 +253,11 @@ python3 scripts/integration-boundary.py
 cargo test --locked --offline --lib integration_portability_ -- --list
 cargo test --locked --offline --lib integration_service_contract_ -- --list
 cargo test --locked --offline --lib vault_google_e2e_ -- --list
+cargo test --locked --offline --lib catalog_e2e_ -- --list
 scripts/test-network-isolation.sh cargo test --locked --offline --lib integration_portability_
 scripts/test-network-isolation.sh cargo test --locked --offline --lib integration_service_contract_
 scripts/test-network-isolation.sh cargo test --locked --offline --lib vault_google_e2e_
+scripts/test-network-isolation.sh cargo test --locked --offline --lib catalog_e2e_
 ```
 
 The source gate walks production modules, checks custody table access and public

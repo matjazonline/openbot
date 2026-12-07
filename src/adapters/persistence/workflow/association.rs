@@ -127,6 +127,51 @@ pub(in crate::adapters::persistence) async fn authorize_run_association(
     .await
 }
 
+/// Authorizes an authenticated user to emit an integration-card resume event for a parked run
+/// (`workflow_runs`): verifies active person membership, looks up the run's association inside
+/// `company`, requires company management for company-scoped runs, and enforces desk/room/direct
+/// thread visibility via [`authorize_run_association`].
+pub(crate) async fn authorize_run_event_resume(
+    pool: &sqlx::PgPool,
+    company: CompanyId,
+    run: RunId,
+    actor: WorkflowActor,
+) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    authority::authorize_person_with_locks(
+        &mut tx,
+        company,
+        actor,
+        super::row_locks::RowLocks::Wait,
+    )
+    .await?;
+    let columns = sqlx::query_as::<_, AssociationColumns>(
+        "SELECT channel_id, principal_id, thread_id \
+         FROM workflow_runs \
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(run.as_uuid())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
+    let association = association_from_columns(columns)?;
+    if association == RelatedAssociation::Company {
+        super::super::administration::management_role_on(
+            &mut tx,
+            actor.user_id(),
+            company,
+            crate::application::ports::administration::ManagementTarget::Root,
+        )
+        .await?
+        .ok_or_else(missing)?;
+    } else {
+        authorize_run_association(&mut tx, company, run, actor, association).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(in crate::adapters::persistence) async fn authorize_run_association_with_locks(
     tx: &mut PgConnection,
     company: CompanyId,

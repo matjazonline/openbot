@@ -58,7 +58,6 @@ impl<P: HttpActionPreparation + ActionIntents + Clone, D: ActionDispatch, R: Rem
             execution: fence.scope.execution,
         };
         let request = self.persistence.http_tool_request(scope, &call).await?;
-        HttpRequest::parse(&request.arguments)?;
         let intent = ActionService::new(self.persistence.clone())
             .prepare_tool(request, call.call)
             .await?;
@@ -86,7 +85,6 @@ impl<P: HttpActionPreparation + ActionIntents + Clone, D: ActionDispatch, R: Rem
             .http_step_request(claim, kind)
             .await
             .map_err(StepError::Preparation)?;
-        HttpRequest::parse(&request.arguments).map_err(StepError::Preparation)?;
         let intent = ActionService::new(self.persistence.clone())
             .prepare_step(request)
             .await

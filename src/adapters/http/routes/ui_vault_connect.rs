@@ -39,6 +39,8 @@ where
 struct StartForm {
     account: Option<Uuid>,
     authorization: Option<i64>,
+    #[serde(default)]
+    return_target: Option<String>,
 }
 pub(super) async fn browser(
     sessions: &SessionAuthority,
@@ -84,6 +86,14 @@ async fn start(
         }),
         _ => return Err(IntegrationError::Invalid.into()),
     };
+    let return_target = match form
+        .return_target
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(target) => SafeReturnTarget::parse(target)?,
+        None => SafeReturnTarget::parse("/ui/profile/vault".into())?,
+    };
     let connected = gateway
         .begin_connect(
             &owner,
@@ -91,7 +101,7 @@ async fn start(
                 app,
                 config: descriptor.config,
                 requested_capabilities: RequestedCapabilities::try_from(descriptor.capabilities)?,
-                return_target: SafeReturnTarget::parse("/ui/profile/vault".into())?,
+                return_target,
                 reconnect,
             },
         )
@@ -202,10 +212,20 @@ async fn status(
         ConnectStatus::AdminBlocked => "Your Workspace administrator blocked this app.",
         ConnectStatus::ProviderError => "Provider authorization failed. Start a new attempt.",
     };
+    let return_label = if attempt.status == ConnectStatus::Connected
+        && attempt
+            .return_target
+            .as_str()
+            .starts_with("/ui/profile/vault/connect-sessions/")
+    {
+        "Continue to confirm &amp; resume"
+    } else {
+        "Return"
+    };
     Ok(Html(pages::base_layout(
         "Connected app",
         &format!(
-            "<main class=\"p-6\"><h1>Connected app</h1><p role=\"status\">{message}</p><a class=\"link\" href=\"{}\">Return</a></main>",
+            "<main class=\"p-6\"><h1>Connected app</h1><p role=\"status\">{message}</p><a class=\"link\" href=\"{}\">{return_label}</a></main>",
             pages::escape_html_attr(attempt.return_target.as_str())
         ),
     )))

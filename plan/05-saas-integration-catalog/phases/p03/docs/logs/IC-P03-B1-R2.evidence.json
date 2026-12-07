@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "round": "IC-P03-B1-R2",
+  "artifact": "22a63f735e8c37f881f3b4a5dab2446701e030088d292531f38577a27d5e5dff",
+  "checks": [
+    {
+      "criteria": ["03A-1", "03A-2", "03B-1", "03B-2"],
+      "command": "cargo fmt --all -- --check && git diff --check && python3 scripts/check-integration-docs.py && python3 scripts/integration-boundary.py && python3 scripts/tests/integration-boundary.py && python3 scripts/workflow-sample-boundary.py && DATABASE_URL=postgres://localhost:5432/open_bots_05p03_verify SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && SQLX_OFFLINE=true cargo check --all-targets && SQLX_OFFLINE=true cargo clippy --all-targets -- -D warnings",
+      "fixture": "fresh disposable local PostgreSQL database open_bots_05p03_verify migrated with updated 20260817000000_init_schema.sql",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-r2-build-checks.txt",
+          "sha256": "a63a323e64ee68ee520ba6d1522f06b7fd70755e454ed481c68af66df5d3c3c8"
+        }
+      ]
+    },
+    {
+      "criteria": ["03A-1", "03A-2", "03B-1", "03B-2"],
+      "command": "SQLX_OFFLINE=true cargo test --test source_modules && TEST_DATABASE_URL=postgres://localhost:5432/open_bots_05p03_verify_test DATABASE_URL=postgres://localhost:5432/open_bots_05p03_verify_test SQLX_OFFLINE=true cargo test --lib -- spec_import_parser_ spec_import_ssrf_ spec_import_runtime_ blueprint_spec_operations_ blueprint_http_grant_ blueprint_plan_references_an_export_ blueprint_document_digest_ vault_dispatch_authority_ dependency_tests",
+      "fixture": "fresh disposable local PostgreSQL database open_bots_05p03_verify_test + isolated OwnDatabase per DB test + local axum SSRF & chunked streaming server + WorkflowAgentRuntime/HttpRuntime/LocalIntegrationGateway/ScriptedTransport E2E + two-company Blueprint apply",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-r2-focused-tests.txt",
+          "sha256": "459a6496f84595117200eff456e18fa1b6338fb903f36ad9c439776dc79a8614"
+        }
+      ]
+    }
+  ]
+}

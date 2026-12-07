@@ -243,10 +243,7 @@ fn changed_policy(vault: &PostgresVault, change: usize) -> PostgresVault {
             adapter: Arc::new(adapter),
         })
         .unwrap();
-    PostgresVault {
-        persistence: vault.persistence.clone(),
-        registry: Arc::new(registry),
-    }
+    PostgresVault::with_registry(vault.persistence.clone(), Arc::new(registry))
 }
 
 mod authority;
@@ -258,4 +255,8 @@ mod membership_race;
 
 mod renewal;
 
+mod catalog_e2e_tests;
+mod catalog_gateway_tests;
 mod execution;
+mod manifest_pack_tests;
+mod spec_import_tests;

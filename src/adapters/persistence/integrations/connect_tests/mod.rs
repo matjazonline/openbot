@@ -3,8 +3,9 @@ use crate::{
     adapters::{
         http::session::SessionAuthority,
         integrations::{
-            google_authorization::registration, google_http::GoogleHttp,
-            oauth_state::SignedConnectState, owner::owner_for_user,
+            oauth_engine::{OAuthHttpClient, gmail_registration},
+            oauth_state::SignedConnectState,
+            owner::owner_for_user,
         },
         persistence::{
             credentials::CredentialCipher,
@@ -188,14 +189,14 @@ impl Fixture {
         let mut registry = static_registry();
         registry
             .register(
-                registration(
+                gmail_registration(
                     ExternalSubject::parse("google-client-fixture").unwrap(),
                     SecretString::from("client-secret-sentinel"),
                     url::Url::parse("https://openbot.example/auth/integrations/google/callback")
                         .unwrap(),
-                    Arc::new(GoogleHttp::scripted(
+                    Arc::new(OAuthHttpClient::scripted(
                         format!("{base}/token"),
-                        format!("{base}/identity"),
+                        Some(format!("{base}/identity")),
                     )),
                 )
                 .unwrap(),

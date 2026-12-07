@@ -4,6 +4,8 @@ pub(super) struct Clients {
     pub(super) integrations: Arc<dyn crate::application::integrations::IntegrationGateway>,
     pub(super) integration_bindings:
         Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings>,
+    pub(super) integration_catalog: Arc<crate::application::integrations::catalog::CatalogService>,
+    pub(super) spec_fetcher: Arc<crate::adapters::integrations::spec_import::GuardedSpecFetcher>,
     pub(super) mcp: Arc<dyn crate::services::mcp_client::McpClient>,
     pub(super) mcp_use_cases: Arc<crate::use_cases::mcp::McpUseCases>,
     pub(super) resend: Arc<CompanyResendApiClients>,
@@ -46,6 +48,8 @@ pub(super) fn build(
     Ok(Clients {
         integrations: services.gateway,
         integration_bindings: services.bindings,
+        integration_catalog: services.catalog,
+        spec_fetcher: services.spec_fetcher,
         mcp,
         mcp_use_cases,
         resend,

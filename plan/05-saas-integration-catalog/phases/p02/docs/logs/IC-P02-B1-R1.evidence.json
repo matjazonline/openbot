@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "round": "IC-P02-B1-R1",
+  "artifact": "95d6cff0540a175fa3ac8e05e1fc45d5fed26e3ec41433a4ce4bf1b9a5d8d670",
+  "checks": [
+    {
+      "criteria": ["02A-1", "02A-2", "02B-1"],
+      "command": "cargo fmt --all -- --check && git diff --check && python3 scripts/check-integration-docs.py && python3 scripts/integration-boundary.py && python3 scripts/tests/integration-boundary.py && python3 scripts/workflow-sample-boundary.py && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && SQLX_OFFLINE=true cargo check --locked --offline --all-targets && SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "disposable local PostgreSQL database open_bots_05p01_verify migrated with 20260817000000_init_schema.sql",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-build-checks.txt",
+          "sha256": "b7318dc468ce6dc12aa43e07ffe4264b6a56ce75592b6de519df4c05849382bd"
+        }
+      ]
+    },
+    {
+      "criteria": ["02A-1", "02A-2", "02B-1"],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules && SQLX_OFFLINE=true cargo test --locked --offline --lib -- catalog_search_ mcp_directory_install_ external_gateway_bridge_ connector_registry_ manifest_pack_ dependency_tests",
+      "fixture": "disposable local PostgreSQL database open_bots_05p01_verify + isolated OwnDatabase per DB test + local axum MCP directory & external gateway mocks",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-focused-tests.txt",
+          "sha256": "199e418141f1a6fe8df573ead377da6bd93de40cf52994d6cfa8b78440ffc408"
+        }
+      ]
+    }
+  ]
+}

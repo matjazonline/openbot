@@ -161,6 +161,10 @@ fn collect(unit: &UnitSpec, ancestors: &mut Vec<DepartmentSlug>, names: &mut Pla
     names
         .skills
         .extend(unit.skills.iter().map(|skill| skill.slug.clone()));
+    for op in &unit.http_operations {
+        names.http_connections.push(op.connection.clone());
+        names.http_operations.push(op.operation_slug.to_string());
+    }
     for agent in &unit.agents {
         names.addresses.push(agent.slug.to_string());
         names.agents.push(agent.slug.to_string());
@@ -324,6 +328,7 @@ pub fn permitted(step: &Step, viewer: &Viewer, inputs: &PlanInputs) -> bool {
 enum Phase {
     Restore,
     CreateUnit,
+    HttpOperations,
     Skill,
     CreateAgent,
     Place,
@@ -340,7 +345,7 @@ enum Phase {
     Archive,
 }
 
-const PHASES: usize = 13;
+const PHASES: usize = 14;
 
 /// The live rows by the keys the document uses.
 struct Index<'a> {
@@ -361,6 +366,13 @@ struct Index<'a> {
     mcp_by_id: HashMap<Uuid, &'a McpConnectionRecord>,
     http: HashMap<&'a str, &'a crate::application::ports::blueprint::HttpConnectionRecord>,
     http_by_id: HashMap<Uuid, &'a crate::application::ports::blueprint::HttpConnectionRecord>,
+    /// All HTTP connections matching named slugs (including disabled ones) for ownership and
+    /// slug-collision checks when planning `http_operations`.
+    all_http: HashMap<&'a str, &'a crate::application::ports::blueprint::HttpConnectionRecord>,
+    http_operations: HashMap<
+        (&'a str, &'a str),
+        &'a crate::application::ports::blueprint::HttpConnectionOperationRecord,
+    >,
     models: &'a [ReadyModel],
     chains: HashMap<DepartmentId, &'a [DepartmentId]>,
     defaults: HashMap<DepartmentId, Option<PinnedModel>>,
@@ -435,12 +447,29 @@ impl<'a> Index<'a> {
             http: inputs
                 .http_connections
                 .iter()
+                .filter(|connection| connection.enabled)
                 .map(|connection| (connection.slug.as_str(), connection))
                 .collect(),
             http_by_id: inputs
                 .http_connections
                 .iter()
+                .filter(|connection| connection.enabled)
                 .map(|connection| (connection.id, connection))
+                .collect(),
+            all_http: inputs
+                .http_connections
+                .iter()
+                .map(|connection| (connection.slug.as_str(), connection))
+                .collect(),
+            http_operations: inputs
+                .http_connection_operations
+                .iter()
+                .map(|op| {
+                    (
+                        (op.spec.connection.as_str(), op.spec.operation_slug.as_str()),
+                        op,
+                    )
+                })
                 .collect(),
             models: &inputs.models,
             chains: inputs
@@ -543,6 +572,8 @@ struct Planner<'a> {
     new_chains: HashMap<DepartmentSlug, Vec<UnitRef>>,
     /// Skills the document defines: owner and reference.
     doc_skills: HashMap<&'a str, (UnitRef, SkillRef)>,
+    /// Unbound HTTP connection slots created by this plan, by slug -> `(owning_unit, pinned_origin)`.
+    ensured_http_connections: HashMap<&'a str, (UnitRef, &'a str)>,
     inputs: &'a PlanInputs,
     catalogue: &'a crate::application::workflow::templates::TemplateCatalogue,
     /// Bindings whose roles are checked once every role step is planned (r2.4).
@@ -586,6 +617,7 @@ impl<'a> Planner<'a> {
             left_homes: Vec::new(),
             new_chains: HashMap::new(),
             doc_skills: HashMap::new(),
+            ensured_http_connections: HashMap::new(),
         }
     }
 

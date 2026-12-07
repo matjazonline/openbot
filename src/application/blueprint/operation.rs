@@ -318,7 +318,9 @@ impl Operation {
             | Self::UpdateSkill { .. }
             | Self::CreateDesk { .. }
             | Self::CreateRoom { .. }
-            | Self::CreateSchedule { .. } => 3,
+            | Self::CreateSchedule { .. }
+            | Self::EnsureUnboundHttpConnection { .. } => 3,
+            Self::UpsertHttpConnectionOperation { .. } => 2,
             Self::AddMember { .. }
             | Self::AssignRole { .. }
             | Self::RemoveMember { .. }
@@ -487,6 +489,27 @@ pub enum Operation {
         schedule: Uuid,
         enabled: bool,
     },
+    /// Creates an unbound HTTP connection slot (zero credentials) for portable OpenAPI/GraphQL
+    /// operations imported into a target company.
+    EnsureUnboundHttpConnection {
+        unit: UnitRef,
+        slug: HttpConnectionSlug,
+        origin: String,
+    },
+    /// Creates or updates a generated OpenAPI/GraphQL HTTP operation on an existing or newly
+    /// ensured unbound HTTP connection slot.
+    UpsertHttpConnectionOperation {
+        unit: UnitRef,
+        connection: HttpConnectionTarget,
+        spec: super::document::HttpConnectionOperationSpec,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HttpConnectionTarget {
+    Existing(Uuid),
+    New(HttpConnectionSlug),
 }
 
 /// A binding a schedule runs: a live one, or the `n`th binding this plan creates.

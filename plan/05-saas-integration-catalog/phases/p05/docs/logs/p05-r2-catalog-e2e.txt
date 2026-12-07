@@ -1,0 +1,32 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 10s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 6 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_hostile_openapi_and_ssrf_fail_closed_bounded ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_blueprint_portability_and_guarded_http_zero_egress ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_competing_oauth_refresh_and_concurrent_grant_revocation ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_zero_trust_non_leakage_across_hubspot_stripe_and_openapi ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_zero_trust_non_leakage_across_hubspot_stripe_and_openapi stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_zero_trust_non_leakage_across_hubspot_stripe_and_openapi' (100022747) panicked at src/adapters/persistence/workflow/vault_tests/catalog_e2e_tests.rs:916:5:
+workflow detail should contain business data and agent summary: RunDetail { summary: RunSummary { role_holders: [], role_holders_truncated: false, run: RunId(8a4cfc13-1d7a-4223-8008-fbd1b96fe92f), binding: WorkflowBindingId(a8c37d6f-0948-4491-8272-fd48c80458a9), workflow: WorkflowId(46e77e6d-a1f1-4a90-a418-d52b70883468), version: VersionId(d5fdc751-2c62-4833-924a-360dc1f3a32b), association: Company, state: "succeeded", waiting_reason: None, revision: 15, actor: 1d9617f3-8e61-4e9d-a26a-89023f0edf57, parent: None, rerun_of: None, created_at: 2026-12-07T16:19:22.534432Z, deadline: 2026-12-08T16:19:22.534432Z, finished_at: Some(2026-12-07T16:19:23.200011Z) }, executions: [ExecutionSummary { execution: 16f9d075-a169-476f-99b4-8e42d08be2b6, step: "summarize", activation: 2, activated_at: Some(2026-12-07T16:19:23.029805Z), completed_at: Some(2026-12-07T16:19:23.199066Z), route: Some("success") }, ExecutionSummary { execution: 2c99b3c5-78d9-4700-a647-395b34d0f18c, step: "fetch", activation: 1, activated_at: Some(2026-12-07T16:19:22.682689Z), completed_at: Some(2026-12-07T16:19:22.985874Z), route: Some("success") }], executions_truncated: false, waits: [], waits_truncated: false, actions: [ActionSummary { marker: 597a0bf4-b273-4ca2-895e-84640749fad7, execution: 2c99b3c5-78d9-4700-a647-395b34d0f18c, invocation: e038bdb9-db19-4203-915e-8bb11841a86d, argument_digest: "9fadde4038bf57445938fceda78d0dcad0f5e49568e5d1798ed9360bcffa5089", effect_kind: "remote", attempt: 1, created_at: 2026-12-07T16:19:22.904958Z, has_receipt: true, evidence_conflict: false, destinations: [] }], actions_truncated: false }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_e2e_tests::catalog_e2e_zero_trust_non_leakage_across_hubspot_stripe_and_openapi
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 5875 filtered out; finished in 4.62s
+
+error: test failed, to rerun pass `--lib`

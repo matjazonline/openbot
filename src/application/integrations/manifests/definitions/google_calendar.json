@@ -1,0 +1,115 @@
+{
+  "id": "google_calendar",
+  "display_name": "Google Calendar",
+  "description": "Inspect calendar availability, list events, and schedule meetings via Google Calendar API.",
+  "category": "calendar",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google",
+    "config_id": "google-personal",
+    "env_prefix": "GOOGLE",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "scope_bundles": {
+      "read_only": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "events_write": [
+        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/calendar.events"
+      ]
+    },
+    "capability_scopes": {
+      "calendar.read": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
+      "calendar.write": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ]
+    },
+    "scope_aliases": {
+      "email": "https://www.googleapis.com/auth/userinfo.email"
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "include_granted_scopes": "true",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "allowed_origins": [
+    "https://www.googleapis.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/calendar/v3/",
+      "required_capabilities": ["calendar.read"]
+    },
+    {
+      "methods": ["POST", "PATCH", "DELETE"],
+      "path_prefix": "/calendar/v3/",
+      "required_capabilities": ["calendar.write"]
+    }
+  ],
+  "capabilities": [
+    "calendar.read",
+    "calendar.write"
+  ],
+  "presets": [
+    {
+      "name": "google_calendar.list_events",
+      "description": "List events on a Google Calendar.",
+      "method": "GET",
+      "path_template": "/calendar/v3/calendars/{calendar_id}/events",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "timeMin": { "type": "string" },
+          "timeMax": { "type": "string" }
+        },
+        "required": ["calendar_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["calendar.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "google_calendar.create_event",
+      "description": "Create a new event on a Google Calendar.",
+      "method": "POST",
+      "path_template": "/calendar/v3/calendars/{calendar_id}/events",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "start": { "type": "object" },
+          "end": { "type": "object" }
+        },
+        "required": ["calendar_id", "summary", "start", "end"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["calendar.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

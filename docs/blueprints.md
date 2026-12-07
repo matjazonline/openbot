@@ -125,6 +125,7 @@ the two both ways.
 | `desks` | The department's other desks, each with its `slug`. |
 | `rooms` | Rooms (below). |
 | `procedures` | Workflows the department manages, carried as source (below). |
+| `http_operations` | Generated OpenAPI/GraphQL HTTP operations owned by the department (below). Carries connection slot slug, pinned origin, and compiled schemas — never secrets or vault grants. |
 | `units` | The departments directly below it, each in this same shape. |
 
 #### Escalation <!-- blueprint-fields: escalation -->
@@ -345,6 +346,27 @@ Each entry states exactly one of `http` and `mcp`.
 | `slot` | The workflow resource slot name; optional for `http`, required for `mcp`. |
 | `http` | An HTTP operation, `{connection, operation}` (above), captured from a reachable company HTTP connection. |
 | `mcp` | An MCP operation, `{connection, operation}` (above), captured from a reachable company MCP connection. |
+
+#### Generated HTTP operation (`http_operations`) <!-- blueprint-fields: http_operation -->
+
+Portable OpenAPI or GraphQL operation attached to an HTTP connection slot owned by the department.
+Applying creates any missing HTTP connection slot unbound (with no secret or vault grant) and
+upserts the compiled operation definitions cleanly across companies.
+
+| Field | Value |
+| --- | --- |
+| `connection` | **Required.** The HTTP connection slot slug. |
+| `origin` | **Required.** The pinned HTTPS origin (`scheme://host[:port]`) for the connection slot. |
+| `operation_slug` | **Required.** Stable operation identifier on the connection. |
+| `display_name` | **Required.** Human-readable label for the operation. |
+| `description` | Optional text description. |
+| `method` | **Required.** HTTP method policy (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`). |
+| `path_template` | **Required.** Relative path template under the pinned origin. |
+| `protocol` | **Required.** Compiled wire protocol metadata (`rest` or `graph_ql`). |
+| `input_schema` | **Required.** Sanitized JSON Schema for operation arguments. |
+| `output_schema` | **Required.** Sanitized JSON Schema for operation outputs. |
+| `read_only` | **Required.** Whether the operation is read-only. |
+| `requires_approval` | **Required.** Whether calls require human approval before execution. |
 
 A carried workflow equal to its live publication (including its canonical `operations`) plans
 nothing. A new or changed one is compiled when it is applied, publishing a new version; it may run

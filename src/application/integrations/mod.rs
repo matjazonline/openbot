@@ -1,4 +1,5 @@
 //! Application-owned gateway. Credential-bearing ports are crate-private.
+pub mod catalog;
 pub mod choices;
 pub mod destinations;
 pub use choices::{AccountUseStatus, BindingApp};
@@ -9,9 +10,11 @@ mod preparation;
 pub use discovery::*;
 pub mod execution;
 pub mod gateway;
+pub mod manifests;
 pub mod operation;
 pub(crate) mod private;
 pub(crate) mod registry;
+pub mod spec_import;
 pub mod wire;
 pub use dispatch::{BusinessDispatch, PreparedBusinessCall};
 pub use execution::*;

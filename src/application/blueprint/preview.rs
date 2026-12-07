@@ -409,6 +409,25 @@ pub fn callouts_for_plan(
                 }
             }
         }
+        Operation::EnsureUnboundHttpConnection { slug, origin, .. } => {
+            notes.push(format!(
+                "Creates unbound HTTP connection slot `{slug}` pinned to `{origin}` with zero credentials"
+            ));
+        }
+        Operation::UpsertHttpConnectionOperation { spec, .. } => {
+            notes.push(format!(
+                "HTTP operation `{}` on `{}` ({} {}, approval={})",
+                spec.operation_slug,
+                spec.connection,
+                spec.method,
+                spec.path_template,
+                if spec.requires_approval {
+                    "required"
+                } else {
+                    "auto"
+                }
+            ));
+        }
         _ => {}
     }
     notes
@@ -695,7 +714,9 @@ pub fn unit_label(step: &Step, inputs: &PlanInputs) -> String {
         | Operation::CreateRoom { unit, .. }
         | Operation::SetBudget { unit, .. }
         | Operation::SetRequestRule { unit, .. }
-        | Operation::CreateProcedure { unit, .. } => Some(unit.clone()),
+        | Operation::CreateProcedure { unit, .. }
+        | Operation::EnsureUnboundHttpConnection { unit, .. }
+        | Operation::UpsertHttpConnectionOperation { unit, .. } => Some(unit.clone()),
         _ => None,
     };
     let unit = named.or_else(|| match &step.authority {

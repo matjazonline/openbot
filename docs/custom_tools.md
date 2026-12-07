@@ -26,7 +26,14 @@ An agent can receive these tool sources:
   (read the status of the goal the calling run serves, for an agent holding the goal's lead or
   sponsor role; it takes no arguments and never acts; see [Departments](departments.md#goals)).
 - Company HTTP and MCP operations, with an approved connection, reviewed operation and exact
-  per-agent assignment. Discovery alone grants no execution authority.
+  per-agent assignment. Discovery alone grants no execution authority. Company administrators
+  can also import bounded OpenAPI 3.x (YAML/JSON) and GraphQL (SDL or Introspection JSON)
+  specifications from `/ui/integrations`, pinned strictly to one public HTTPS origin (up to
+  2 MiB, SSRF-protected with zero redirects, max 64 operations per connection). Read operations
+  default to Auto-allow and mutating operations default to Require approval; both defaults can
+  be adjusted per operation by a company administrator. Compiled `http_connection_operations`
+  may bind to a personal vault integration grant, whereas generic manually registered HTTP tools
+  remain blocked from vault credentials. See [Vault integrations](vault-integrations.md).
 - Registered workflow tools, pinned to an immutable workflow version and parameter configuration
   (registered, listed and revoked by company administration: the owner and root admins).
 

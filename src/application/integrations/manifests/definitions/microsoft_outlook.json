@@ -1,0 +1,174 @@
+{
+  "id": "microsoft_outlook",
+  "display_name": "Microsoft Outlook & Graph",
+  "description": "Read and send Outlook mail and manage Microsoft 365 calendar events via Microsoft Graph.",
+  "category": "email",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "microsoft",
+    "config_id": "microsoft-graph",
+    "env_prefix": "MICROSOFT",
+    "credential_schema": "oauth2-v1",
+    "authorize_url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "token_url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "default_scopes": [
+      "openid",
+      "offline_access",
+      "User.Read"
+    ],
+    "scope_bundles": {
+      "read_only": [
+        "Mail.Read",
+        "Calendars.Read"
+      ],
+      "send_and_write": [
+        "Mail.Read",
+        "Mail.Send",
+        "Calendars.Read",
+        "Calendars.ReadWrite"
+      ]
+    },
+    "capability_scopes": {
+      "outlook.mail.read": ["Mail.Read"],
+      "outlook.mail.send": ["Mail.Send"],
+      "outlook.calendar.read": ["Calendars.Read"],
+      "outlook.calendar.write": ["Calendars.ReadWrite"]
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "response_mode": "query"
+    },
+    "refresh_policy": "strict_rotating",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://graph.microsoft.com/v1.0/me",
+    "identity_extractor": {
+      "mode": "json_path",
+      "subject_field": "id",
+      "label_field": "userPrincipalName"
+    }
+  },
+  "allowed_origins": [
+    "https://graph.microsoft.com"
+  ],
+  "path_policies": [
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/messages",
+      "exact": true,
+      "required_capabilities": ["outlook.mail.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/messages/",
+      "required_capabilities": ["outlook.mail.read"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1.0/me/sendMail",
+      "exact": true,
+      "required_capabilities": ["outlook.mail.send"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/events",
+      "exact": true,
+      "required_capabilities": ["outlook.calendar.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/events/",
+      "required_capabilities": ["outlook.calendar.read"]
+    },
+    {
+      "methods": ["POST"],
+      "path_prefix": "/v1.0/me/events",
+      "exact": true,
+      "required_capabilities": ["outlook.calendar.write"]
+    },
+    {
+      "methods": ["PATCH", "DELETE"],
+      "path_prefix": "/v1.0/me/events/",
+      "required_capabilities": ["outlook.calendar.write"]
+    }
+  ],
+  "capabilities": [
+    "outlook.mail.read",
+    "outlook.mail.send",
+    "outlook.calendar.read",
+    "outlook.calendar.write"
+  ],
+  "presets": [
+    {
+      "name": "microsoft_outlook.list_messages",
+      "description": "List messages in the connected Outlook mailbox.",
+      "method": "GET",
+      "path_template": "/v1.0/me/messages",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "top": { "type": "integer", "minimum": 1, "maximum": 50 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.mail.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "microsoft_outlook.list_events",
+      "description": "List events from the user's primary Outlook calendar.",
+      "method": "GET",
+      "path_template": "/v1.0/me/events",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "top": { "type": "integer", "minimum": 1, "maximum": 50 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.calendar.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "microsoft_outlook.send_mail",
+      "description": "Send an email from the connected Microsoft 365 mailbox.",
+      "method": "POST",
+      "path_template": "/v1.0/me/sendMail",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "object" },
+          "saveToSentItems": { "type": "boolean" }
+        },
+        "required": ["message"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.mail.send"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    },
+    {
+      "name": "microsoft_outlook.create_event",
+      "description": "Schedule a calendar event in Microsoft Outlook.",
+      "method": "POST",
+      "path_template": "/v1.0/me/events",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "subject": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "start": { "type": "object" },
+          "end": { "type": "object" }
+        },
+        "required": ["subject", "start", "end"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.calendar.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}

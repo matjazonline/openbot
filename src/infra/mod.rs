@@ -35,4 +35,4 @@ pub fn argon2_password_hasher() -> ArgonPasswordHasher {
 }
 
 pub mod attribution;
-mod integrations;
+pub(crate) mod integrations;

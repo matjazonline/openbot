@@ -81,6 +81,7 @@ impl McpActionPreparation for PostgresPersistence {
             &mut tx,
             &result,
             current.clone(),
+            None,
         )
         .await?;
         super::super::integration_authority::check_snapshot(&result, current)?;

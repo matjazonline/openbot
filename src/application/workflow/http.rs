@@ -182,6 +182,91 @@ pub trait HttpConnections: Send + Sync {
     ) -> AppResult<HttpConnection>;
 }
 
+/// Converts a validated OpenAPI/GraphQL `GeneratedConnectionOperation` into its synchronized
+/// `HttpOperation` snapshot so agents, workflows, and approvals share one policy contract.
+///
+/// `policy_revision` is deterministically derived from the canonical wire template (`method`,
+/// `path_template`, `protocol`, `input_schema`, `output_schema`, `read_only`) so mutating the
+/// outbound HTTP method, path, or protocol invalidates any pending or prior approval even when
+/// `input_schema` and `effect` stay unchanged.
+pub fn generated_operation_to_http_operation(
+    company: CompanyId,
+    op: &crate::application::integrations::spec_import::GeneratedConnectionOperation,
+) -> AppResult<HttpOperation> {
+    use crate::application::agent::{ActionEffect, ApprovedActionPolicy};
+    use crate::application::workflow::registry::ToolContract;
+    use sha2::{Digest, Sha256};
+    op.validate()?;
+    let name = TypeName::parse(op.operation_slug.as_str()).map_err(|_| invalid())?;
+    let wire_payload = serde_json::json!({
+        "method": op.method.as_str(),
+        "path_template": op.path_template,
+        "protocol": op.protocol,
+        "input_schema": op.input_schema,
+        "output_schema": op.output_schema,
+        "read_only": op.read_only,
+    });
+    let canonical_bytes = serde_json::to_vec(&wire_payload).map_err(|_| invalid())?;
+    let digest = Sha256::digest(&canonical_bytes);
+    let policy_revision = u64::from_be_bytes(digest[..8].try_into().expect("8-byte prefix")) | 1;
+    let operation = HttpOperation {
+        tool: ToolSnapshot {
+            workflow: None,
+            company_id: company,
+            contract: ToolContract {
+                name,
+                connection: None,
+                input_schema: op.input_schema.clone(),
+                output_schema: op.output_schema.clone(),
+            },
+            policy: ApprovedActionPolicy {
+                capability: TypeName::parse("http.request").map_err(|_| invalid())?,
+                policy_revision,
+                effect: if op.read_only {
+                    ActionEffect::Read
+                } else {
+                    ActionEffect::Write
+                },
+                recovery: ActionRecovery::Reconcile,
+            },
+        },
+        approval_required: op.requires_approval,
+    };
+    operation.validate(company)?;
+    Ok(operation)
+}
+
+/// Persistence port for compiled OpenAPI 3.x / GraphQL operations attached to company HTTP
+/// connections (`http_connection_operations`, kept transactionally synchronized with
+/// `workflow_http_operations`).
+#[async_trait]
+pub trait HttpConnectionOperations: Send + Sync {
+    async fn list_spec_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+    ) -> AppResult<Vec<crate::application::integrations::spec_import::GeneratedConnectionOperation>>;
+
+    async fn import_spec_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+        revision: i64,
+        operations: &[crate::application::integrations::spec_import::GeneratedConnectionOperation],
+    ) -> AppResult<HttpConnection>;
+
+    async fn revoke_spec_operation(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+        revision: i64,
+        operation_slug: TypeName,
+    ) -> AppResult<HttpConnection>;
+}
+
 pub fn validate_secret(secret: &SecretString) -> AppResult<()> {
     let value = secret.expose_secret();
     if value.is_empty()

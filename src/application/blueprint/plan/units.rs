@@ -269,6 +269,16 @@ impl<'a> Planner<'a> {
         for skill in &spec.skills {
             self.skill(skill, unit, &format!("{path}.skills[{}]", skill.slug));
         }
+        for op in &spec.http_operations {
+            self.http_operation(
+                op,
+                unit,
+                &format!(
+                    "{path}.http_operations[{}:{}]",
+                    op.connection, op.operation_slug
+                ),
+            );
+        }
         for procedure in &spec.procedures {
             self.procedure(
                 procedure,
@@ -323,6 +333,110 @@ impl<'a> Planner<'a> {
                 (None, _) => self.new_unit(child, parent, &at),
             }
         }
+    }
+
+    fn http_operation(
+        &mut self,
+        spec: &'a super::super::document::HttpConnectionOperationSpec,
+        unit: &UnitRef,
+        path: &str,
+    ) {
+        use super::super::operation::{HttpConnectionTarget, Operation};
+        let target = if let Some(existing) = self.index.all_http.get(spec.connection.as_str()) {
+            if !existing.enabled {
+                self.refuse(
+                    RefusalCode::Conflict,
+                    format!("{path}.connection"),
+                    format!(
+                        "HTTP connection `{}` is disabled and cannot receive Blueprint operations",
+                        spec.connection
+                    ),
+                );
+                return;
+            }
+            if *unit != UnitRef::Existing(existing.unit.as_uuid()) {
+                self.refuse(
+                    RefusalCode::Conflict,
+                    format!("{path}.connection"),
+                    format!(
+                        "HTTP connection `{}` is owned by another unit and cannot be modified from this unit",
+                        spec.connection
+                    ),
+                );
+                return;
+            }
+            if existing.origin != spec.origin {
+                self.refuse(
+                    RefusalCode::Conflict,
+                    format!("{path}.origin"),
+                    format!(
+                        "HTTP connection `{}` is pinned to `{}`, not `{}`",
+                        spec.connection, existing.origin, spec.origin
+                    ),
+                );
+                return;
+            }
+            if let Some(live) = self
+                .index
+                .http_operations
+                .get(&(spec.connection.as_str(), spec.operation_slug.as_str()))
+                && live.spec == *spec
+            {
+                return;
+            }
+            HttpConnectionTarget::Existing(existing.id)
+        } else {
+            if let Some((planned_unit, planned_origin)) =
+                self.ensured_http_connections.get(spec.connection.as_str())
+            {
+                if planned_unit != unit {
+                    self.refuse(
+                        RefusalCode::Conflict,
+                        format!("{path}.connection"),
+                        format!(
+                            "HTTP connection `{}` cannot be claimed by multiple units in one Blueprint",
+                            spec.connection
+                        ),
+                    );
+                    return;
+                }
+                if *planned_origin != spec.origin.as_str() {
+                    self.refuse(
+                        RefusalCode::Conflict,
+                        format!("{path}.origin"),
+                        format!(
+                            "HTTP connection `{}` states conflicting origins `{}` and `{}`",
+                            spec.connection, planned_origin, spec.origin
+                        ),
+                    );
+                    return;
+                }
+            } else {
+                self.ensured_http_connections.insert(
+                    spec.connection.as_str(),
+                    (unit.clone(), spec.origin.as_str()),
+                );
+                self.push(
+                    Phase::HttpOperations,
+                    Operation::EnsureUnboundHttpConnection {
+                        unit: unit.clone(),
+                        slug: spec.connection.clone(),
+                        origin: spec.origin.clone(),
+                    },
+                    Authority::Unit(unit.clone()),
+                );
+            }
+            HttpConnectionTarget::New(spec.connection.clone())
+        };
+        self.push(
+            Phase::HttpOperations,
+            Operation::UpsertHttpConnectionOperation {
+                unit: unit.clone(),
+                connection: target,
+                spec: spec.clone(),
+            },
+            Authority::Unit(unit.clone()),
+        );
     }
 
     /// An agent written under `unit`: queued for resolution; its principal for membership.

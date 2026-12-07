@@ -315,6 +315,82 @@ impl GoogleOAuthConfig {
     }
 }
 
+/// OAuth client credentials for one first-party integration vendor (`INTEGRATION_<VENDOR>_CLIENT_ID`
+/// and `INTEGRATION_<VENDOR>_CLIENT_SECRET`).
+#[derive(Debug, Clone)]
+pub struct IntegrationOAuthCredentials {
+    pub client_id: String,
+    pub client_secret: secrecy::SecretString,
+}
+
+/// First-party SaaS OAuth connector credentials loaded from explicit per-vendor environment vars.
+#[derive(Debug, Clone, Default)]
+pub struct IntegrationOAuthConfig {
+    pub vendors: std::collections::BTreeMap<String, IntegrationOAuthCredentials>,
+}
+
+impl IntegrationOAuthConfig {
+    /// Supported first-party OAuth vendor prefixes matching `ConnectorManifest.oauth.env_prefix`.
+    pub const VENDOR_PREFIXES: &'static [&'static str] = &[
+        "GOOGLE",
+        "MICROSOFT",
+        "HUBSPOT",
+        "LINEAR",
+        "NOTION",
+        "GITHUB",
+    ];
+
+    /// Reads `INTEGRATION_<VENDOR>_CLIENT_ID` and `INTEGRATION_<VENDOR>_CLIENT_SECRET` for every
+    /// first-party OAuth vendor. A half-configured vendor panics at startup instead of failing
+    /// after an operator clicks Connect.
+    pub fn from_env() -> Self {
+        Self::from_lookup(non_empty_var)
+    }
+
+    pub(crate) fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
+        let mut vendors = std::collections::BTreeMap::new();
+        for &prefix in Self::VENDOR_PREFIXES {
+            let id_key = format!("INTEGRATION_{prefix}_CLIENT_ID");
+            let secret_key = format!("INTEGRATION_{prefix}_CLIENT_SECRET");
+            match (lookup(&id_key), lookup(&secret_key)) {
+                (Some(client_id), Some(client_secret)) => {
+                    vendors.insert(
+                        prefix.to_owned(),
+                        IntegrationOAuthCredentials {
+                            client_id,
+                            client_secret: secrecy::SecretString::from(client_secret),
+                        },
+                    );
+                }
+                (None, None) => {}
+                _ => panic!("{id_key} and {secret_key} must either both be set or both be absent"),
+            }
+        }
+        Self { vendors }
+    }
+
+    pub fn for_prefix(&self, prefix: &str) -> Option<&IntegrationOAuthCredentials> {
+        self.vendors.get(prefix)
+    }
+}
+
+/// Optional public MCP server directory URL (`MCP_DIRECTORY_URL`).
+///
+/// Air-gapped and self-hosted deployments omit this variable; the catalog starts with an empty
+/// MCP directory and performs zero outbound network requests.
+#[derive(Debug, Clone, Default)]
+pub struct McpDirectoryConfig {
+    pub index_url: Option<String>,
+}
+
+impl McpDirectoryConfig {
+    pub fn from_env() -> Self {
+        Self {
+            index_url: non_empty_var("MCP_DIRECTORY_URL"),
+        }
+    }
+}
+
 /// The Google Cloud Storage bucket uploads are written to.
 ///
 /// One value rather than three loose `Option<String>`s on [`AppConfig`], because a bucket without

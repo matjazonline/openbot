@@ -479,6 +479,14 @@ impl HttpConnections for PostgresPersistence {
         }
         sqlx::query("INSERT INTO workflow_http_operations(company_id,connection_id,name,snapshot,approval_required) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,connection_id,name) DO UPDATE SET snapshot=EXCLUDED.snapshot,approval_required=EXCLUDED.approval_required,revoked_at=NULL")
             .bind(company.as_uuid()).bind(id).bind(operation.tool.contract.name.as_str()).bind(snapshot).bind(operation.approval_required).execute(&mut *tx).await?;
+        // Revoke any active generated spec operation of the same name so replacing a spec-imported
+        // operation with a manual `HttpOperation` never leaves a stale template behind.
+        sqlx::query("UPDATE http_connection_operations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp() WHERE revoked_at IS NULL AND company_id=$1 AND http_connection_id=$2 AND operation_slug=$3")
+            .bind(company.as_uuid())
+            .bind(id)
+            .bind(operation.tool.contract.name.as_str())
+            .execute(&mut *tx)
+            .await?;
         let result = revised(&mut tx, company, id).await?;
         tx.commit().await?;
         Ok(result)
@@ -494,9 +502,231 @@ impl HttpConnections for PostgresPersistence {
         let mut tx = begin_http(self).await?;
         edit_on(&mut tx, company, actor, id, revision).await?;
         sqlx::query("UPDATE workflow_http_operations SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3").bind(company.as_uuid()).bind(id).bind(name.as_str()).execute(&mut *tx).await?;
+        sqlx::query("UPDATE http_connection_operations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp() WHERE revoked_at IS NULL AND company_id=$1 AND http_connection_id=$2 AND operation_slug=$3")
+            .bind(company.as_uuid())
+            .bind(id)
+            .bind(name.as_str())
+            .execute(&mut *tx)
+            .await?;
         let result = revised(&mut tx, company, id).await?;
         tx.commit().await?;
         Ok(result)
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct SpecOperationRow {
+    operation_slug: String,
+    display_name: String,
+    description: String,
+    method: String,
+    path_template: String,
+    protocol: Value,
+    input_schema: Value,
+    output_schema: Value,
+    read_only: bool,
+    requires_approval: bool,
+}
+
+impl SpecOperationRow {
+    fn into_operation(
+        self,
+    ) -> AppResult<crate::application::integrations::spec_import::GeneratedConnectionOperation>
+    {
+        use crate::application::integrations::{
+            destinations::HttpMethodPolicy,
+            spec_import::{GeneratedConnectionOperation, GeneratedOperationProtocol},
+        };
+        let method = HttpMethodPolicy::parse(&self.method).map_err(|_| invalid())?;
+        let protocol: GeneratedOperationProtocol =
+            serde_json::from_value(self.protocol).map_err(|_| invalid())?;
+        let op = GeneratedConnectionOperation {
+            operation_slug: self.operation_slug,
+            display_name: self.display_name,
+            description: self.description,
+            method,
+            path_template: self.path_template,
+            protocol,
+            input_schema: self.input_schema,
+            output_schema: self.output_schema,
+            read_only: self.read_only,
+            requires_approval: self.requires_approval,
+        };
+        op.validate()?;
+        Ok(op)
+    }
+}
+
+pub(in crate::adapters::persistence::workflow) async fn load_spec_operation_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    connection_id: Uuid,
+    operation_slug: &str,
+) -> AppResult<Option<crate::application::integrations::spec_import::GeneratedConnectionOperation>>
+{
+    let row = sqlx::query_as::<_, SpecOperationRow>(
+        "SELECT operation_slug, display_name, description, method, path_template, protocol, \
+                input_schema, output_schema, read_only, requires_approval \
+         FROM http_connection_operations \
+         WHERE company_id = $1 AND http_connection_id = $2 AND operation_slug = $3 \
+           AND revoked_at IS NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(connection_id)
+    .bind(operation_slug)
+    .fetch_optional(db)
+    .await?;
+    row.map(SpecOperationRow::into_operation).transpose()
+}
+
+pub(crate) async fn upsert_spec_operation_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    connection_id: Uuid,
+    operation: &crate::application::integrations::spec_import::GeneratedConnectionOperation,
+) -> AppResult<()> {
+    use crate::application::integrations::spec_import::MAX_SPEC_OPERATIONS_PER_CONNECTION;
+    operation.validate()?;
+    let http_op = generated_operation_to_http_operation(company, operation)?;
+    let snapshot = serde_json::to_value(&http_op.tool).map_err(|_| invalid())?;
+    let protocol = serde_json::to_value(&operation.protocol).map_err(|_| invalid())?;
+
+    let existing_spec_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM http_connection_operations \
+         WHERE company_id = $1 AND http_connection_id = $2 AND revoked_at IS NULL \
+           AND operation_slug <> $3",
+    )
+    .bind(company.as_uuid())
+    .bind(connection_id)
+    .bind(operation.operation_slug.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    if existing_spec_count >= MAX_SPEC_OPERATIONS_PER_CONNECTION as i64 {
+        return Err(AppError::BadRequest(format!(
+            "Connection already has the maximum of {MAX_SPEC_OPERATIONS_PER_CONNECTION} generated operations"
+        )));
+    }
+
+    let existing_http_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_http_operations \
+         WHERE revoked_at IS NULL AND company_id = $1 AND connection_id = $2 AND name <> $3",
+    )
+    .bind(company.as_uuid())
+    .bind(connection_id)
+    .bind(http_op.tool.contract.name.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    if existing_http_count >= 256 {
+        return Err(invalid());
+    }
+
+    sqlx::query(
+        "INSERT INTO workflow_http_operations(company_id, connection_id, name, snapshot, approval_required) \
+         VALUES($1, $2, $3, $4, $5) \
+         ON CONFLICT(company_id, connection_id, name) DO UPDATE \
+           SET snapshot = EXCLUDED.snapshot, approval_required = EXCLUDED.approval_required, revoked_at = NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(connection_id)
+    .bind(http_op.tool.contract.name.as_str())
+    .bind(snapshot)
+    .bind(http_op.approval_required)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO http_connection_operations( \
+             company_id, http_connection_id, operation_slug, display_name, description, method, \
+             path_template, protocol, input_schema, output_schema, read_only, requires_approval, \
+             revoked_at, updated_at) \
+         VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, clock_timestamp()) \
+         ON CONFLICT(company_id, http_connection_id, operation_slug) DO UPDATE SET \
+             display_name = EXCLUDED.display_name, \
+             description = EXCLUDED.description, \
+             method = EXCLUDED.method, \
+             path_template = EXCLUDED.path_template, \
+             protocol = EXCLUDED.protocol, \
+             input_schema = EXCLUDED.input_schema, \
+             output_schema = EXCLUDED.output_schema, \
+             read_only = EXCLUDED.read_only, \
+             requires_approval = EXCLUDED.requires_approval, \
+             revoked_at = NULL, \
+             updated_at = clock_timestamp()",
+    )
+    .bind(company.as_uuid())
+    .bind(connection_id)
+    .bind(operation.operation_slug.as_str())
+    .bind(operation.display_name.as_str())
+    .bind(operation.description.as_str())
+    .bind(operation.method.as_str())
+    .bind(operation.path_template.as_str())
+    .bind(protocol)
+    .bind(&operation.input_schema)
+    .bind(&operation.output_schema)
+    .bind(operation.read_only)
+    .bind(operation.requires_approval)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[async_trait]
+impl HttpConnectionOperations for PostgresPersistence {
+    async fn list_spec_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+    ) -> AppResult<Vec<crate::application::integrations::spec_import::GeneratedConnectionOperation>>
+    {
+        let mut tx = begin_http(self).await?;
+        super::resources::authorize_use_on(&mut tx, company, actor, connection_id).await?;
+        let rows = sqlx::query_as::<_, SpecOperationRow>(
+            "SELECT operation_slug, display_name, description, method, path_template, protocol, \
+                    input_schema, output_schema, read_only, requires_approval \
+             FROM http_connection_operations \
+             WHERE company_id = $1 AND http_connection_id = $2 AND revoked_at IS NULL \
+             ORDER BY operation_slug",
+        )
+        .bind(company.as_uuid())
+        .bind(connection_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(SpecOperationRow::into_operation)
+            .collect()
+    }
+
+    async fn import_spec_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+        revision: i64,
+        operations: &[crate::application::integrations::spec_import::GeneratedConnectionOperation],
+    ) -> AppResult<HttpConnection> {
+        crate::application::integrations::spec_import::validate_operation_selection(operations)?;
+        let mut tx = begin_http(self).await?;
+        edit_on(&mut tx, company, actor, connection_id, revision).await?;
+        for op in operations {
+            upsert_spec_operation_on(&mut tx, company, connection_id, op).await?;
+        }
+        let result = revised(&mut tx, company, connection_id).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    async fn revoke_spec_operation(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+        revision: i64,
+        operation_slug: TypeName,
+    ) -> AppResult<HttpConnection> {
+        self.revoke_http_operation(company, actor, connection_id, revision, operation_slug)
+            .await
     }
 }
 
@@ -591,10 +821,13 @@ pub(super) fn http_target(target: &ActionTarget) -> AppResult<Uuid> {
 }
 
 impl PostgresPersistence {
-    pub(crate) async fn http_for_action(
+    /// Atomically reloads connection authority, approval/policy match, credential, and the
+    /// compiled `HttpRequest` (expanding any active `http_connection_operations` template inside
+    /// the same locked transaction so DNS resolution cannot race a template edit).
+    pub(crate) async fn http_for_action_with_request(
         &self,
         action: &FrozenAction,
-    ) -> AppResult<(HttpConnection, PreparedAuthentication)> {
+    ) -> AppResult<(HttpConnection, PreparedAuthentication, HttpRequest)> {
         let request = action.request();
         let company = request.scope.company;
         let id = http_target(&request.target)?;
@@ -620,6 +853,19 @@ impl PostgresPersistence {
         {
             return Err(missing());
         }
+        let compiled_request = if let Some(spec_op) =
+            load_spec_operation_on(&mut tx, company, id, action.operation_key().as_str()).await?
+        {
+            let compiled =
+                crate::application::integrations::spec_import::compile_operation_request(
+                    &spec_op,
+                    &request.arguments,
+                )?;
+            let value = serde_json::to_value(&compiled).map_err(|_| invalid())?;
+            HttpRequest::parse(&value)?
+        } else {
+            HttpRequest::parse(&request.arguments)?
+        };
         let current = super::integration_authority::http_snapshot(&mut tx, &connection).await?;
         super::integration_authority::check_snapshot(request, current.clone())?;
         if let Some(snapshot) = current {
@@ -627,6 +873,7 @@ impl PostgresPersistence {
             return Ok((
                 connection,
                 PreparedAuthentication::Integration(Box::new(snapshot)),
+                compiled_request,
             ));
         }
         let envelope: Option<String> = sqlx::query_scalar("SELECT envelope FROM workflow_http_credentials WHERE company_id=$1 AND connection_id=$2").bind(company.as_uuid()).bind(id).fetch_optional(&mut *tx).await?;
@@ -642,7 +889,20 @@ impl PostgresPersistence {
             return Err(missing());
         }
         tx.commit().await?;
-        Ok((connection, PreparedAuthentication::ConnectionOwned(secret)))
+        Ok((
+            connection,
+            PreparedAuthentication::ConnectionOwned(secret),
+            compiled_request,
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn http_for_action(
+        &self,
+        action: &FrozenAction,
+    ) -> AppResult<(HttpConnection, PreparedAuthentication)> {
+        let (connection, auth, _) = self.http_for_action_with_request(action).await?;
+        Ok((connection, auth))
     }
 }
 

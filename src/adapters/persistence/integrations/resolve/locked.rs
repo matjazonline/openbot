@@ -72,6 +72,12 @@ pub(super) async fn lock(
         return Err(IntegrationError::Denied.into());
     }
     lock_owner(&mut tx, &grant.owner).await?;
+    crate::adapters::integrations::renewal_lock::acquire_pg_advisory_xact_lock(
+        &mut tx,
+        i.authorization.account,
+    )
+    .await
+    .map_err(db_error)?;
     let row = load_account(&mut tx, &grant.owner, i.authorization.account).await?;
     let generation = CredentialGeneration::new(row.credential_generation)?;
     let account = row.decode()?;

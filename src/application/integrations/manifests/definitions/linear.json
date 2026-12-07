@@ -1,0 +1,124 @@
+{
+  "id": "linear",
+  "display_name": "Linear",
+  "description": "Search issues and cycles, create issues, and post comments in Linear via GraphQL.",
+  "category": "issue_tracking",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "linear",
+    "config_id": "linear-oauth",
+    "env_prefix": "LINEAR",
+    "credential_schema": "oauth2-v1",
+    "authorize_url": "https://linear.app/oauth/authorize",
+    "token_url": "https://api.linear.app/oauth/token",
+    "revoke_url": "https://api.linear.app/oauth/revoke",
+    "default_scopes": ["read"],
+    "scope_bundles": {
+      "read_only": ["read"],
+      "issues_write": ["read", "issues:create", "comments:create"]
+    },
+    "capability_scopes": {
+      "linear.read": ["read"],
+      "linear.write": ["issues:create", "comments:create"]
+    },
+    "pkce_required": true,
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://api.linear.app/graphql",
+    "identity_extractor": {
+      "mode": "graph_ql",
+      "query": "{ viewer { id email } }",
+      "subject_field": "data.viewer.id",
+      "label_field": "data.viewer.email"
+    }
+  },
+  "allowed_origins": [
+    "https://api.linear.app"
+  ],
+  "path_policies": [
+    {
+      "methods": ["POST"],
+      "path_prefix": "/graphql",
+      "exact": true,
+      "required_capabilities": ["linear.read"]
+    }
+  ],
+  "capabilities": [
+    "linear.read",
+    "linear.write"
+  ],
+  "presets": [
+    {
+      "name": "linear.list_issues",
+      "description": "List recent Linear issues.",
+      "method": "POST",
+      "path_template": "/graphql",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "first": { "type": "integer", "minimum": 1, "maximum": 50 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["linear.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "linear.list_cycles",
+      "description": "List active and upcoming Linear cycles.",
+      "method": "POST",
+      "path_template": "/graphql",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "first": { "type": "integer", "minimum": 1, "maximum": 50 }
+        },
+        "additionalProperties": false
+      },
+      "required_capabilities": ["linear.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "linear.create_issue",
+      "description": "Create a new Linear issue.",
+      "method": "POST",
+      "path_template": "/graphql",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "teamId": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "description": { "type": "string" }
+        },
+        "required": ["teamId", "title"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["linear.read", "linear.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    },
+    {
+      "name": "linear.create_comment",
+      "description": "Add a comment to a Linear issue.",
+      "method": "POST",
+      "path_template": "/graphql",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issueId": { "type": "string", "minLength": 1 },
+          "body": { "type": "string", "minLength": 1 }
+        },
+        "required": ["issueId", "body"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["linear.read", "linear.write"],
+      "read_only_operation": false,
+      "requires_approval_default": true
+    }
+  ]
+}
