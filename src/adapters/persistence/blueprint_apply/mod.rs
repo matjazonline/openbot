@@ -38,6 +38,7 @@ mod procedures;
 mod record;
 mod schedules;
 mod skills;
+mod triggers;
 mod units;
 
 #[cfg(test)]
@@ -563,6 +564,21 @@ fn apply_step<'a>(
         Operation::SetScheduleEnabled { schedule, enabled } => {
             Box::pin(schedules::set_enabled(tx, context, *schedule, *enabled))
         }
+        Operation::CreateWebhookTrigger { binding, webhook } => Box::pin(triggers::create_webhook(
+            tx, context, bound, *binding, webhook,
+        )),
+        Operation::UpdateWebhookTrigger { webhook, changes } => {
+            Box::pin(triggers::update_webhook(tx, context, *webhook, changes))
+        }
+        Operation::CreateChangeWatcher { binding, watcher } => Box::pin(triggers::create_watcher(
+            tx, context, bound, *binding, watcher,
+        )),
+        Operation::UpdateChangeWatcher { watcher, changes } => {
+            Box::pin(triggers::update_watcher(tx, context, *watcher, changes))
+        }
+        Operation::SetChangeWatcherEnabled { watcher, enabled } => Box::pin(
+            triggers::set_watcher_enabled(tx, context, *watcher, *enabled),
+        ),
         Operation::EnsureUnboundHttpConnection { unit, slug, origin } => Box::pin(
             http_operations::ensure_unbound(tx, context, bound, unit, slug, origin),
         ),

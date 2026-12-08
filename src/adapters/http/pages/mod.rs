@@ -78,6 +78,7 @@ mod skeleton;
 mod team_levels;
 mod team_settings;
 mod thread_activity;
+mod triggers;
 mod unit_resources;
 mod workflow_authoring;
 mod workflow_decision;
@@ -129,6 +130,7 @@ pub(crate) use skeleton::{
 pub use team_levels::*;
 pub use team_settings::*;
 pub use thread_activity::*;
+pub use triggers::*;
 pub use unit_resources::*;
 pub use workflow_authoring::*;
 pub use workflow_decision::*;

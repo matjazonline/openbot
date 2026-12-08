@@ -3,6 +3,7 @@ pub mod resend_api;
 pub mod sendgrid;
 pub mod slack;
 pub mod teams;
+pub mod triggers;
 pub mod whatsapp;
 
 #[cfg(test)]
@@ -18,5 +19,6 @@ pub fn router() -> Router<AppState> {
         .merge(sendgrid::router())
         .merge(slack::router())
         .merge(teams::router())
+        .merge(triggers::router())
         .merge(whatsapp::router())
 }

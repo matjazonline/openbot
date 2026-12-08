@@ -1,9 +1,19 @@
 use super::*;
 
+/// Locked external trigger row metadata carried into the same admission transaction for
+/// post-replay active-state and burst-quota checks.
+#[derive(Debug, Clone)]
+pub(super) struct LockedExternalTrigger {
+    pub(super) kind: WorkflowTriggerKind,
+    pub(super) trigger_row_id: Uuid,
+    pub(super) status: String,
+    pub(super) max_runs_per_minute: i32,
+}
+
 pub(super) async fn authorize(
     tx: &mut Transaction<'_, Postgres>,
     command: &PreparedAdmission,
-) -> AppResult<()> {
+) -> AppResult<Option<LockedExternalTrigger>> {
     if command.rerun_of().is_some() && !matches!(command.trigger().source(), TriggerSource::Manual)
     {
         return Err(AppError::BadRequest(
@@ -11,12 +21,37 @@ pub(super) async fn authorize(
         ));
     }
     match command.trigger().source() {
-        TriggerSource::Manual => rerun(tx, command).await,
-        TriggerSource::Message { message_id } => message(tx, command, message_id.as_uuid()).await,
+        TriggerSource::Manual => {
+            rerun(tx, command).await?;
+            Ok(None)
+        }
+        TriggerSource::Message { message_id } => {
+            message(tx, command, message_id.as_uuid()).await?;
+            Ok(None)
+        }
         TriggerSource::Schedule {
             schedule_id,
             occurrence_id,
-        } => schedule(tx, command, schedule_id.as_uuid(), occurrence_id.as_uuid()).await,
+        } => {
+            schedule(tx, command, schedule_id.as_uuid(), occurrence_id.as_uuid()).await?;
+            Ok(None)
+        }
+        TriggerSource::Webhook { trigger_id, .. } => external_trigger(
+            tx,
+            command,
+            WorkflowTriggerKind::Webhook,
+            trigger_id.as_uuid(),
+        )
+        .await
+        .map(Some),
+        TriggerSource::ChangeWatch { watcher_id, .. } => external_trigger(
+            tx,
+            command,
+            WorkflowTriggerKind::ChangeWatch,
+            watcher_id.as_uuid(),
+        )
+        .await
+        .map(Some),
         // The runtime child writer is the only creation path (07-D1 §D1.2a).
         TriggerSource::Child { .. } => Err(AppError::BadRequest(
             "Child workflow runs are created only by their parent's workflow step".into(),
@@ -172,4 +207,58 @@ async fn schedule(
     .await?
     .ok_or_else(missing)?;
     Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct ExternalTriggerRow {
+    status: String,
+    max_runs_per_minute: i32,
+}
+
+/// Lock the webhook trigger or change-watcher row `FOR UPDATE` inside the admission transaction,
+/// enforcing strict `Channel` or `Company` association parity (rejecting `Thread` and `Principal`)
+/// and `(company_id, workflow_binding_id)` match. Status (`active`) is verified after replay
+/// resolution so idempotent replays survive post-admission pauses.
+async fn external_trigger(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PreparedAdmission,
+    kind: WorkflowTriggerKind,
+    trigger_row_id: Uuid,
+) -> AppResult<LockedExternalTrigger> {
+    let expected_channel = match command.association() {
+        RelatedAssociation::Channel(channel) => Some(channel.as_uuid()),
+        RelatedAssociation::Company => None,
+        RelatedAssociation::Thread { .. } | RelatedAssociation::Principal(_) => {
+            return Err(missing());
+        }
+    };
+    let query = match kind {
+        WorkflowTriggerKind::Webhook => {
+            "SELECT status, max_runs_per_minute FROM workflow_webhook_triggers \
+             WHERE company_id = $1 AND id = $2 AND workflow_binding_id = $3 \
+               AND channel_id IS NOT DISTINCT FROM $4::uuid \
+             FOR UPDATE"
+        }
+        WorkflowTriggerKind::ChangeWatch => {
+            "SELECT status, max_runs_per_minute FROM workflow_change_watchers \
+             WHERE company_id = $1 AND id = $2 AND workflow_binding_id = $3 \
+               AND channel_id IS NOT DISTINCT FROM $4::uuid \
+             FOR UPDATE"
+        }
+        WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => return Err(missing()),
+    };
+    let row = sqlx::query_as::<_, ExternalTriggerRow>(query)
+        .bind(command.company_id().as_uuid())
+        .bind(trigger_row_id)
+        .bind(command.binding().id().as_uuid())
+        .bind(expected_channel)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(missing)?;
+    Ok(LockedExternalTrigger {
+        kind,
+        trigger_row_id,
+        status: row.status,
+        max_runs_per_minute: row.max_runs_per_minute,
+    })
 }

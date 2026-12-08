@@ -30,5 +30,10 @@ pub enum IntegrationError {
     Storage,
     #[error("Integration credential unavailable")]
     Credential,
+    #[error("Integration upstream HTTP status {status}")]
+    UpstreamHttp {
+        status: u16,
+        retry_after_secs: Option<u64>,
+    },
 }
 pub type IntegrationResult<T> = Result<T, IntegrationError>;

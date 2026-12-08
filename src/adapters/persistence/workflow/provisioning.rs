@@ -469,6 +469,19 @@ fn requester_source(source_key: &str) -> RequesterSource {
     match source.as_array().map(Vec::as_slice) {
         Some([kind, _]) if kind == "manual" => RequesterSource::RootActor,
         Some([kind, _, _]) if kind == "schedule" => RequesterSource::RootActor,
+        Some([kind, first, second])
+            if matches!(kind.as_str(), Some("webhook" | "change_watch"))
+                && first
+                    .as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .is_some()
+                && second
+                    .as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .is_some() =>
+        {
+            RequesterSource::RootActor
+        }
         Some([kind, message]) if kind == "message" => message
             .as_str()
             .and_then(|id| Uuid::parse_str(id).ok())
@@ -983,7 +996,10 @@ pub(crate) async fn assistant_channel_on(
 mod tests {
     use super::super::admission_binding::SourceKey;
     use super::*;
-    use crate::domain::workflow::{ScheduleId, ScheduleOccurrenceId, TriggerSource};
+    use crate::domain::workflow::{
+        ChangeWatchPollId, ChangeWatcherId, ScheduleId, ScheduleOccurrenceId, TriggerSource,
+        WebhookDeliveryId, WebhookTriggerId,
+    };
 
     fn key(source: TriggerSource) -> String {
         let company = CompanyId::new(Uuid::from_u128(1));
@@ -1004,6 +1020,20 @@ mod tests {
             requester_source(&key(TriggerSource::Schedule {
                 schedule_id: ScheduleId::new(Uuid::from_u128(4)),
                 occurrence_id: ScheduleOccurrenceId::new(Uuid::from_u128(5)),
+            })),
+            RequesterSource::RootActor
+        );
+        assert_eq!(
+            requester_source(&key(TriggerSource::Webhook {
+                trigger_id: WebhookTriggerId::new(Uuid::from_u128(6)),
+                delivery_id: WebhookDeliveryId::new(Uuid::from_u128(7)),
+            })),
+            RequesterSource::RootActor
+        );
+        assert_eq!(
+            requester_source(&key(TriggerSource::ChangeWatch {
+                watcher_id: ChangeWatcherId::new(Uuid::from_u128(8)),
+                poll_id: ChangeWatchPollId::new(Uuid::from_u128(9)),
             })),
             RequesterSource::RootActor
         );

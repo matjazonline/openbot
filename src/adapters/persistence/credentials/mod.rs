@@ -24,7 +24,7 @@ use secrecy::SecretString;
 
 use crate::app_error::{AppError, AppResult};
 
-pub use envelope::CredentialContext;
+pub use envelope::{CredentialContext, WebhookSecretSlot};
 
 const PREFIX: &str = "enc:v1";
 const KEYS_ENV: &str = "CREDENTIAL_ENCRYPTION_KEYS";

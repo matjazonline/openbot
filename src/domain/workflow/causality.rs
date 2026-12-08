@@ -2,8 +2,9 @@
 //! Admission must check them against authoritative stored records before committing a run.
 
 use super::{
-    ActionInvocationId, CompanyId, ExecutionId, RunId, ScheduleId, ScheduleOccurrenceId, StepId,
-    ToolCallId, TriggerId,
+    ActionInvocationId, ChangeWatchPollId, ChangeWatcherId, CompanyId, ExecutionId, RunId,
+    ScheduleId, ScheduleOccurrenceId, StepId, ToolCallId, TriggerId, WebhookDeliveryId,
+    WebhookTriggerId,
 };
 use crate::domain::entities::{correlation::CorrelationId, message::CanonicalMessageId};
 use thiserror::Error;
@@ -162,6 +163,14 @@ pub enum TriggerSource {
     Schedule {
         schedule_id: ScheduleId,
         occurrence_id: ScheduleOccurrenceId,
+    },
+    Webhook {
+        trigger_id: WebhookTriggerId,
+        delivery_id: WebhookDeliveryId,
+    },
+    ChangeWatch {
+        watcher_id: ChangeWatcherId,
+        poll_id: ChangeWatchPollId,
     },
     Manual,
     Child {

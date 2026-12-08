@@ -49,6 +49,12 @@ pub fn schedules_page(page: &SchedulesPage<'_>) -> String {
     let content = format!(
         r##"
         <aside class="ui-pane-list flex w-64 shrink-0 flex-col border-r border-base-300 bg-base-200">
+            <div class="border-b border-base-300 px-3 pt-2 pb-1">
+                <div class="tabs tabs-box tabs-xs">
+                    <a class="tab tab-active" href="/ui/schedules?company_id={company_id}">Schedules</a>
+                    <a class="tab" href="/ui/triggers?company_id={company_id}">Triggers</a>
+                </div>
+            </div>
             {header}
             {list_html}
         </aside>
@@ -57,6 +63,7 @@ pub fn schedules_page(page: &SchedulesPage<'_>) -> String {
             {pane_html}
         </div>
         "##,
+        company_id = company.id,
         header = sidebar_header_with_action(
             "Schedules",
             "Recurring and one-off workflow runs.",

@@ -311,6 +311,32 @@ WITH params AS (
             WHERE $4 = 'team_work' AND schedule_run.company_id = $1
               AND schedule_run.materialization_status = 'failed'
               AND schedule_run.created_at >= params.as_of - interval '7 days'
+            UNION ALL
+            SELECT webhook.workflow_binding_id AS binding_id,
+                   delivery.received_at AS created_at,
+                   LEFT('webhook ' || webhook.slug || ': ' || delivery.ignore_reason, 200) AS reason
+            FROM workflow_webhook_deliveries AS delivery
+            JOIN workflow_webhook_triggers AS webhook
+              ON webhook.company_id = delivery.company_id
+             AND webhook.id = delivery.trigger_id
+            CROSS JOIN params
+            WHERE $4 = 'team_work' AND delivery.company_id = $1
+              AND delivery.status = 'ignored'
+              AND delivery.ignore_reason IS NOT NULL
+              AND delivery.ignore_reason <> 'filter_not_matched'
+              AND delivery.received_at >= params.as_of - interval '7 days'
+            UNION ALL
+            SELECT watcher.workflow_binding_id AS binding_id,
+                   poll.polled_at AS created_at,
+                   LEFT('watcher ' || watcher.slug || ': ' || COALESCE(poll.refusal_code, 'refused'), 200) AS reason
+            FROM workflow_change_watch_polls AS poll
+            JOIN workflow_change_watchers AS watcher
+              ON watcher.company_id = poll.company_id
+             AND watcher.id = poll.watcher_id
+            CROSS JOIN params
+            WHERE $4 = 'team_work' AND poll.company_id = $1
+              AND poll.outcome = 'refused'
+              AND poll.polled_at >= params.as_of - interval '7 days'
         ) AS recent
         GROUP BY recent.binding_id
     ) AS refusal
@@ -325,6 +351,25 @@ WITH params AS (
       AND (binding.channel_id = ANY($2)
            OR ($15 AND principal_direct_can_view(binding.company_id,binding.principal_id,$3))
            OR (binding.channel_id IS NULL AND binding.principal_id IS NULL AND $14))
+
+    UNION ALL
+
+    -- Auto-paused change-watchers (3+ consecutive authentication failures).
+    SELECT 'trigger_paused'::text, watcher.id, watcher.company_id, watcher.channel_id, NULL::uuid, NULL::uuid,
+           NULL::uuid, NULL::uuid, 'auto_paused'::text, NULL::uuid, 'channel_team'::text,
+           CASE WHEN watcher.channel_id IS NULL THEN 'Owners and admins' ELSE 'Channel team' END,
+           'Change-watcher paused · ' || watcher.slug,
+           'Reconnect credentials and resume change-watcher',
+           'high'::text, NULL::timestamptz, NULL::timestamptz,
+           GREATEST(watcher.consecutive_auth_failures, 1)::bigint,
+           watcher.updated_at, watcher.updated_at
+    FROM workflow_change_watchers AS watcher
+    WHERE $4 = 'team_work'
+      AND watcher.company_id = $1
+      AND watcher.status = 'paused'
+      AND watcher.consecutive_auth_failures >= 3
+      AND (watcher.channel_id = ANY($2)
+           OR (watcher.channel_id IS NULL AND $14))
 
     UNION ALL
 
@@ -474,6 +519,10 @@ fn item_href(item: &AttentionItem) -> Option<String> {
             "/ui/workflow-bindings/{}?company_id={}",
             item.source_id, item.company_id
         )),
+        AttentionSourceKind::TriggerPaused => Some(format!(
+            "/ui/triggers?company_id={}&watcher_id={}",
+            item.company_id, item.source_id
+        )),
     }
 }
 
@@ -524,6 +573,7 @@ impl PostgresPersistence {
                 AttentionSourceKind::RunFailure
                 | AttentionSourceKind::RunReconciliation
                 | AttentionSourceKind::BindingRefusal
+                | AttentionSourceKind::TriggerPaused
                     if !query.manager =>
                 {
                     None

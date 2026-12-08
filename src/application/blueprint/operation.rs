@@ -16,7 +16,10 @@ use super::document::{
 use crate::application::workflow::templates::CustomStep;
 use crate::domain::entities::schedule::ScheduleTimezone;
 use crate::domain::local_agents::LocalPermissions;
-use crate::domain::workflow::{ResourceName, RuntimeResourceId, TypeName};
+use crate::domain::workflow::{
+    ChangeWatchDiffModeKind, ChangeWatchSourceKind, ResourceName, RuntimeResourceId,
+    TriggerConnectionSlug, TriggerOperationName, TriggerSlug, TypeName, WebhookVerifierKind,
+};
 use crate::entities::agent_capability::{AgentBuiltinTool, AgentId, AgentToolAlias};
 use crate::entities::department::{DepartmentKind, DepartmentRole};
 use crate::entities::transport::PrincipalId;
@@ -319,6 +322,8 @@ impl Operation {
             | Self::CreateDesk { .. }
             | Self::CreateRoom { .. }
             | Self::CreateSchedule { .. }
+            | Self::CreateWebhookTrigger { .. }
+            | Self::CreateChangeWatcher { .. }
             | Self::EnsureUnboundHttpConnection { .. } => 3,
             Self::UpsertHttpConnectionOperation { .. } => 2,
             Self::AddMember { .. }
@@ -334,7 +339,10 @@ impl Operation {
             | Self::SetRequestRule { .. }
             | Self::SetBindingActive { .. }
             | Self::UpdateSchedule { .. }
-            | Self::SetScheduleEnabled { .. } => 1,
+            | Self::SetScheduleEnabled { .. }
+            | Self::UpdateWebhookTrigger { .. }
+            | Self::UpdateChangeWatcher { .. }
+            | Self::SetChangeWatcherEnabled { .. } => 1,
         }
     }
 }
@@ -489,6 +497,28 @@ pub enum Operation {
         schedule: Uuid,
         enabled: bool,
     },
+    /// A new signed inbound webhook trigger on a desk binding (starts `paused`, zero secret).
+    CreateWebhookTrigger {
+        binding: BindingRef,
+        webhook: NewWebhookTrigger,
+    },
+    UpdateWebhookTrigger {
+        webhook: Uuid,
+        changes: WebhookTriggerChanges,
+    },
+    /// A new diff-gated change-watcher on a desk binding.
+    CreateChangeWatcher {
+        binding: BindingRef,
+        watcher: NewChangeWatcher,
+    },
+    UpdateChangeWatcher {
+        watcher: Uuid,
+        changes: ChangeWatcherChanges,
+    },
+    SetChangeWatcherEnabled {
+        watcher: Uuid,
+        enabled: bool,
+    },
     /// Creates an unbound HTTP connection slot (zero credentials) for portable OpenAPI/GraphQL
     /// operations imported into a target company.
     EnsureUnboundHttpConnection {
@@ -510,6 +540,127 @@ pub enum Operation {
 pub enum HttpConnectionTarget {
     Existing(Uuid),
     New(HttpConnectionSlug),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewWebhookTrigger {
+    pub slug: TriggerSlug,
+    pub verifier: WebhookVerifierKind,
+    pub verifier_config: serde_json::Value,
+    pub filter_rules: Vec<serde_json::Value>,
+    pub input_mapping: serde_json::Value,
+    pub idempotency_key_path: Option<String>,
+    pub max_payload_bytes: u32,
+    pub max_runs_per_minute: u32,
+    pub retention_days: u32,
+    pub max_dedup_rows: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct WebhookTriggerChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verifier: Option<Change<WebhookVerifierKind>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verifier_config: Option<Change<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter_rules: Option<Change<Vec<serde_json::Value>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_mapping: Option<Change<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idempotency_key_path: Option<Change<Option<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_payload_bytes: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_runs_per_minute: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_dedup_rows: Option<Change<u32>>,
+}
+
+impl WebhookTriggerChanges {
+    pub fn is_empty(&self) -> bool {
+        self.verifier.is_none()
+            && self.verifier_config.is_none()
+            && self.filter_rules.is_none()
+            && self.input_mapping.is_none()
+            && self.idempotency_key_path.is_none()
+            && self.max_payload_bytes.is_none()
+            && self.max_runs_per_minute.is_none()
+            && self.retention_days.is_none()
+            && self.max_dedup_rows.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NewChangeWatcher {
+    pub slug: TriggerSlug,
+    pub source_kind: ChangeWatchSourceKind,
+    pub connection_slug: TriggerConnectionSlug,
+    pub operation_name: TriggerOperationName,
+    pub query_template: serde_json::Value,
+    pub timezone: ScheduleTimezone,
+    pub check_interval_seconds: u32,
+    pub diff_mode: ChangeWatchDiffModeKind,
+    pub diff_config: serde_json::Value,
+    pub seed_without_firing: bool,
+    pub emit_on_no_change: bool,
+    pub max_runs_per_poll: u32,
+    pub max_runs_per_minute: u32,
+    pub retention_days: u32,
+    pub max_seen_items: u32,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ChangeWatcherChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_kind: Option<Change<ChangeWatchSourceKind>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection_slug: Option<Change<TriggerConnectionSlug>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_name: Option<Change<TriggerOperationName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query_template: Option<Change<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<Change<ScheduleTimezone>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_interval_seconds: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_mode: Option<Change<ChangeWatchDiffModeKind>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_config: Option<Change<serde_json::Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seed_without_firing: Option<Change<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emit_on_no_change: Option<Change<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_runs_per_poll: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_runs_per_minute: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<Change<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_seen_items: Option<Change<u32>>,
+}
+
+impl ChangeWatcherChanges {
+    pub fn is_empty(&self) -> bool {
+        self.source_kind.is_none()
+            && self.connection_slug.is_none()
+            && self.operation_name.is_none()
+            && self.query_template.is_none()
+            && self.timezone.is_none()
+            && self.check_interval_seconds.is_none()
+            && self.diff_mode.is_none()
+            && self.diff_config.is_none()
+            && self.seed_without_firing.is_none()
+            && self.emit_on_no_change.is_none()
+            && self.max_runs_per_poll.is_none()
+            && self.max_runs_per_minute.is_none()
+            && self.retention_days.is_none()
+            && self.max_seen_items.is_none()
+    }
 }
 
 /// A binding a schedule runs: a live one, or the `n`th binding this plan creates.

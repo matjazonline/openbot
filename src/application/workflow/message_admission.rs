@@ -448,63 +448,7 @@ pub(crate) enum Classified {
 /// By producing condition (p08 F005): a concurrent reconfiguration is `Stale`, a refusal of
 /// this binding or input is permanent, and anything else may succeed later.
 pub(crate) fn classify(result: AppResult<AdmissionResult>) -> Classified {
-    match result {
-        Err(AppError::WorkflowRole(refusal)) => {
-            Classified::Settled(BindingOutcome::RoleRefused(refusal))
-        }
-        Ok(AdmissionResult::Created(run) | AdmissionResult::Replayed(run)) => {
-            Classified::Settled(BindingOutcome::Admitted(run))
-        }
-        Ok(AdmissionResult::Stale) => Classified::Stale,
-        Ok(AdmissionResult::Conflict) => {
-            tracing::error!("A message admission key collided with a different admission");
-            Classified::Settled(BindingOutcome::Failed("key_conflict"))
-        }
-        // Inactive or archived binding, run-as no longer owner/admin or not visible, unready
-        // resources: all non-disclosing NotFound.
-        Err(AppError::NotFound(_)) => Classified::Settled(BindingOutcome::Refused("unavailable")),
-        Err(AppError::BadRequest(_)) => {
-            Classified::Settled(BindingOutcome::Refused("input_rejected"))
-        }
-        Err(AppError::ResourceOutsideUnit(refusal)) => {
-            tracing::warn!(code = refusal.code(), "Workflow admission refused");
-            Classified::Settled(BindingOutcome::Refused(refusal.code()))
-        }
-        Err(AppError::BudgetExhausted(refusal)) => {
-            tracing::warn!(code = refusal.code(), "Workflow admission refused");
-            Classified::Settled(BindingOutcome::Refused(refusal.code()))
-        }
-        // Reported the way a disabled desk is: a definite refusal naming why (Plan08 02B.2).
-        Err(AppError::UnitArchived) => {
-            Classified::Settled(BindingOutcome::Refused(AppError::UNIT_ARCHIVED))
-        }
-        Err(AppError::RoomStepUnsupported) => {
-            Classified::Settled(BindingOutcome::Refused(AppError::ROOM_STEP_UNSUPPORTED))
-        }
-        Err(AppError::KnowledgeTrigger { content, ceiling }) => {
-            tracing::warn!(
-                content_level = content.as_i16(),
-                knowledge_ceiling = ceiling.as_i16(),
-                code = crate::app_error::KNOWLEDGE_TRIGGER_ABOVE_CEILING,
-                "Workflow message admission refused"
-            );
-            Classified::Settled(BindingOutcome::Refused(
-                crate::app_error::KNOWLEDGE_TRIGGER_ABOVE_CEILING,
-            ))
-        }
-        Err(AppError::RequestAboveLevel { content, limit }) => {
-            tracing::warn!(
-                content_level = content.as_i16(),
-                request_limit = limit.as_i16(),
-                code = crate::app_error::REQUEST_ABOVE_LEVEL,
-                "Workflow message admission refused"
-            );
-            Classified::Settled(BindingOutcome::Refused(
-                crate::app_error::REQUEST_ABOVE_LEVEL,
-            ))
-        }
-        Err(_) => Classified::Transient,
-    }
+    super::trigger_admission::classify_admission_result(result)
 }
 
 fn admission_request(

@@ -767,6 +767,8 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         AppError::WorkflowRole(_)
         | AppError::ResourceOutsideUnit(_)
         | AppError::BudgetExhausted(_)
+        | AppError::TriggerRateLimited
+        | AppError::TriggerConcurrencyLimit
         | AppError::UnitArchived
         | AppError::UnitArchiveOpenWork { .. }
         | AppError::InteractiveUnsupported

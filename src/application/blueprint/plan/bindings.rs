@@ -115,11 +115,13 @@ impl<'a> Planner<'a> {
                 let new = BindingRef::New(self.new_bindings);
                 if self.create_binding(spec, desk, resolved, run_as, at) {
                     self.schedules(spec, new, desk.unit, at);
+                    self.external_triggers(spec, new, desk.unit, at);
                 }
             }
             [binding] => {
                 self.update_binding(spec, desk, resolved, run_as, binding, at);
                 self.schedules(spec, BindingRef::Existing(binding.id), desk.unit, at);
+                self.external_triggers(spec, BindingRef::Existing(binding.id), desk.unit, at);
             }
             _ => self.refuse(
                 RefusalCode::AmbiguousBinding,

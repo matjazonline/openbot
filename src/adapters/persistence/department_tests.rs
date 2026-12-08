@@ -1137,6 +1137,8 @@ mod blueprint_binding;
 mod blueprint_carried;
 #[path = "blueprint_tests.rs"]
 mod blueprint_export;
+#[path = "blueprint_external_triggers_tests.rs"]
+mod blueprint_external_triggers;
 #[path = "blueprint_hold_tests.rs"]
 mod blueprint_hold;
 #[path = "blueprint_journey_documents_tests.rs"]

@@ -113,6 +113,15 @@ WITH bounds AS (
            count(*) FILTER (WHERE wait_state = 'waiting' AND deadline <= bounds.now) AS past_deadline,
            COALESCE(max(EXTRACT(EPOCH FROM bounds.now - created_at)) FILTER (WHERE child_side OR caller_side), 0) AS age
     FROM call_phases CROSS JOIN bounds
+), external_watchers AS (
+    SELECT COALESCE(max(EXTRACT(EPOCH FROM bounds.now - next_check_at))
+               FILTER (WHERE status = 'active' AND next_check_at <= bounds.now), 0) AS lag_seconds,
+           count(*) FILTER (WHERE status = 'paused' AND consecutive_auth_failures >= 3) AS auto_paused
+    FROM workflow_change_watchers CROSS JOIN bounds
+), external_webhooks AS (
+    SELECT count(*) FILTER (WHERE status = 'dead_letter' AND received_at >= bounds.since) AS dead_last24h
+    FROM workflow_webhook_deliveries CROSS JOIN bounds
+    WHERE status = 'dead_letter' AND received_at >= bounds.since
 )
 SELECT jsonb_build_object(
     'sampled_at', EXTRACT(EPOCH FROM bounds.now),
@@ -130,8 +139,11 @@ SELECT jsonb_build_object(
     'channel_calls_open', calls.open, 'channel_calls_review_waiting', calls.review,
     'channel_calls_response_ready', calls.ready, 'channel_calls_child_stalled', calls.child_stalled,
     'channel_calls_caller_stalled', calls.caller_stalled, 'channel_calls_past_deadline', calls.past_deadline,
-    'channel_call_oldest_seconds', calls.age
+    'channel_call_oldest_seconds', calls.age,
+    'change_watch_lag_seconds', external_watchers.lag_seconds,
+    'change_watchers_auto_paused', external_watchers.auto_paused,
+    'webhook_deliveries_dead_letter_last24h', external_webhooks.dead_last24h
 )
 FROM bounds CROSS JOIN runs CROSS JOIN queue CROSS JOIN steps CROSS JOIN retries
 CROSS JOIN decisions CROSS JOIN waits CROSS JOIN effects CROSS JOIN deliveries CROSS JOIN usage
-CROSS JOIN calls
+CROSS JOIN calls CROSS JOIN external_watchers CROSS JOIN external_webhooks

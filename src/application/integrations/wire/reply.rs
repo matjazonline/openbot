@@ -28,6 +28,7 @@ impl From<IntegrationError> for Failure {
             IntegrationError::Unavailable => Self::Unavailable,
             IntegrationError::Credential => Self::Credential,
             IntegrationError::Storage => Self::Storage,
+            IntegrationError::UpstreamHttp { .. } => Self::Unavailable,
         }
     }
 }

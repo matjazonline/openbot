@@ -20,6 +20,18 @@ impl SourceKey {
             } => {
                 json!(["schedule", schedule_id.as_uuid(), occurrence_id.as_uuid()])
             }
+            TriggerSource::Webhook {
+                trigger_id,
+                delivery_id,
+            } => {
+                json!(["webhook", trigger_id.as_uuid(), delivery_id.as_uuid()])
+            }
+            TriggerSource::ChangeWatch {
+                watcher_id,
+                poll_id,
+            } => {
+                json!(["change_watch", watcher_id.as_uuid(), poll_id.as_uuid()])
+            }
             // A step child is `[.., null, ordinal]` (07-D1 §D1.2); a workflow tool call's child
             // is `[.., call, null]` (07-D2 §D2.3). Neither is admissible.
             TriggerSource::Child { parent } => {
@@ -79,7 +91,11 @@ impl SourceKey {
         let values = document.as_array().ok_or_else(invalid)?;
         let identities = match values.as_slice() {
             [_, trigger] if Self::is_manual(stored) => std::slice::from_ref(trigger),
-            [kind, _, _] if kind == "schedule" => &values[1..],
+            [kind, _, _]
+                if matches!(kind.as_str(), Some("schedule" | "webhook" | "change_watch")) =>
+            {
+                &values[1..]
+            }
             _ => return Err(invalid()),
         };
         for identity in identities {

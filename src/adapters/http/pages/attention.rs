@@ -249,6 +249,7 @@ fn attention_card(item: &AttentionItem, as_of: chrono::DateTime<chrono::Utc>) ->
         AttentionSourceKind::RunReconciliation => "Needs reconciliation",
         AttentionSourceKind::RunFailure => "Failed run",
         AttentionSourceKind::BindingRefusal => "Refused messages",
+        AttentionSourceKind::TriggerPaused => "Watcher paused",
         AttentionSourceKind::DeliveryFailure => "Delivery failure",
     };
     let expiry = item.expires_at.map_or_else(String::new, |expires| {

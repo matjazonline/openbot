@@ -1,0 +1,65 @@
+=== cargo_fmt ===
+=== cargo_fmt_check ===
+=== git_diff_check ===
+=== integration_boundary ===
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+=== integration_docs ===
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+=== create_db ===
+=== sqlx_migrate ===
+Applied 20260817000000/migrate init schema (533.362291ms)
+=== sqlx_prepare_check ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 34.30s
+=== clippy ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 42.09s
+=== source_modules ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 11s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test comments_and_strings_do_not_declare_modules ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.91s
+
+=== p01_r2_focused_tests ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 03s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 13 tests
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test domain::workflow::trigger::tests::message_trigger_admission_matrix ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_sandbox_policy_blocks_before_preflight ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_propagates_db_errors_without_collapsing ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_maps_rate_limit_concurrency_schema_and_race_refusals ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals ... ok
+test adapters::persistence::department::tests::blueprint_external_triggers::blueprint_external_triggers_apply_enforces_per_desk_management_authorization ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_refusal_fails_the_occurrence_and_names_it_on_the_schedule ... ok
+test adapters::persistence::department::tests::blueprint_external_triggers::blueprint_external_triggers_update_preserves_secrets_and_refuses_cross_binding_slug_collision ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::role_runtime_tests::refusals::workflow_role_admission_schedule_refusal_keeps_typed_step_role_and_does_not_retry ... ok
+test adapters::persistence::department::tests::blueprint_external_triggers::blueprint_external_triggers_export_import_round_trip_omits_secrets_and_starts_webhooks_paused ... ok
+test adapters::persistence::workflow::tests::external_triggers_tests::trigger_schema_constraints_enforce_composite_fk_tenancy_and_state_machine_checks ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 5878 filtered out; finished in 5.22s
+

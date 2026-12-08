@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use super::operation::LiveCadence;
 use crate::app_error::{AppError, AppResult};
 use crate::application::ports::blueprint::{
-    AgentRecord, BindingRecord, ChannelRecord, LiveBindingForm, PlanBinding, PlanSchedule,
-    SkillRecord, UnitProcedure, UnitRecord, UnitState,
+    AgentRecord, BindingRecord, ChannelRecord, LiveBindingForm, PlanBinding, PlanChangeWatcher,
+    PlanSchedule, PlanWebhookTrigger, SkillRecord, UnitProcedure, UnitRecord, UnitState,
 };
 use crate::entities::agent_capability::{AgentBuiltinTool, AgentToolAlias};
 use crate::entities::channel::{ChannelAccessMode, ChannelKind, PUBLIC_PARTICIPANT};
@@ -26,9 +26,10 @@ use crate::entities::value_objects::{ChannelSlug, DepartmentSlug, PrincipalSlug}
 use super::canonical;
 use super::document::{
     AgentModel, AgentSpec, BindingOmission, BindingSpec, Blueprint, BudgetSpec, BuiltinName,
-    DeskAccess, DeskSpec, EscalationSpec, FormatVersion, GrantSource, Holder, HttpGrant, McpGrant,
-    Omission, PinnedModel, ProcedureBindingSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
-    ScheduleSpec, SkillSpec, SponsorsSpec, TargetDate, TemplateBindingSpec, ToolGrant, UnitSpec,
+    ChangeWatcherSpec, DeskAccess, DeskSpec, EscalationSpec, FormatVersion, GrantSource, Holder,
+    HttpGrant, McpGrant, Omission, PinnedModel, ProcedureBindingSpec, RequestSpec, ResponderSpec,
+    RolesSpec, RoomSpec, ScheduleSpec, SkillSpec, SponsorsSpec, TargetDate, TemplateBindingSpec,
+    ToolGrant, UnitSpec, WebhookTriggerSpec,
 };
 use super::parse::{
     self, Encoding, MAX_AGENTS, MAX_CHANNELS, MAX_DOCUMENT_BYTES, MAX_PROCEDURES, MAX_SKILLS,
@@ -155,6 +156,10 @@ struct Context<'a> {
     bindings: HashMap<uuid::Uuid, Vec<&'a PlanBinding>>,
     /// Each desk's schedules (B2).
     schedules: HashMap<uuid::Uuid, Vec<&'a PlanSchedule>>,
+    /// Each desk's portable webhook triggers (zero secrets/endpoint keys).
+    webhooks: HashMap<uuid::Uuid, Vec<&'a PlanWebhookTrigger>>,
+    /// Each desk's portable change-watchers.
+    watchers: HashMap<uuid::Uuid, Vec<&'a PlanChangeWatcher>>,
     /// Each unit's procedures (B2).
     procedures: HashMap<DepartmentId, Vec<&'a UnitProcedure>>,
     /// Each unit's generated OpenAPI/GraphQL HTTP operations (never credentials).
@@ -200,6 +205,14 @@ impl<'a> Context<'a> {
         for schedule in &state.schedules {
             schedules.entry(schedule.desk).or_default().push(schedule);
         }
+        let mut webhooks: HashMap<_, Vec<_>> = HashMap::new();
+        for webhook in &state.webhooks {
+            webhooks.entry(webhook.desk).or_default().push(webhook);
+        }
+        let mut watchers: HashMap<_, Vec<_>> = HashMap::new();
+        for watcher in &state.watchers {
+            watchers.entry(watcher.desk).or_default().push(watcher);
+        }
         let mut procedures: HashMap<_, Vec<_>> = HashMap::new();
         for procedure in &state.procedures {
             procedures
@@ -228,6 +241,8 @@ impl<'a> Context<'a> {
             channels,
             bindings,
             schedules,
+            webhooks,
+            watchers,
             procedures,
             http_operations,
             write_procedures: true,
@@ -461,6 +476,70 @@ impl<'a> Context<'a> {
         (!specs.is_empty()).then_some(specs)
     }
 
+    fn binding_webhooks(
+        &self,
+        desk_id: uuid::Uuid,
+        binding: uuid::Uuid,
+    ) -> Option<Vec<WebhookTriggerSpec>> {
+        let mut specs: Vec<WebhookTriggerSpec> = self
+            .webhooks
+            .get(&desk_id)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|trigger| trigger.binding == binding)
+            .map(|trigger| WebhookTriggerSpec {
+                slug: trigger.slug.clone(),
+                verifier: trigger.verifier,
+                verifier_config: Some(trigger.verifier_config.clone()),
+                filter_rules: Some(trigger.filter_rules.clone()),
+                input_mapping: Some(trigger.input_mapping.clone()),
+                idempotency_key_path: trigger.idempotency_key_path.clone(),
+                max_payload_bytes: Some(trigger.max_payload_bytes),
+                max_runs_per_minute: Some(trigger.max_runs_per_minute),
+                retention_days: Some(trigger.retention_days),
+                max_dedup_rows: Some(trigger.max_dedup_rows),
+            })
+            .collect();
+        specs.sort_by(|a, b| a.slug.cmp(&b.slug));
+        (!specs.is_empty()).then_some(specs)
+    }
+
+    fn binding_watchers(
+        &self,
+        desk_id: uuid::Uuid,
+        binding: uuid::Uuid,
+    ) -> Option<Vec<ChangeWatcherSpec>> {
+        let mut specs: Vec<ChangeWatcherSpec> = self
+            .watchers
+            .get(&desk_id)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|watcher| watcher.binding == binding)
+            .map(|watcher| ChangeWatcherSpec {
+                slug: watcher.slug.clone(),
+                source_kind: watcher.source_kind,
+                connection_slug: watcher.connection_slug.clone(),
+                operation_name: watcher.operation_name.clone(),
+                query_template: Some(watcher.query_template.clone()),
+                timezone: watcher.timezone,
+                check_interval_seconds: watcher.check_interval_seconds,
+                diff_mode: watcher.diff_mode,
+                diff_config: Some(watcher.diff_config.clone()),
+                seed_without_firing: Some(watcher.seed_without_firing),
+                emit_on_no_change: Some(watcher.emit_on_no_change),
+                max_runs_per_poll: Some(watcher.max_runs_per_poll),
+                max_runs_per_minute: Some(watcher.max_runs_per_minute),
+                retention_days: Some(watcher.retention_days),
+                max_seen_items: Some(watcher.max_seen_items),
+                enabled: Some(watcher.enabled),
+            })
+            .collect();
+        specs.sort_by(|a, b| a.slug.cmp(&b.slug));
+        (!specs.is_empty()).then_some(specs)
+    }
+
     /// The procedures the unit manages, each with its current publication (04C.5); one with a
     /// newer draft, or none published, goes to `omitted`.
     fn procedures_of(
@@ -545,6 +624,8 @@ impl<'a> Context<'a> {
             run_as: None,
             schedules: None,
             resources: None,
+            webhooks: None,
+            watchers: None,
         };
         match &binding.form {
             LiveBindingForm::EditedResponder { .. } => {
@@ -586,6 +667,8 @@ impl<'a> Context<'a> {
             }
         }
         spec.schedules = self.binding_schedules(desk, binding.desk, binding.id, omitted);
+        spec.webhooks = self.binding_webhooks(binding.desk, binding.id);
+        spec.watchers = self.binding_watchers(binding.desk, binding.id);
         spec.run_as = self.address(binding.run_as).cloned();
         let mut resources = std::collections::BTreeMap::new();
         let mut has_opaque_resources = false;

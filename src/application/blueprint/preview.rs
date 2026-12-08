@@ -414,6 +414,13 @@ pub fn callouts_for_plan(
                 "Creates unbound HTTP connection slot `{slug}` pinned to `{origin}` with zero credentials"
             ));
         }
+        Operation::CreateWebhookTrigger { webhook, .. } => {
+            notes.push(format!(
+                "Imported webhook trigger `{}` starts paused without a signing secret; mint a \
+                 signing secret and activate it before sending live events",
+                webhook.slug
+            ));
+        }
         Operation::UpsertHttpConnectionOperation { spec, .. } => {
             notes.push(format!(
                 "HTTP operation `{}` on `{}` ({} {}, approval={})",

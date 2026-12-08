@@ -42,6 +42,9 @@ impl From<crate::domain::integrations::IntegrationError> for crate::app_error::A
             E::Unavailable => Self::ServiceUnavailable("Integration feature unavailable".into()),
             E::Credential => Self::ServiceUnavailable("Vault credential unavailable".into()),
             E::Storage => Self::ServiceUnavailable("Vault storage unavailable".into()),
+            E::UpstreamHttp { status, .. } => {
+                Self::ServiceUnavailable(format!("Integration upstream returned HTTP {status}"))
+            }
         }
     }
 }

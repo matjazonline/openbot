@@ -4,6 +4,7 @@
 
 mod budget;
 mod causality;
+pub mod change_watch;
 mod context;
 mod definition;
 mod evidence;
@@ -18,6 +19,7 @@ mod rule;
 mod state;
 mod transition;
 mod trigger;
+pub mod webhook_filter;
 
 pub use budget::{
     BudgetCharge, BudgetLimitError, BudgetResource, MAX_ROOT_REPETITIONS, RootBudgetLimits,
@@ -39,10 +41,11 @@ pub use evidence::*;
 pub use graph::{GraphError, ValidatedWorkflow, validate};
 pub use ids::{
     ActionEvidenceId, ActionInvocationId, ActionReconciliationCommandId, ActionRemoteAttemptId,
-    ActionRemoteEntryId, ActionRemoteMarkerId, BindingRevision, BindingStateRevision, ChoiceName,
-    CompanyId, DraftRevision, ExecutionId, FailureCode, NameError, ResourceName, RunId,
-    RuntimeResourceId, ScheduleId, ScheduleOccurrenceId, StepId, TemplateId, TemplateRevision,
-    ToolCallId, TriggerId, TypeName, VersionId, WaitId, WorkflowBindingId, WorkflowId,
+    ActionRemoteEntryId, ActionRemoteMarkerId, BindingRevision, BindingStateRevision,
+    ChangeWatchPollId, ChangeWatcherId, ChoiceName, CompanyId, DraftRevision, ExecutionId,
+    FailureCode, NameError, ResourceName, RunId, RuntimeResourceId, ScheduleId,
+    ScheduleOccurrenceId, StepId, TemplateId, TemplateRevision, ToolCallId, TriggerId, TypeName,
+    VersionId, WaitId, WebhookDeliveryId, WebhookTriggerId, WorkflowBindingId, WorkflowId,
 };
 pub use ids::{ChannelReplyId, ReplyProposalId};
 pub use outcome::{
@@ -59,4 +62,9 @@ pub use response::{InvalidResponseDisposition, ResponseDisposition};
 pub use rule::{OrderedRule, RuleCase, RuleError};
 pub use state::{RunState, RunStateError, WaitingReason};
 pub use transition::{RouteError, RouteSelection, TransitionTarget, select_route};
-pub use trigger::{MAX_MESSAGE_BINDINGS_PER_CHANNEL, MessageFacts, MessageTrigger};
+pub use trigger::{
+    ChangeWatchDiffModeKind, ChangeWatchSourceKind, ExternalTriggerStatus,
+    MAX_MESSAGE_BINDINGS_PER_CHANNEL, MessageFacts, MessageTrigger, TriggerConnectionSlug,
+    TriggerOperationName, TriggerRefusalReason, TriggerSlug, TriggerSlugError, WebhookVerifierKind,
+    WorkflowTriggerKind,
+};

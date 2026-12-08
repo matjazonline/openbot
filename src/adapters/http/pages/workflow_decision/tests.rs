@@ -679,6 +679,10 @@ mod blueprint_plan {
                 }),
             }],
             schedules: Vec::new(),
+            webhooks: Vec::new(),
+            watchers: Vec::new(),
+            company_webhook_slugs: BTreeMap::new(),
+            company_watcher_slugs: BTreeMap::new(),
             allow_agent_procedures: true,
             now: chrono::Utc::now(),
         };

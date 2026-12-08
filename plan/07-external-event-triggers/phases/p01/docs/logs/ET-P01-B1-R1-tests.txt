@@ -1,0 +1,91 @@
+=== transport_boundary ===
+NOT EXERCISED: ripgrep (rg) not installed on host
+=== integration_boundary ===
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+=== integration_docs ===
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+=== clippy ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 19s
+=== create_db ===
+=== sqlx_migrate ===
+Applied 20260817000000/migrate init schema (616.347958ms)
+=== source_modules ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 23s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test comments_and_strings_do_not_declare_modules ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.52s
+
+=== p01_focused_tests ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9m 48s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 17 tests
+test adapters::persistence::workflow::provisioning::tests::requester_source_matches_each_stored_admission_source ... ok
+test adapters::persistence::workflow::escalations::access::tests::workflow_escalation_payload_source_validates_identity_before_using_a_public_stamp ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_list_every_omission_kind ... ok
+test domain::workflow::trigger::tests::message_trigger_admission_matrix ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_propagates_db_errors_without_collapsing ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_maps_rate_limit_concurrency_schema_and_race_refusals ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_sandbox_policy_blocks_before_preflight ... ok
+test domain::workflow::trigger::tests::trigger_slug_and_watcher_newtypes_enforce_sql_bounds ... ok
+test domain::workflow::trigger::tests::workflow_trigger_kind_and_external_enums_round_trip ... ok
+test application::blueprint::docs_fields_tests::blueprint_docs_fields_match_the_parser_both_ways ... ok
+test adapters::persistence::department::tests::blueprint_external_triggers::blueprint_external_triggers_update_preserves_secrets_and_refuses_cross_binding_slug_collision ... ok
+test adapters::persistence::workflow::tests::schedule_tests::schedule_refusal_fails_the_occurrence_and_names_it_on_the_schedule ... ok
+test adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::person_notices::workflow_escalation_person_source_uuid_and_public_stamp_validation_agree_in_rust_and_sql ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::role_runtime_tests::refusals::workflow_role_admission_schedule_refusal_keeps_typed_step_role_and_does_not_retry ... ok
+test adapters::persistence::department::tests::blueprint_external_triggers::blueprint_external_triggers_export_import_round_trip_omits_secrets_and_starts_webhooks_paused ... ok
+test adapters::persistence::workflow::tests::external_triggers_tests::trigger_schema_constraints_enforce_composite_fk_tenancy_and_state_machine_checks ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals stdout ----
+[2m2026-12-07T21:04:11.504552Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"webhook" [3mtrigger_id[0m[2m=[0m538c59b8-9f1e-4f94-b1a0-36c6ad15cff5 [3mreason[0m[2m=[0m"schema_mismatch"
+[2m2026-12-07T21:04:11.642066Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"webhook" [3mtrigger_id[0m[2m=[0m538c59b8-9f1e-4f94-b1a0-36c6ad15cff5 [3mreason[0m[2m=[0m"rate_limited"
+[2m2026-12-07T21:04:11.649682Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"webhook" [3mtrigger_id[0m[2m=[0m538c59b8-9f1e-4f94-b1a0-36c6ad15cff5 [3mreason[0m[2m=[0m"rate_limited"
+[2m2026-12-07T21:04:11.657558Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"webhook" [3mtrigger_id[0m[2m=[0m538c59b8-9f1e-4f94-b1a0-36c6ad15cff5 [3mreason[0m[2m=[0m"rate_limited"
+[2m2026-12-07T21:04:11.721136Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"change_watch" [3mtrigger_id[0m[2m=[0m1e9b1790-a57a-4a22-8a59-b6a0e7416794 [3mreason[0m[2m=[0m"budget_exceeded"
+[2m2026-12-07T21:04:11.721773Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"change_watch" [3mtrigger_id[0m[2m=[0m1e9b1790-a57a-4a22-8a59-b6a0e7416794 [3mreason[0m[2m=[0m"sandbox_blocked"
+[2m2026-12-07T21:04:11.725904Z[0m [33m WARN[0m [2mopen_bots::application::workflow::trigger_admission[0m[2m:[0m External trigger admission refused [3mcompany_id[0m[2m=[0m757f8b00-827c-41f3-9f73-afe1b7de4d9f [3mtrigger_kind[0m[2m=[0m"change_watch" [3mtrigger_id[0m[2m=[0m1e9b1790-a57a-4a22-8a59-b6a0e7416794 [3mreason[0m[2m=[0m"binding_paused"
+
+thread 'adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals' (100463677) panicked at src/adapters/persistence/workflow/external_triggers_tests.rs:700:6:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "42703", message: "column \"name\" of relation \"users\" does not exist", detail: None, hint: None, position: Some(Original(31)), where: None, schema: None, table: None, column: None, data_type: None, constraint: None, file: Some("parse_target.c"), line: Some(1073), routine: Some("checkInsertTargets") })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::external_triggers_tests::trigger_schema_constraints_enforce_composite_fk_tenancy_and_state_machine_checks stdout ----
+
+thread 'adapters::persistence::workflow::tests::external_triggers_tests::trigger_schema_constraints_enforce_composite_fk_tenancy_and_state_machine_checks' (100463678) panicked at src/adapters/persistence/workflow/schedule_test_support.rs:115:10:
+called `Result::unwrap()` on an `Err` value: Application(BadRequest("Workflow bindings require an agent's direct address"))
+
+
+failures:
+    adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals
+    adapters::persistence::workflow::tests::external_triggers_tests::trigger_schema_constraints_enforce_composite_fk_tenancy_and_state_machine_checks
+
+test result: FAILED. 15 passed; 2 failed; 0 ignored; 0 measured; 5873 filtered out; finished in 9.14s
+
+error: test failed, to rerun pass `--lib`

@@ -113,6 +113,8 @@ pub(super) async fn read(
             channels: Vec::new(),
             bindings: Vec::new(),
             schedules: Vec::new(),
+            webhooks: Vec::new(),
+            watchers: Vec::new(),
             procedures: Vec::new(),
             http_connection_operations: Vec::new(),
         });
@@ -183,6 +185,8 @@ pub(super) async fn read(
         .collect();
     let bindings = super::blueprint_bindings::desk_bindings(db, company, &desks, catalogue).await?;
     let schedules = super::blueprint_bindings::desk_schedules(db, company, &desks).await?;
+    let webhooks = super::blueprint_bindings::desk_webhooks(db, company, &desks).await?;
+    let watchers = super::blueprint_bindings::desk_watchers(db, company, &desks).await?;
     let procedures = super::blueprint_bindings::unit_procedures(db, company, &ids).await?;
     let http_connection_operations =
         http_connection_operations_for_units(db, company, &ids).await?;
@@ -198,6 +202,8 @@ pub(super) async fn read(
         channels,
         bindings,
         schedules,
+        webhooks,
+        watchers,
         procedures,
         http_connection_operations,
     })

@@ -3,7 +3,8 @@
 //! occurrence's binding for each, acting as that binding's run-as member, and records the run on
 //! the occurrence under the claim that owns it. No thread or prompt message is created.
 
-use super::message_admission::{BindingOutcome, Classified, WorkflowAdmitter, classify};
+use super::message_admission::{BindingOutcome, Classified, WorkflowAdmitter};
+use super::trigger_admission::classify_admission_result;
 use super::triggers::ScheduleTriggerInput;
 use super::{
     AdmissionClaim, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, RelatedAssociation,
@@ -214,7 +215,7 @@ where
                 .admit(admission_request(occurrence, &binding, claim)?)
                 .await;
             let error = result.as_ref().err().map(ToString::to_string);
-            match classify(result) {
+            match classify_admission_result(result) {
                 Classified::Settled(BindingOutcome::Admitted(run)) => {
                     if !self.queue.record_run(claim, run).await? {
                         return Ok(self.lost(claim));

@@ -74,6 +74,8 @@ pub enum AttentionSourceKind {
     /// One binding's refused or failed admissions and schedule materializations in the last
     /// 7 days. They create no run and no event, so they refresh on the page's 30 s tick.
     BindingRefusal,
+    /// A change-watcher auto-paused after repeated hard authentication failures.
+    TriggerPaused,
     DeliveryFailure,
 }
 
@@ -85,6 +87,7 @@ impl AttentionSourceKind {
             Self::RunReconciliation => "run_reconciliation",
             Self::RunFailure => "run_failure",
             Self::BindingRefusal => "binding_refusal",
+            Self::TriggerPaused => "trigger_paused",
             Self::DeliveryFailure => "delivery_failure",
         }
     }
@@ -100,6 +103,7 @@ impl FromStr for AttentionSourceKind {
             "run_reconciliation" => Ok(Self::RunReconciliation),
             "run_failure" => Ok(Self::RunFailure),
             "binding_refusal" => Ok(Self::BindingRefusal),
+            "trigger_paused" => Ok(Self::TriggerPaused),
             "delivery_failure" => Ok(Self::DeliveryFailure),
             _ => Err(format!("invalid attention source kind '{value}'")),
         }
@@ -301,6 +305,7 @@ mod tests {
             AttentionSourceKind::RunReconciliation,
             AttentionSourceKind::RunFailure,
             AttentionSourceKind::BindingRefusal,
+            AttentionSourceKind::TriggerPaused,
             AttentionSourceKind::DeliveryFailure,
         ] {
             let cursor = AttentionCursor {

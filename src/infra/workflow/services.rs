@@ -6,6 +6,15 @@ pub struct WorkflowServices {
     pub(super) templates: ProvisioningDeployment,
     pub(super) monitoring: Arc<dyn MonitoringService>,
     pub(super) worker_wakeups: Arc<Notify>,
+    pub(super) webhook_wakeups: Arc<Notify>,
+    pub(super) webhook_ingress: Arc<
+        crate::adapters::webhooks::ingress::WebhookIngressService<
+            PostgresPersistence,
+            crate::application::workflow::trigger_admission::LiveCompanyExecutionPolicy,
+        >,
+    >,
+    pub(super) change_watch_fetcher:
+        Arc<crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher>,
     /// The configured memory provisioner credential id; `None` while memory is unconfigured.
     pub(super) memory_provisioner: Option<Uuid>,
 }
@@ -47,6 +56,112 @@ impl WorkflowServices {
     /// Run-now's inline materialization, through the materializer's own path (p08 D1.9).
     pub fn schedule_run_now(&self) -> Arc<dyn ScheduleRunNow> {
         Arc::new(self.schedule_materializer())
+    }
+
+    pub fn webhook_ingress(
+        &self,
+    ) -> Arc<
+        crate::adapters::webhooks::ingress::WebhookIngressService<
+            PostgresPersistence,
+            crate::application::workflow::trigger_admission::LiveCompanyExecutionPolicy,
+        >,
+    > {
+        self.webhook_ingress.clone()
+    }
+
+    pub fn webhook_wakeups(&self) -> Arc<Notify> {
+        self.webhook_wakeups.clone()
+    }
+
+    pub fn change_watch_fetcher(
+        &self,
+    ) -> Arc<crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher> {
+        self.change_watch_fetcher.clone()
+    }
+
+    pub fn triggers_admin(
+        &self,
+    ) -> &dyn crate::application::workflow::triggers_admin::ExternalTriggersAdminStore {
+        &self.persistence
+    }
+
+    pub async fn dry_run_watcher(
+        &self,
+        scope: &crate::application::workflow::triggers_admin::TriggerAuthoringScope,
+        watcher_id: crate::domain::workflow::ChangeWatcherId,
+        cancel: &CancellationToken,
+    ) -> crate::app_error::AppResult<
+        crate::application::workflow::triggers_admin::WatcherDryRunResult,
+    > {
+        crate::adapters::persistence::workflow::triggers_admin::dry_run_watcher_with_fetcher(
+            &self.persistence,
+            &self.change_watch_fetcher,
+            scope,
+            watcher_id,
+            cancel,
+        )
+        .await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_triggers_test(
+        persistence: PostgresPersistence,
+        http_destinations: crate::adapters::guarded_http::HttpDestinationPolicy,
+        mcp_client: Arc<dyn crate::application::services::mcp_client::McpClient>,
+    ) -> Arc<Self> {
+        let monitoring: Arc<dyn MonitoringService> =
+            Arc::new(crate::adapters::monitoring::InMemoryMonitor::new());
+        let webhook_wakeups = Arc::new(Notify::new());
+        let worker_wakeups = Arc::new(Notify::new());
+        let webhook_ingress = Arc::new(
+            crate::adapters::webhooks::ingress::WebhookIngressService::new(
+                persistence.clone(),
+                webhook_wakeups.clone(),
+            )
+            .with_monitoring(monitoring.clone()),
+        );
+        let change_watch_fetcher = Arc::new(
+            crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher::new(
+                persistence.clone(),
+                http_destinations,
+                mcp_client,
+                Arc::new(crate::application::integrations::unavailable::UnavailableIntegrations),
+            ),
+        );
+        let renderers = crate::application::transport::TransportRenderers::new()
+            .register(Arc::new(
+                crate::adapters::protocols::email::EmailRenderer::new("agents.test"),
+            ))
+            .expect("email renderer");
+        let composer = crate::application::transport::DeliveryComposer::new(
+            Arc::new(renderers),
+            Arc::new(persistence.clone()),
+        );
+        Arc::new(Self {
+            persistence,
+            notices: DecisionNotices::new(composer, "http://localhost:3000", "localhost:3000"),
+            templates: crate::adapters::persistence::test_support::provisioning_templates(),
+            monitoring,
+            worker_wakeups,
+            webhook_wakeups,
+            webhook_ingress,
+            change_watch_fetcher,
+            memory_provisioner: None,
+        })
+    }
+
+    pub fn trigger_admission(
+        &self,
+    ) -> crate::application::workflow::trigger_admission::TriggerAdmissionService<
+        ProductionWorkflowService,
+        PostgresPersistence,
+    > {
+        crate::application::workflow::trigger_admission::TriggerAdmissionService::new(
+            self.service(),
+            self.persistence.clone(),
+        )
+        .with_monitoring(self.monitoring.clone())
+        .with_admitted(self.worker_wakeups.clone())
     }
 
     /// The workflow routes' read models (p08 B3b-1).

@@ -13,9 +13,11 @@ pub mod sendgrid;
 pub mod smtp;
 pub mod spam_scanner;
 pub mod storage;
+pub mod webhooks;
 
 pub mod response_schema;
 pub mod workflow_agent;
+pub mod workflow_change_watch;
 pub mod workflow_escalation;
 pub mod workflow_http;
 pub mod workflow_mcp;

@@ -1,0 +1,144 @@
+=== sqlx migrate run ===
+=== cargo sqlx prepare --check ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.23s
+=== cargo fmt --check ===
+=== git diff --check ===
+=== integration-boundary.py ===
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+=== check-integration-docs.py ===
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+=== triggers CSS class audit vs assets/app.css ===
+Checked classes: 153 Missing Tailwind/DaisyUI classes: []
+=== clippy offline ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 37.88s
+=== source_modules ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 03s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test comments_and_strings_do_not_declare_modules ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.24s
+
+=== no inline js ===
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 11s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::pages::tests::rendered_markup_carries_no_inline_javascript ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5911 filtered out; finished in 0.20s
+
+=== schedule pages routes ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::routes::ui_schedules::tests::schedule_pages_only_target_routed_paths ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5911 filtered out; finished in 0.01s
+
+=== ui_triggers_authoring_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 2 tests
+test adapters::http::routes::ui_triggers::tests::ui_triggers_authoring_pages_only_target_routed_paths_and_escape_hostile_html ... ok
+test adapters::http::routes::ui_triggers::tests::ui_triggers_authoring_rbac_per_unit_csrf_secret_custody_and_toggles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5910 filtered out; finished in 1.88s
+
+=== triggers_inspector_and_dry_run_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::http::routes::ui_triggers::tests::triggers_inspector_and_dry_run_zero_mutation_metrics_and_work_attention ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5911 filtered out; finished in 1.38s
+
+=== workflow_metrics_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 3 tests
+test application::workflow::metrics::tests::workflow_metrics_shutdown_drops_pending_read_and_joins ... ok
+test application::workflow::metrics::tests::workflow_metrics_failure_retains_last_success_and_empty_success_clears ... ok
+test adapters::persistence::workflow::tests::http_tests::metrics_tests::workflow_metrics_real_owners_and_bounded_lock_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5909 filtered out; finished in 1.88s
+
+=== attention cursor roundtrip ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test domain::entities::attention::tests::cursor_round_trips_every_sort_component ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5911 filtered out; finished in 0.00s
+
+=== change_watch_worker_ ===
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 5 tests
+test application::workflow::change_watch_worker::tests::change_watch_worker_poison_full_batch_does_not_hot_spin ... ok
+test adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_scripted_mcp_and_integration_connected_app_event ... ok
+test adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_claimants ... ok
+test adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch_block ... ok
+test adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lru_prune ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 5907 filtered out; finished in 3.28s
+
+=== ALL PHASE 04 VERIFICATION CHECKS PASSED ===

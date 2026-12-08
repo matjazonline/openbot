@@ -29,7 +29,7 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
             .await?;
         }
         Some(AdmissionClaim::RoomTurn(claim)) => {
-            room_turns::refuse_on(tx, claim, refusal.kind.code()).await?;
+            room_turns::refuse_on(tx, *claim, refusal.kind.code()).await?;
         }
         Some(AdmissionClaim::Schedule(claim)) => {
             let schedule: Uuid = sqlx::query_scalar(
@@ -52,6 +52,64 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
                 .bind(refusal.to_string())
                 .execute(&mut **tx)
                 .await?;
+        }
+        Some(AdmissionClaim::ExternalTrigger(claim)) => {
+            if let Some(fence) = claim.watcher_lease.as_deref() {
+                return change_watchers::settle_role_refusal_on(
+                    tx,
+                    claim.company,
+                    fence,
+                    refusal.kind.code(),
+                )
+                .await;
+            }
+            let update = match claim.trigger_kind {
+                WorkflowTriggerKind::Webhook => {
+                    "UPDATE workflow_webhook_triggers \
+                     SET last_refused_at = clock_timestamp(), last_refusal_code = $3, \
+                         updated_at = clock_timestamp() \
+                     WHERE company_id = $1 AND id = $2"
+                }
+                WorkflowTriggerKind::ChangeWatch => {
+                    "UPDATE workflow_change_watchers \
+                     SET last_refused_at = clock_timestamp(), last_refusal_code = $3, \
+                         updated_at = clock_timestamp() \
+                     WHERE company_id = $1 AND id = $2"
+                }
+                WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => {
+                    return Ok(false);
+                }
+            };
+            sqlx::query(update)
+                .bind(claim.company.as_uuid())
+                .bind(claim.trigger_row_id)
+                .bind(refusal.kind.code())
+                .execute(&mut **tx)
+                .await?;
+            if let Some(fence) = claim.delivery_lease {
+                let updated = sqlx::query(
+                    "UPDATE workflow_webhook_deliveries \
+                     SET status = 'ignored', ignore_reason = 'role_refused', \
+                         processed_at = clock_timestamp(), \
+                         last_error_class = NULL, last_error_detail = NULL, \
+                         execution_id = NULL, owner_worker_id = NULL, \
+                         locked_at = NULL, lock_expires_at = NULL, \
+                         updated_at = clock_timestamp() \
+                     WHERE company_id = $1 AND id = $2 AND trigger_id = $3 \
+                       AND status = 'processing' \
+                       AND execution_id = $4 AND owner_worker_id = $5 \
+                       AND lock_expires_at > clock_timestamp()",
+                )
+                .bind(claim.company.as_uuid())
+                .bind(fence.delivery_id)
+                .bind(claim.trigger_row_id)
+                .bind(fence.execution_id)
+                .bind(fence.owner_worker_id)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+                return Ok(updated == 1);
+            }
         }
     }
     Ok(true)

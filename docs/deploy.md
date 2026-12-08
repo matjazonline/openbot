@@ -1120,3 +1120,28 @@ Configure your Meta App webhook callback URL to `https://<APP_DOMAIN_NAME>/webho
 challenges). Inbound media downloads are restricted to `fbsbx.com`, `whatsapp.net`, and
 `graph.facebook.com` over HTTPS. Startup does not contact Meta Graph API to verify credentials or
 template approvals.
+
+## External event triggers (signed webhooks and change-watchers)
+
+Signed inbound webhooks (`POST /hooks/{company_slug}/{endpoint_key}`) and diff-gated
+change-watchers run inside the existing web and workflow worker process with no additional
+deployment environment variables. Per-trigger signing secrets, verifier settings, rate limits, and
+watcher schedules are stored per company in PostgreSQL and authored under `/ui/triggers`.
+
+Existing startup-read keys that govern this subsystem:
+
+- `APP_DOMAIN_NAME`: builds the public webhook callback URL shown in `/ui/triggers`
+  (`https://<APP_DOMAIN_NAME>/hooks/{company_slug}/{endpoint_key}`).
+- `CREDENTIAL_ENCRYPTION_KEYS` and `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION`: encrypt and rotate
+  primary and secondary webhook signing secrets stored as `enc:v2` in `workflow_webhook_triggers`
+  via the standard credential key rotation commands.
+- `WORKFLOW_WORKER_SLOTS` and `DATABASE_MAX_CONNECTIONS`: size workflow worker capacity and
+  connection headroom for admitted trigger runs (`DATABASE_MAX_CONNECTIONS >= 14 + 2 × WORKFLOW_WORKER_SLOTS`).
+- `RUST_LOG`: keep `monitoring::counter=info,monitoring::gauge=info` enabled so
+  `webhook_triggers_received_total`, `webhook_signature_failed_total`,
+  `webhook_triggers_rate_limited_total`, and `change_watch_polls_total` export alongside `GET /metrics`.
+
+Startup validates local configuration only; it does not probe external webhook providers, verify
+per-trigger signing secrets, or contact change-watcher upstream origins. See
+[External event triggers](workflow-operations.md#external-event-triggers) for verifier headers,
+rotation windows, rate-limit ceilings, and watcher recovery runbooks.

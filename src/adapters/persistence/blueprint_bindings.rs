@@ -631,6 +631,250 @@ pub(super) async fn desk_schedules(
         .collect()
 }
 
+#[derive(sqlx::FromRow)]
+struct WebhookTriggerRow {
+    id: Uuid,
+    channel_id: Uuid,
+    workflow_binding_id: Uuid,
+    slug: String,
+    verifier_kind: String,
+    verifier_config: serde_json::Value,
+    filter_rules: serde_json::Value,
+    input_mapping: serde_json::Value,
+    idempotency_key_path: Option<String>,
+    max_payload_bytes: i32,
+    max_runs_per_minute: i32,
+    retention_days: i32,
+    max_dedup_rows: i32,
+}
+
+/// Portable desk-scoped webhook triggers for Blueprint planning and export.
+/// Explicitly omits `encrypted_primary_secret`, `encrypted_secondary_secret`,
+/// `secondary_expires_at`, and `endpoint_key` so secrets never enter the Blueprint read path.
+pub(super) async fn desk_webhooks(
+    db: &mut PgConnection,
+    company: Uuid,
+    desks: &[Uuid],
+) -> AppResult<Vec<crate::application::ports::blueprint::PlanWebhookTrigger>> {
+    use crate::application::ports::blueprint::{MAX_PLAN_LIST_ROWS, PlanWebhookTrigger};
+    use crate::domain::workflow::{TriggerSlug, WebhookVerifierKind};
+    if desks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<WebhookTriggerRow> = sqlx::query_as(
+        "SELECT id, channel_id, workflow_binding_id, slug, verifier_kind, verifier_config, \
+                filter_rules, input_mapping, idempotency_key_path, max_payload_bytes, \
+                max_runs_per_minute, retention_days, max_dedup_rows \
+         FROM workflow_webhook_triggers \
+         WHERE company_id = $1 AND channel_id = ANY($2) \
+         ORDER BY channel_id, workflow_binding_id, slug, id LIMIT $3",
+    )
+    .bind(company)
+    .bind(desks)
+    .bind(MAX_PLAN_LIST_ROWS as i64 + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    if rows.len() > MAX_PLAN_LIST_ROWS {
+        return Err(crate::application::blueprint::parse::too_large(
+            "too many webhook triggers on these desks",
+        ));
+    }
+    rows.into_iter()
+        .map(|row| {
+            let filter_rules = row
+                .filter_rules
+                .as_array()
+                .cloned()
+                .ok_or_else(|| super::blueprint::malformed("webhook filter_rules"))?;
+            Ok(PlanWebhookTrigger {
+                id: row.id,
+                desk: row.channel_id,
+                binding: row.workflow_binding_id,
+                slug: TriggerSlug::parse(row.slug)
+                    .map_err(|_| super::blueprint::malformed("a webhook trigger slug"))?,
+                verifier: row
+                    .verifier_kind
+                    .parse::<WebhookVerifierKind>()
+                    .map_err(|_| super::blueprint::malformed("a webhook verifier kind"))?,
+                verifier_config: row.verifier_config,
+                filter_rules,
+                input_mapping: row.input_mapping,
+                idempotency_key_path: row.idempotency_key_path,
+                max_payload_bytes: u32::try_from(row.max_payload_bytes)
+                    .map_err(|_| super::blueprint::malformed("webhook max_payload_bytes"))?,
+                max_runs_per_minute: u32::try_from(row.max_runs_per_minute)
+                    .map_err(|_| super::blueprint::malformed("webhook max_runs_per_minute"))?,
+                retention_days: u32::try_from(row.retention_days)
+                    .map_err(|_| super::blueprint::malformed("webhook retention_days"))?,
+                max_dedup_rows: u32::try_from(row.max_dedup_rows)
+                    .map_err(|_| super::blueprint::malformed("webhook max_dedup_rows"))?,
+            })
+        })
+        .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct ChangeWatcherRow {
+    id: Uuid,
+    channel_id: Uuid,
+    workflow_binding_id: Uuid,
+    slug: String,
+    source_kind: String,
+    connection_slug: String,
+    operation_name: String,
+    query_template_json: serde_json::Value,
+    timezone: String,
+    check_interval_seconds: i32,
+    diff_mode: String,
+    diff_config: serde_json::Value,
+    seed_without_firing: bool,
+    emit_on_no_change: bool,
+    max_runs_per_poll: i32,
+    max_runs_per_minute: i32,
+    retention_days: i32,
+    max_seen_items: i32,
+    status: String,
+}
+
+/// Portable desk-scoped change-watchers for Blueprint planning and export.
+pub(super) async fn desk_watchers(
+    db: &mut PgConnection,
+    company: Uuid,
+    desks: &[Uuid],
+) -> AppResult<Vec<crate::application::ports::blueprint::PlanChangeWatcher>> {
+    use crate::application::ports::blueprint::{MAX_PLAN_LIST_ROWS, PlanChangeWatcher};
+    use crate::domain::entities::schedule::ScheduleTimezone;
+    use crate::domain::workflow::{
+        ChangeWatchDiffModeKind, ChangeWatchSourceKind, TriggerConnectionSlug,
+        TriggerOperationName, TriggerSlug,
+    };
+    if desks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<ChangeWatcherRow> = sqlx::query_as(
+        "SELECT id, channel_id, workflow_binding_id, slug, source_kind, connection_slug, \
+                operation_name, query_template_json, timezone, check_interval_seconds, diff_mode, \
+                diff_config, seed_without_firing, emit_on_no_change, max_runs_per_poll, \
+                max_runs_per_minute, retention_days, max_seen_items, status \
+         FROM workflow_change_watchers \
+         WHERE company_id = $1 AND channel_id = ANY($2) \
+         ORDER BY channel_id, workflow_binding_id, slug, id LIMIT $3",
+    )
+    .bind(company)
+    .bind(desks)
+    .bind(MAX_PLAN_LIST_ROWS as i64 + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    if rows.len() > MAX_PLAN_LIST_ROWS {
+        return Err(crate::application::blueprint::parse::too_large(
+            "too many change-watchers on these desks",
+        ));
+    }
+    rows.into_iter()
+        .map(|row| {
+            Ok(PlanChangeWatcher {
+                id: row.id,
+                desk: row.channel_id,
+                binding: row.workflow_binding_id,
+                slug: TriggerSlug::parse(row.slug)
+                    .map_err(|_| super::blueprint::malformed("a change-watcher slug"))?,
+                source_kind: row
+                    .source_kind
+                    .parse::<ChangeWatchSourceKind>()
+                    .map_err(|_| super::blueprint::malformed("a change-watcher source_kind"))?,
+                connection_slug: TriggerConnectionSlug::parse(row.connection_slug)
+                    .map_err(|_| super::blueprint::malformed("a change-watcher connection_slug"))?,
+                operation_name: TriggerOperationName::parse(row.operation_name)
+                    .map_err(|_| super::blueprint::malformed("a change-watcher operation_name"))?,
+                query_template: row.query_template_json,
+                timezone: row
+                    .timezone
+                    .parse::<ScheduleTimezone>()
+                    .map_err(|_| super::blueprint::malformed("a change-watcher timezone"))?,
+                check_interval_seconds: u32::try_from(row.check_interval_seconds)
+                    .map_err(|_| super::blueprint::malformed("watcher check_interval_seconds"))?,
+                diff_mode: row
+                    .diff_mode
+                    .parse::<ChangeWatchDiffModeKind>()
+                    .map_err(|_| super::blueprint::malformed("a change-watcher diff_mode"))?,
+                diff_config: row.diff_config,
+                seed_without_firing: row.seed_without_firing,
+                emit_on_no_change: row.emit_on_no_change,
+                max_runs_per_poll: u32::try_from(row.max_runs_per_poll)
+                    .map_err(|_| super::blueprint::malformed("watcher max_runs_per_poll"))?,
+                max_runs_per_minute: u32::try_from(row.max_runs_per_minute)
+                    .map_err(|_| super::blueprint::malformed("watcher max_runs_per_minute"))?,
+                retention_days: u32::try_from(row.retention_days)
+                    .map_err(|_| super::blueprint::malformed("watcher retention_days"))?,
+                max_seen_items: u32::try_from(row.max_seen_items)
+                    .map_err(|_| super::blueprint::malformed("watcher max_seen_items"))?,
+                enabled: row.status != "paused",
+            })
+        })
+        .collect()
+}
+
+/// Bounded company-wide live webhook trigger slug ownership (`slug -> workflow_binding_id`)
+/// for the slugs named by the Blueprint, hitting `UNIQUE (company_id, slug)`. Never selects
+/// secrets or endpoint keys.
+pub(super) async fn company_webhook_slugs(
+    db: &mut PgConnection,
+    company: Uuid,
+    slugs: &[String],
+) -> AppResult<std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>> {
+    use crate::domain::workflow::TriggerSlug;
+    if slugs.is_empty() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT slug, workflow_binding_id FROM workflow_webhook_triggers \
+         WHERE company_id = $1 AND slug = ANY($2) ORDER BY slug",
+    )
+    .bind(company)
+    .bind(slugs)
+    .fetch_all(&mut *db)
+    .await?;
+    rows.into_iter()
+        .map(|(slug, binding)| {
+            Ok((
+                TriggerSlug::parse(slug)
+                    .map_err(|_| super::blueprint::malformed("a webhook trigger slug"))?,
+                binding,
+            ))
+        })
+        .collect()
+}
+
+/// Bounded company-wide live change-watcher slug ownership (`slug -> workflow_binding_id`)
+/// for the slugs named by the Blueprint, hitting `UNIQUE (company_id, slug)`.
+pub(super) async fn company_watcher_slugs(
+    db: &mut PgConnection,
+    company: Uuid,
+    slugs: &[String],
+) -> AppResult<std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>> {
+    use crate::domain::workflow::TriggerSlug;
+    if slugs.is_empty() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    let rows: Vec<(String, Uuid)> = sqlx::query_as(
+        "SELECT slug, workflow_binding_id FROM workflow_change_watchers \
+         WHERE company_id = $1 AND slug = ANY($2) ORDER BY slug",
+    )
+    .bind(company)
+    .bind(slugs)
+    .fetch_all(&mut *db)
+    .await?;
+    rows.into_iter()
+        .map(|(slug, binding)| {
+            Ok((
+                TriggerSlug::parse(slug)
+                    .map_err(|_| super::blueprint::malformed("a change-watcher slug"))?,
+                binding,
+            ))
+        })
+        .collect()
+}
+
 #[derive(Default)]
 struct VersionSelections {
     operations: Vec<ProcedureOperationSpec>,

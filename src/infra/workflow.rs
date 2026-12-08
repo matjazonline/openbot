@@ -74,6 +74,8 @@ const POLL: Duration = Duration::from_secs(1);
 const POLL_PAGE: u16 = 16;
 const INTENT_POLL: Duration = Duration::from_secs(1);
 const SCHEDULE_POLL: Duration = Duration::from_secs(2);
+const WEBHOOK_POLL: Duration = Duration::from_secs(1);
+const CHANGE_WATCH_POLL: Duration = Duration::from_secs(5);
 
 pub type ProductionAuthorizer =
     LifecycleAuthorizer<PostgresPersistence, PostgresPersistence, PostgresPersistence>;
@@ -206,6 +208,8 @@ pub struct WorkflowEngine {
     memory_lifecycle: Option<Arc<crate::application::memory::MemoryLifecycleWorker>>,
     /// The promised-delivery worker, present only while the memory service is configured.
     memory_delivery: Option<Arc<crate::application::memory::MemoryDeliveryWorker>>,
+    /// Production read-only change-watcher fetcher (HTTP/MCP/ConnectedAppEvent).
+    change_watch_fetcher: Arc<crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher>,
 }
 
 /// Named composition inputs keep the shared model explicit and avoid positional domain/URL arguments.
@@ -361,12 +365,31 @@ impl WorkflowEngine {
             .with_monitoring(setup.monitoring.clone()),
         );
         let worker_wakeups = Arc::new(Notify::new());
+        let webhook_wakeups = Arc::new(Notify::new());
+        let change_watch_fetcher = Arc::new(
+            crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher::new(
+                persistence.clone(),
+                setup.http_destinations.clone(),
+                setup.mcp_client.clone(),
+                setup.integrations.clone(),
+            ),
+        );
+        let webhook_ingress = Arc::new(
+            crate::adapters::webhooks::ingress::WebhookIngressService::new(
+                persistence.clone(),
+                webhook_wakeups.clone(),
+            )
+            .with_monitoring(setup.monitoring.clone()),
+        );
         let services = Arc::new(WorkflowServices {
             persistence,
             notices,
             templates,
             monitoring: setup.monitoring.clone(),
             worker_wakeups: worker_wakeups.clone(),
+            webhook_wakeups,
+            webhook_ingress,
+            change_watch_fetcher: change_watch_fetcher.clone(),
             memory_provisioner: None,
         });
         Ok(Self {
@@ -380,6 +403,7 @@ impl WorkflowEngine {
             worker_wakeups,
             memory_lifecycle: None,
             memory_delivery: None,
+            change_watch_fetcher,
         })
     }
 
@@ -500,7 +524,7 @@ impl WorkflowEngine {
     /// Start workflow slots, the intent worker, schedule materializer and metrics sampler
     /// under `shutdown`. The caller keeps the handles and joins them on shutdown.
     pub fn spawn(&self, shutdown: &CancellationToken) -> Vec<(&'static str, JoinHandle<()>)> {
-        let mut handles = Vec::with_capacity(self.slots + 7);
+        let mut handles = Vec::with_capacity(self.slots + 9);
         let vault = crate::adapters::persistence::integrations::PostgresVault::new(
             self.services.persistence.clone(),
         );
@@ -633,6 +657,49 @@ impl WorkflowEngine {
                     poll: SCHEDULE_POLL,
                 };
                 worker.run(&schedule_shutdown).await;
+            }),
+        ));
+        let webhook_queue = self.services.persistence.clone();
+        let webhook_admission = self.services.trigger_admission();
+        let webhook_wakeup = self.services.webhook_wakeups();
+        let webhook_monitoring = self.monitoring.clone();
+        let webhook_shutdown = shutdown.clone();
+        handles.push((
+            "workflow webhook trigger worker",
+            tokio::spawn(async move {
+                let worker =
+                    crate::application::workflow::webhook_trigger_worker::WebhookTriggerWorker::new(
+                        webhook_queue,
+                        webhook_admission,
+                        crate::application::transport::WorkerId::random(),
+                        WEBHOOK_POLL,
+                    )
+                    .with_monitoring(webhook_monitoring);
+                worker.run(&webhook_wakeup, &webhook_shutdown).await;
+            }),
+        ));
+        let watch_queue = Arc::new(self.services.persistence.clone());
+        let watch_fetcher = self.change_watch_fetcher.clone();
+        let watch_admitter = self.services.service();
+        let watch_store = self.services.persistence.clone();
+        let watch_worker_wakeup = self.worker_wakeups.clone();
+        let watch_monitoring = self.monitoring.clone();
+        let watch_shutdown = shutdown.clone();
+        handles.push((
+            "workflow change watch worker",
+            tokio::spawn(async move {
+                let worker =
+                    crate::application::workflow::change_watch_worker::ChangeWatchWorker::new(
+                        watch_queue,
+                        watch_fetcher,
+                        watch_admitter,
+                        watch_store,
+                        crate::application::transport::WorkerId::random(),
+                        CHANGE_WATCH_POLL,
+                    )
+                    .with_admitted(watch_worker_wakeup)
+                    .with_monitoring(watch_monitoring);
+                worker.run(&watch_shutdown).await;
             }),
         ));
         handles
@@ -1006,6 +1073,16 @@ mod tests {
                 .iter()
                 .any(|(name, _)| *name == "integration teardown")
         );
+        assert!(
+            handles
+                .iter()
+                .any(|(name, _)| *name == "workflow webhook trigger worker")
+        );
+        assert!(
+            handles
+                .iter()
+                .any(|(name, _)| *name == "workflow change watch worker")
+        );
         let task_count = handles.len();
         engine.intent_wakeups.notify_waiters();
         engine.worker_wakeups.notify_waiters();
@@ -1018,8 +1095,8 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            task_count, 8,
-            "one slot, metrics, intent, final publication, schedule, workflow storage, local-agent storage and integration teardown workers"
+            task_count, 10,
+            "one slot, metrics, intent, final publication, schedule, webhook trigger, change watcher, workflow storage, local-agent storage and integration teardown workers"
         );
     }
 

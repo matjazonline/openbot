@@ -115,10 +115,26 @@ impl PreparedBusinessCall for HttpCall {
                 guarded_http::HttpAuthentication::Basic(&self.injection.value)
             }
         };
-        let data =
-            guarded_http::send_authenticated(self.client.clone(), &self.origin, auth, request)
-                .await
-                .map_err(|_| IntegrationError::Unavailable)?;
+        let resp = guarded_http::send_authenticated_for_watcher(
+            self.client.clone(),
+            &self.origin,
+            auth,
+            request,
+            crate::application::workflow::http::MAX_HTTP_RESPONSE,
+        )
+        .await
+        .map_err(|_| IntegrationError::Unavailable)?;
+        if !(200..300).contains(&resp.status) {
+            return Err(IntegrationError::UpstreamHttp {
+                status: resp.status,
+                retry_after_secs: resp.retry_after_secs,
+            });
+        }
+        let data = serde_json::json!({
+            "status": resp.status,
+            "headers": resp.headers,
+            "body": resp.body,
+        });
         ProviderData::from_redacted(data)
     }
     async fn close(&self) -> IntegrationResult<()> {

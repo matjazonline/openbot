@@ -153,3 +153,108 @@ async fn bounded_response(
 fn failed() -> AppError {
     AppError::BadRequest("HTTP action did not produce an accepted result".into())
 }
+
+/// Bounded, status- and `Retry-After`-preserving guarded HTTP response for read-only
+/// Change-Watchers (`ET-P03-D3`). Keeps workflow action steps' `MAX_HTTP_RESPONSE` (32 KiB)
+/// untouched while allowing watcher polls up to `MAX_INBOUND_EVENT_PAYLOAD_BYTES` (1 MiB).
+pub(crate) struct GuardedWatcherHttpResponse {
+    pub status: u16,
+    pub headers: BTreeMap<&'static str, String>,
+    pub body: Value,
+    pub retry_after_secs: Option<u64>,
+}
+
+/// Send one authenticated guarded HTTP request returning HTTP status, clamped `Retry-After`,
+/// and redacted parsed JSON body (bounded by `max_response_bytes`, hard-capped at 1 MiB).
+pub(crate) async fn send_authenticated_for_watcher(
+    client: reqwest::Client,
+    origin: &HttpOrigin,
+    authentication: HttpAuthentication<'_>,
+    request: HttpRequest,
+    max_response_bytes: usize,
+) -> AppResult<GuardedWatcherHttpResponse> {
+    let cap = max_response_bytes.clamp(
+        1,
+        crate::application::transport::MAX_INBOUND_EVENT_PAYLOAD_BYTES,
+    );
+    let url = request_url(origin, &request)?;
+    let method =
+        reqwest::Method::from_bytes(request.method.as_str().as_bytes()).map_err(|_| failed())?;
+    let mut outgoing = client.request(method, url);
+    for (name, value) in request.headers {
+        outgoing = outgoing.header(name, value);
+    }
+    outgoing = match &authentication {
+        HttpAuthentication::None => outgoing,
+        HttpAuthentication::Bearer(secret) => outgoing.bearer_auth(secret.expose_secret()),
+        HttpAuthentication::Header(name, secret) => outgoing.header(*name, secret.expose_secret()),
+        HttpAuthentication::Basic(secret) => outgoing.header(
+            reqwest::header::AUTHORIZATION,
+            format!("Basic {}", secret.expose_secret()),
+        ),
+    };
+    if let Some(body) = request.body {
+        outgoing = outgoing.json(&body);
+    }
+    let mut response = outgoing.send().await.map_err(|error| {
+        AppError::Internal(format!("Guarded watcher HTTP request failed: {error}"))
+    })?;
+    let status = response.status().as_u16();
+    let retry_after_secs = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|secs| secs.clamp(1, 3_600));
+
+    let mut headers = BTreeMap::new();
+    if let Some(value) = response.headers().get("content-type")
+        && let Ok(text) = value.to_str()
+        && text.len() <= 256
+    {
+        headers.insert(
+            "content-type",
+            crate::adapters::redaction::redact_text(text, authentication.secret()),
+        );
+    }
+
+    if !(200..300).contains(&status) {
+        return Ok(GuardedWatcherHttpResponse {
+            status,
+            headers,
+            body: Value::Null,
+            retry_after_secs,
+        });
+    }
+
+    if response.content_length().is_some_and(|n| n > cap as u64) {
+        return Err(AppError::BadRequest(format!(
+            "Watcher HTTP response exceeds {cap}-byte limit"
+        )));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| AppError::Internal(format!("Watcher HTTP body read failed: {error}")))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > cap {
+            return Err(AppError::BadRequest(format!(
+                "Watcher HTTP response exceeds {cap}-byte limit"
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| AppError::BadRequest("Watcher HTTP response is not valid UTF-8".into()))?;
+    let mut body = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()));
+    if !crate::adapters::redaction::redact_json(&mut body, authentication.secret()) {
+        return Err(failed());
+    }
+    Ok(GuardedWatcherHttpResponse {
+        status,
+        headers,
+        body,
+        retry_after_secs,
+    })
+}

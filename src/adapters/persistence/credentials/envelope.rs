@@ -86,6 +86,25 @@ impl ContextLayer {
     }
 }
 
+/// Secret slot for dual-secret inbound webhook trigger rotation (`ET-PWI-003 / r1`).
+///
+/// Included in the AES-256-GCM associated data so a primary secret ciphertext cannot be copied
+/// into the secondary column (or vice versa) without failing authentication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookSecretSlot {
+    Primary,
+    Secondary,
+}
+
+impl WebhookSecretSlot {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+        }
+    }
+}
+
 /// The record identity an envelope is authenticated against.
 ///
 /// Contains identifiers only — everything in here is already stored in the clear beside the
@@ -216,6 +235,24 @@ impl CredentialContext {
             fields: vec![
                 company_id.as_bytes().to_vec(),
                 kind.as_str().as_bytes().to_vec(),
+            ],
+        }
+    }
+
+    /// Context for one inbound webhook trigger's signing secret (`ET-PWI-003 / r1`), bound to
+    /// `(company_id, trigger_id, slot)` so ciphertexts cannot be moved across tenants, triggers,
+    /// or primary/secondary slots.
+    pub fn workflow_webhook_trigger_secret(
+        company_id: Uuid,
+        trigger_id: Uuid,
+        slot: WebhookSecretSlot,
+    ) -> Self {
+        Self {
+            scope: "workflow_webhook_trigger_secret",
+            fields: vec![
+                company_id.as_bytes().to_vec(),
+                trigger_id.as_bytes().to_vec(),
+                slot.as_str().as_bytes().to_vec(),
             ],
         }
     }

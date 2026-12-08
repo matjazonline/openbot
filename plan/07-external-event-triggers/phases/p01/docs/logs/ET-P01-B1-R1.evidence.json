@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "round": "ET-P01-B1-R1",
+  "artifact": "46d5403fdc714e41eec255c40d9f041ba1c93ff71214ddbaa933ebb45621119d",
+  "checks": [
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- trigger_admission_spine_ trigger_schema_constraints_ blueprint_external_triggers_ schedule_refusal_ message_trigger_admission_matrix workflow_trigger_kind_and_external_enums_round_trip trigger_slug_and_watcher_newtypes_enforce_sql_bounds requester_source_matches_each_stored_admission_source workflow_escalation_payload_source_validates_identity_before_using_a_public_stamp workflow_escalation_person_source_uuid_and_public_stamp_validation_agree_in_rust_and_sql blueprint_docs_fields_",
+      "fixture": "disposable PostgreSQL database openbot_p01_5076f1131756 on localhost:5432",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P01-B1-R1-pass2.txt",
+          "sha256": "e660e75d146a807580d750e82fbec26647a062a1615d15a7c17692c68303b8cb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC3",
+        "AC5"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "disposable PostgreSQL database openbot_p01_5076f1131756 on localhost:5432",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P01-B1-R1-pass2.txt",
+          "sha256": "e660e75d146a807580d750e82fbec26647a062a1615d15a7c17692c68303b8cb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC5"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check && python3 scripts/integration-boundary.py && python3 scripts/check-integration-docs.py && SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings && SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "local workspace /Users/mac02/dev/openbot",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P01-B1-R1-pass2.txt",
+          "sha256": "e660e75d146a807580d750e82fbec26647a062a1615d15a7c17692c68303b8cb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC5"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "local workspace /Users/mac02/dev/openbot",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) is not installed on this host; required in CI"
+    }
+  ]
+}

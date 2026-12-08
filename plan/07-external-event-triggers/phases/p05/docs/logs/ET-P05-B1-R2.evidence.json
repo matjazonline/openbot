@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "round": "ET-P05-B1-R2",
+  "artifact": "80cb37255bde6c6ccc8e9897de9203cd37e20fae8d2b321fbc68dfda2ca5f78e",
+  "checks": [
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4"
+      ],
+      "command": "env SQLX_OFFLINE=true cargo test --locked --offline --lib -- trigger_admission_spine_ trigger_schema_constraints_ blueprint_external_triggers_ blueprint_docs_fields_ webhook_trigger_ change_diff_engine_ change_watch_worker_ ui_triggers_authoring_ triggers_inspector_and_dry_run_ triggers_preview_ external_triggers_e2e_ workflow_metrics_ rendered_markup_carries_no_inline_javascript schedule_pages_only_target_routed_paths desk_wording",
+      "fixture": "fresh disposable PostgreSQL 18.7 database + ephemeral loopback HTTP servers (zero Rust/SQL changes between R1 and R2; R2 only edited docs/workflow-operations.md; all 4 external_triggers_e2e_ tests and all Phase 01-04 Plan 07 test families PASS)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P05-B1-R1-verify.txt",
+          "sha256": "ed0f41f3850d6d5df388fae36f28463f243f8c9ec603845769d6d7066ebc488f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC5"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check && python3 scripts/check-integration-docs.py && python3 scripts/integration-boundary.py",
+      "fixture": "local workspace /Users/mac02/dev/openbot after ET-P05-B1-R1-F1 docs/workflow-operations.md accuracy patch (GenericHmacSha256 required signature_header + tolerance_seconds + delivery_id_header, StripeV1 stripe-signature + GitHubSha256 x-github-event, exact counter labels scheme/result/reason/stage, external trigger active-run ceiling scope; plus Phase 04 hardening triggers_preview_ & ui_triggers_authoring_ PASS in R1)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P05-B1-R2-verify.txt",
+          "sha256": "bf56a3ab106c5438dd285def97c55e405fbb9a6d31cfe31359ba2a0f4fd3f474"
+        },
+        {
+          "path": "logs/ET-P05-B1-R1-verify.txt",
+          "sha256": "ed0f41f3850d6d5df388fae36f28463f243f8c9ec603845769d6d7066ebc488f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "env SQLX_OFFLINE=true scripts/blueprint-hold-budget.sh --offline && env SQLX_OFFLINE=true scripts/lease-budget.sh --offline",
+      "fixture": "PostgreSQL 18.7 test databases on macOS arm64 (blueprint-hold-budget.sh 5/5 PASS with Removals x384 7.06ms/unit <= 8.00ms debug budget and all 12 operation kinds + 4 holds passing; lease-budget.sh 139/139 PASS)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P05-B1-R2-verify.txt",
+          "sha256": "bf56a3ab106c5438dd285def97c55e405fbb9a6d31cfe31359ba2a0f4fd3f474"
+        },
+        {
+          "path": "logs/ET-P05-B1-R1-budgets.txt",
+          "sha256": "f9a6557eafe63c7e9a6b1f245c5163b5f8219abb3496946bbd8b670bfbe2fe0a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "python3 scripts/tests/integration-boundary.py && python3 scripts/tests/workflow-sample-boundary.py && python3 scripts/workflow-sample-boundary.py && env PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/check-runner.py && scripts/tests/deploy.sh && scripts/tests/credential-key-rotation.sh && python3 scripts/tests/knowledge-model-prepare.py && python3 scripts/tests/doop-test.py && env PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/workflow-evidence.py && env PYTHONDONTWRITEBYTECODE=1 python3 scripts/check-workflow-evidence.py plan/07-external-event-triggers/phases/p0{1,2,3,4}/docs/logs/*.evidence.json && node --test scripts/tests/{sse-navigation,agent-runtime,building-pathfinding.test,doop-probe}.mjs && env SQLX_OFFLINE=false cargo sqlx migrate run && env SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets && env SQLX_OFFLINE=true cargo check --locked --offline --all-targets && env SQLX_OFFLINE=true cargo clippy --locked --all-targets -- -D warnings && env SQLX_OFFLINE=true cargo test --locked --offline --lib room_reason_codes_from_every_producer_have_words && env SQLX_OFFLINE=true cargo test --locked --offline --lib production_workers_stop_on_the_shutdown_token && env SQLX_OFFLINE=true cargo test --locked --offline --bins --tests",
+      "fixture": "fresh disposable PostgreSQL 18.7 database + local workspace (zero Rust/SQL changes between R1 and R2; all boundary/script gates, 38/38 dependency-free Node protocol suites, 153/153 CSS class audit, migrations, .sqlx offline check, clippy -D warnings, fixed room_reason & 10-worker shutdown tests, and --bins --tests including 8/8 source_modules PASS)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P05-B1-R1-verify.txt",
+          "sha256": "ed0f41f3850d6d5df388fae36f28463f243f8c9ec603845769d6d7066ebc488f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "env SQLX_OFFLINE=true scripts/stack-budget.sh --offline (full --lib suite at stock 2048 KiB thread stack)",
+      "fixture": "fresh disposable PostgreSQL 18.7 database (5870/5878 --lib tests passed at stock 2048 KiB stack with 0 stack overflows and 0 Plan 07/core failures; 8 cloudroom-plugin Node-dependent tests failed solely because integrations/cloudroom-plugin/node_modules is not installed on this host)",
+      "status": "NOT EXERCISED",
+      "reason": "integrations/cloudroom-plugin/node_modules (zod + built e2e peer) is not installed on this host, preventing exit 0 on the 8 cloudroom-plugin tests; all 5,870 other --lib tests passed at 2048 KiB stock stack with 0 stack overflows (retained in logs/ET-P05-B1-R1-verify.txt); full gate required in CI"
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "local workspace /Users/mac02/dev/openbot",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) is not installed on this host; required in CI"
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "scripts/check-css.sh && Playwright browser/frontend suites (scripts/tests/{channel-response-authoring,run-counts,workflow-conversations,workflow-runs,workflow-samples,*-browser}.mjs)",
+      "fixture": "local workspace /Users/mac02/dev/openbot",
+      "status": "NOT EXERCISED",
+      "reason": "node_modules (tailwindcss and @playwright/test) is not installed on this host; substituted deterministic CSS class audit (153/153 PASS) and dependency-free Node suites (38/38 PASS); full CSS rebuild and Playwright browser suites required in CI"
+    },
+    {
+      "criteria": [
+        "AC6"
+      ],
+      "command": "scripts/check.sh Linux network isolation, plugin packaging, Docker image, and extracted external service gates",
+      "fixture": "macOS Darwin arm64 host",
+      "status": "NOT EXERCISED",
+      "reason": "Linux network-isolation namespace check is skipped on Darwin, and cloudroom-plugin npm deps / Docker production image & external service suites (knowledge/memory/attribution/doop) are CI prerequisites not provisioned on this local host; note also pre-existing unrelated archive mismatch plan/.archive/departments/11-access-rules/phases/p02/docs/logs/11A-P02-mutation.txt in --available-manifests"
+    }
+  ]
+}

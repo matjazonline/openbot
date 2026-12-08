@@ -10,7 +10,7 @@ fn decimal(value: &serde_json::Number) -> BigDecimal {
 
 /// JSON equality compares numbers by exact decimal value (1 equals 1.0),
 /// recursively. It never converts an integer through f64.
-pub(super) fn equal(left: &Value, right: &Value) -> bool {
+pub(crate) fn equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Number(a), Value::Number(b)) => decimal(a) == decimal(b),
         (Value::Array(a), Value::Array(b)) => {
@@ -23,7 +23,7 @@ pub(super) fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-pub(super) fn compare(op: Comparison, left: &Value, right: &Value) -> Result<bool, ContextError> {
+pub(crate) fn compare(op: Comparison, left: &Value, right: &Value) -> Result<bool, ContextError> {
     match op {
         Comparison::Eq => Ok(equal(left, right)),
         Comparison::Ne => Ok(!equal(left, right)),

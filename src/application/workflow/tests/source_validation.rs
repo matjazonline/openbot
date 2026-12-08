@@ -17,6 +17,11 @@ pub(super) fn validate_source(state: &State, command: &PreparedAdmission) -> App
             .schedule_occurrences
             .get(&(company, *schedule_id, *occurrence_id))
             .copied(),
+        TriggerSource::Webhook { .. } | TriggerSource::ChangeWatch { .. } => matches!(
+            command.association(),
+            RelatedAssociation::Channel(_) | RelatedAssociation::Company
+        )
+        .then_some(command.association()),
         // Like the SQL owner: children are created only by their parent's runtime step.
         TriggerSource::Child { .. } => {
             return Err(AppError::BadRequest(

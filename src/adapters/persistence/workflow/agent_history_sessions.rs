@@ -129,7 +129,7 @@ async fn public_input_proven(
         // A room turn's run carries its message's input exactly (09R-P03-D1 r4/r5 F13).
         Some(AdmissionClaim::RoomTurn(claim))
             if claim.company == command.company_id()
-                && room_turns::proves_trigger_on(db, claim, intent, message_id.as_uuid())
+                && room_turns::proves_trigger_on(db, *claim, intent, message_id.as_uuid())
                     .await? => {}
         Some(AdmissionClaim::Message(_) | AdmissionClaim::RoomTurn(_)) => return Err(invalid()),
         _ => return Ok(false),

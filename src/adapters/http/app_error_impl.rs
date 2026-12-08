@@ -13,6 +13,8 @@ impl IntoResponse for AppError {
             AppError::KnowledgeTrigger { .. } => "knowledge_trigger",
             AppError::ResourceOutsideUnit(_) => "resource_outside_unit",
             AppError::BudgetExhausted(_) => "budget_exhausted",
+            AppError::TriggerRateLimited => "trigger_rate_limited",
+            AppError::TriggerConcurrencyLimit => "trigger_concurrency_limit",
             AppError::UnitArchived => "unit_archived",
             AppError::InteractiveUnsupported => "interactive_unsupported",
             AppError::RoomStepUnsupported => "room_step_unsupported",
@@ -47,6 +49,14 @@ impl IntoResponse for AppError {
                 StatusCode::BAD_REQUEST,
                 axum::Json(serde_json::json!({"code":refusal.code(),"error":refusal.to_string(),
                     "unit":refusal.unit,"period":refusal.period})),
+            ).into_response(),
+            AppError::TriggerRateLimited => (
+                StatusCode::TOO_MANY_REQUESTS,
+                axum::Json(serde_json::json!({"code":"rate_limited","error":AppError::TriggerRateLimited.to_string()})),
+            ).into_response(),
+            AppError::TriggerConcurrencyLimit => (
+                StatusCode::TOO_MANY_REQUESTS,
+                axum::Json(serde_json::json!({"code":"budget_exceeded","error":AppError::TriggerConcurrencyLimit.to_string()})),
             ).into_response(),
             AppError::UnitArchived => (
                 StatusCode::CONFLICT,

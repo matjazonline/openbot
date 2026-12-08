@@ -52,6 +52,12 @@ fn normalize_unit(unit: &mut UnitSpec) {
             if let Some(schedules) = binding.schedules.as_mut() {
                 schedules.sort_by(|a, b| a.name.cmp(&b.name));
             }
+            if let Some(webhooks) = binding.webhooks.as_mut() {
+                webhooks.sort_by(|a, b| a.slug.cmp(&b.slug));
+            }
+            if let Some(watchers) = binding.watchers.as_mut() {
+                watchers.sort_by(|a, b| a.slug.cmp(&b.slug));
+            }
         }
     }
     for procedure in &mut unit.procedures {

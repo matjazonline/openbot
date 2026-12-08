@@ -53,6 +53,10 @@ impl ScheduleTimezone {
         self.0.name()
     }
 
+    pub fn tz(self) -> Tz {
+        self.0
+    }
+
     /// Render an instant as this zone shows it. `%Z` expands to the zone's abbreviation.
     pub fn format(&self, at: DateTime<Utc>, format: &str) -> String {
         at.with_timezone(&self.0).format(format).to_string()

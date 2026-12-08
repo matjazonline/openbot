@@ -251,6 +251,8 @@ pub(super) fn built() -> Built {
             ],
             bindings: Vec::new(),
             schedules: Vec::new(),
+            webhooks: Vec::new(),
+            watchers: Vec::new(),
             procedures: Vec::new(),
             http_connection_operations: Vec::new(),
         },
@@ -451,6 +453,8 @@ fn blueprint_export_of_a_root_states_no_members() {
         channels: Vec::new(),
         bindings: Vec::new(),
         schedules: Vec::new(),
+        webhooks: Vec::new(),
+        watchers: Vec::new(),
         procedures: Vec::new(),
         http_connection_operations: Vec::new(),
     };
@@ -671,6 +675,8 @@ fn blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_sta
         ],
         bindings,
         schedules: Vec::new(),
+        webhooks: Vec::new(),
+        watchers: Vec::new(),
         procedures: Vec::new(),
         http_connection_operations: Vec::new(),
     };

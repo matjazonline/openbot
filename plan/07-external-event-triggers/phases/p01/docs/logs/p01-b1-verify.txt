@@ -1,0 +1,591 @@
+=== create_db ===
+=== sqlx_migrate ===
+Applied 20260817000000/migrate init schema (600.197583ms)
+=== sqlx_prepare ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+error[E0425]: cannot find function `channel` in this scope
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:49:16
+    |
+ 49 |     let desk = channel(&fixture, "hooks-desk").await;
+    |                ^^^^^^^ not found in this scope
+    |
+note: these functions exist but are inaccessible
+   --> src/adapters/persistence/integration/tests.rs:75:1
+    |
+ 75 | async fn channel(persistence: &PostgresPersistence, company_id: Uuid, slug: &str) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::integration::tests::channel`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/knowledge_scope_deployment_tests.rs:56:1
+    |
+ 56 | async fn channel(d: &Deployment, slug: &str, unit: DepartmentId) -> Uuid {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::message_tests::ingress_tests::knowledge_e2e::scopes::channel`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/schedule_tests.rs:267:1
+    |
+267 | async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::schedule_tests::channel`: not accessible
+    |
+   ::: src/application/blueprint/export_tests.rs:62:1
+    |
+ 62 | pub(super) fn channel(slug: &str, unit: DepartmentId, kind: ChannelKind) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::application::workflow::provisioning::blueprint_review::tests::plan::tests::channel`: not accessible
+    |
+   ::: src/application/workflow/tests/authorization_cases/mod.rs:11:1
+    |
+ 11 | fn channel(company_id: CompanyId, mode: ChannelAccessMode) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::application::workflow::tests::authorization_cases::channel`: not accessible
+    |
+   ::: src/application/use_cases/thread/ingest/commit.rs:244:5
+    |
+244 |     fn channel(company_id: Uuid, slug: &str) -> Channel {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::use_cases::thread::ingest::commit::tests::channel`: not accessible
+help: consider importing this function
+    |
+ 10 + use std::sync::mpsc::channel;
+    |
+
+error[E0425]: cannot find function `channel` in this scope
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:141:24
+    |
+141 |     let other_desk_a = channel(&f_a, "other-desk").await;
+    |                        ^^^^^^^ not found in this scope
+    |
+note: these functions exist but are inaccessible
+   --> src/adapters/persistence/integration/tests.rs:75:1
+    |
+ 75 | async fn channel(persistence: &PostgresPersistence, company_id: Uuid, slug: &str) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::integration::tests::channel`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/knowledge_scope_deployment_tests.rs:56:1
+    |
+ 56 | async fn channel(d: &Deployment, slug: &str, unit: DepartmentId) -> Uuid {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::message_tests::ingress_tests::knowledge_e2e::scopes::channel`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/schedule_tests.rs:267:1
+    |
+267 | async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::schedule_tests::channel`: not accessible
+    |
+   ::: src/application/blueprint/export_tests.rs:62:1
+    |
+ 62 | pub(super) fn channel(slug: &str, unit: DepartmentId, kind: ChannelKind) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::application::workflow::provisioning::blueprint_review::tests::plan::tests::channel`: not accessible
+    |
+   ::: src/application/workflow/tests/authorization_cases/mod.rs:11:1
+    |
+ 11 | fn channel(company_id: CompanyId, mode: ChannelAccessMode) -> Channel {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::application::workflow::tests::authorization_cases::channel`: not accessible
+    |
+   ::: src/application/use_cases/thread/ingest/commit.rs:244:5
+    |
+244 |     fn channel(company_id: Uuid, slug: &str) -> Channel {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::use_cases::thread::ingest::commit::tests::channel`: not accessible
+help: consider importing this function
+    |
+ 10 + use std::sync::mpsc::channel;
+    |
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+  --> src/adapters/persistence/workflow/external_triggers_tests.rs:62:17
+   |
+62 |         fixture.company.as_uuid(),
+   |                 ^^^^^^^ unknown field
+   |
+help: one of the expressions' fields has a field of the same name
+   |
+62 |         fixture.target.company.as_uuid(),
+   |                 +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+  --> src/adapters/persistence/workflow/external_triggers_tests.rs:63:17
+   |
+63 |         fixture.actor.user_id(),
+   |                 ^^^^^ unknown field
+   |
+help: one of the expressions' fields has a field of the same name
+   |
+63 |         fixture.target.actor.user_id(),
+   |                 +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+  --> src/adapters/persistence/workflow/external_triggers_tests.rs:69:17
+   |
+69 |         fixture.company.as_uuid(),
+   |                 ^^^^^^^ unknown field
+   |
+help: one of the expressions' fields has a field of the same name
+   |
+69 |         fixture.target.company.as_uuid(),
+   |                 +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+  --> src/adapters/persistence/workflow/external_triggers_tests.rs:70:17
+   |
+70 |         fixture.actor.user_id(),
+   |                 ^^^^^ unknown field
+   |
+help: one of the expressions' fields has a field of the same name
+   |
+70 |         fixture.target.actor.user_id(),
+   |                 +++++++
+
+warning: associated function `classify` is never used
+   --> src/application/workflow/trigger_admission.rs:294:19
+    |
+264 | / impl<A, S, P> TriggerAdmissionService<A, S, P>
+265 | | where
+266 | |     A: WorkflowAdmitter,
+267 | |     S: ExternalTriggerAdmissionStore,
+268 | |     P: CompanyExecutionPolicy,
+    | |______________________________- associated function in this implementation
+...
+294 |       pub(crate) fn classify(result: AppResult<AdmissionResult>) -> Cla...
+    |                     ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `open_bots` (lib) generated 1 warning
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:151:15
+    |
+151 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+151 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:167:15
+    |
+167 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+167 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:182:15
+    |
+182 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+182 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:199:15
+    |
+199 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+199 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:210:15
+    |
+210 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+210 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:211:15
+    |
+211 |     .bind(f_a.actor.user_id())
+    |               ^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+211 |     .bind(f_a.target.actor.user_id())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:217:13
+    |
+217 |         f_a.company.as_uuid(),
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+217 |         f_a.target.company.as_uuid(),
+    |             +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:218:13
+    |
+218 |         f_a.actor.user_id(),
+    |             ^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+218 |         f_a.target.actor.user_id(),
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:230:15
+    |
+230 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+230 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:254:19
+    |
+254 |         .bind(f_a.company.as_uuid())
+    |                   ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+254 |         .bind(f_a.target.company.as_uuid())
+    |                   +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:277:15
+    |
+277 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+277 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:293:15
+    |
+293 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+293 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:311:15
+    |
+311 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+311 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:330:15
+    |
+330 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+330 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:347:15
+    |
+347 |     .bind(f_a.company.as_uuid())
+    |               ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+347 |     .bind(f_a.target.company.as_uuid())
+    |               +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:373:52
+    |
+373 | ...active_webhook(pool, f.company.as_uuid(), Some(desk), binding, "stri...
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+373 |     let webhook_id = insert_active_webhook(pool, f.target.company.as_uuid(), Some(desk), binding, "stripe-in", 2).await;
+    |                                                    +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:374:52
+    |
+374 | ...active_watcher(pool, f.company.as_uuid(), Some(desk), binding, "crm-...
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+374 |     let watcher_id = insert_active_watcher(pool, f.target.company.as_uuid(), Some(desk), binding, "crm-watch", 10).await;
+    |                                                    +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:379:27
+    |
+379 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+379 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:398:13
+    |
+398 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+398 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:410:25
+    |
+410 |         let company = f.company;
+    |                         ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+410 |         let company = f.target.company;
+    |                         +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:450:13
+    |
+450 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+450 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:462:27
+    |
+462 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+462 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:483:13
+    |
+483 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+483 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:491:27
+    |
+491 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+491 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:492:22
+    |
+492 |             actor: f.actor,
+    |                      ^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+492 |             actor: f.target.actor,
+    |                      +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:495:19
+    |
+495 |                 f.company,
+    |                   ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+495 |                 f.target.company,
+    |                   +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:521:13
+    |
+521 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+521 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:528:27
+    |
+528 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+528 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:550:27
+    |
+550 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+550 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:572:13
+    |
+572 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+572 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:579:27
+    |
+579 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+579 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:601:13
+    |
+601 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+601 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:620:13
+    |
+620 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+620 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:628:27
+    |
+628 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+628 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:647:13
+    |
+647 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+647 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:659:13
+    |
+659 |     .bind(f.company.as_uuid())
+    |             ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+659 |     .bind(f.target.company.as_uuid())
+    |             +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:661:13
+    |
+661 |     .bind(f.actor.user_id())
+    |             ^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+661 |     .bind(f.target.actor.user_id())
+    |             +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:668:27
+    |
+668 |             company_id: f.company,
+    |                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+668 |             company_id: f.target.company,
+    |                           +++++++
+
+error[E0609]: no field `actor` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:669:22
+    |
+669 |             actor: f.actor,
+    |                      ^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+669 |             actor: f.target.actor,
+    |                      +++++++
+
+error[E0609]: no field `company` on type `persistence::workflow::tests::Fixture`
+   --> src/adapters/persistence/workflow/external_triggers_tests.rs:675:19
+    |
+675 |                 f.company,
+    |                   ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+675 |                 f.target.company,
+    |                   +++++++
+
+Some errors have detailed explanations: E0425, E0609.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `open_bots` (lib test) due to 46 previous errors
+error: `cargo check` failed with status: exit status: 101

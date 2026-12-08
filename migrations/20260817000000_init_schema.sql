@@ -19299,7 +19299,7 @@ BEGIN
         SELECT access_level INTO stamp FROM public.messages WHERE company_id=checked_company AND id=source_id;
         RETURN stamp;
     ELSIF source->>0='manual' AND jsonb_array_length(source)=2 THEN RETURN 0;
-    ELSIF source->>0='schedule' AND jsonb_array_length(source)=3 AND jsonb_typeof(source->2)='string' THEN
+    ELSIF source->>0 IN ('schedule', 'webhook', 'change_watch') AND jsonb_array_length(source)=3 AND jsonb_typeof(source->2)='string' THEN
         second_id=public.workflow_source_uuid(source->>2);
         IF second_id IS NULL THEN RETURN NULL; END IF;
         RETURN 0;
@@ -23210,3 +23210,380 @@ CREATE TABLE public.connect_card_sessions (
 
 CREATE INDEX connect_card_sessions_user_expires_idx
     ON public.connect_card_sessions (user_id, expires_at);
+
+--
+-- Plan 07: External Event Triggers (Signed Webhooks & Diff-Gated Change-Watchers)
+--
+
+CREATE TABLE public.workflow_webhook_triggers (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    channel_id uuid,
+    workflow_binding_id uuid NOT NULL,
+    binding_company_wide boolean GENERATED ALWAYS AS ((channel_id IS NULL)) STORED NOT NULL,
+    slug text NOT NULL,
+    endpoint_key text NOT NULL,
+    verifier_kind text NOT NULL,
+    verifier_config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    encrypted_primary_secret text,
+    encrypted_secondary_secret text,
+    secondary_expires_at timestamp with time zone,
+    filter_rules jsonb DEFAULT '[]'::jsonb NOT NULL,
+    input_mapping jsonb DEFAULT '{}'::jsonb NOT NULL,
+    idempotency_key_path text,
+    max_payload_bytes integer DEFAULT 262144 NOT NULL,
+    status text DEFAULT 'paused'::text NOT NULL,
+    max_runs_per_minute integer DEFAULT 60 NOT NULL,
+    retention_days integer DEFAULT 30 NOT NULL,
+    max_dedup_rows integer DEFAULT 10000 NOT NULL,
+    last_fired_at timestamp with time zone,
+    last_refused_at timestamp with time zone,
+    last_refusal_code text,
+    last_error text,
+    consecutive_failures integer DEFAULT 0 NOT NULL,
+    backoff_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_webhook_triggers_pkey PRIMARY KEY (company_id, id),
+    CONSTRAINT workflow_webhook_triggers_company_slug_key UNIQUE (company_id, slug),
+    CONSTRAINT workflow_webhook_triggers_company_endpoint_key UNIQUE (company_id, endpoint_key),
+    CONSTRAINT workflow_webhook_triggers_slug_check CHECK ((slug ~ '^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$'::text)),
+    CONSTRAINT workflow_webhook_triggers_endpoint_key_check CHECK ((endpoint_key ~ '^[A-Za-z0-9_-]{32,128}$'::text)),
+    CONSTRAINT workflow_webhook_triggers_verifier_kind_check CHECK ((verifier_kind = ANY (ARRAY['standard_webhooks_v1'::text, 'stripe_v1'::text, 'github_sha256'::text, 'linear_sha256'::text, 'generic_hmac_sha256'::text]))),
+    CONSTRAINT workflow_webhook_triggers_verifier_config_check CHECK (((jsonb_typeof(verifier_config) = 'object'::text) AND (octet_length((verifier_config)::text) <= 4096))),
+    CONSTRAINT workflow_webhook_triggers_filter_rules_check CHECK (((jsonb_typeof(filter_rules) = 'array'::text) AND (octet_length((filter_rules)::text) <= 16384))),
+    CONSTRAINT workflow_webhook_triggers_input_mapping_check CHECK (((jsonb_typeof(input_mapping) = 'object'::text) AND (octet_length((input_mapping)::text) <= 16384))),
+    CONSTRAINT workflow_webhook_triggers_idempotency_key_path_check CHECK (((idempotency_key_path IS NULL) OR ((btrim(idempotency_key_path) <> ''::text) AND (octet_length(idempotency_key_path) <= 256) AND (idempotency_key_path !~ '[[:cntrl:]]'::text)))),
+    CONSTRAINT workflow_webhook_triggers_max_payload_bytes_check CHECK (((max_payload_bytes >= 1024) AND (max_payload_bytes <= 1048576))),
+    CONSTRAINT workflow_webhook_triggers_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'error_backoff'::text]))),
+    CONSTRAINT workflow_webhook_triggers_backoff_check CHECK (((status = 'error_backoff'::text) = (backoff_until IS NOT NULL))),
+    CONSTRAINT workflow_webhook_triggers_active_secret_check CHECK (((status <> 'active'::text) OR (encrypted_primary_secret IS NOT NULL))),
+    CONSTRAINT workflow_webhook_triggers_primary_secret_check CHECK (((encrypted_primary_secret IS NULL) OR ((encrypted_primary_secret ~ '^enc:v2:[1-9][0-9]{0,8}(:[A-Za-z0-9+/]+={0,2}){4}$'::text) AND (octet_length(encrypted_primary_secret) <= 8192)))),
+    CONSTRAINT workflow_webhook_triggers_secondary_secret_check CHECK (((encrypted_secondary_secret IS NULL) OR ((encrypted_secondary_secret ~ '^enc:v2:[1-9][0-9]{0,8}(:[A-Za-z0-9+/]+={0,2}){4}$'::text) AND (octet_length(encrypted_secondary_secret) <= 8192)))),
+    CONSTRAINT workflow_webhook_triggers_secondary_expiry_check CHECK (((encrypted_secondary_secret IS NULL) = (secondary_expires_at IS NULL))),
+    CONSTRAINT workflow_webhook_triggers_secondary_requires_primary_check CHECK (((encrypted_secondary_secret IS NULL) OR (encrypted_primary_secret IS NOT NULL))),
+    CONSTRAINT workflow_webhook_triggers_rate_limit_check CHECK (((max_runs_per_minute >= 1) AND (max_runs_per_minute <= 600))),
+    CONSTRAINT workflow_webhook_triggers_retention_days_check CHECK (((retention_days >= 1) AND (retention_days <= 365))),
+    CONSTRAINT workflow_webhook_triggers_max_dedup_rows_check CHECK (((max_dedup_rows >= 100) AND (max_dedup_rows <= 100000))),
+    CONSTRAINT workflow_webhook_triggers_failures_check CHECK ((consecutive_failures >= 0)),
+    CONSTRAINT workflow_webhook_triggers_refusal_code_check CHECK (((last_refusal_code IS NULL) OR ((btrim(last_refusal_code) <> ''::text) AND (octet_length(last_refusal_code) <= 128)))),
+    CONSTRAINT workflow_webhook_triggers_last_error_check CHECK (((last_error IS NULL) OR (octet_length(last_error) <= 512))),
+    CONSTRAINT workflow_webhook_triggers_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT workflow_webhook_triggers_binding_fk FOREIGN KEY (company_id, workflow_binding_id) REFERENCES public.workflow_bindings(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_webhook_triggers_binding_scope_fk FOREIGN KEY (company_id, workflow_binding_id, binding_company_wide) REFERENCES public.workflow_bindings(company_id, id, company_wide) ON DELETE CASCADE,
+    CONSTRAINT workflow_webhook_triggers_binding_channel_fk FOREIGN KEY (company_id, channel_id, workflow_binding_id) REFERENCES public.workflow_bindings(company_id, channel_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX workflow_webhook_triggers_binding_idx
+    ON public.workflow_webhook_triggers (company_id, workflow_binding_id);
+
+CREATE TABLE public.workflow_change_watchers (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    channel_id uuid,
+    workflow_binding_id uuid NOT NULL,
+    binding_company_wide boolean GENERATED ALWAYS AS ((channel_id IS NULL)) STORED NOT NULL,
+    slug text NOT NULL,
+    source_kind text NOT NULL,
+    connection_slug text NOT NULL,
+    operation_name text NOT NULL,
+    query_template_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    timezone text DEFAULT 'UTC'::text NOT NULL,
+    check_interval_seconds integer DEFAULT 900 NOT NULL,
+    diff_mode text NOT NULL,
+    diff_config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    seed_without_firing boolean DEFAULT true NOT NULL,
+    emit_on_no_change boolean DEFAULT false NOT NULL,
+    baseline_seeded_at timestamp with time zone,
+    last_snapshot_digest bytea,
+    cursor_value text,
+    max_runs_per_poll integer DEFAULT 10 NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    max_runs_per_minute integer DEFAULT 30 NOT NULL,
+    retention_days integer DEFAULT 30 NOT NULL,
+    max_seen_items integer DEFAULT 10000 NOT NULL,
+    next_check_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_checked_at timestamp with time zone,
+    last_fired_at timestamp with time zone,
+    last_refused_at timestamp with time zone,
+    last_refusal_code text,
+    last_error text,
+    consecutive_failures integer DEFAULT 0 NOT NULL,
+    consecutive_auth_failures integer DEFAULT 0 NOT NULL,
+    backoff_until timestamp with time zone,
+    lease_owner_worker_id uuid,
+    lease_generation uuid,
+    lease_expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_change_watchers_pkey PRIMARY KEY (company_id, id),
+    CONSTRAINT workflow_change_watchers_company_slug_key UNIQUE (company_id, slug),
+    CONSTRAINT workflow_change_watchers_slug_check CHECK ((slug ~ '^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$'::text)),
+    CONSTRAINT workflow_change_watchers_source_kind_check CHECK ((source_kind = ANY (ARRAY['http_operation'::text, 'mcp_tool'::text, 'connected_app_event'::text]))),
+    CONSTRAINT workflow_change_watchers_connection_slug_check CHECK ((connection_slug ~ '^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$'::text)),
+    CONSTRAINT workflow_change_watchers_operation_name_check CHECK (((btrim(operation_name) <> ''::text) AND (octet_length(operation_name) <= 256) AND (operation_name !~ '[[:cntrl:]]'::text))),
+    CONSTRAINT workflow_change_watchers_query_template_check CHECK (((jsonb_typeof(query_template_json) = 'object'::text) AND (octet_length((query_template_json)::text) <= 16384))),
+    CONSTRAINT workflow_change_watchers_timezone_check CHECK (((now() AT TIME ZONE timezone) IS NOT NULL)),
+    CONSTRAINT workflow_change_watchers_interval_check CHECK (((check_interval_seconds >= 300) AND (check_interval_seconds <= 86400))),
+    CONSTRAINT workflow_change_watchers_diff_mode_check CHECK ((diff_mode = ANY (ARRAY['whole_snapshot_hash'::text, 'item_collection'::text]))),
+    CONSTRAINT workflow_change_watchers_diff_config_check CHECK (((jsonb_typeof(diff_config) = 'object'::text) AND (octet_length((diff_config)::text) <= 16384))),
+    CONSTRAINT workflow_change_watchers_max_runs_per_poll_check CHECK (((max_runs_per_poll >= 1) AND (max_runs_per_poll <= 100))),
+    CONSTRAINT workflow_change_watchers_digest_check CHECK (((last_snapshot_digest IS NULL) OR (octet_length(last_snapshot_digest) = 32))),
+    CONSTRAINT workflow_change_watchers_cursor_check CHECK (((cursor_value IS NULL) OR (octet_length(cursor_value) <= 512))),
+    CONSTRAINT workflow_change_watchers_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'error_backoff'::text]))),
+    CONSTRAINT workflow_change_watchers_backoff_check CHECK (((status = 'error_backoff'::text) = (backoff_until IS NOT NULL))),
+    CONSTRAINT workflow_change_watchers_paused_lease_check CHECK (((status <> 'paused'::text) OR (lease_owner_worker_id IS NULL))),
+    CONSTRAINT workflow_change_watchers_lease_shape_check CHECK ((((lease_owner_worker_id IS NULL) AND (lease_generation IS NULL) AND (lease_expires_at IS NULL)) OR ((lease_owner_worker_id IS NOT NULL) AND (lease_generation IS NOT NULL) AND (lease_expires_at IS NOT NULL)))),
+    CONSTRAINT workflow_change_watchers_rate_limit_check CHECK (((max_runs_per_minute >= 1) AND (max_runs_per_minute <= 600))),
+    CONSTRAINT workflow_change_watchers_retention_days_check CHECK (((retention_days >= 1) AND (retention_days <= 365))),
+    CONSTRAINT workflow_change_watchers_max_seen_items_check CHECK (((max_seen_items >= 100) AND (max_seen_items <= 100000))),
+    CONSTRAINT workflow_change_watchers_failures_check CHECK (((consecutive_failures >= 0) AND (consecutive_auth_failures >= 0))),
+    CONSTRAINT workflow_change_watchers_refusal_code_check CHECK (((last_refusal_code IS NULL) OR ((btrim(last_refusal_code) <> ''::text) AND (octet_length(last_refusal_code) <= 128)))),
+    CONSTRAINT workflow_change_watchers_last_error_check CHECK (((last_error IS NULL) OR (octet_length(last_error) <= 512))),
+    CONSTRAINT workflow_change_watchers_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT workflow_change_watchers_binding_fk FOREIGN KEY (company_id, workflow_binding_id) REFERENCES public.workflow_bindings(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_change_watchers_binding_scope_fk FOREIGN KEY (company_id, workflow_binding_id, binding_company_wide) REFERENCES public.workflow_bindings(company_id, id, company_wide) ON DELETE CASCADE,
+    CONSTRAINT workflow_change_watchers_binding_channel_fk FOREIGN KEY (company_id, channel_id, workflow_binding_id) REFERENCES public.workflow_bindings(company_id, channel_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX workflow_change_watchers_binding_idx
+    ON public.workflow_change_watchers (company_id, workflow_binding_id);
+
+CREATE INDEX workflow_change_watchers_due_idx
+    ON public.workflow_change_watchers (next_check_at)
+    WHERE (status = 'active'::text);
+
+CREATE TABLE public.workflow_external_trigger_firings (
+    company_id uuid NOT NULL,
+    trigger_kind text NOT NULL,
+    trigger_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    admitted_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_external_trigger_firings_pkey PRIMARY KEY (company_id, run_id),
+    CONSTRAINT workflow_external_trigger_firings_kind_check CHECK ((trigger_kind = ANY (ARRAY['webhook'::text, 'change_watch'::text]))),
+    CONSTRAINT workflow_external_trigger_firings_run_fk FOREIGN KEY (company_id, run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX workflow_external_trigger_firings_window_idx
+    ON public.workflow_external_trigger_firings (company_id, trigger_kind, trigger_id, admitted_at DESC);
+
+CREATE FUNCTION public.valid_webhook_delivery_ignore_reason(reason text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT reason = ANY (ARRAY[
+        'filter_not_matched'::text,
+        'binding_paused'::text,
+        'actor_inactive'::text,
+        'rate_limited'::text,
+        'schema_mismatch'::text,
+        'budget_exceeded'::text,
+        'sandbox_blocked'::text,
+        'unavailable'::text,
+        'unit.archived'::text,
+        'room.step_unsupported'::text,
+        'knowledge.trigger_above_ceiling'::text,
+        'knowledge.request_above_level'::text,
+        'publication.resource_outside_unit'::text,
+        'binding.resource_outside_unit'::text,
+        'admission.resource_outside_unit'::text,
+        'role_refused'::text,
+        'key_conflict'::text
+    ]);
+$$;
+
+CREATE TABLE public.workflow_webhook_deliveries (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    trigger_id uuid NOT NULL,
+    idempotency_key text NOT NULL,
+    correlation_id uuid NOT NULL,
+    raw_payload bytea NOT NULL,
+    content_type text,
+    content_hash bytea NOT NULL,
+    safe_header_facts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    max_attempts integer DEFAULT 5 NOT NULL,
+    available_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    ignore_reason text,
+    last_error_class text,
+    last_error_detail text,
+    admitted_run_id uuid,
+    execution_id uuid,
+    owner_worker_id uuid,
+    locked_at timestamp with time zone,
+    lock_expires_at timestamp with time zone,
+    received_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    processed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_webhook_deliveries_pkey PRIMARY KEY (company_id, id),
+    CONSTRAINT workflow_webhook_deliveries_dedup_key UNIQUE (company_id, trigger_id, idempotency_key),
+    CONSTRAINT workflow_webhook_deliveries_idempotency_key_check CHECK (
+        (btrim(idempotency_key) <> ''::text)
+        AND (octet_length(idempotency_key) >= 1)
+        AND (octet_length(idempotency_key) <= 256)
+        AND (idempotency_key !~ '[[:cntrl:]]'::text)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_raw_payload_check CHECK (
+        (octet_length(raw_payload) >= 1) AND (octet_length(raw_payload) <= 1048576)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_content_type_check CHECK (
+        (content_type IS NULL)
+        OR (
+            (btrim(content_type) <> ''::text)
+            AND (octet_length(content_type) <= 255)
+            AND (content_type !~ '[[:cntrl:]]'::text)
+        )
+    ),
+    CONSTRAINT workflow_webhook_deliveries_content_hash_check CHECK (octet_length(content_hash) = 32),
+    CONSTRAINT workflow_webhook_deliveries_safe_header_facts_check CHECK (
+        public.valid_inbound_safe_header_facts(safe_header_facts)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_status_check CHECK (
+        status = ANY (ARRAY['pending'::text, 'processing'::text, 'retryable'::text, 'completed'::text, 'ignored'::text, 'dead_letter'::text])
+    ),
+    CONSTRAINT workflow_webhook_deliveries_attempts_check CHECK (
+        (max_attempts > 0) AND (attempt_count >= 0) AND (attempt_count <= max_attempts)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_ignore_reason_state_check CHECK (
+        (status = 'ignored'::text) = (ignore_reason IS NOT NULL)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_ignore_reason_valid_check CHECK (
+        (ignore_reason IS NULL) OR public.valid_webhook_delivery_ignore_reason(ignore_reason)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_error_class_state_check CHECK (
+        (status = ANY (ARRAY['retryable'::text, 'dead_letter'::text])) = (last_error_class IS NOT NULL)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_error_class_valid_check CHECK (
+        (last_error_class IS NULL)
+        OR (last_error_class = ANY (ARRAY['invalid_payload'::text, 'transient'::text, 'lease_expired'::text, 'internal'::text]))
+    ),
+    CONSTRAINT workflow_webhook_deliveries_error_detail_check CHECK (
+        (last_error_detail IS NULL)
+        OR ((octet_length(last_error_detail) <= 512) AND (last_error_class IS NOT NULL))
+    ),
+    CONSTRAINT workflow_webhook_deliveries_admitted_run_check CHECK (
+        (admitted_run_id IS NULL) OR (status = 'completed'::text)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_lease_check CHECK (
+        (
+            (status = 'processing'::text)
+            AND (execution_id IS NOT NULL)
+            AND (owner_worker_id IS NOT NULL)
+            AND (locked_at IS NOT NULL)
+            AND (lock_expires_at IS NOT NULL)
+            AND (lock_expires_at > locked_at)
+        )
+        OR (
+            (status <> 'processing'::text)
+            AND (execution_id IS NULL)
+            AND (owner_worker_id IS NULL)
+            AND (locked_at IS NULL)
+            AND (lock_expires_at IS NULL)
+        )
+    ),
+    CONSTRAINT workflow_webhook_deliveries_processed_at_check CHECK (
+        (status = ANY (ARRAY['completed'::text, 'ignored'::text, 'dead_letter'::text])) = (processed_at IS NOT NULL)
+    ),
+    CONSTRAINT workflow_webhook_deliveries_trigger_fk FOREIGN KEY (company_id, trigger_id) REFERENCES public.workflow_webhook_triggers(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_webhook_deliveries_run_fk FOREIGN KEY (company_id, admitted_run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (admitted_run_id)
+);
+
+CREATE INDEX workflow_webhook_deliveries_claim_idx
+    ON public.workflow_webhook_deliveries (available_at, id)
+    WHERE (status = ANY (ARRAY['pending'::text, 'retryable'::text]));
+
+CREATE INDEX workflow_webhook_deliveries_lease_idx
+    ON public.workflow_webhook_deliveries (lock_expires_at)
+    WHERE (status = 'processing'::text);
+
+CREATE INDEX workflow_webhook_deliveries_trigger_history_idx
+    ON public.workflow_webhook_deliveries (company_id, trigger_id, received_at DESC, id DESC);
+
+CREATE TABLE public.watch_seen_items (
+    company_id uuid NOT NULL,
+    watcher_id uuid NOT NULL,
+    item_key text NOT NULL,
+    content_digest bytea NOT NULL,
+    status text DEFAULT 'seen'::text NOT NULL,
+    first_seen_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT watch_seen_items_pkey PRIMARY KEY (company_id, watcher_id, item_key),
+    CONSTRAINT watch_seen_items_item_key_check CHECK (
+        (btrim(item_key) <> ''::text)
+        AND (octet_length(item_key) >= 1)
+        AND (octet_length(item_key) <= 256)
+        AND (item_key !~ '[[:cntrl:]]'::text)
+    ),
+    CONSTRAINT watch_seen_items_content_digest_check CHECK (octet_length(content_digest) = 32),
+    CONSTRAINT watch_seen_items_status_check CHECK (
+        status = ANY (ARRAY['seen'::text, 'reported'::text, 'skipped'::text])
+    ),
+    CONSTRAINT watch_seen_items_watcher_fk FOREIGN KEY (company_id, watcher_id) REFERENCES public.workflow_change_watchers(company_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX watch_seen_items_lru_idx
+    ON public.watch_seen_items (company_id, watcher_id, last_seen_at ASC, item_key ASC);
+
+CREATE TABLE public.workflow_change_watch_polls (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    watcher_id uuid NOT NULL,
+    outcome text NOT NULL,
+    items_fetched integer DEFAULT 0 NOT NULL,
+    added_count integer DEFAULT 0 NOT NULL,
+    updated_count integer DEFAULT 0 NOT NULL,
+    removed_count integer DEFAULT 0 NOT NULL,
+    runs_admitted integer DEFAULT 0 NOT NULL,
+    admitted_run_id uuid,
+    refusal_code text,
+    error_detail text,
+    snapshot_digest bytea,
+    polled_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_change_watch_polls_pkey PRIMARY KEY (company_id, id),
+    CONSTRAINT workflow_change_watch_polls_outcome_check CHECK (
+        outcome = ANY (ARRAY[
+            'baseline_seeded'::text,
+            'no_change'::text,
+            'changed'::text,
+            'heartbeat'::text,
+            'refused'::text,
+            'config_error'::text,
+            'transient_error'::text,
+            'auth_error'::text,
+            'auto_paused'::text
+        ])
+    ),
+    CONSTRAINT workflow_change_watch_polls_counts_check CHECK (
+        (items_fetched >= 0)
+        AND (added_count >= 0)
+        AND (updated_count >= 0)
+        AND (removed_count >= 0)
+        AND (runs_admitted >= 0)
+    ),
+    CONSTRAINT workflow_change_watch_polls_admitted_run_check CHECK (
+        (admitted_run_id IS NULL) OR (outcome = ANY (ARRAY['changed'::text, 'heartbeat'::text]))
+    ),
+    CONSTRAINT workflow_change_watch_polls_refusal_code_state_check CHECK (
+        (outcome = 'refused'::text) = (refusal_code IS NOT NULL)
+    ),
+    CONSTRAINT workflow_change_watch_polls_refusal_code_check CHECK (
+        (refusal_code IS NULL)
+        OR ((btrim(refusal_code) <> ''::text) AND (octet_length(refusal_code) <= 128))
+    ),
+    CONSTRAINT workflow_change_watch_polls_error_detail_state_check CHECK (
+        (outcome = ANY (ARRAY['config_error'::text, 'transient_error'::text, 'auth_error'::text, 'auto_paused'::text])) = (error_detail IS NOT NULL)
+    ),
+    CONSTRAINT workflow_change_watch_polls_error_detail_check CHECK (
+        (error_detail IS NULL) OR (octet_length(error_detail) <= 512)
+    ),
+    CONSTRAINT workflow_change_watch_polls_digest_check CHECK (
+        (snapshot_digest IS NULL) OR (octet_length(snapshot_digest) = 32)
+    ),
+    CONSTRAINT workflow_change_watch_polls_watcher_fk FOREIGN KEY (company_id, watcher_id) REFERENCES public.workflow_change_watchers(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_change_watch_polls_run_fk FOREIGN KEY (company_id, admitted_run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (admitted_run_id)
+);
+
+CREATE INDEX workflow_change_watch_polls_history_idx
+    ON public.workflow_change_watch_polls (company_id, watcher_id, polled_at DESC, id DESC);

@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use super::{
     PostgresPersistence,
-    credentials::{CredentialCipher, CredentialContext, CredentialFormat, CredentialState},
+    credentials::{
+        CredentialCipher, CredentialContext, CredentialFormat, CredentialState, WebhookSecretSlot,
+    },
 };
 use crate::{
     app_error::{AppError, AppResult},
@@ -82,6 +84,10 @@ enum CredentialTable {
     CompanyResendApiIntegrations,
     /// `memory_namespaces.credential_envelope` — one `enc:v2` client token per namespace.
     MemoryClientCredentials,
+    /// `workflow_webhook_triggers.encrypted_primary_secret` — nullable `enc:v2` primary signing secret.
+    WorkflowWebhookPrimarySecrets,
+    /// `workflow_webhook_triggers.encrypted_secondary_secret` — nullable `enc:v2` grace-window secondary secret.
+    WorkflowWebhookSecondarySecrets,
 }
 
 impl CredentialTable {
@@ -95,6 +101,8 @@ impl CredentialTable {
         Self::IntegrationCredentials,
         Self::CompanyResendApiIntegrations,
         Self::MemoryClientCredentials,
+        Self::WorkflowWebhookPrimarySecrets,
+        Self::WorkflowWebhookSecondarySecrets,
     ];
 }
 
@@ -140,6 +148,11 @@ enum CredentialKey {
     CompanyResendApiCredential {
         company_id: Uuid,
         kind: ResendApiCredentialKind,
+    },
+    WorkflowWebhookSecret {
+        company_id: Uuid,
+        trigger_id: Uuid,
+        slot: WebhookSecretSlot,
     },
 }
 
@@ -538,6 +551,35 @@ async fn store_rotated_credential(
                 .execute(&mut **transaction)
                 .await
         }
+        CredentialKey::WorkflowWebhookSecret {
+            company_id,
+            trigger_id,
+            slot,
+        } => {
+            let statement = match slot {
+                WebhookSecretSlot::Primary => {
+                    r#"UPDATE workflow_webhook_triggers AS trigger_row
+                       SET encrypted_primary_secret = $3, updated_at = CURRENT_TIMESTAMP
+                       WHERE trigger_row.company_id = $1
+                         AND trigger_row.id = $2
+                         AND trigger_row.encrypted_primary_secret = $4"#
+                }
+                WebhookSecretSlot::Secondary => {
+                    r#"UPDATE workflow_webhook_triggers AS trigger_row
+                       SET encrypted_secondary_secret = $3, updated_at = CURRENT_TIMESTAMP
+                       WHERE trigger_row.company_id = $1
+                         AND trigger_row.id = $2
+                         AND trigger_row.encrypted_secondary_secret = $4"#
+                }
+            };
+            sqlx::query(statement)
+                .bind(company_id)
+                .bind(trigger_id)
+                .bind(rotated)
+                .bind(&row.stored)
+                .execute(&mut **transaction)
+                .await
+        }
     }
     .map_err(AppError::from)?
     .rows_affected();
@@ -683,6 +725,14 @@ async fn fetch_credential_batch(
                     })
                     .collect(),
             )
+        }
+        CredentialTable::WorkflowWebhookPrimarySecrets => {
+            fetch_workflow_webhook_secret_batch(connection, cursor, WebhookSecretSlot::Primary)
+                .await
+        }
+        CredentialTable::WorkflowWebhookSecondarySecrets => {
+            fetch_workflow_webhook_secret_batch(connection, cursor, WebhookSecretSlot::Secondary)
+                .await
         }
     }
 }
@@ -948,6 +998,71 @@ async fn fetch_typesafe_credential_batch(
             format: CredentialFormat::Envelope(CredentialContext::typesafe_credential(
                 row.company_id,
                 row.connection_id,
+            )),
+            stored: row.envelope,
+        })
+        .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct WebhookSecretRow {
+    company_id: Uuid,
+    trigger_id: Uuid,
+    envelope: String,
+}
+
+async fn fetch_workflow_webhook_secret_batch(
+    connection: &mut PgConnection,
+    cursor: Option<&CredentialKey>,
+    slot: WebhookSecretSlot,
+) -> AppResult<Vec<InventoryRow>> {
+    let (company, id) = match cursor {
+        None => (None, None),
+        Some(CredentialKey::WorkflowWebhookSecret {
+            company_id,
+            trigger_id,
+            slot: cursor_slot,
+        }) if *cursor_slot == slot => (Some(*company_id), Some(*trigger_id)),
+        Some(_) => {
+            return Err(AppError::Internal(
+                "Webhook trigger secret cursor mismatch".into(),
+            ));
+        }
+    };
+    let statement = match slot {
+        WebhookSecretSlot::Primary => {
+            "SELECT company_id, id AS trigger_id, encrypted_primary_secret AS envelope \
+             FROM workflow_webhook_triggers \
+             WHERE encrypted_primary_secret IS NOT NULL \
+               AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) \
+             ORDER BY company_id, id LIMIT $3"
+        }
+        WebhookSecretSlot::Secondary => {
+            "SELECT company_id, id AS trigger_id, encrypted_secondary_secret AS envelope \
+             FROM workflow_webhook_triggers \
+             WHERE encrypted_secondary_secret IS NOT NULL \
+               AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) \
+             ORDER BY company_id, id LIMIT $3"
+        }
+    };
+    let rows = sqlx::query_as::<_, WebhookSecretRow>(statement)
+        .bind(company)
+        .bind(id)
+        .bind(CREDENTIAL_BATCH_SIZE)
+        .fetch_all(connection)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| InventoryRow {
+            key: CredentialKey::WorkflowWebhookSecret {
+                company_id: row.company_id,
+                trigger_id: row.trigger_id,
+                slot,
+            },
+            format: CredentialFormat::Envelope(CredentialContext::workflow_webhook_trigger_secret(
+                row.company_id,
+                row.trigger_id,
+                slot,
             )),
             stored: row.envelope,
         })

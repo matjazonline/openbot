@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "round": "ET-P03-B1-R2",
+  "artifact": "f2705930101b661d49a9fddefb72f467aae073d03b1b5772493308eb54d606bc",
+  "checks": [
+    {
+      "criteria": [
+        "AC1"
+      ],
+      "command": "cargo test --lib change_diff_engine_ -- --nocapture",
+      "fixture": "local workspace /Users/mac02/dev/openbot (3/3 pure unit tests covering canonical JSON hashing with wildcard ignore_paths, DST-safe rolling date templates & rejection, item collection baseline/added/updated/skipped/removed, duplicate keys, >500 fail-closed bound, cursor extraction, track_removals+cursor rejection, and F4 500x200B added & 5000x200B removed strictly <= 64 KiB degraded payload cap)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P03-B1-R2-verify.txt",
+          "sha256": "f39f7bb80bf3b7dfa743a32340fc004966c77a1a54dd87fef567ee562e23c934"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC2",
+        "AC3"
+      ],
+      "command": "cargo test --lib change_watch_worker_ -- --nocapture && cargo test --lib webhook_trigger_worker_ -- --nocapture && cargo test --lib trigger_admission_spine_ -- --nocapture",
+      "fixture": "disposable PostgreSQL 18.7 database openbot_p03r2_e32c1488fe on localhost:5432 (5/5 change_watch_worker_ tests: poison full-batch unit test + 4 DB-backed tests covering live HTTP baseline/no_change/heartbeat/batched/per-item/removed/skipped/300-item single-commit LRU prune(F3), read-only & approval rejection, sandbox & paused-binding 0-HTTP preflight, 5xx/429 backoff + immediate Idle(S2), 3-auth auto-pause, expired lease reap + LeaseLost, competing claimants, AND F1/F2 scripted MCP connect/discover/call/close + isError + McpAuthentication + cancel-close + real PostgresVault/ExecutionGateway/WatcherDispatchAuthority ConnectedAppEvent & revocation; plus 5/5 webhook_trigger_worker_ and 4/4 trigger_admission_spine_)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P03-B1-R2-verify.txt",
+          "sha256": "f39f7bb80bf3b7dfa743a32340fc004966c77a1a54dd87fef567ee562e23c934"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "sqlx migrate run && cargo sqlx prepare --check -- --all-targets && cargo fmt --all -- --check && git diff HEAD --check && python3 scripts/integration-boundary.py && python3 scripts/check-integration-docs.py && SQLX_OFFLINE=true cargo clippy --all-targets -- -D warnings && cargo test --test source_modules -- --nocapture",
+      "fixture": "disposable PostgreSQL 18.7 database openbot_p03r2_e32c1488fe on localhost:5432 + local workspace",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ET-P03-B1-R2-verify.txt",
+          "sha256": "f39f7bb80bf3b7dfa743a32340fc004966c77a1a54dd87fef567ee562e23c934"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "local workspace /Users/mac02/dev/openbot",
+      "status": "NOT EXERCISED",
+      "reason": "ripgrep (rg) is not installed on this host; required in CI"
+    }
+  ]
+}

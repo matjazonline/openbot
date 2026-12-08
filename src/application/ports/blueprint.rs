@@ -120,6 +120,10 @@ pub struct PlanNames {
     /// The agent slugs the document states: a carried source may name one the apply creates
     /// (B2-F2).
     pub agents: Vec<String>,
+    /// Webhook trigger slugs stated anywhere in the document for bounded company-wide conflict checks.
+    pub webhook_slugs: Vec<String>,
+    /// Change-watcher slugs stated anywhere in the document for bounded company-wide conflict checks.
+    pub watcher_slugs: Vec<String>,
 }
 
 /// A carried procedure as the document states it.
@@ -264,6 +268,50 @@ pub struct PlanSchedule {
     pub enabled: bool,
 }
 
+/// Portable live webhook trigger fields read by Blueprint planning/export.
+/// Deliberately omits `encrypted_primary_secret`, `encrypted_secondary_secret`,
+/// `secondary_expires_at`, and `endpoint_key`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanWebhookTrigger {
+    pub id: Uuid,
+    pub desk: Uuid,
+    pub binding: Uuid,
+    pub slug: crate::domain::workflow::TriggerSlug,
+    pub verifier: crate::domain::workflow::WebhookVerifierKind,
+    pub verifier_config: serde_json::Value,
+    pub filter_rules: Vec<serde_json::Value>,
+    pub input_mapping: serde_json::Value,
+    pub idempotency_key_path: Option<String>,
+    pub max_payload_bytes: u32,
+    pub max_runs_per_minute: u32,
+    pub retention_days: u32,
+    pub max_dedup_rows: u32,
+}
+
+/// Portable live change-watcher fields read by Blueprint planning/export.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanChangeWatcher {
+    pub id: Uuid,
+    pub desk: Uuid,
+    pub binding: Uuid,
+    pub slug: crate::domain::workflow::TriggerSlug,
+    pub source_kind: crate::domain::workflow::ChangeWatchSourceKind,
+    pub connection_slug: crate::domain::workflow::TriggerConnectionSlug,
+    pub operation_name: crate::domain::workflow::TriggerOperationName,
+    pub query_template: serde_json::Value,
+    pub timezone: crate::domain::entities::schedule::ScheduleTimezone,
+    pub check_interval_seconds: u32,
+    pub diff_mode: crate::domain::workflow::ChangeWatchDiffModeKind,
+    pub diff_config: serde_json::Value,
+    pub seed_without_firing: bool,
+    pub emit_on_no_change: bool,
+    pub max_runs_per_poll: u32,
+    pub max_runs_per_minute: u32,
+    pub retention_days: u32,
+    pub max_seen_items: u32,
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitNeeds {
     pub slug: crate::entities::value_objects::DepartmentSlug,
@@ -320,6 +368,17 @@ pub struct PlanInputs {
     pub carried: Vec<CarriedProcedure>,
     /// The schedules on the desks in `channels` (B2).
     pub schedules: Vec<PlanSchedule>,
+    /// Portable webhook triggers on the desks in `channels` (zero secrets/endpoint keys).
+    pub webhooks: Vec<PlanWebhookTrigger>,
+    /// Portable change-watchers on the desks in `channels`.
+    pub watchers: Vec<PlanChangeWatcher>,
+    /// Company-wide live webhook trigger slugs mapped to their owning `workflow_binding_id`,
+    /// used to refuse cross-binding slug conflicts at plan time.
+    pub company_webhook_slugs:
+        std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>,
+    /// Company-wide live change-watcher slugs mapped to their owning `workflow_binding_id`.
+    pub company_watcher_slugs:
+        std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>,
     /// Owner-controlled company setting (`companies.allow_agent_procedures`).
     pub allow_agent_procedures: bool,
     /// The database clock, read with the rest; outside the digest (r2.8).
@@ -602,6 +661,10 @@ pub struct UnitState {
     pub bindings: Vec<PlanBinding>,
     /// The schedules on those desks (B2).
     pub schedules: Vec<PlanSchedule>,
+    /// Portable webhook triggers on those desks (zero secrets/endpoint keys).
+    pub webhooks: Vec<PlanWebhookTrigger>,
+    /// Portable change-watchers on those desks.
+    pub watchers: Vec<PlanChangeWatcher>,
     /// The procedures the subtree's units manage, but agent-owned definitions, template copies
     /// and provisioning copies (D1.6).
     pub procedures: Vec<UnitProcedure>,

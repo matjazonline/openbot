@@ -39,6 +39,9 @@ pub struct WorkflowMetrics {
     pub channel_calls_caller_stalled: f64,
     pub channel_calls_past_deadline: f64,
     pub channel_call_oldest_seconds: f64,
+    pub change_watch_lag_seconds: f64,
+    pub change_watchers_auto_paused: f64,
+    pub webhook_deliveries_dead_letter_last24h: f64,
 }
 
 impl WorkflowMetrics {
@@ -114,6 +117,18 @@ impl WorkflowMetrics {
             (
                 "workflow_channel_call_oldest_seconds",
                 self.channel_call_oldest_seconds,
+            ),
+            (
+                "workflow_change_watch_lag_seconds",
+                self.change_watch_lag_seconds,
+            ),
+            (
+                "workflow_change_watchers_auto_paused",
+                self.change_watchers_auto_paused,
+            ),
+            (
+                "workflow_webhook_deliveries_dead_letter_last24h",
+                self.webhook_deliveries_dead_letter_last24h,
             ),
             (
                 "workflow_metrics_last_success_timestamp_seconds",

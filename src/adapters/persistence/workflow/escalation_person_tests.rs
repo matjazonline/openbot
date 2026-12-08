@@ -389,8 +389,15 @@ async fn workflow_escalation_person_source_uuid_and_public_stamp_validation_agre
         "broken".into(),
         canonical.replace('-', "--"),
     ] {
-        for kind in ["manual", "schedule", "message", "child"] {
-            let body = if kind == "schedule" {
+        for kind in [
+            "manual",
+            "schedule",
+            "webhook",
+            "change_watch",
+            "message",
+            "child",
+        ] {
+            let body = if matches!(kind, "schedule" | "webhook" | "change_watch") {
                 json!([kind, identity, id])
             } else {
                 json!([kind, identity])

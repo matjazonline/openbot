@@ -18,6 +18,7 @@ pub mod cost;
 mod procedures;
 mod roles;
 mod schedules;
+mod triggers;
 mod units;
 
 use std::collections::{HashMap, HashSet};
@@ -65,6 +66,10 @@ pub fn names(blueprint: &Blueprint) -> PlanNames {
     names.run_as.dedup();
     names.request_units.sort();
     names.request_units.dedup();
+    names.webhook_slugs.sort();
+    names.webhook_slugs.dedup();
+    names.watcher_slugs.sort();
+    names.watcher_slugs.dedup();
     names
 }
 
@@ -118,6 +123,12 @@ fn collect(unit: &UnitSpec, ancestors: &mut Vec<DepartmentSlug>, names: &mut Pla
         if let Some(run_as) = &binding.run_as {
             names.addresses.push(run_as.to_string());
             names.run_as.push(run_as.to_string());
+        }
+        for webhook in binding.webhooks.iter().flatten() {
+            names.webhook_slugs.push(webhook.slug.as_str().to_owned());
+        }
+        for watcher in binding.watchers.iter().flatten() {
+            names.watcher_slugs.push(watcher.slug.as_str().to_owned());
         }
         match binding.form() {
             BindingForm::Responder(responder) => names.addresses.push(responder.agent.to_string()),
@@ -341,11 +352,13 @@ enum Phase {
     Binding,
     /// Binding schedules (B2), once their bindings exist.
     Schedule,
+    /// External triggers (webhooks and change-watchers), once their bindings exist.
+    Trigger,
     UnitSettings,
     Archive,
 }
 
-const PHASES: usize = 14;
+const PHASES: usize = 15;
 
 /// The live rows by the keys the document uses.
 struct Index<'a> {

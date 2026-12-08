@@ -8,10 +8,11 @@ use std::collections::BTreeSet;
 use serde::de::DeserializeOwned;
 
 use super::document::{
-    AgentSpec, BindingSpec, Blueprint, BudgetSpec, ConnectionRef, DeskSpec,
+    AgentSpec, BindingSpec, Blueprint, BudgetSpec, ChangeWatcherSpec, ConnectionRef, DeskSpec,
     HttpConnectionOperationSpec, HttpGrant, McpGrant, Omission, PinnedModel, ProcedureBindingSpec,
     ProcedureOperationSpec, ProcedureSpec, RequestSpec, ResponderSpec, RolesSpec, RoomSpec,
     ScheduleSpec, SkillSpec, SponsorsSpec, TemplateBindingSpec, ToolGrant, UnitSpec,
+    WebhookTriggerSpec,
 };
 use crate::entities::workflow_escalation::EscalationPolicy;
 
@@ -82,6 +83,8 @@ fn tables() -> Vec<(&'static str, BTreeSet<String>)> {
         ("template", accepted::<TemplateBindingSpec>()),
         ("procedure_binding", accepted::<ProcedureBindingSpec>()),
         ("schedule", accepted::<ScheduleSpec>()),
+        ("webhook_trigger", accepted::<WebhookTriggerSpec>()),
+        ("change_watcher", accepted::<ChangeWatcherSpec>()),
         ("procedure", accepted::<ProcedureSpec>()),
         ("procedure_operation", accepted::<ProcedureOperationSpec>()),
         ("http_operation", accepted::<HttpConnectionOperationSpec>()),

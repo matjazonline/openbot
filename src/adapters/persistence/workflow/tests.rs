@@ -13,8 +13,14 @@ mod binding_association_tests;
 mod binding_schema_tests;
 #[path = "binding_tests.rs"]
 mod binding_tests;
+#[path = "change_watchers_tests.rs"]
+mod change_watchers_tests;
 #[path = "child_publication_tests.rs"]
 mod child_publication_tests;
+#[path = "external_triggers_e2e_tests.rs"]
+mod external_triggers_e2e_tests;
+#[path = "external_triggers_tests.rs"]
+mod external_triggers_tests;
 #[path = "http_tests.rs"]
 mod http_tests;
 #[path = "jev_tests.rs"]
@@ -37,6 +43,8 @@ mod message_tests;
 mod run_schema_tests;
 #[path = "schedule_tests.rs"]
 mod schedule_tests;
+#[path = "webhook_deliveries_tests.rs"]
+mod webhook_deliveries_tests;
 use crate::adapters::persistence::test_support::{OwnDatabase, own_database};
 use crate::adapters::workflow_source::WorkflowSourceDecoder;
 use crate::application::use_cases::{

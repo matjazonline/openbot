@@ -19,6 +19,12 @@ pub enum AppError {
     /// refusal for this admission: the next period, a raised cap or another desk may admit it.
     #[error("{0}")]
     BudgetExhausted(BudgetExhausted),
+    /// An external trigger exceeded its per-trigger 60-second burst cap.
+    #[error("External trigger rate limit exceeded")]
+    TriggerRateLimited,
+    /// An external trigger hit the company's active workflow concurrency ceiling.
+    #[error("Company active workflow concurrency limit exceeded")]
+    TriggerConcurrencyLimit,
     /// The unit, or the unit of the desk, is archived (Plan08 02B): it admits no work and accepts
     /// no configuration. Definite: restoring the unit is the only way the same write succeeds.
     #[error("This department is archived; restore it to change it or start work on its desks")]

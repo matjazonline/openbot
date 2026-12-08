@@ -110,6 +110,8 @@ mod tests {
         for body in [
             serde_json::json!(["manual", id]),
             serde_json::json!(["schedule", id, id]),
+            serde_json::json!(["webhook", id, id]),
+            serde_json::json!(["change_watch", id, id]),
         ] {
             assert!(matches!(
                 admission_binding::SourceKey::payload_source(&format!("v1:{body}")),
@@ -123,6 +125,10 @@ mod tests {
             serde_json::json!(["message", "broken"]),
             serde_json::json!(["manual", 0]),
             serde_json::json!(["schedule", id, "broken"]),
+            serde_json::json!(["webhook", id, "broken"]),
+            serde_json::json!(["webhook", id]),
+            serde_json::json!(["change_watch", "broken", id]),
+            serde_json::json!(["change_watch", id]),
             serde_json::json!(["child", id]),
             serde_json::json!({}),
         ] {

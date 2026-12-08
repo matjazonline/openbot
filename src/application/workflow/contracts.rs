@@ -107,13 +107,15 @@ pub struct AdmitWorkflowRequest {
     pub admission_claim: Option<AdmissionClaim>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum AdmissionClaim {
     Message(super::message_admission::IntentClaim),
     Schedule(super::schedule_admission::OccurrenceClaim),
     /// A room turn's claim (gate 09R-P03-D1 D1.6): its admission also takes the thread's agent
     /// slot and the response ownership, in the same transaction.
     RoomTurn(super::room_turns::TurnClaim),
+    /// An external webhook or change-watcher trigger admission carrying its atomic quota fence.
+    ExternalTrigger(super::trigger_admission::ExternalTriggerClaim),
 }
 
 /// Input validated against the pinned bundle and aggregate input/parameter bound.
@@ -255,8 +257,8 @@ impl PreparedAdmission {
     pub fn expected_binding_revision(&self) -> Option<BindingRevision> {
         self.expected_binding_revision
     }
-    pub fn admission_claim(&self) -> Option<AdmissionClaim> {
-        self.admission_claim
+    pub fn admission_claim(&self) -> Option<&AdmissionClaim> {
+        self.admission_claim.as_ref()
     }
 }
 

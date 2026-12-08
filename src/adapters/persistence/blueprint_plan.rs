@@ -174,6 +174,10 @@ pub(super) async fn read(
         request_units,
         carried: workflows.carried,
         schedules: workflows.schedules,
+        webhooks: workflows.webhooks,
+        watchers: workflows.watchers,
+        company_webhook_slugs: workflows.company_webhook_slugs,
+        company_watcher_slugs: workflows.company_watcher_slugs,
         allow_agent_procedures,
         now: workflows.now,
     })
@@ -189,6 +193,10 @@ struct Workflows {
     actor: Option<crate::entities::transport::PrincipalId>,
     carried: Vec<crate::application::ports::blueprint::CarriedProcedure>,
     schedules: Vec<crate::application::ports::blueprint::PlanSchedule>,
+    webhooks: Vec<crate::application::ports::blueprint::PlanWebhookTrigger>,
+    watchers: Vec<crate::application::ports::blueprint::PlanChangeWatcher>,
+    company_webhook_slugs: std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>,
+    company_watcher_slugs: std::collections::BTreeMap<crate::domain::workflow::TriggerSlug, Uuid>,
     now: chrono::DateTime<chrono::Utc>,
 }
 
@@ -277,6 +285,12 @@ async fn workflows(
         actor: actor.map(crate::entities::transport::PrincipalId::new),
         carried,
         schedules: bindings::desk_schedules(db, company, &desks).await?,
+        webhooks: bindings::desk_webhooks(db, company, &desks).await?,
+        watchers: bindings::desk_watchers(db, company, &desks).await?,
+        company_webhook_slugs: bindings::company_webhook_slugs(db, company, &names.webhook_slugs)
+            .await?,
+        company_watcher_slugs: bindings::company_watcher_slugs(db, company, &names.watcher_slugs)
+            .await?,
         now,
     })
 }

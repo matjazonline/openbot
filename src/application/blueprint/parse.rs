@@ -305,6 +305,10 @@ struct Totals {
     http_operations: BTreeSet<(String, String)>,
     /// Count of generated HTTP operations per connection slug.
     http_operations_per_connection: std::collections::BTreeMap<String, usize>,
+    /// Company-unique webhook trigger slugs across all desks/bindings in this document.
+    webhook_slugs: BTreeSet<String>,
+    /// Company-unique change-watcher slugs across all desks/bindings in this document.
+    watcher_slugs: BTreeSet<String>,
 }
 
 /// Validate the tidied document; the first violation is refused with its path.
@@ -931,14 +935,14 @@ fn validate_desk(desk: &DeskSpec, own: &str, path: &str, totals: &mut Totals) ->
         }
     }
     if let Some(bindings) = &desk.bindings {
-        validate_bindings(bindings, &format!("{path}.bindings"))?;
+        validate_bindings(bindings, &format!("{path}.bindings"), totals)?;
     }
     Ok(())
 }
 
 /// A desk's bindings (04A, gate 10B-P04-D1 D1.1): one form each, the builder's step types and
 /// count, the per-desk binding cap, and no key stated twice.
-fn validate_bindings(bindings: &[BindingSpec], path: &str) -> AppResult<()> {
+fn validate_bindings(bindings: &[BindingSpec], path: &str, totals: &mut Totals) -> AppResult<()> {
     use crate::application::workflow::provisioning::BUILDER_STEP_TYPES;
     use crate::application::workflow::templates::MAX_CUSTOM_STEPS;
     if bindings.len() > crate::domain::workflow::MAX_MESSAGE_BINDINGS_PER_CHANNEL as usize {
@@ -1003,6 +1007,12 @@ fn validate_bindings(bindings: &[BindingSpec], path: &str) -> AppResult<()> {
         if let Some(resources) = &binding.resources {
             validate_binding_resources(resources, &format!("{at}.resources"))?;
         }
+        if let Some(webhooks) = &binding.webhooks {
+            validate_webhooks(webhooks, &format!("{at}.webhooks"), totals)?;
+        }
+        if let Some(watchers) = &binding.watchers {
+            validate_watchers(watchers, &format!("{at}.watchers"), totals)?;
+        }
         if !keys.insert(key) {
             return Err(ambiguous(
                 &at,
@@ -1027,6 +1037,176 @@ fn validate_binding_resources(
         if let ConnectionRef::Http(slug) = target {
             crate::entities::value_objects::HttpConnectionSlug::parse(slug.as_str())
                 .map_err(|error| invalid(&format!("{path}.{slot}.http"), error))?;
+        }
+    }
+    Ok(())
+}
+
+const MAX_BINDING_EXTERNAL_TRIGGERS: usize = 32;
+
+fn validate_json_object_bound(
+    value: &serde_json::Value,
+    max_bytes: usize,
+    path: &str,
+) -> AppResult<()> {
+    if !value.is_object() {
+        return Err(invalid(path, "must be a JSON object"));
+    }
+    let bytes = serde_json::to_vec(value).map_or(usize::MAX, |encoded| encoded.len());
+    if bytes > max_bytes {
+        return Err(invalid(path, format!("at most {max_bytes} bytes")));
+    }
+    Ok(())
+}
+
+fn validate_webhooks(
+    webhooks: &[super::document::WebhookTriggerSpec],
+    path: &str,
+    totals: &mut Totals,
+) -> AppResult<()> {
+    if webhooks.len() > MAX_BINDING_EXTERNAL_TRIGGERS {
+        return Err(invalid(
+            path,
+            format!("at most {MAX_BINDING_EXTERNAL_TRIGGERS} webhook triggers on a binding"),
+        ));
+    }
+    for (index, webhook) in webhooks.iter().enumerate() {
+        let at = format!("{path}[{index}]");
+        if !totals
+            .webhook_slugs
+            .insert(webhook.slug.as_str().to_owned())
+        {
+            return Err(invalid(
+                &format!("{at}.slug"),
+                "duplicate webhook trigger slug in blueprint (slugs are unique per company)",
+            ));
+        }
+        if let Some(cfg) = &webhook.verifier_config {
+            validate_json_object_bound(cfg, 4096, &format!("{at}.verifier_config"))?;
+        }
+        if let Some(rules) = &webhook.filter_rules {
+            let bytes = serde_json::to_vec(rules).map_or(usize::MAX, |encoded| encoded.len());
+            if bytes > 16_384 {
+                return Err(invalid(
+                    &format!("{at}.filter_rules"),
+                    "at most 16384 bytes",
+                ));
+            }
+        }
+        if let Some(mapping) = &webhook.input_mapping {
+            validate_json_object_bound(mapping, 16_384, &format!("{at}.input_mapping"))?;
+        }
+        if let Some(key_path) = &webhook.idempotency_key_path
+            && (key_path.trim().is_empty()
+                || key_path.len() > 256
+                || key_path.chars().any(char::is_control))
+        {
+            return Err(invalid(
+                &format!("{at}.idempotency_key_path"),
+                "must be 1..=256 non-blank bytes without control characters",
+            ));
+        }
+        if let Some(max_payload) = webhook.max_payload_bytes
+            && !(1024..=1_048_576).contains(&max_payload)
+        {
+            return Err(invalid(
+                &format!("{at}.max_payload_bytes"),
+                "must be between 1024 and 1048576",
+            ));
+        }
+        if let Some(rate) = webhook.max_runs_per_minute
+            && !(1..=600).contains(&rate)
+        {
+            return Err(invalid(
+                &format!("{at}.max_runs_per_minute"),
+                "must be between 1 and 600",
+            ));
+        }
+        if let Some(days) = webhook.retention_days
+            && !(1..=365).contains(&days)
+        {
+            return Err(invalid(
+                &format!("{at}.retention_days"),
+                "must be between 1 and 365",
+            ));
+        }
+        if let Some(rows) = webhook.max_dedup_rows
+            && !(100..=100_000).contains(&rows)
+        {
+            return Err(invalid(
+                &format!("{at}.max_dedup_rows"),
+                "must be between 100 and 100000",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_watchers(
+    watchers: &[super::document::ChangeWatcherSpec],
+    path: &str,
+    totals: &mut Totals,
+) -> AppResult<()> {
+    if watchers.len() > MAX_BINDING_EXTERNAL_TRIGGERS {
+        return Err(invalid(
+            path,
+            format!("at most {MAX_BINDING_EXTERNAL_TRIGGERS} change-watchers on a binding"),
+        ));
+    }
+    for (index, watcher) in watchers.iter().enumerate() {
+        let at = format!("{path}[{index}]");
+        if !totals
+            .watcher_slugs
+            .insert(watcher.slug.as_str().to_owned())
+        {
+            return Err(invalid(
+                &format!("{at}.slug"),
+                "duplicate change-watcher slug in blueprint (slugs are unique per company)",
+            ));
+        }
+        if !(300..=86_400).contains(&watcher.check_interval_seconds) {
+            return Err(invalid(
+                &format!("{at}.check_interval_seconds"),
+                "must be between 300 and 86400 seconds",
+            ));
+        }
+        if let Some(template) = &watcher.query_template {
+            validate_json_object_bound(template, 16_384, &format!("{at}.query_template"))?;
+        }
+        if let Some(diff) = &watcher.diff_config {
+            validate_json_object_bound(diff, 16_384, &format!("{at}.diff_config"))?;
+        }
+        if let Some(runs) = watcher.max_runs_per_poll
+            && !(1..=100).contains(&runs)
+        {
+            return Err(invalid(
+                &format!("{at}.max_runs_per_poll"),
+                "must be between 1 and 100",
+            ));
+        }
+        if let Some(rate) = watcher.max_runs_per_minute
+            && !(1..=600).contains(&rate)
+        {
+            return Err(invalid(
+                &format!("{at}.max_runs_per_minute"),
+                "must be between 1 and 600",
+            ));
+        }
+        if let Some(days) = watcher.retention_days
+            && !(1..=365).contains(&days)
+        {
+            return Err(invalid(
+                &format!("{at}.retention_days"),
+                "must be between 1 and 365",
+            ));
+        }
+        if let Some(items) = watcher.max_seen_items
+            && !(100..=100_000).contains(&items)
+        {
+            return Err(invalid(
+                &format!("{at}.max_seen_items"),
+                "must be between 100 and 100000",
+            ));
         }
     }
     Ok(())

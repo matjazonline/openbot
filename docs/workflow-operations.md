@@ -33,6 +33,7 @@ A large database can exceed the query budget; collection failure is explicit, ne
 | `channel_calls_review_waiting`, `channel_calls_response_ready` | Call children waiting on the desk's final-reply review (a `decision.human` step inside the child is not counted); call children that succeeded but whose answer no caller has consumed yet. |
 | `channel_calls_child_stalled`, `channel_calls_caller_stalled` | Calls whose child, or whose resumed caller, has a job that is not progressing: processing past its lease, or due for more than five minutes. Check worker capacity and the stuck job before anything else. |
 | `model_reserved_estimated_usd`, `model_charged_estimated_usd_last24h`, `unpriced_model_calls` | Those amounts at current company/provider/model prices; unpriced calls in the same live/24-hour scope. Missing prices are excluded from the monetary sums, so a zero estimate is not free usage. Historical price changes affect estimates. This is not a bill; department spend caps (below) are enforced separately from their own counted totals. |
+| `change_watch_lag_seconds`, `change_watchers_auto_paused`, `webhook_deliveries_dead_letter_last24h` | Maximum seconds past `next_check_at` among active change-watchers; change-watchers auto-paused after 3 consecutive upstream authentication failures (`status = 'paused' AND consecutive_auth_failures >= 3`); dead-lettered inbound webhook deliveries received in the last 24 hours. See [External event triggers](#external-event-triggers). |
 
 Two budgets bound model work. A run's root budget caps its own activations, model calls,
 repetitions and tokens and is enforced during the run: exhausting it fails the run with
@@ -547,3 +548,118 @@ unknown. Correlate the exact source execution/checkpoint with its durable state 
 Fixed counters include `agent_history_payloads_expired_total`, `agent_history_payloads_skipped_total`
 and `agent_history_scopes_pruned_total`; these in-process counts complement durable state and are
 not a multi-instance audit ledger. Bodies, credentials and approval tokens are excluded.
+
+## External event triggers
+
+Signed inbound webhooks and diff-gated change-watchers admit immutable workflow runs through the
+same workflow admission spine and per-department spend caps as email and scheduled triggers, and
+also enforce a per-company active-run ceiling (default `32`) on external trigger admissions
+(`Webhook` and `ChangeWatch`). Manage both under `/ui/triggers` (linked from `/ui/schedules`).
+Access follows strict per-unit management authority: company admins manage company-wide and desk
+triggers; delegated unit managers see and manage only triggers attached to their managed desks;
+plain members, outsiders, and cross-unit managers receive `404`.
+
+### Signed inbound webhooks (`POST /hooks/{company_slug}/{endpoint_key}`)
+
+Inbound webhook deliveries are unauthenticated by session cookies and verified exclusively by
+cryptographic signature before queueing or inspecting binding state. Any unknown company/endpoint,
+paused trigger, missing secret, invalid signature, stale timestamp, or sandbox-blocked company
+returns a uniform `401 Unauthorized` JSON response
+(`{"accepted":false,"error":"Webhook verification failed"}`) with zero database rows created and
+zero existence or state disclosure.
+
+| Verifier preset (`verifier_kind`) | Required / recognized headers and payload fields |
+| --- | --- |
+| `StandardWebhooksV1` | `webhook-id`, `webhook-timestamp`, `webhook-signature` (`v1,<base64>` space-separated list; optional `whsec_` prefix on secret) |
+| `StripeV1` | `stripe-signature` (`t=<unix>,v1=<hex>`); deduplicate by JSON event ID via `idempotency_key_path` (e.g., `$.id`) |
+| `GitHubSha256` | `x-hub-signature-256` (`sha256=<hex>`), optional `x-github-delivery` and `x-github-event` |
+| `LinearSha256` | `linear-signature` (`<hex>`), `linear-timestamp` header or fallback JSON `webhookTimestamp` field, optional `linear-delivery` and `linear-event` |
+| `GenericHmacSha256` | Required `signature_header` (no default; omitting fails closed `401`), optional `timestamp_header`, optional `delivery_id_header`, `encoding` (`hex` default, or `base64`), optional `signature_prefix`, optional `tolerance_seconds` |
+
+Code-owned webhook ingress bounds (not separate environment variables):
+
+- **Pre-authentication body cap:** `1 MiB` (`MAX_INBOUND_EVENT_PAYLOAD_BYTES`) rejected with `413`
+  before signature verification.
+- **Per-trigger payload cap:** `max_payload_bytes` defaults to `256 KiB` (configurable `1 KiB..=1 MiB`)
+  and is enforced after signature verification (`413`). Malformed JSON with a valid signature
+  returns `400` without queuing a delivery.
+- **Signature header & replay window:** signature headers are capped at `2048` bytes and at most
+  `8` signature candidates. Replay `tolerance_seconds` defaults to `300` seconds; configured values
+  outside `10..=3600` seconds fail closed (`401`) rather than clamping.
+- **Deduplication & filter/projection:** deliveries deduplicate per
+  `(company_id, trigger_id, idempotency_key)` and return `202` idempotently. Filter rules and input
+  projection run inside `WebhookTriggerWorker` on the queued delivery with bounded JSON-path
+  evaluation; unmatched deliveries settle cleanly as `ignored` (`filter_not_matched`) with zero
+  workflow runs admitted.
+
+### Webhook secret custody and rotation runbook
+
+- Signing secrets are encrypted at rest in `workflow_webhook_triggers` (`enc:v2` AES-256-GCM bound
+  to `(company_id, trigger_id, slot)` AAD) using `CREDENTIAL_ENCRYPTION_KEYS` and
+  `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION`, and are included in the standard credential KEK rotation
+  command inventory.
+- Creating a webhook or clicking **Rotate secret** in `/ui/triggers` returns the plaintext secret
+  once with `Cache-Control: no-store`. Subsequent `GET` views never re-display persisted secrets or
+  envelopes.
+- **Zero-downtime rotation:** choose a dual-secret grace window (`0h`, `1h`, `24h`, or `72h` in the
+  UI; server enforces `0..=168` hours). During the grace window, the previous primary secret stays
+  valid as the secondary slot while you update the external provider; `0h` revokes the prior secret
+  immediately.
+- **Blueprint imports:** Blueprint exports never contain signing secrets. Imported webhooks start
+  `paused` with no primary secret and refuse activation until an authorized manager generates a
+  secret via **Rotate secret** and explicitly resumes the trigger.
+- **Inspector & dry run:** `/ui/triggers` shows the last `50` deliveries with sensitive-key
+  scrubbing, fail-closed `redact_json`, and `<= 512`-byte UTF-8 truncation. **Test trigger**
+  validates filter rules, projected input, and the binding's compiled workflow `input_schema`
+  without writing deliveries, firings, or runs (sample payload capped at `64 KiB`, headers at
+  `8 KiB`).
+
+### Webhook rate-limit tuning
+
+- **Per-trigger transactional admission limit:** configure `max_runs_per_minute` (`1..=600`) per
+  webhook trigger. Deliveries exceeding the admission budget settle as `ignored` (`rate_limited`)
+  and surface on `/ui/work` under binding refusals.
+- **Per-process ingress limiter:** each app instance also enforces an in-memory ingress ceiling of
+  `max(60, 4 * max_runs_per_minute)` requests per minute per trigger (tracking up to `4096`
+  triggers per process). Requests above that ceiling receive `429 Too Many Requests` JSON without
+  entering PostgreSQL.
+
+### Diff-gated change-watchers
+
+Change-watchers poll read-only, non-approval HTTP, MCP, or integration-backed operations on a
+configured interval (`300..=86400` seconds / 5m–24h), compute deterministic digests in Rust at zero
+LLM cost, and admit workflow runs only on detected change (or when `emit_on_no_change` is enabled).
+
+- **Start safely with `seed_without_firing`:** enable `seed_without_firing` when creating a watcher
+  against an existing collection so the first poll records baseline digests (`baseline_seeded`)
+  with zero runs instead of backfilling historical items.
+- **Choose the right diff mode:** use `WholeSnapshotHash` (with `ignore_paths` for volatile fields
+  such as timestamps or request IDs) for single-document snapshots, and `ItemCollection`
+  (`items_path`, `item_id_path`, optional `cursor_path` or `track_removals`) for lists of records.
+  `track_removals` and `cursor_path` are mutually exclusive.
+- **Code-owned watcher bounds:** upstream responses are capped at `1 MiB`; `ItemCollection` polls
+  fail closed above `500` items per poll (`MAX_WATCHER_ITEMS_PER_POLL`); `watch_seen_items` retains
+  at most `max_seen_items` per watcher (default `10,000`, configurable `100..=100,000`, `30`-day
+  default retention, pruned in `1,024`-row batches; `5,000`-item cap `MAX_TRACKED_REMOVAL_ITEMS`
+  when `track_removals = true`); emitted diff payloads are strictly bounded to `<= 64 KiB`.
+- **Auth failures, backoff, and recovery:** transient `5xx`/`429` errors apply exponential backoff
+  (honoring upstream `Retry-After`). Three consecutive authentication failures (`401`/`403`/revoked
+  grant) auto-pause the watcher (`status = 'paused'`, `consecutive_auth_failures >= 3`) and surface
+  a high-priority **Watcher paused** item in `/ui/work` with a manager-only link to `/ui/triggers`.
+  After reconnecting credentials, use **Poll now (dry run)** on the paused watcher to verify live
+  upstream connectivity and diff output with zero database mutations before clicking **Resume**.
+
+### External trigger telemetry
+
+In-process counters emitted on `monitoring::counter=info` (preserve `monitoring::counter=info` and
+`monitoring::gauge=info` in `RUST_LOG`):
+
+- `webhook_triggers_received_total` (labeled by `scheme` and `result`: `stored`, `duplicate`)
+- `webhook_signature_failed_total` (labeled by `reason`, plus `scheme` on signature/timestamp errors)
+- `webhook_triggers_rate_limited_total` (labeled by `stage`: `ingress`)
+- `change_watch_polls_total` (labeled by `outcome`: `baseline_seeded`, `no_change`, `changed`,
+  `heartbeat`, `refused`, `config_error`, `transient_error`, `auth_error`, `auto_paused`)
+
+Durable deployment-wide gauges on `GET /metrics`: `workflow_change_watch_lag_seconds`,
+`workflow_change_watchers_auto_paused`, and `workflow_webhook_deliveries_dead_letter_last24h`.
+Inspect `/ui/work` (`team_work`) for auto-paused watchers and repeated external trigger refusals.

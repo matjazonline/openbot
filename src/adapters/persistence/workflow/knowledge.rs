@@ -145,7 +145,9 @@ pub(super) async fn admission_levels_on(
             ),
             human_input_exactness(HumanInputClass::ConversationalInput, ExactnessTarget::Run),
         ),
-        TriggerSource::Schedule { .. } => (
+        TriggerSource::Schedule { .. }
+        | TriggerSource::Webhook { .. }
+        | TriggerSource::ChangeWatch { .. } => (
             RunKnowledge::new(
                 actor_level_on(db, company, Some(command.binding().run_as().user_id())).await?,
                 AccessLevel::PUBLIC,

@@ -275,6 +275,8 @@ Each binding states exactly one of `responder`, `template` and `procedure`.
 | `run_as` | The address of the person the binding's runs act as. Unstated on a new binding, the person who applies the document. Naming another person needs the company owner, or that person themselves. |
 | `schedules` | The binding's schedules (below). |
 | `resources` | Runtime resource slot assignments, keyed by slot name: each value names an HTTP or MCP connection by slug (`{http}` or `{mcp}`, below). Absent leaves existing resources unchanged on update and empty on create. |
+| `webhooks` | Signed inbound webhook triggers on the binding (below). Never carries signing secrets or endpoint keys; newly imported webhooks start `paused`. |
+| `watchers` | Diff-gated change-watchers on the binding (below). |
 
 A binding's opaque resources (non-HTTP/MCP kinds or deleted connections) and its escalation are not
 carried: export lists them in `omitted` (`binding_resources`, `binding_escalation`).
@@ -326,6 +328,44 @@ Each schedule states exactly one of `every` and `at`.
 | `at` | A one-off: the instant it runs, RFC 3339. |
 | `timezone` | An IANA time zone, such as `Europe/Ljubljana`. **Required.** |
 | `enabled` | `false` pauses it. Unstated on a new schedule, it is enabled. |
+
+#### Webhook trigger (`webhooks`) <!-- blueprint-fields: webhook_trigger -->
+
+Webhook triggers carry portable routing/filter configuration only; encrypted signing secrets and endpoint keys are never exported or imported. Newly imported webhook triggers always start `paused` until an operator mints a signing secret and activates them.
+
+| Field | Value |
+| --- | --- |
+| `slug` | **Required.** Company-unique trigger slug (`a-z`, `0-9`, `-`, `_`, 1–64 bytes). |
+| `verifier` | **Required.** Signature verifier: `standard_webhooks_v1`, `stripe_v1`, `github_sha256`, `linear_sha256`, or `generic_hmac_sha256`. |
+| `verifier_config` | Optional verifier-specific JSON object (at most 4 KiB). |
+| `filter_rules` | Optional deterministic JSON filter predicates array (at most 16 KiB). |
+| `input_mapping` | Optional workflow input projection object (at most 16 KiB). |
+| `idempotency_key_path` | Optional header or JSON path override for delivery deduplication (1–256 bytes). |
+| `max_payload_bytes` | Optional payload cap in bytes (`1024..=1048576`, default `262144`). |
+| `max_runs_per_minute` | Optional per-trigger burst cap (`1..=600`, default `60`). |
+| `retention_days` | Optional receipt/dedup retention window in days (`1..=365`, default `30`). |
+| `max_dedup_rows` | Optional bounded dedup table cap (`100..=100000`, default `10000`). |
+
+#### Change-watcher (`watchers`) <!-- blueprint-fields: change_watcher -->
+
+| Field | Value |
+| --- | --- |
+| `slug` | **Required.** Company-unique watcher slug (`a-z`, `0-9`, `-`, `_`, 1–64 bytes). |
+| `source_kind` | **Required.** Approved source: `http_operation`, `mcp_tool`, or `connected_app_event`. |
+| `connection_slug` | **Required.** Portable company HTTP/MCP/app connection slug (`1..=128` bytes). |
+| `operation_name` | **Required.** Read-only operation, tool, or event name (`1..=256` bytes). |
+| `query_template` | Optional dynamic query template JSON object (at most 16 KiB). |
+| `timezone` | **Required.** IANA time zone for rolling date templates (e.g. `UTC`). |
+| `check_interval_seconds` | **Required.** Polling interval in seconds (`300..=86400`). |
+| `diff_mode` | **Required.** Deterministic diff mode: `whole_snapshot_hash` or `item_collection`. |
+| `diff_config` | Optional diff configuration JSON object (`ignore_paths`, `items_path`, `item_id_path`, `fingerprint_paths`, at most 16 KiB). |
+| `seed_without_firing` | Optional baseline seed flag on first poll (default `true`). |
+| `emit_on_no_change` | Optional heartbeat flag to admit even without changes (default `false`). |
+| `max_runs_per_poll` | Optional per-poll admitted run cap (`1..=100`, default `10`). |
+| `max_runs_per_minute` | Optional per-watcher burst cap (`1..=600`, default `30`). |
+| `retention_days` | Optional poll/item retention window in days (`1..=365`, default `30`). |
+| `max_seen_items` | Optional bounded seen-item memory cap (`100..=100000`, default `10000`). |
+| `enabled` | Optional active flag (`false` pauses; default `true` on create). |
 
 #### Carried workflow (`procedures`) <!-- blueprint-fields: procedure -->
 

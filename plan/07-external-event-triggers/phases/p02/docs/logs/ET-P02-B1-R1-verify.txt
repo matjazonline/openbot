@@ -1,0 +1,105 @@
+=== Phase 02 ET-P02-B1-R1 Verification (openbot_p02r1_c7bffad80a) ===
+CREATE DATABASE
+--- sqlx migrate run ---
+Applied 20260817000000/migrate init schema (626.963583ms)
+--- cargo sqlx prepare --check -- --all-targets ---
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 30.64s
+--- cargo fmt --all -- --check ---
+--- git diff HEAD --check ---
+--- python3 scripts/integration-boundary.py ---
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+--- python3 scripts/check-integration-docs.py ---
+integration docs: 3 link sets, 265 startup reset notices, configuration and CI inventory PASS
+--- cargo clippy --all-targets -- -D warnings ---
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 38.54s
+--- cargo test --test source_modules ---
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 23s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-95400ad5ef88ce50)
+
+running 8 tests
+test comments_and_strings_do_not_declare_modules ... ok
+test unresolved_forms_and_recursive_includes_fail_explicitly ... ok
+test removed_module_and_removed_ancestor_leave_detectable_orphans ... ok
+test cfg_attr_paths_and_literal_includes_are_connected ... ok
+test conditional_inline_paths_keep_the_ordinary_directory_reachable ... ok
+test included_files_resolve_nested_modules_and_includes_like_rustc ... ok
+test inline_path_and_conditional_modules_are_connected ... ok
+test every_rust_source_is_connected_to_a_cargo_target ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.11s
+
+--- cargo test --lib webhook_trigger_verifier_ ---
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 58s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 4 tests
+test adapters::webhooks::verifiers::tests::webhook_trigger_verifier_standard_webhooks_v1_valid_stale_bounds_and_dual_secret ... ok
+test domain::workflow::webhook_filter::tests::webhook_trigger_verifier_filter_rules_exact_decimal_and_operators ... ok
+test adapters::webhooks::verifiers::tests::webhook_trigger_verifier_stripe_github_linear_and_generic ... ok
+test domain::workflow::webhook_filter::tests::webhook_trigger_verifier_filter_bounds_and_projection ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5896 filtered out; finished in 0.01s
+
+--- cargo test --lib webhook_trigger_ingress_ ---
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.51s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::persistence::workflow::tests::webhook_deliveries_tests::webhook_trigger_ingress_fail_closed_dual_secret_rotation_kek_rewrap_rate_limit_and_dedup ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5899 filtered out; finished in 1.51s
+
+--- cargo test --lib webhook_trigger_worker_ ---
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 4 tests
+test application::workflow::webhook_trigger_worker::tests::webhook_trigger_worker_poison_full_batch_does_not_hot_spin ... ok
+test adapters::persistence::workflow::tests::webhook_deliveries_tests::webhook_trigger_worker_ignore_reason_sql_parity ... ok
+test adapters::persistence::workflow::tests::webhook_deliveries_tests::webhook_trigger_worker_competing_claimants_stripe_and_github_burst ... ok
+test adapters::persistence::workflow::tests::webhook_deliveries_tests::webhook_trigger_worker_filter_projection_lease_fencing_and_on_delete_set_null ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5896 filtered out; finished in 2.68s
+
+--- cargo test --lib trigger_admission_spine_ ---
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 4 tests
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_propagates_db_errors_without_collapsing ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_sandbox_policy_blocks_before_preflight ... ok
+test application::workflow::trigger_admission::tests::trigger_admission_spine_unit_maps_rate_limit_concurrency_schema_and_race_refusals ... ok
+test adapters::persistence::workflow::tests::external_triggers_tests::trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrency_and_refusals ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 5896 filtered out; finished in 1.43s
+
+=== ALL PHASE 02 FOCUSED CHECKS PASSED ===

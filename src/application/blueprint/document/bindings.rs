@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{HttpGrant, McpGrant, present};
-use crate::domain::workflow::{ResourceName, TypeName};
+use crate::domain::workflow::{
+    ChangeWatchDiffModeKind, ChangeWatchSourceKind, ResourceName, TriggerConnectionSlug,
+    TriggerOperationName, TriggerSlug, TypeName, WebhookVerifierKind,
+};
 use crate::entities::value_objects::{HttpConnectionSlug, McpConnectionSlug, PrincipalSlug};
 
 /// One workflow bound to a desk: exactly one of `responder`, `template` and `procedure`, and the
@@ -61,6 +64,21 @@ pub struct BindingSpec {
         skip_serializing_if = "Option::is_none"
     )]
     pub resources: Option<BTreeMap<ResourceName, ConnectionRef>>,
+    /// Signed inbound webhook triggers attached to this binding, keyed by company-unique `slug`.
+    /// Never carries signing secrets or endpoint keys; newly imported triggers start `paused`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub webhooks: Option<Vec<WebhookTriggerSpec>>,
+    /// Diff-gated change-watchers attached to this binding, keyed by company-unique `slug`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub watchers: Option<Vec<ChangeWatcherSpec>>,
 }
 
 /// A portable reference to an HTTP or MCP connection by its company slug.
@@ -288,6 +306,143 @@ impl ScheduleSpec {
             (None, None) => unreachable!("parse refuses a schedule without a cadence"),
         }
     }
+}
+
+/// Default `max_payload_bytes` for newly created webhook triggers (256 KiB).
+pub const DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES: u32 = 262_144;
+/// Default `max_runs_per_minute` for newly created webhook triggers.
+pub const DEFAULT_WEBHOOK_MAX_RUNS_PER_MINUTE: u32 = 60;
+/// Default `max_runs_per_minute` for newly created change-watchers.
+pub const DEFAULT_WATCHER_MAX_RUNS_PER_MINUTE: u32 = 30;
+/// Default `retention_days` for external triggers.
+pub const DEFAULT_TRIGGER_RETENTION_DAYS: u32 = 30;
+/// Default bounded cursor/dedup row cap for external triggers.
+pub const DEFAULT_TRIGGER_BOUNDED_ROWS: u32 = 10_000;
+/// Default `max_runs_per_poll` for newly created change-watchers.
+pub const DEFAULT_WATCHER_MAX_RUNS_PER_POLL: u32 = 10;
+
+/// Portable configuration for a signed inbound webhook trigger on a desk binding.
+/// Signing secrets and endpoint keys are deliberately unrepresentable in Blueprints.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookTriggerSpec {
+    pub slug: TriggerSlug,
+    pub verifier: WebhookVerifierKind,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub verifier_config: Option<serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub filter_rules: Option<Vec<serde_json::Value>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub input_mapping: Option<serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub idempotency_key_path: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_payload_bytes: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_runs_per_minute: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub retention_days: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_dedup_rows: Option<u32>,
+}
+
+/// Portable configuration for a diff-gated change-watcher on a desk binding.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeWatcherSpec {
+    pub slug: TriggerSlug,
+    pub source_kind: ChangeWatchSourceKind,
+    pub connection_slug: TriggerConnectionSlug,
+    pub operation_name: TriggerOperationName,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub query_template: Option<serde_json::Value>,
+    pub timezone: crate::domain::entities::schedule::ScheduleTimezone,
+    pub check_interval_seconds: u32,
+    pub diff_mode: ChangeWatchDiffModeKind,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub diff_config: Option<serde_json::Value>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub seed_without_firing: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub emit_on_no_change: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_runs_per_poll: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_runs_per_minute: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub retention_days: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_seen_items: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub enabled: Option<bool>,
 }
 
 /// A company procedure carried as workflow YAML v1 source (04C): the unit that states it is its

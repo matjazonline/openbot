@@ -54,6 +54,7 @@ pub mod ui_rooms;
 mod ui_run_counts;
 pub mod ui_schedules;
 pub mod ui_team;
+pub mod ui_triggers;
 pub mod ui_uploads;
 pub mod ui_vault;
 mod ui_vault_cards;
@@ -151,6 +152,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(ui_rooms::router())
         .merge(rooms_api::router())
         .merge(ui_schedules::router())
+        .merge(ui_triggers::router())
         .merge(ui_companies::router())
         .merge(ui_dashboard::router())
         .merge(ui_departments::router())

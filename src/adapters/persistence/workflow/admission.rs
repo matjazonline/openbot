@@ -47,7 +47,7 @@ impl WorkflowAdmission for PostgresPersistence {
             )
             .await?;
         }
-        admission_source::authorize(&mut tx, command).await?;
+        let external_trigger = admission_source::authorize(&mut tx, command).await?;
         if !claim_holds(&mut tx, command).await? {
             tx.rollback().await?;
             return Ok(AdmissionResult::Stale);
@@ -65,6 +65,12 @@ impl WorkflowAdmission for PostgresPersistence {
             }
             tx.commit().await?;
             return Ok(result);
+        }
+        if let Some(ext) = &external_trigger
+            && ext.status != "active"
+        {
+            tx.rollback().await?;
+            return Err(missing());
         }
         if !verify_current(&mut tx, command).await? {
             // Nothing was written; the caller re-reads the binding and decides again.
@@ -84,6 +90,9 @@ impl WorkflowAdmission for PostgresPersistence {
             ),
         )
         .await?;
+        if let Some(ext) = &external_trigger {
+            external_triggers::check_quotas_on(&mut tx, command, ext).await?;
+        }
         if let Err(error) = admission_write::create(&mut tx, command, &source).await {
             if let AppError::WorkflowRole(refusal) = &error {
                 if !admission_refusal::record_on(&mut tx, command, &source, refusal).await? {
@@ -93,6 +102,15 @@ impl WorkflowAdmission for PostgresPersistence {
                 tx.commit().await?;
             }
             return Err(error);
+        }
+        if let Some(ext) = &external_trigger {
+            external_triggers::record_firing_on(
+                &mut tx,
+                command.company_id(),
+                ext,
+                command.proposed_run_id(),
+            )
+            .await?;
         }
         if !settle_claim(&mut tx, command, command.proposed_run_id()).await? {
             tx.rollback().await?;
@@ -158,7 +176,7 @@ pub(super) async fn claim_holds(
             };
             room_turns::claim_holds_on(
                 tx,
-                claim,
+                *claim,
                 command.trigger().trigger_id().as_uuid(),
                 message_id.as_uuid(),
                 room,
@@ -178,6 +196,81 @@ pub(super) async fn claim_holds(
                  AND materialization_generation=$4 AND materialization_lock_expires_at > clock_timestamp() FOR UPDATE",
             ).bind(claim.company.as_uuid()).bind(claim.occurrence).bind(claim.worker.0)
                 .bind(claim.generation).fetch_optional(&mut **tx).await?.is_some())
+        }
+        AdmissionClaim::ExternalTrigger(claim) => {
+            if claim.company != command.company_id() {
+                return Ok(false);
+            }
+            let matches_source = match (claim.trigger_kind, command.trigger().source()) {
+                (
+                    WorkflowTriggerKind::Webhook,
+                    TriggerSource::Webhook {
+                        trigger_id,
+                        delivery_id,
+                    },
+                ) => {
+                    trigger_id.as_uuid() == claim.trigger_row_id
+                        && claim.watcher_lease.is_none()
+                        && claim
+                            .delivery_lease
+                            .is_none_or(|fence| fence.delivery_id == delivery_id.as_uuid())
+                }
+                (
+                    WorkflowTriggerKind::ChangeWatch,
+                    TriggerSource::ChangeWatch { watcher_id, .. },
+                ) => {
+                    watcher_id.as_uuid() == claim.trigger_row_id
+                        && claim.delivery_lease.is_none()
+                        && claim
+                            .watcher_lease
+                            .as_deref()
+                            .is_none_or(|fence| fence.watcher_id == watcher_id.as_uuid())
+                }
+                _ => false,
+            };
+            if !matches_source {
+                return Ok(false);
+            }
+            if let Some(fence) = claim.delivery_lease {
+                if command.trigger().trigger_id().as_uuid() != fence.delivery_id {
+                    return Ok(false);
+                }
+                return Ok(sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM workflow_webhook_deliveries \
+                     WHERE company_id = $1 AND id = $2 AND trigger_id = $3 \
+                       AND status = 'processing' \
+                       AND execution_id = $4 AND owner_worker_id = $5 \
+                       AND lock_expires_at > clock_timestamp() \
+                     FOR UPDATE",
+                )
+                .bind(claim.company.as_uuid())
+                .bind(fence.delivery_id)
+                .bind(claim.trigger_row_id)
+                .bind(fence.execution_id)
+                .bind(fence.owner_worker_id)
+                .fetch_optional(&mut **tx)
+                .await?
+                .is_some());
+            }
+            if let Some(fence) = claim.watcher_lease.as_deref() {
+                return Ok(sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM workflow_change_watchers \
+                     WHERE company_id = $1 AND id = $2 \
+                       AND status = 'active' \
+                       AND lease_owner_worker_id = $3 \
+                       AND lease_generation = $4 \
+                       AND lease_expires_at > clock_timestamp() \
+                     FOR UPDATE",
+                )
+                .bind(claim.company.as_uuid())
+                .bind(fence.watcher_id)
+                .bind(fence.owner_worker_id)
+                .bind(fence.lease_generation)
+                .fetch_optional(&mut **tx)
+                .await?
+                .is_some());
+            }
+            Ok(true)
         }
     }
 }
@@ -228,7 +321,7 @@ async fn settle_claim(
             Ok(true)
         }
         Some(AdmissionClaim::RoomTurn(claim)) => {
-            room_turns::activate_on(tx, claim, run).await?;
+            room_turns::activate_on(tx, *claim, run).await?;
             Ok(true)
         }
         Some(AdmissionClaim::Schedule(claim)) => {
@@ -253,6 +346,37 @@ async fn settle_claim(
             .bind(claim.occurrence)
             .execute(&mut **tx)
             .await?;
+            Ok(true)
+        }
+        Some(AdmissionClaim::ExternalTrigger(claim)) => {
+            if let Some(fence) = claim.delivery_lease {
+                let updated = sqlx::query(
+                    "UPDATE workflow_webhook_deliveries \
+                     SET status = 'completed', admitted_run_id = $6, \
+                         processed_at = clock_timestamp(), ignore_reason = NULL, \
+                         last_error_class = NULL, last_error_detail = NULL, \
+                         execution_id = NULL, owner_worker_id = NULL, \
+                         locked_at = NULL, lock_expires_at = NULL, \
+                         updated_at = clock_timestamp() \
+                     WHERE company_id = $1 AND id = $2 AND trigger_id = $3 \
+                       AND status = 'processing' \
+                       AND execution_id = $4 AND owner_worker_id = $5 \
+                       AND lock_expires_at > clock_timestamp()",
+                )
+                .bind(claim.company.as_uuid())
+                .bind(fence.delivery_id)
+                .bind(claim.trigger_row_id)
+                .bind(fence.execution_id)
+                .bind(fence.owner_worker_id)
+                .bind(run.as_uuid())
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+                return Ok(updated == 1);
+            }
+            if let Some(fence) = claim.watcher_lease.as_deref() {
+                return change_watchers::settle_admitted_on(tx, claim.company, fence, run).await;
+            }
             Ok(true)
         }
     }

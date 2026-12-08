@@ -242,6 +242,9 @@ pub fn room_reason_text(code: &str) -> Option<&'static str> {
         // one still reads (found by the producer scan, 09R-P05-B1).
         "unavailable" => "The agent was unavailable",
         "transient_exhausted" => "The agent's run could not start after several tries",
+        "rate_limited" => "The trigger reached its rate limit",
+        "budget_exceeded" => "The company reached its active run limit",
+        "role_refused" => "A role the workflow needs could not be filled",
         _ => return None,
     })
 }
