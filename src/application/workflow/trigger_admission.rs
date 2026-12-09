@@ -1,4 +1,4 @@
-//! Unified Trigger Admission Spine (plan/07-external-event-triggers 01A).
+//! Unified Trigger Admission Spine (plan/.archive/07-external-event-triggers 01A).
 //!
 //! Consolidates admission outcome classification across inbound messages, cron schedules,
 //! signed inbound webhooks, and diff-gated change-watchers. Message and schedule workers call the

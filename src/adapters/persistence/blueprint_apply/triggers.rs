@@ -1,4 +1,4 @@
-//! External trigger Blueprint apply steps (plan/07-external-event-triggers 01B):
+//! External trigger Blueprint apply steps (plan/.archive/07-external-event-triggers 01B):
 //! creates and updates `workflow_webhook_triggers` and `workflow_change_watchers` inside the
 //! blueprint apply savepoint. Newly imported webhook triggers always start `paused` with `NULL`
 //! signing secrets and a freshly generated high-entropy `endpoint_key`; updates preserve existing

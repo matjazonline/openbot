@@ -1,5 +1,5 @@
 //! PostgreSQL adapter for inbound webhook dual-secret lifecycle, endpoint lookup, durable
-//! delivery inbox, and leased worker queue (plan/07-external-event-triggers 02A–02B).
+//! delivery inbox, and leased worker queue (plan/.archive/07-external-event-triggers 02A–02B).
 
 use std::str::FromStr;
 use std::time::Duration;

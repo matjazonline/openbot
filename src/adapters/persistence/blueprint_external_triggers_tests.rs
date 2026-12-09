@@ -1,4 +1,4 @@
-//! `blueprint_external_triggers_` (plan/07-external-event-triggers 01B):
+//! `blueprint_external_triggers_` (plan/.archive/07-external-event-triggers 01B):
 //! verifies secret-free export/import/round-trip of webhook triggers and change-watchers,
 //! imported webhooks starting `paused` with `NULL` secrets, updates preserving secrets/status,
 //! and cross-binding company-wide slug collision refusal at parse and plan time.

@@ -1,6 +1,6 @@
 //! Application contracts for signed inbound webhook endpoints, dual-secret lifecycle,
 //! durable webhook delivery inbox, and leased background dispatch
-//! (plan/07-external-event-triggers 02A–02B, `ET-P02-D1`..`ET-P02-D4`).
+//! (plan/.archive/07-external-event-triggers 02A–02B, `ET-P02-D1`..`ET-P02-D4`).
 
 use std::{fmt, sync::Arc, time::Duration};
 

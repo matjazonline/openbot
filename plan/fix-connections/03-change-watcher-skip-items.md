@@ -8,7 +8,7 @@
 
 Status: proposed plan, 2026-12-09. Nothing in it is implemented.
 
-Source: finding 03 #18 in `plan/fix-commits/03-8e73f7f0-external-event-triggers.md`. The user
+Source: finding 03 #18 in `plan/.archive/fix-commits/03-8e73f7f0-external-event-triggers.md`. The user
 decided (COORDINATION FC-I2) that code reachable only from tests is wired up through a plan
 under `plan/fix-connections/`, not inside the fix phase.
 

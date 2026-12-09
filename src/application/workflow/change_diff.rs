@@ -1,5 +1,5 @@
 //! Pure deterministic `DiffEngine` for diff-gated Change-Watchers
-//! (plan/07-external-event-triggers 03A, `ET-P03-D2`).
+//! (plan/.archive/07-external-event-triggers 03A, `ET-P03-D2`).
 //!
 //! Performs canonical key-sorted JSON hashing with wildcard `ignore_paths`, bounded `ItemCollection`
 //! diffing (capped at 500 items/poll), `seen|reported|skipped` memory evaluation, baseline seed mode,

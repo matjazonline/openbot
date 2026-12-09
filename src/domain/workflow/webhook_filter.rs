@@ -1,5 +1,5 @@
 //! Pure, bounded declarative JSON filter and input projection engine for inbound webhooks
-//! (plan/07-external-event-triggers 02B, `ET-P02-D4`).
+//! (plan/.archive/07-external-event-triggers 02B, `ET-P02-D4`).
 //!
 //! Runs deterministically at $0 LLM cost before workflow admission, reusing
 //! [`super::expression`] for exact decimal/JSON equality and ordering without `f64` coercion.

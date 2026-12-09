@@ -8,7 +8,7 @@
 
 Status: proposed plan, 2026-12-08. Nothing in it is implemented.
 
-Source: finding 02 #7 in `plan/fix-commits/02-4db92462-saas-integration-catalog.md`. The user
+Source: finding 02 #7 in `plan/.archive/fix-commits/02-4db92462-saas-integration-catalog.md`. The user
 decided (COORDINATION FC-I2) to wire this code up through a plan rather than inside the fix
 phase. Meanwhile, fix-commits p02 corrected the docs so they no longer promise it.
 

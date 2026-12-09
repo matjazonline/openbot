@@ -1,4 +1,4 @@
-//! Database-backed Phase 02 tests (`plan/07-external-event-triggers/02-signed-inbound-webhook-endpoints.md`):
+//! Database-backed Phase 02 tests (`plan/.archive/07-external-event-triggers/02-signed-inbound-webhook-endpoints.md`):
 //! - `webhook_trigger_ingress_*`: fail-closed `POST /hooks/{company_slug}/{endpoint_key}`,
 //!   zero-disclosure `401` across unknown/cross-company/paused/sandbox/bad-sig/stale-ts,
 //!   oversized `413`, pre-JSON-parse ingress rate limiting `429`, malformed JSON `400`,

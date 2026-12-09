@@ -1,4 +1,4 @@
-//! Database-backed tests for Phase 01 of `plan/07-external-event-triggers`:
+//! Database-backed tests for Phase 01 of `plan/.archive/07-external-event-triggers`:
 //! - `trigger_schema_constraints_*`: composite-FK tenancy, principal-binding exclusion,
 //!   `enc:v2` secret CHECKs, backoff/lease state-machine CHECKs, JSONB type/size & numeric bounds.
 //! - `trigger_admission_spine_*`: unified `TriggerAdmissionService::admit_external` covering

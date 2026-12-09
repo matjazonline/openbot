@@ -1,6 +1,6 @@
 //! Workflow trigger contracts: message admission rules (p08 D1.2) and the unified trigger domain
 //! model spanning inbound messages, schedules, signed webhooks, and diff-gated change-watchers
-//! (plan/07-external-event-triggers 01A).
+//! (plan/.archive/07-external-event-triggers 01A).
 
 use crate::domain::entities::transport::RecipientRole;
 use serde::{Deserialize, Serialize};

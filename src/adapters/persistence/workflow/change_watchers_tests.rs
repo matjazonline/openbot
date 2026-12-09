@@ -1,4 +1,4 @@
-//! Database-backed Phase 03 tests (`plan/07-external-event-triggers/03-diff-gated-change-watchers.md`):
+//! Database-backed Phase 03 tests (`plan/.archive/07-external-event-triggers/03-diff-gated-change-watchers.md`):
 //! - `change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lru_prune`
 //! - `change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch_block`
 //! - `change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_claimants`

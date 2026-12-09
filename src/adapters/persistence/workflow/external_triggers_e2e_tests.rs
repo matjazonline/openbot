@@ -1,5 +1,5 @@
 //! Phase 05 end-to-end, adversarial, competing-claimants, portability, sandbox-wall, and
-//! cross-unit RBAC verification suite (`plan/07-external-event-triggers/05-integration-verification-and-operations.md`):
+//! cross-unit RBAC verification suite (`plan/.archive/07-external-event-triggers/05-integration-verification-and-operations.md`):
 //! - `external_triggers_e2e_adversarial_webhook_security_and_admission`
 //! - `external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue`
 //! - `external_triggers_e2e_competing_claimants_and_live_secret_rotation`

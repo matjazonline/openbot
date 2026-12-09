@@ -1,4 +1,4 @@
-//! Phase 04 focused tests (`plan/07-external-event-triggers/04-authoring-ui-testing-and-observability.md`):
+//! Phase 04 focused tests (`plan/.archive/07-external-event-triggers/04-authoring-ui-testing-and-observability.md`):
 //! - `ui_triggers_authoring_pages_only_target_routed_paths_and_escape_hostile_html`
 //! - `ui_triggers_authoring_rbac_per_unit_csrf_secret_custody_and_toggles`
 //! - `triggers_inspector_and_dry_run_zero_mutation_metrics_and_work_attention`

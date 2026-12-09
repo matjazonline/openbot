@@ -14,7 +14,7 @@ existing quiet/context-only ingestion), and admit deterministic post-meeting wor
 Depends on [01 — Meeting bot contracts, consent, and provider port](01-meeting-bot-contracts-consent-and-provider-port.md),
 existing `ObjectStore` (`src/adapters/storage/`), quiet-context thread ingestion
 (`src/application/use_cases/thread/`), and
-[plan/07-external-event-triggers](../07-external-event-triggers/01-unified-trigger-contracts-and-admission-spine.md).
+[plan/.archive/07-external-event-triggers](../.archive/07-external-event-triggers/01-unified-trigger-contracts-and-admission-spine.md).
 
 ## Batch 03A — Diarized transcript normalization and `ObjectStore` custody
 

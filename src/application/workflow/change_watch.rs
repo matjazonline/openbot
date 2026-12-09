@@ -1,5 +1,5 @@
 //! Application ports, lease fencing types, and backoff helpers for diff-gated Change-Watchers
-//! (plan/07-external-event-triggers 03A–03B, `ET-P03-D3`..`ET-P03-D4`).
+//! (plan/.archive/07-external-event-triggers 03A–03B, `ET-P03-D3`..`ET-P03-D4`).
 
 use std::collections::HashMap;
 use std::sync::Arc;

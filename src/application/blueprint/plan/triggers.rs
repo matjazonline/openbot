@@ -1,4 +1,4 @@
-//! External triggers on desk bindings (plan/07-external-event-triggers 01B): signed inbound
+//! External triggers on desk bindings (plan/.archive/07-external-event-triggers 01B): signed inbound
 //! webhook triggers and diff-gated change-watchers, matched by company-unique `slug`, created
 //! when absent and updated field-by-field when present. Never deletes unmentioned triggers,
 //! never carries webhook signing secrets or endpoint keys, and refuses company-wide slug

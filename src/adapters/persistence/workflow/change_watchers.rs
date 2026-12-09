@@ -1,6 +1,6 @@
 //! PostgreSQL adapter for diff-gated Change-Watchers: leased claiming, heartbeat renewal,
 //! bounded `watch_seen_items` memory, atomic admission settlement, backoff/auto-pause, and poll
-//! telemetry retention (plan/07-external-event-triggers 03A–03B, `ET-P03-D1`, `ET-P03-D4`).
+//! telemetry retention (plan/.archive/07-external-event-triggers 03A–03B, `ET-P03-D1`, `ET-P03-D4`).
 
 use std::collections::HashMap;
 use std::str::FromStr;

@@ -1,5 +1,5 @@
 //! Leased zero-LLM background worker for diff-gated Change-Watchers
-//! (plan/07-external-event-triggers 03B, `ET-P03-D4`).
+//! (plan/.archive/07-external-event-triggers 03B, `ET-P03-D4`).
 //!
 //! Claims due watchers under `FOR UPDATE SKIP LOCKED` lease fencing, verifies sandbox policy and
 //! binding/`run_as` authority BEFORE any outbound HTTP/MCP call, heartbeats the lease during slow

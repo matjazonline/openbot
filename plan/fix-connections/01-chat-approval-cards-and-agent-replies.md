@@ -8,7 +8,7 @@
 
 Status: proposed plan, 2026-12-08. Nothing in it is implemented.
 
-Source: finding 01 #1 in `plan/fix-commits/01-56f108ab-workplace-messaging.md`. The user decided
+Source: finding 01 #1 in `plan/.archive/fix-commits/01-56f108ab-workplace-messaging.md`. The user decided
 (COORDINATION FC-I6, 2026-12-08) to wire this up through a plan, not inside the fix phase.
 
 When this plan is done:
@@ -43,7 +43,7 @@ Missing (the defect):
 - WhatsApp egress is unreachable, because mirroring skips WhatsApp and nothing else produces a
   WhatsApp delivery.
 
-What `plan/fix-commits` p01 already provides for this plan:
+What `plan/.archive/fix-commits` p01 already provides for this plan:
 
 - A delivered chat part's provider key is mapped into `external_messages` in the completing
   transaction.

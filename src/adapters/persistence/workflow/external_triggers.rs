@@ -1,6 +1,6 @@
 //! PostgreSQL adapter for external trigger admission preflight, atomic in-transaction burst &
 //! company concurrency quotas, firing ledger maintenance, and refusal telemetry
-//! (plan/07-external-event-triggers 01A).
+//! (plan/.archive/07-external-event-triggers 01A).
 
 use super::admission_source::LockedExternalTrigger;
 use super::*;

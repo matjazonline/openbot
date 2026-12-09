@@ -1,6 +1,6 @@
 //! Leased background worker dispatching durable `workflow_webhook_deliveries` through
 //! deterministic filtering, projection, and atomically lease-fenced `TriggerAdmissionService`
-//! admission (plan/07-external-event-triggers 02B, `ET-P02-D4`).
+//! admission (plan/.archive/07-external-event-triggers 02B, `ET-P02-D4`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

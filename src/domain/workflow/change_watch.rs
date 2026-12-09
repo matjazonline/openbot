@@ -1,6 +1,6 @@
 //! Pure domain types, bounds, wildcard ignore-path parser, and safe DST-aware rolling
 //! date/cursor template resolver for diff-gated Change-Watchers
-//! (plan/07-external-event-triggers 03A, `ET-P03-D2`).
+//! (plan/.archive/07-external-event-triggers 03A, `ET-P03-D2`).
 
 use std::fmt;
 use std::str::FromStr;
