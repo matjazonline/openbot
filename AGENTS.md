@@ -10,6 +10,12 @@ Every plan under `plan/` carries this note, and new plans must too. `serve` logs
 at startup, listing every file that carries it (`NO_BACKWARD_COMPATIBILITY_NOTES` in
 `src/main.rs`); add a new plan's path there as well.
 
+Schema changes therefore edit the single init migration in place, so almost every session changes
+it. When you save a learning with `trail note`, pass `--touches` with the files the learning is
+about (its "In the code:" files). Name the init migration only when the learning is about the
+schema. The default lists every file the session changed; a learning that claims the migration
+makes `trail check` fail any later migration edit that shares a few words with it.
+
 # Keep builds and deployment secure and reproducible
 
 Run the production image as a non-root user unless a narrowly documented capability is required
