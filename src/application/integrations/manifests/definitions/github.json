@@ -16,16 +16,6 @@
     "default_scopes": [
       "read:user"
     ],
-    "scope_bundles": {
-      "read_only": [
-        "read:user",
-        "public_repo"
-      ],
-      "issue_pr_write": [
-        "read:user",
-        "repo"
-      ]
-    },
     "capability_scopes": {
       "github.repo.read": ["read:user"],
       "github.issues.write": ["repo"]
@@ -50,16 +40,19 @@
       "path_prefix": "/repos/",
       "required_capabilities": ["github.repo.read"]
     },
-    {
-      "methods": ["POST", "PATCH"],
-      "path_prefix": "/repos/",
-      "required_capabilities": ["github.issues.write"]
-    }
+    { "methods": ["POST"], "path_prefix": "/repos/*/*/issues", "exact": true, "required_capabilities": ["github.issues.write"] },
+    { "methods": ["POST", "PATCH"], "path_prefix": "/repos/*/*/issues/", "exact": false, "required_capabilities": ["github.issues.write"] },
+    { "methods": ["POST"], "path_prefix": "/repos/*/*/pulls", "exact": true, "required_capabilities": ["github.issues.write"] },
+    { "methods": ["POST", "PATCH"], "path_prefix": "/repos/*/*/pulls/", "exact": false, "required_capabilities": ["github.issues.write"] }
   ],
   "capabilities": [
     "github.repo.read",
     "github.issues.write"
   ],
+  "capability_bundles": {
+    "read_only": ["github.repo.read"],
+    "issue_pr_write": ["github.repo.read", "github.issues.write"]
+  },
   "presets": [
     {
       "name": "github.list_repo_issues",

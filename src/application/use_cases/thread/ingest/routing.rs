@@ -947,6 +947,20 @@ impl ThreadUseCases {
         {
             return Ok(());
         }
+        // A bound chat conversation's consented access policy is its standing (finding 01 #4, user
+        // decision 2026-12-08). A chat reply reaches a thread only through that binding's own
+        // message keys, so only under a post the conversation's members can already see, and a
+        // sender the conversation admits to the desk may answer there: a colleague replying in
+        // Slack under a customer's mirrored WhatsApp message. Email keeps the thread-party rule,
+        // because a Message-ID can be forwarded or guessed.
+        if matches!(
+            draft.policy,
+            crate::transport::IngressPolicyFacts::InstalledConversation
+        ) && candidate.access.authorized
+            && !sender.origin.is_internal()
+        {
+            return Ok(());
+        }
 
         warn!(
             thread_id = %thread.id,

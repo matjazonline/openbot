@@ -12,7 +12,6 @@ use crate::{
             catalog::mcp_directory::validate_https_public_origin,
             spec_import::{
                 GeneratedConnectionOperation, MAX_SPEC_IMPORT_BYTES, ParsedSpecPreview, SpecFormat,
-                parse_spec,
             },
         },
         workflow::http::HttpOrigin,
@@ -62,7 +61,13 @@ impl GuardedSpecFetcher {
         default_graphql_path: Option<&str>,
     ) -> AppResult<ParsedSpecPreview> {
         let bytes = self.fetch_bytes(spec_url).await?;
-        parse_spec(&bytes, format_hint, approved_origin, default_graphql_path).map_err(Into::into)
+        crate::application::workflow::http::parse_spec_for_connection(
+            &bytes,
+            format_hint,
+            approved_origin,
+            default_graphql_path,
+        )
+        .map_err(Into::into)
     }
 
     /// Fetches raw bytes from `spec_url` through `guarded_http::client` with zero redirects and a
@@ -109,7 +114,7 @@ impl GuardedSpecFetcher {
         let mut response = tokio::time::timeout_at(
             deadline,
             client
-                .get(parsed.as_str())
+                .get(parsed.as_str())?
                 .header(
                     "Accept",
                     "application/json, application/yaml, text/plain, */*",

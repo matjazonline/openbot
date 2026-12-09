@@ -41,6 +41,41 @@ impl WhatsAppApiError {
     }
 }
 
+/// How many pages of a business account's phone numbers the ownership probe reads.
+pub const MAX_PHONE_NUMBER_PAGES: usize = 5;
+
+/// One of a business account's phone numbers, as Graph lists it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct BusinessPhoneNumber {
+    pub id: String,
+    #[serde(default)]
+    pub display_phone_number: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PhoneNumberPage {
+    #[serde(default)]
+    data: Vec<BusinessPhoneNumber>,
+    #[serde(default)]
+    paging: Option<GraphPaging>,
+}
+
+#[derive(Deserialize)]
+struct GraphPaging {
+    #[serde(default)]
+    cursors: Option<GraphCursors>,
+}
+
+#[derive(Deserialize)]
+struct GraphCursors {
+    #[serde(default)]
+    after: Option<String>,
+}
+
+fn page_has_next(cursor: &str) -> bool {
+    !cursor.trim().is_empty()
+}
+
 #[derive(Debug, Clone)]
 pub struct WhatsAppSendResponse {
     pub wamid: String,
@@ -226,6 +261,67 @@ impl WhatsAppCloudClient {
     }
 
     /// Resolves Meta Graph API media metadata (`GET /{media_id}`).
+    /// Looks `phone_number_id` up among the phone numbers of `waba_id`, as `access_token` sees
+    /// them. Graph lists a business account's numbers only to a token with management access to
+    /// that account, so finding it proves the caller controls the account (finding 01 #3).
+    /// Follows paging for at most [`MAX_PHONE_NUMBER_PAGES`] pages of 100. Returns the number's
+    /// `display_phone_number` when found.
+    pub async fn find_business_phone_number(
+        &self,
+        waba_id: &str,
+        phone_number_id: &str,
+        access_token: &SecretString,
+    ) -> Result<Option<BusinessPhoneNumber>, WhatsAppApiError> {
+        let waba = validate_whatsapp_numeric_id("waba_id", waba_id)
+            .map_err(WhatsAppApiError::InvalidParameter)?;
+        let mut after: Option<String> = None;
+        for _ in 0..MAX_PHONE_NUMBER_PAGES {
+            let mut query = vec![
+                ("fields", "id,display_phone_number".to_string()),
+                ("limit", "100".to_string()),
+            ];
+            if let Some(cursor) = &after {
+                query.push(("after", cursor.clone()));
+            }
+            let query = serde_urlencoded::to_string(&query)
+                .map_err(|err| WhatsAppApiError::InvalidParameter(err.to_string()))?;
+            let url = format!(
+                "{}/{waba}/phone_numbers?{query}",
+                self.config.graph_api_base_url
+            );
+            let (origin, path) =
+                split_url_origin_and_path(&url).map_err(WhatsAppApiError::InvalidParameter)?;
+            let page: PhoneNumberPage = self
+                .http
+                .send(ChatHttpRequest {
+                    origin,
+                    method: HttpMethod::Get,
+                    path,
+                    headers: BTreeMap::new(),
+                    bearer_token: Some(access_token.clone()),
+                    json_body: None,
+                })
+                .await
+                .map_err(WhatsAppApiError::Http)?
+                .json()
+                .map_err(|err| {
+                    WhatsAppApiError::InvalidResponse(format!("Invalid phone number list: {err}"))
+                })?;
+            if let Some(found) = page.data.into_iter().find(|n| n.id == phone_number_id) {
+                return Ok(Some(found));
+            }
+            match page
+                .paging
+                .and_then(|paging| paging.cursors)
+                .and_then(|c| c.after)
+            {
+                Some(next) if page_has_next(&next) => after = Some(next),
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
     pub async fn get_media_metadata(
         &self,
         media_id: &str,

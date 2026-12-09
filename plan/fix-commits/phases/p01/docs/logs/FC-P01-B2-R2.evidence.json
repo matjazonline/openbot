@@ -1,0 +1,103 @@
+{
+ "version": 1,
+ "round": "FC-P01-B2-R2",
+ "artifact": "8de23a96c63ba88b98ba2bd54f996b9d05bcd7425b41fbfc3c153aaf37e1a8e0",
+ "checks": [
+  {
+   "criteria": [
+    "F7 chat reply under an outsider's mirror joins her thread (FC-I7)",
+    "F7 email keeps the thread-party rule",
+    "S1 sweep hardening",
+    "rooms beside the new rule",
+    "B2 regression after the corrections"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- teams:: slack:: whatsapp:: chat_kit cross_transport inbound thread:: room slack_adapter_tests teams_adapter_tests whatsapp_adapter_tests chat_kit_tests persistence::delivery message_delivery mirror_label --skip cloudroom",
+   "fixture": "local Postgres database openbot_fc_p01_author (migrated for the B2 gate; schema unchanged since)",
+   "status": "PASS",
+   "note": "491 passed, 0 failed. The same set without --skip (logs/b2-r2-focused-with-cloudroom.txt) also matched 146 cloudroom local-agent tests via the 'room' filter; 8 of those panic on a missing Node build prerequisite, unrelated to B2.",
+   "files": [
+    {
+     "path": "logs/b2-r2-focused.txt",
+     "sha256": "2eb051d762131b39d6cf9245fcdb4ee192f964f1fe0673f3285b754c2a5c9a4d"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo fmt --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-r2-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-r2-clippy.txt",
+     "sha256": "ab61bc53eace04dc834cac34b0e98e7c73144ec038e33d80eb7e614f918a94f5"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "transport boundary"
+   ],
+   "command": "bash scripts/transport-boundary-check.sh (real ripgrep on PATH)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-r2-transport-boundary.txt",
+     "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "R1 evidence reused for unchanged scope (main filter set, adapters, source_modules, migrate)"
+   ],
+   "command": "see logs/FC-P01-B2-R1.evidence.json",
+   "fixture": "local Postgres database openbot_fc_p01_author (migrated for the B2 gate; schema unchanged since)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-focused.txt",
+     "sha256": "34c19a1717c4aa947fb3bf869452071c389c999df2ce66c7f3125a8e78902fe8"
+    },
+    {
+     "path": "logs/b2-adapters.txt",
+     "sha256": "d5f296fce2d0ab834580c5991f86ad81cc3281b77ed2ed3f538e5c37584203d7"
+    },
+    {
+     "path": "logs/b2-source-modules.txt",
+     "sha256": "fe9425b8e246ccedfce1bed404e5c4d6e76a9de66c866deabdb1c3f62af63117"
+    },
+    {
+     "path": "logs/b2-migrate.txt",
+     "sha256": "607925bb4b7d85904e556f227325d05d30b2e9526b29bcfc5254a070ef821b60"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "cloudroom local-agent e2e tests"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "need prebuilt Node e2e peer and plugin entries absent in this environment; unrelated to B2 (no thread-ingest dependency); their run is retained in logs/b2-r2-focused-with-cloudroom.txt (sha256 87538b81eb7a0c61bc5238e9453d7cded0ba6b5c074e00d550ee2cd85aa47f74)"
+  }
+ ]
+}

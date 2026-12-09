@@ -28,7 +28,9 @@ pub(super) fn operation(company: CompanyId, name: &str) -> HttpOperation {
                 name: TypeName::parse(name).unwrap(),
                 connection: None,
                 input_schema: json!({"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"},"headers":{"type":"object"},"body":true},"required":["method","path"],"additionalProperties":false}),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),

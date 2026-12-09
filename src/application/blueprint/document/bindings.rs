@@ -308,18 +308,13 @@ impl ScheduleSpec {
     }
 }
 
-/// Default `max_payload_bytes` for newly created webhook triggers (256 KiB).
-pub const DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES: u32 = 262_144;
-/// Default `max_runs_per_minute` for newly created webhook triggers.
-pub const DEFAULT_WEBHOOK_MAX_RUNS_PER_MINUTE: u32 = 60;
-/// Default `max_runs_per_minute` for newly created change-watchers.
-pub const DEFAULT_WATCHER_MAX_RUNS_PER_MINUTE: u32 = 30;
-/// Default `retention_days` for external triggers.
-pub const DEFAULT_TRIGGER_RETENTION_DAYS: u32 = 30;
-/// Default bounded cursor/dedup row cap for external triggers.
-pub const DEFAULT_TRIGGER_BOUNDED_ROWS: u32 = 10_000;
-/// Default `max_runs_per_poll` for newly created change-watchers.
-pub const DEFAULT_WATCHER_MAX_RUNS_PER_POLL: u32 = 10;
+/// The external-trigger defaults a document may leave out; owned by the trigger-spec rules, which
+/// apply them in the UI too.
+pub use crate::application::workflow::trigger_specs::{
+    DEFAULT_TRIGGER_BOUNDED_ROWS, DEFAULT_TRIGGER_RETENTION_DAYS,
+    DEFAULT_WATCHER_MAX_RUNS_PER_MINUTE, DEFAULT_WATCHER_MAX_RUNS_PER_POLL,
+    DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES, DEFAULT_WEBHOOK_MAX_RUNS_PER_MINUTE,
+};
 
 /// Portable configuration for a signed inbound webhook trigger on a desk binding.
 /// Signing secrets and endpoint keys are deliberately unrepresentable in Blueprints.

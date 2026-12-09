@@ -58,10 +58,19 @@ pub enum TeamsWirePayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_to_id: Option<String>,
         text: String,
+        /// Someone else's words (a mirror): sent as plain text, so no Markdown link or
+        /// formatting in them is rendered (finding 01 #4).
+        #[serde(default)]
+        plain_text: bool,
+        /// The conversation is a personal chat, whose message keys carry the conversation.
+        #[serde(default)]
+        personal: bool,
     },
     InteractiveCard {
         installation_id: InstallationId,
         conversation_id: String,
+        #[serde(default)]
+        personal: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_to_id: Option<String>,
         prompt_id: InteractivePromptId,
@@ -92,6 +101,17 @@ impl TeamsWirePayload {
         }
     }
 
+    /// The key this deployment's ingress gives the activity `activity_id` once posted here.
+    pub fn message_key(&self, activity_id: &str) -> Option<ExternalMessageKey> {
+        let personal = match self {
+            Self::PostActivity { personal, .. } | Self::InteractiveCard { personal, .. } => {
+                *personal
+            }
+            Self::UpdateActivity { .. } => false,
+        };
+        super::ingress::teams_message_key(self.conversation_id(), personal, activity_id).ok()
+    }
+
     pub fn conversation_id(&self) -> &str {
         match self {
             Self::PostActivity {
@@ -109,11 +129,39 @@ impl TeamsWirePayload {
 
 /// Deterministic, I/O-free [`TransportRenderer`] for Microsoft Teams deliveries.
 #[derive(Debug, Clone, Default)]
-pub struct TeamsRenderer;
+/// `public_origin`: where a card's links point (this application's configured origin). Without
+/// one, a card that carries a link is refused rather than rendered pointing nowhere or elsewhere.
+pub struct TeamsRenderer {
+    public_origin: Option<String>,
+}
 
 impl TeamsRenderer {
-    pub const fn new() -> Self {
-        Self
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_public_origin(mut self, public_origin: impl Into<String>) -> Self {
+        self.public_origin = Some(public_origin.into());
+        self
+    }
+
+    fn card_origin(
+        &self,
+        prompt: &crate::entities::transport::InteractivePrompt,
+    ) -> AppResult<&str> {
+        match self.public_origin.as_deref() {
+            Some(origin) => Ok(origin),
+            None if prompt
+                .actions
+                .iter()
+                .any(|action| action.action_url.is_some()) =>
+            {
+                Err(AppError::BadRequest(
+                    "A card link needs the configured public origin".into(),
+                ))
+            }
+            None => Ok(""),
+        }
     }
 }
 
@@ -146,6 +194,8 @@ impl TransportRenderer for TeamsRenderer {
             .reply_to_message_key
             .as_ref()
             .map(|k| k.as_str().to_string());
+        let personal = ctx.conversation_kind
+            == Some(crate::entities::transport::ExternalConversationKind::DirectMessage);
 
         if let Some(refresh) = &ctx.card_refresh {
             let card = render_settled_adaptive_card(refresh);
@@ -168,10 +218,11 @@ impl TransportRenderer for TeamsRenderer {
             prompt
                 .validate()
                 .map_err(|error| AppError::BadRequest(error.to_string()))?;
-            let card = render_adaptive_card(prompt);
+            let card = render_adaptive_card(prompt, self.card_origin(prompt)?);
             let wire = TeamsWirePayload::InteractiveCard {
                 installation_id: ctx.installation_id,
                 conversation_id,
+                personal,
                 reply_to_id,
                 prompt_id: prompt.prompt_id,
                 summary_text: format!("{}\n{}", prompt.title, prompt.summary_markdown),
@@ -181,11 +232,14 @@ impl TransportRenderer for TeamsRenderer {
             return Ok(vec![part]);
         }
 
-        let chunks = chunk_markdown_message(
-            &envelope.content.body_text,
-            ChatChunkPolicy::MICROSOFT_TEAMS,
-        )
-        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        // A mirrored message is someone else's words: say whose, ahead of them, and send it as
+        // plain text (finding 01 #4).
+        let text = match &ctx.author_label {
+            Some(label) => format!("{label}:\n{}", envelope.content.body_text),
+            None => envelope.content.body_text.clone(),
+        };
+        let chunks = chunk_markdown_message(&text, ChatChunkPolicy::MICROSOFT_TEAMS)
+            .map_err(|error| AppError::BadRequest(error.to_string()))?;
         if chunks.len() > MAX_DELIVERY_PARTS {
             return Err(AppError::BadRequest(format!(
                 "Teams delivery exceeds {MAX_DELIVERY_PARTS} maximum parts"
@@ -198,6 +252,8 @@ impl TransportRenderer for TeamsRenderer {
                 conversation_id: conversation_id.clone(),
                 reply_to_id: reply_to_id.clone(),
                 text: chunk,
+                plain_text: ctx.author_label.is_some(),
+                personal,
             };
             parts.push(freeze_part(envelope.delivery_id, idx as u16, &wire)?);
         }
@@ -454,10 +510,12 @@ impl TeamsEgressClient {
                     detail: safe_detail("Teams installation has no stored OauthClientSecret"),
                 });
             }
+            // A storage or decryption failure says nothing about the credential: retry, bounded
+            // by the delivery's attempts (finding 01 #7).
             Err(error) => {
-                return Err(ProviderSendOutcome::Terminal {
-                    class: FailureClass::Authentication,
-                    detail: safe_detail(&format!("Unable to decrypt Teams secret: {error}")),
+                return Err(ProviderSendOutcome::Retryable {
+                    class: FailureClass::Internal,
+                    detail: safe_detail(&format!("Unable to read Teams secret: {error}")),
                 });
             }
         };
@@ -544,11 +602,12 @@ impl ChatEgressClient for TeamsEgressClient {
                     conversation_id,
                     reply_to_id,
                     text,
+                    plain_text,
                     ..
                 } => {
                     let mut activity = json!({
                         "type": "message",
-                        "textFormat": "markdown",
+                        "textFormat": if *plain_text { "plain" } else { "markdown" },
                         "text": text,
                         "channelData": channel_data,
                     });
@@ -617,7 +676,7 @@ impl ChatEgressClient for TeamsEgressClient {
 
             match result {
                 Ok(resp) => {
-                    let provider_key = ExternalMessageKey::parse(&resp.id).ok();
+                    let provider_key = wire.message_key(&resp.id);
                     return ProviderSendOutcome::Delivered { provider_key };
                 }
                 Err(TeamsApiError::Http(ChatHttpError::AuthRejected {
@@ -649,6 +708,7 @@ impl ChatEgressClient for TeamsEgressClient {
         &self,
         delivery: &DeliveryRecord,
         part: &RenderedPart,
+        sent_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> ChatReconcileOutcome {
         let Ok(wire) = self.resolve_wire_payload(delivery, part).await else {
             return ChatReconcileOutcome::StillUnknown;
@@ -677,9 +737,9 @@ impl ChatEgressClient for TeamsEgressClient {
                 .await
             {
                 Ok(activities) => {
-                    for activity in activities {
+                    for activity in &activities {
                         if matches_reconcile_activity(
-                            &activity,
+                            activity,
                             delivery.id,
                             &part.key,
                             &part.digest,
@@ -687,11 +747,11 @@ impl ChatEgressClient for TeamsEgressClient {
                             let provider_key = activity
                                 .get("id")
                                 .and_then(Value::as_str)
-                                .and_then(|id| ExternalMessageKey::parse(id).ok());
+                                .and_then(|id| wire.message_key(id));
                             return ChatReconcileOutcome::ConfirmedDelivered { provider_key };
                         }
                     }
-                    return ChatReconcileOutcome::ConfirmedNotApplied;
+                    return listing_absence(&activities, sent_at);
                 }
                 Err(TeamsApiError::Http(ChatHttpError::AuthRejected { status: 401, .. })) => {
                     self.client
@@ -705,6 +765,32 @@ impl ChatEgressClient for TeamsEgressClient {
                 Err(_) => return ChatReconcileOutcome::StillUnknown,
             }
         }
+        ChatReconcileOutcome::StillUnknown
+    }
+}
+
+/// Whether a listing without a match proves the part never landed (finding 01 #6). Only when
+/// the listing reaches back past the send — it holds an activity from more than a minute before
+/// the request started — does absence mean anything; a shorter window, or an unknown send time,
+/// is `StillUnknown`.
+fn listing_absence(
+    activities: &[Value],
+    sent_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> ChatReconcileOutcome {
+    let Some(sent_at) = sent_at else {
+        return ChatReconcileOutcome::StillUnknown;
+    };
+    let opens = sent_at - chrono::Duration::seconds(60);
+    let covers_send = activities.iter().any(|activity| {
+        activity
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
+            .is_some_and(|stamp| stamp.with_timezone(&chrono::Utc) < opens)
+    });
+    if covers_send {
+        ChatReconcileOutcome::ConfirmedNotApplied
+    } else {
         ChatReconcileOutcome::StillUnknown
     }
 }
@@ -730,4 +816,64 @@ fn safe_detail(detail: &str) -> FailureDetail {
     };
     FailureDetail::parse(final_str)
         .unwrap_or_else(|_| FailureDetail::parse("Teams delivery failed").unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Finding 01 #6: a listing without a match proves absence only when it reaches back past
+    /// the send; otherwise, or with no send time, the outcome stays unknown.
+    #[test]
+    fn teams_listing_proves_absence_only_over_a_window_covering_the_send() {
+        let sent = chrono::Utc::now();
+        let at = |offset: chrono::Duration| json!({ "timestamp": (sent + offset).to_rfc3339() });
+        let covering = vec![
+            at(chrono::Duration::seconds(5)),
+            at(-chrono::Duration::minutes(10)),
+        ];
+        let recent_only = vec![
+            at(chrono::Duration::seconds(5)),
+            at(-chrono::Duration::seconds(30)),
+        ];
+        assert_eq!(
+            listing_absence(&covering, Some(sent)),
+            ChatReconcileOutcome::ConfirmedNotApplied
+        );
+        assert_eq!(
+            listing_absence(&recent_only, Some(sent)),
+            ChatReconcileOutcome::StillUnknown
+        );
+        assert_eq!(
+            listing_absence(&covering, None),
+            ChatReconcileOutcome::StillUnknown
+        );
+        assert_eq!(
+            listing_absence(&[], Some(sent)),
+            ChatReconcileOutcome::StillUnknown
+        );
+    }
+
+    /// Finding 01 #4: a posted activity is reported in the key form Teams ingress gives a reply
+    /// quoting it: qualified by the conversation in a personal chat, bare in a channel.
+    #[test]
+    fn teams_reports_delivered_keys_in_the_ingress_form() {
+        let installation_id = InstallationId::random();
+        let post = |personal: bool| TeamsWirePayload::PostActivity {
+            installation_id,
+            conversation_id: "a:personal-1".into(),
+            reply_to_id: None,
+            text: "hi".into(),
+            plain_text: true,
+            personal,
+        };
+        assert_eq!(
+            post(true).message_key("1700000000001").unwrap().as_str(),
+            "teams-personal:a:personal-1:1700000000001"
+        );
+        assert_eq!(
+            post(false).message_key("1700000000001").unwrap().as_str(),
+            "1700000000001"
+        );
+    }
 }

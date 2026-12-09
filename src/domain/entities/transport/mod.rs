@@ -4,6 +4,7 @@
 //! qualification and bounds unavoidable once a value crosses into the domain.
 
 mod delivery;
+mod identity_link;
 mod inbound;
 mod integration;
 mod interactive;
@@ -12,6 +13,7 @@ pub use delivery::{
     DeliveryCancellation, DeliveryCancellationReason, DeliveryPartStatus, DeliveryPurpose,
     DeliveryStatus, FailureClass, aggregate_parent_status, cancelled_parent_status,
 };
+pub use identity_link::{IDENTITY_LINK_CODE_TTL_SECS, IdentityLinkCode};
 pub use inbound::{InboundEventErrorClass, InboundEventIgnoreReason, InboundEventStatus};
 pub use integration::{
     BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingAuditAction,

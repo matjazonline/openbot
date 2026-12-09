@@ -388,6 +388,7 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
                 </form>
 
                 {schedules_html}
+                {chat_mirror_html}
                 {workflows_html}
             </div>
         </section>
@@ -408,6 +409,15 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
             departments: pane.departments,
         }),
         delete_action = delete_action,
+        chat_mirror_html = if pane.channel.is_room() {
+            String::new()
+        } else {
+            super::lazy_card(
+                &format!("/ui/channels/{channel_id}/chat-mirror?company_id={company_id}"),
+                "Loading the email copies of chat messages…",
+                "The email copies of chat messages could not be loaded.",
+            )
+        },
         workflows_html = super::lazy_card(
             &format!("/ui/workflows/channels/{channel_id}/bindings?company_id={company_id}"),
             "Loading the workflows on this desk…",
@@ -688,6 +698,55 @@ pub fn stored_participants(channel: &Channel) -> String {
         Some(emails) => emails.join(", "),
         None => String::new(),
     }
+}
+
+/// The desk card naming who receives email copies of the desk's chat messages (finding 01 #4).
+pub fn chat_mirror_card(
+    company_id: Uuid,
+    channel_id: Uuid,
+    recipients: &[String],
+    submitted: Option<&str>,
+    error: Option<&str>,
+) -> String {
+    let current = recipients.join("\n");
+    let value = submitted.unwrap_or(&current);
+    let status = match (error, submitted) {
+        (Some(message), _) => format!(
+            r#"<div class="alert alert-error text-sm" role="alert">{}</div>"#,
+            escape_html_text(message)
+        ),
+        (None, Some(_)) => {
+            r#"<div class="text-xs text-success" role="status">Saved.</div>"#.to_string()
+        }
+        (None, None) => String::new(),
+    };
+    let summary = if recipients.is_empty() {
+        "No one receives email copies of this desk's chat messages.".to_string()
+    } else {
+        format!(
+            "Chat messages on this desk are emailed to {}.",
+            escape_html_text(&recipients.join(", "))
+        )
+    };
+    format!(
+        r##"<div id="channel-chat-mirror-card" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
+    <div>
+        <h3 class="font-semibold">Email copies of chat messages</h3>
+        <p class="text-xs opacity-70">When this desk is bound to Slack, Teams or WhatsApp as well as email, messages from those chats are emailed only to the addresses listed here. Leave it empty to send no email copies.</p>
+    </div>
+    <p class="text-sm">{summary}</p>
+    {status}
+    <form hx-put="/ui/channels/{channel_id}/chat-mirror?company_id={company_id}"
+        hx-target="#channel-chat-mirror-card" hx-swap="outerHTML" class="space-y-2">
+        <label class="form-control">
+            <span class="text-sm">Recipients (up to 10, one per line or comma-separated)</span>
+            <textarea name="recipients" rows="3" class="textarea text-sm">{value}</textarea>
+        </label>
+        <button type="submit" class="btn btn-sm btn-primary">Save recipients</button>
+    </form>
+</div>"##,
+        value = escape_html_text(value),
+    )
 }
 
 /// What the schedules card on a channel's settings renders from.

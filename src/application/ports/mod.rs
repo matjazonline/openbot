@@ -4,6 +4,7 @@ pub mod administration;
 pub mod blueprint;
 pub mod building;
 pub mod channel;
+pub mod connect_card_sessions;
 pub mod department;
 pub mod integration;
 pub mod participant;

@@ -146,7 +146,9 @@ impl RemoteAction for HttpProvider {
                 .http_for_action_with_request(action)
                 .await?;
             let secret = authentication.into_owned()?;
-            send(client, &connection, secret.as_ref(), request).await
+            // The client is pinned to the first read's origin; a re-read whose origin changed
+            // is refused rather than sent unvetted (finding 03 #2).
+            send(&client, &connection, secret.as_ref(), request).await
         })
         .await
         .map_err(|_| failed())?

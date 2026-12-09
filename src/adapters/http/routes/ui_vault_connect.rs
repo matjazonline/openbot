@@ -197,6 +197,11 @@ async fn status(
         ConnectStatus::Expired => "Authorization expired; start again.",
         ConnectStatus::Cancelled => "Authorization cancelled.",
         ConnectStatus::MissingPermissions => "Required app permissions were not granted.",
+        ConnectStatus::ExcessPermissions => {
+            "The provider granted more access than this app asks for, probably from an earlier \
+             connection. Remove this app's access in your account settings at the provider, then \
+             connect again."
+        }
         ConnectStatus::MissingRefresh => {
             "An offline refresh grant is required. Connect again and approve consent."
         }

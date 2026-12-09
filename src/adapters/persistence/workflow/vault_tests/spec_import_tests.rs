@@ -94,6 +94,8 @@ components:
           type: string
         email:
           type: string
+      required:
+        - id
 paths:
   /contacts/{contact_id}:
     parameters:
@@ -433,7 +435,14 @@ fn spec_import_parser_openapi_yaml_json_and_graphql_sdl_introspection_and_advers
         }
     }))
     .unwrap();
-    assert!(parse_spec(&ref_cycle, None, "https://api.example.com", None).is_err());
+    // Finding 02 #6: recursion through a property is accepted, the repetition as any value.
+    // A cycle of bare aliases (`catalog_e2e_hostile_openapi_and_ssrf_fail_closed_bounded`)
+    // is still refused.
+    let recursive = parse_spec(&ref_cycle, None, "https://api.example.com", None).unwrap();
+    assert_eq!(
+        recursive.operations[0].input_schema["properties"]["body"]["properties"]["next"],
+        json!({"type": "object"})
+    );
 
     let external_ref = serde_json::to_vec(&json!({
         "openapi": "3.0.3",
@@ -491,19 +500,22 @@ paths:
         .is_err()
     );
 
-    // 5f. GraphQL recursive input cycle refused.
+    // 5f. Finding 02 #6: a recursive GraphQL input type is accepted, the repetition as any
+    // object.
     let gql_cycle = r#"
         input LoopInput { next: LoopInput }
         type Query { ping(x: LoopInput): String }
     "#;
-    assert!(
-        parse_spec(
-            gql_cycle.as_bytes(),
-            Some(SpecFormat::GraphQlSdl),
-            "https://api.example.com",
-            None
-        )
-        .is_err()
+    let recursive = parse_spec(
+        gql_cycle.as_bytes(),
+        Some(SpecFormat::GraphQlSdl),
+        "https://api.example.com",
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        recursive.operations[0].input_schema["properties"]["x"]["properties"]["next"],
+        json!({"type": "object"})
     );
 
     // 5g. > MAX_SPEC_OPERATIONS_PER_CONNECTION (64) selection refused.
@@ -1092,6 +1104,11 @@ async fn spec_import_runtime_executes_generated_rest_and_graphql_operations_thro
     let WorkflowHandlerOutcome::Completed(Ok(get_output)) = get_outcome else {
         panic!("expected completed GET spec operation, got {get_outcome:?}");
     };
+    // Finding 02 #2: the response schema requires `id`, which only the body has. The result is
+    // the provider's envelope, checked as the envelope around that body schema, so the call
+    // commits and the body is where callers read it.
+    assert_eq!(get_output["status"], 200, "{get_output}");
+    assert_eq!(get_output["body"]["id"], "contact-1", "{get_output}");
     assert!(
         !get_output
             .to_string()
@@ -1871,7 +1888,9 @@ async fn spec_import_runtime_agent_repeated_vault_calls_and_bearer_template_appr
                 name: TypeName::parse("crm.get_contact").unwrap(),
                 connection: None,
                 input_schema: json!({"type": "object"}),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),

@@ -1,0 +1,74 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.78s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 62 tests
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_expiry_erases_verifier_and_cannot_complete ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_retains_only_bounded_terminal_outcomes ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_required_host_cannot_skip_atomic_finalizer ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_cap_has_real_competing_creators ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_ciphertext_context_substitution_fails_and_consumes_material ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_verifier_context_binds_owner_provider_config_app_and_purpose ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_static_api_key_uses_registered_account_lifecycle_without_redirect ... ok
+test adapters::persistence::integrations::connect_tests::bounds::vault_rotation_connect_attempt_competes_with_consumption_without_resurrecting_pkce ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_wrong_browser_provider_purpose_signature_and_apps_deny ... ok
+test adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_binds_each_identity_and_original_local_context ... ok
+test adapters::persistence::integrations::connect_tests::bounds::integration_connect_unavailable_key_cannot_exchange_or_restore_verifier ... ok
+test adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_cannot_decode_owner_deadline_or_cancellation_into_authority ... ok
+test adapters::http::routes::ui_integrations::tests::ui_integrations_catalog_rbac_tenant_isolation_search_static_connect_spec_import_and_approval_toggle ... ok
+test adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_connect_uses_original_browser_and_private_code_exchange ... ok
+test adapters::persistence::integrations::connect_tests::portability::integration_portability_installation_and_client_identity_encoding_has_no_separator_collision ... ok
+test adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_crud_preserves_owner_stale_versions_and_redaction ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_broader_consent_is_a_separate_account_and_never_widens_one_in_place ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_competing_distinct_attempts_never_overwrite_authorization ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_competing_same_attempt_exchanges_once ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_deletion_wins_delayed_reconnect ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_disconnect_wins_delayed_reconnect ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_logout_wins_delayed_reconnect ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_owner_retirement_erases_pending_verifiers ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_reconnect_preserves_missing_refresh_only_for_intended_identity ... ok
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_callback_user_deletion_wins_delayed_reconnect ... ok
+test adapters::persistence::integrations::connect_tests::portability::integration_portability_custom_oauth_scope_pkce_and_installation_identity_need_no_email ... ok
+test adapters::persistence::integrations::connect_tests::portability::integration_portability_missing_custom_scope_never_creates_an_account_or_replays_exchange ... ok
+test adapters::persistence::integrations::connect_tests::portability::integration_portability_scope_upgrade_requires_consent_and_retires_older_app_grants ... ok
+test adapters::persistence::integrations::connect_tests::portability::integration_portability_workspace_accounts_and_oauth_clients_keep_separate_authorizations ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_cancellation_reaches_active_request_and_never_writes_account ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_invalid_client_distinct ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_malformed_response_sanitized ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_missing_refresh_refused ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_oversized_response_refused ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_partial_permissions_refused ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_registered_url_state_pkce_and_private_metadata ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::bundle_apps_take_exactly_their_scopes_and_are_separate_accounts ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_short_lifetime_refused ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_unverified_mailbox_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed_definitions ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_basic_auth_sends_wire_header_and_redacts_response_echo ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_user_denial_distinct ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_pkce_connect_and_identity_extraction_across_provider_modes ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_workspace_admin_block_distinct ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_wrong_token_type_refused ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_parser_openapi_yaml_json_and_graphql_sdl_introspection_and_adversarial_rejection ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_vault_callback_verified_mailbox_differs_from_login_and_replay_denies ... ok
+test adapters::persistence::integrations::connect_tests::temporal::google_vault_callback_session_valid_during_module_lock_succeeds ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_ssrf_url_fetcher_refuses_private_ips_redirects_and_oversized_payloads ... ok
+test application::integrations::spec_import::graphql_document::tests::graphql_document_must_be_one_operation_of_its_declared_kind ... ok
+test adapters::persistence::integrations::connect_tests::workspace::integration_connect_workspace_identity_needs_neither_email_nor_refresh_token ... ok
+test adapters::persistence::integrations::connect_tests::temporal::google_vault_callback_expiry_cancels_account_write_wait_without_partial_account ... ok
+test adapters::persistence::integrations::connect_tests::provider::google_oauth_personal_and_workspace_identities_supported ... ok
+test adapters::persistence::integrations::connect_tests::temporal::google_vault_callback_session_expiry_during_module_lock_denies ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_strict_rotating_omitted_refresh_token_fails_closed_preserving_pending ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::blueprint_spec_operations_export_plan_apply_round_trip_across_companies_without_credentials ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_agent_repeated_vault_calls_and_bearer_template_approval_invalidation ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_executes_generated_rest_and_graphql_operations_through_vault_and_approvals ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::connector_registry_path_policy_rejects_disallowed_method_path_and_read_only_write_before_refresh ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_competing_claimants_eight_concurrent_steps_trigger_single_refresh ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::manifest_pack_executes_read_and_approval_gated_write_presets_through_local_integration_gateway ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 5891 filtered out; finished in 49.39s
+

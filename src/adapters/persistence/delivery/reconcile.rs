@@ -16,9 +16,9 @@ use crate::{
         FailureClass, aggregate_parent_status, cancelled_parent_status,
     },
     transport::chat_kit::{
-        ChatDeliveryReconciler, ChatReconcileOutcome, ChatReconcileSettlement,
-        DeliveryStatusReceiptStore, MAX_RECONCILE_PROBES, ProviderDeliveryStatus,
-        ProviderStatusReceipt, StatusReceiptOutcome,
+        ChatDeliveryReconciler, ChatReconcileOutcome, ChatReconcileQueue, ChatReconcileSettlement,
+        ClaimedUnknownPart, DeliveryStatusReceiptStore, MAX_RECONCILE_PROBES,
+        ProviderDeliveryStatus, ProviderStatusReceipt, ReconcileAuthority, StatusReceiptOutcome,
     },
 };
 
@@ -27,8 +27,6 @@ struct LockedDelivery {
     status: String,
     attempt_count: i32,
     max_attempts: i32,
-    message_id: Option<Uuid>,
-    destination_binding_id: Option<Uuid>,
     cancellation_requested_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -37,6 +35,9 @@ struct LockedPart {
     id: Uuid,
     status: String,
     reconcile_attempts: i32,
+    reconcile_lease_owner: Option<Uuid>,
+    /// The lease is held and has not lapsed.
+    lease_live: bool,
 }
 
 #[async_trait]
@@ -47,13 +48,13 @@ impl ChatDeliveryReconciler for PostgresPersistence {
         delivery_id: DeliveryId,
         part_id: DeliveryPartId,
         outcome: ChatReconcileOutcome,
+        authority: ReconcileAuthority,
     ) -> AppResult<ChatReconcileSettlement> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
 
         // Parent before part `FOR UPDATE`, matching `begin_part`, `complete_part`, and `evidence.rs`.
         let Some(parent) = sqlx::query_as::<_, LockedDelivery>(
-            r#"SELECT status, attempt_count, max_attempts, message_id,
-                      destination_binding_id, cancellation_requested_at
+            r#"SELECT status, attempt_count, max_attempts, cancellation_requested_at
                  FROM message_deliveries
                 WHERE company_id = $1 AND id = $2
                   FOR UPDATE"#,
@@ -86,7 +87,8 @@ impl ChatDeliveryReconciler for PostgresPersistence {
         }
 
         let parts: Vec<LockedPart> = sqlx::query_as(
-            r#"SELECT id, status, reconcile_attempts
+            r#"SELECT id, status, reconcile_attempts, reconcile_lease_owner,
+                      COALESCE(reconcile_lease_until > clock_timestamp(), false) AS lease_live
                  FROM message_delivery_parts
                 WHERE company_id = $1 AND delivery_id = $2
                 ORDER BY part_index ASC
@@ -105,6 +107,14 @@ impl ChatDeliveryReconciler for PostgresPersistence {
         if target_part.status != DeliveryPartStatus::OutcomeUnknown.as_str() {
             tx.rollback().await.map_err(AppError::from)?;
             return Ok(ChatReconcileSettlement::NotOutcomeUnknown);
+        }
+        // A probe settles only under the sweeper's own live lease; a provider's statement (a signed
+        // receipt) settles regardless, because it is the provider saying what it did (01 #6).
+        if let ReconcileAuthority::Sweep { owner } = authority
+            && !(target_part.lease_live && target_part.reconcile_lease_owner == Some(owner))
+        {
+            tx.rollback().await.map_err(AppError::from)?;
+            return Ok(ChatReconcileSettlement::LeaseLost);
         }
 
         let cancelled = parent.cancellation_requested_at.is_some();
@@ -128,25 +138,8 @@ impl ChatDeliveryReconciler for PostgresPersistence {
                 .await
                 .map_err(AppError::from)?;
 
-                if let (Some(message_id), Some(binding_id), Some(key)) = (
-                    parent.message_id,
-                    parent.destination_binding_id,
-                    provider_key.as_ref(),
-                ) {
-                    sqlx::query(
-                        r#"INSERT INTO external_messages
-                               (id, company_id, binding_id, external_message_key, message_id)
-                           VALUES ($1, $2, $3, $4, $5)
-                           ON CONFLICT (binding_id, external_message_key) DO NOTHING"#,
-                    )
-                    .bind(Uuid::new_v4())
-                    .bind(company_id)
-                    .bind(binding_id)
-                    .bind(key.as_str())
-                    .bind(message_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(AppError::from)?;
+                if let Some(key) = provider_key.as_ref() {
+                    super::queue::map_delivered_key_on(&mut tx, delivery_id.as_uuid(), key).await?;
                 }
 
                 (
@@ -184,6 +177,31 @@ impl ChatDeliveryReconciler for PostgresPersistence {
                     )
                 }
             }
+            ChatReconcileOutcome::Unresolvable => {
+                sqlx::query(
+                    r#"UPDATE message_delivery_parts
+                          SET status = 'dead',
+                              last_error_class = 'timeout',
+                              last_error_detail = 'No delivery receipt arrived in the provider''s window; manual inspection required',
+                              updated_at = CURRENT_TIMESTAMP
+                        WHERE company_id = $1 AND id = $2"#,
+                )
+                .bind(company_id)
+                .bind(part_id.as_uuid())
+                .execute(&mut *tx)
+                .await
+                .map_err(AppError::from)?;
+                (
+                    DeliveryPartStatus::Dead,
+                    Some(FailureClass::Timeout),
+                    Some(
+                        "No delivery receipt arrived in the provider's window; manual inspection required",
+                    ),
+                    ChatReconcileSettlement::DeadLettered {
+                        class: FailureClass::Timeout,
+                    },
+                )
+            }
             ChatReconcileOutcome::StillUnknown => {
                 let next_probes = target_part.reconcile_attempts + 1;
                 if next_probes >= MAX_RECONCILE_PROBES {
@@ -211,9 +229,14 @@ impl ChatDeliveryReconciler for PostgresPersistence {
                         },
                     )
                 } else {
+                    // Looked at again later, backing off: 30s, 60s, 120s, ... between probes.
                     sqlx::query(
                         r#"UPDATE message_delivery_parts
                               SET reconcile_attempts = $3,
+                                  next_reconcile_at = clock_timestamp()
+                                      + make_interval(secs => 30 * power(2, $3)::double precision),
+                                  reconcile_lease_owner = NULL,
+                                  reconcile_lease_until = NULL,
                                   updated_at = CURRENT_TIMESTAMP
                             WHERE company_id = $1 AND id = $2"#,
                     )
@@ -501,7 +524,13 @@ impl DeliveryStatusReceiptStore for PostgresPersistence {
                 ProviderDeliveryStatus::Failed => ChatReconcileOutcome::ConfirmedNotApplied,
             };
             let settlement = self
-                .settle_unknown_part(company_id, delivery_id, part_id, outcome)
+                .settle_unknown_part(
+                    company_id,
+                    delivery_id,
+                    part_id,
+                    outcome,
+                    ReconcileAuthority::ProviderStatement,
+                )
                 .await?;
             return Ok(StatusReceiptOutcome::Reconciled(settlement));
         }
@@ -572,5 +601,120 @@ fn truncate_utf8_bytes(input: &str, max_bytes: usize) -> String {
         "WhatsApp reported asynchronous delivery failure".into()
     } else {
         slice.to_string()
+    }
+}
+
+#[async_trait]
+impl ChatReconcileQueue for PostgresPersistence {
+    async fn claim_unknown_parts(
+        &self,
+        owner: Uuid,
+        limit: i64,
+        lease: std::time::Duration,
+    ) -> AppResult<Vec<ClaimedUnknownPart>> {
+        let mut tx = self.pool.begin().await.map_err(AppError::from)?;
+        // One statement: concurrent sweepers skip each other's rows, so claims are disjoint. The
+        // locking CTE is evaluated once, so the claim never exceeds its limit.
+        // Workflow-owned deliveries settle through workflow evidence, never through the sweep.
+        let claimed: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            r#"WITH candidate AS MATERIALIZED (
+                    SELECT candidate.id
+                      FROM message_delivery_parts AS candidate
+                      JOIN message_deliveries AS delivery ON delivery.id = candidate.delivery_id
+                     WHERE candidate.status = 'outcome_unknown'
+                       AND candidate.next_reconcile_at <= clock_timestamp()
+                       AND (candidate.reconcile_lease_until IS NULL
+                            OR candidate.reconcile_lease_until <= clock_timestamp())
+                       AND delivery.transport <> 'email'
+                       AND public.workflow_delivery_origin(delivery.company_id, delivery.id) IS NULL
+                     ORDER BY candidate.next_reconcile_at, candidate.id
+                     LIMIT $2
+                       FOR UPDATE OF candidate SKIP LOCKED)
+               UPDATE message_delivery_parts AS part
+                  SET reconcile_lease_owner = $1,
+                      reconcile_lease_until = clock_timestamp() + make_interval(secs => $3)
+                 FROM candidate
+                WHERE part.id = candidate.id
+            RETURNING part.id, part.delivery_id"#,
+        )
+        .bind(owner)
+        .bind(limit)
+        .bind(lease.as_secs_f64())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(AppError::from)?;
+
+        let mut parts = Vec::with_capacity(claimed.len());
+        for (part_id, delivery_id) in claimed {
+            let delivery: super::DeliveryDb = sqlx::query_as(&format!(
+                "SELECT {} FROM message_deliveries WHERE id = $1",
+                super::DELIVERY_COLUMNS
+            ))
+            .bind(delivery_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::from)?;
+            let part: super::PartDb = sqlx::query_as(&format!(
+                "SELECT {} FROM message_delivery_parts WHERE id = $1",
+                super::PART_COLUMNS
+            ))
+            .bind(part_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AppError::from)?;
+            // A row this deployment cannot read must not stop the rest of the batch, nor be leased
+            // again every few minutes: it is looked at again in a day.
+            match (delivery.record(), part.stored()) {
+                (Ok(delivery), Ok(part)) => parts.push(ClaimedUnknownPart { delivery, part }),
+                (Err(error), _) | (_, Err(error)) => {
+                    tracing::warn!(
+                        %delivery_id,
+                        %part_id,
+                        %error,
+                        "An outcome-unknown chat part cannot be read for reconciliation"
+                    );
+                    sqlx::query(
+                        "UPDATE message_delivery_parts \
+                            SET next_reconcile_at = clock_timestamp() + interval '1 day', \
+                                reconcile_lease_owner = NULL, reconcile_lease_until = NULL \
+                          WHERE id = $1",
+                    )
+                    .bind(part_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(AppError::from)?;
+                }
+            }
+        }
+        tx.commit().await.map_err(AppError::from)?;
+        Ok(parts)
+    }
+
+    async fn defer_unknown_part(
+        &self,
+        company_id: Uuid,
+        part_id: DeliveryPartId,
+        owner: Uuid,
+        until: chrono::DateTime<chrono::Utc>,
+    ) -> AppResult<bool> {
+        let updated = sqlx::query(
+            r#"UPDATE message_delivery_parts
+                  SET next_reconcile_at = $4,
+                      reconcile_lease_owner = NULL,
+                      reconcile_lease_until = NULL,
+                      updated_at = CURRENT_TIMESTAMP
+                WHERE company_id = $1 AND id = $2
+                  AND status = 'outcome_unknown'
+                  AND reconcile_lease_owner = $3
+                  AND reconcile_lease_until > clock_timestamp()"#,
+        )
+        .bind(company_id)
+        .bind(part_id.as_uuid())
+        .bind(owner)
+        .bind(until)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::from)?;
+        Ok(updated.rows_affected() == 1)
     }
 }

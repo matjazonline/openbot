@@ -14,20 +14,6 @@
     "authorize_url": "https://app.hubspot.com/oauth/authorize",
     "token_url": "https://api.hubapi.com/oauth/v1/token",
     "default_scopes": [],
-    "scope_bundles": {
-      "read_only": [
-        "crm.objects.contacts.read",
-        "crm.objects.companies.read",
-        "crm.objects.deals.read"
-      ],
-      "crm_write": [
-        "crm.objects.contacts.read",
-        "crm.objects.contacts.write",
-        "crm.objects.companies.read",
-        "crm.objects.deals.read",
-        "crm.objects.deals.write"
-      ]
-    },
     "capability_scopes": {
       "hubspot.crm.read": [
         "crm.objects.contacts.read",
@@ -69,6 +55,10 @@
     "hubspot.crm.read",
     "hubspot.crm.write"
   ],
+  "capability_bundles": {
+    "read_only": ["hubspot.crm.read"],
+    "crm_write": ["hubspot.crm.read", "hubspot.crm.write"]
+  },
   "presets": [
     {
       "name": "hubspot.list_contacts",

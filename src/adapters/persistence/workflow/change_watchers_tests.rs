@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::extract::RawQuery;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -55,6 +56,7 @@ use crate::application::workflow::trigger_admission::{
 };
 use crate::domain::entities::correlation::CorrelationId;
 use crate::domain::integrations as integration;
+use crate::domain::workflow::change_watch::ResolvedWatchQuery;
 use crate::domain::workflow::change_watch::WatchPollOutcome;
 use crate::domain::workflow::{
     ChangeWatchSourceKind, ChangeWatcherId, CompanyId, TriggerConnectionSlug, TriggerOperationName,
@@ -62,7 +64,7 @@ use crate::domain::workflow::{
 };
 use crate::entities::mcp::{McpDiscoveredTool, McpEndpoint, McpToolName};
 
-type Admission = WorkflowService<
+pub(super) type Admission = WorkflowService<
     PostgresPersistence,
     PostgresPersistence,
     PostgresPersistence,
@@ -70,7 +72,7 @@ type Admission = WorkflowService<
     LifecycleAuthorizer<PostgresPersistence, PostgresPersistence, PostgresPersistence>,
 >;
 
-fn admission(p: &PostgresPersistence) -> Admission {
+pub(super) fn admission(p: &PostgresPersistence) -> Admission {
     WorkflowService::new(
         p.clone(),
         p.clone(),
@@ -86,29 +88,32 @@ struct ScriptedHttpState {
     body: Arc<Mutex<Value>>,
     hits: Arc<AtomicUsize>,
     delay_ms: Arc<Mutex<u64>>,
+    queries: Arc<Mutex<Vec<String>>>,
 }
 
-struct ScriptedHttpServer {
-    origin: String,
+pub(super) struct ScriptedHttpServer {
+    pub(super) origin: String,
     state: ScriptedHttpState,
     _shutdown: CancellationToken,
 }
 
 impl ScriptedHttpServer {
-    async fn start(initial_body: Value) -> Self {
+    pub(super) async fn start(initial_body: Value) -> Self {
         let state = ScriptedHttpState {
             status: Arc::new(Mutex::new(StatusCode::OK)),
             body: Arc::new(Mutex::new(initial_body)),
             hits: Arc::new(AtomicUsize::new(0)),
             delay_ms: Arc::new(Mutex::new(0)),
+            queries: Arc::new(Mutex::new(Vec::new())),
         };
         let app_state = state.clone();
         let app = Router::new().route(
             "/items",
-            get(move || {
+            get(move |RawQuery(query): RawQuery| {
                 let st = app_state.clone();
                 async move {
                     st.hits.fetch_add(1, Ordering::SeqCst);
+                    st.queries.lock().unwrap().push(query.unwrap_or_default());
                     let delay = *st.delay_ms.lock().unwrap();
                     if delay > 0 {
                         tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -137,24 +142,29 @@ impl ScriptedHttpServer {
         }
     }
 
-    fn set_body(&self, body: Value) {
+    pub(super) fn set_body(&self, body: Value) {
         *self.state.body.lock().unwrap() = body;
     }
 
-    fn set_status(&self, status: StatusCode) {
+    pub(super) fn set_status(&self, status: StatusCode) {
         *self.state.status.lock().unwrap() = status;
     }
 
-    fn set_delay_ms(&self, ms: u64) {
+    pub(super) fn set_delay_ms(&self, ms: u64) {
         *self.state.delay_ms.lock().unwrap() = ms;
     }
 
-    fn hits(&self) -> usize {
+    pub(super) fn hits(&self) -> usize {
         self.state.hits.load(Ordering::SeqCst)
+    }
+
+    /// The raw query string of each request, in order.
+    pub(super) fn queries(&self) -> Vec<String> {
+        self.state.queries.lock().unwrap().clone()
     }
 }
 
-struct StubMcpClient;
+pub(super) struct StubMcpClient;
 
 #[async_trait]
 impl crate::application::services::mcp_client::McpClient for StubMcpClient {
@@ -183,7 +193,7 @@ impl crate::application::services::mcp_client::McpClient for StubMcpClient {
     }
 }
 
-async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
+pub(super) async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
     crate::adapters::persistence::test_support::create_channel(
         &fixture.persistence,
         fixture.target.company.as_uuid(),
@@ -207,7 +217,7 @@ async fn root_department(pool: &sqlx::PgPool, company: Uuid) -> Uuid {
         .unwrap()
 }
 
-async fn seed_http_connection_and_op(
+pub(super) async fn seed_http_connection_and_op(
     pool: &sqlx::PgPool,
     company: Uuid,
     slug: &str,
@@ -264,22 +274,22 @@ async fn seed_http_connection_and_op(
     conn_id
 }
 
-struct WatcherSpec<'a> {
-    company: Uuid,
-    desk: Option<Uuid>,
-    binding: Uuid,
-    slug: &'a str,
-    connection_slug: &'a str,
-    operation_name: &'a str,
-    diff_mode: &'a str,
-    diff_config: Value,
-    seed_without_firing: bool,
-    emit_on_no_change: bool,
-    max_runs_per_poll: i32,
-    max_seen_items: i32,
+pub(super) struct WatcherSpec<'a> {
+    pub(super) company: Uuid,
+    pub(super) desk: Option<Uuid>,
+    pub(super) binding: Uuid,
+    pub(super) slug: &'a str,
+    pub(super) connection_slug: &'a str,
+    pub(super) operation_name: &'a str,
+    pub(super) diff_mode: &'a str,
+    pub(super) diff_config: Value,
+    pub(super) seed_without_firing: bool,
+    pub(super) emit_on_no_change: bool,
+    pub(super) max_runs_per_poll: i32,
+    pub(super) max_seen_items: i32,
 }
 
-async fn seed_watcher(pool: &sqlx::PgPool, spec: WatcherSpec<'_>) -> Uuid {
+pub(super) async fn seed_watcher(pool: &sqlx::PgPool, spec: WatcherSpec<'_>) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO workflow_change_watchers \
@@ -310,7 +320,7 @@ async fn seed_watcher(pool: &sqlx::PgPool, spec: WatcherSpec<'_>) -> Uuid {
     id
 }
 
-async fn make_due_now(pool: &sqlx::PgPool, company: Uuid, watcher: Uuid) {
+pub(super) async fn make_due_now(pool: &sqlx::PgPool, company: Uuid, watcher: Uuid) {
     sqlx::query(
         "UPDATE workflow_change_watchers \
          SET next_check_at = clock_timestamp() - interval '1 second' \
@@ -323,7 +333,10 @@ async fn make_due_now(pool: &sqlx::PgPool, company: Uuid, watcher: Uuid) {
     .unwrap();
 }
 
-fn make_fetcher(p: &PostgresPersistence, origin: &str) -> Arc<PostgresChangeWatchFetcher> {
+pub(super) fn make_fetcher(
+    p: &PostgresPersistence,
+    origin: &str,
+) -> Arc<PostgresChangeWatchFetcher> {
     Arc::new(PostgresChangeWatchFetcher::new(
         p.clone(),
         HttpDestinationPolicy::new([origin.to_owned()]).unwrap(),
@@ -402,7 +415,7 @@ async fn change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lr
             seed_without_firing: true,
             emit_on_no_change: false,
             max_runs_per_poll: 10,
-            max_seen_items: 100,
+            max_seen_items: 500,
         },
     )
     .await;
@@ -603,9 +616,19 @@ async fn change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lr
     assert_eq!(hb_outcome, "heartbeat");
     assert!(hb_run.is_some());
 
-    // Poll 8 (F3): LRU pruning caps `watch_seen_items` at `max_seen_items = 100`
-    // even when a single poll inserts > 256 items (300 items).
-    let many_items: Vec<Value> = (0..300)
+    // Poll 8 (F3, finding 03 #8): LRU pruning caps `watch_seen_items` at `max_seen_items = 500`,
+    // which is never below a poll's 500-item page, so a full page prunes only older items and
+    // the next poll of the same page reports no change.
+    sqlx::query(
+        "UPDATE workflow_change_watchers SET emit_on_no_change = false \
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(fixture.target.company.as_uuid())
+    .bind(watcher_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let many_items: Vec<Value> = (0..500)
         .map(|i| json!({"id": format!("bulk-{i:03}"), "title": format!("T{i}"), "status": "open"}))
         .collect();
     server.set_body(json!({"items": many_items}));
@@ -620,8 +643,23 @@ async fn change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lr
     .await
     .unwrap();
     assert_eq!(
-        seen_count, 100,
-        "LRU pruning must cap watch_seen_items at max_seen_items=100 in a single commit even for 300 items"
+        seen_count, 500,
+        "LRU pruning keeps max_seen_items=500 rows: the whole current page, older items pruned"
+    );
+    make_due_now(&pool, fixture.target.company.as_uuid(), watcher_id).await;
+    worker.run_once(&stop).await.unwrap();
+    let repeat_outcome: String = sqlx::query_scalar(
+        "SELECT outcome FROM workflow_change_watch_polls \
+         WHERE company_id = $1 AND watcher_id = $2 ORDER BY polled_at DESC LIMIT 1",
+    )
+    .bind(fixture.target.company.as_uuid())
+    .bind(watcher_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repeat_outcome, "no_change",
+        "the same page is not re-reported after pruning"
     );
 }
 
@@ -697,7 +735,7 @@ async fn change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch
             seed_without_firing: false,
             emit_on_no_change: false,
             max_runs_per_poll: 2,
-            max_seen_items: 100,
+            max_seen_items: 500,
         },
     )
     .await;
@@ -753,7 +791,7 @@ async fn change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch
             seed_without_firing: false,
             emit_on_no_change: false,
             max_runs_per_poll: 10,
-            max_seen_items: 100,
+            max_seen_items: 500,
         },
     )
     .await;
@@ -882,7 +920,7 @@ async fn change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_
             seed_without_firing: false,
             emit_on_no_change: false,
             max_runs_per_poll: 10,
-            max_seen_items: 100,
+            max_seen_items: 500,
         },
     )
     .await;
@@ -1014,6 +1052,7 @@ async fn change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_
                         removed_count: 0,
                         snapshot_digest: Some([1u8; 32]),
                         next_cursor: None,
+                        source_watermark: chrono::Utc::now(),
                         upsert_items: Vec::new(),
                         remove_keys: Vec::new(),
                         mark_baseline_seeded: true,
@@ -1044,6 +1083,23 @@ async fn change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_
     .await
     .unwrap();
     assert_eq!(reaped_status, "error_backoff");
+    // Finding 03 #11 (S4): recovery after a lost lease waits at least the check interval, never
+    // the shorter failure backoff alone.
+    let (interval, next_wait, backoff_wait): (i32, f64, f64) = sqlx::query_as(
+        "SELECT check_interval_seconds, \
+                EXTRACT(EPOCH FROM next_check_at - clock_timestamp())::float8, \
+                EXTRACT(EPOCH FROM backoff_until - clock_timestamp())::float8 \
+         FROM workflow_change_watchers WHERE company_id = $1 AND id = $2",
+    )
+    .bind(fixture.target.company.as_uuid())
+    .bind(watcher_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        next_wait >= f64::from(interval) - 5.0 && backoff_wait >= f64::from(interval) - 5.0,
+        "interval {interval}s, next check in {next_wait}s, backoff {backoff_wait}s"
+    );
 
     // 4. Competing claimants: TWO ChangeWatchWorkers race concurrently on the SAME due watcher ->
     //    EXACTLY 1 upstream HTTP fetch and EXACTLY 1 admitted workflow run!
@@ -1415,7 +1471,7 @@ async fn change_watch_worker_scripted_mcp_and_integration_connected_app_event() 
           diff_config, seed_without_firing, emit_on_no_change, max_runs_per_poll, \
           max_seen_items, retention_days, status, next_check_at) \
          VALUES ($1, $2, $3, $4, 'mcp-tickets', 'mcp_tool', 'jira-mcp', 'list_tickets', \
-                 '{}'::jsonb, 300, 'UTC', 'item_collection', $5, true, false, 10, 100, 30, \
+                 '{}'::jsonb, 300, 'UTC', 'item_collection', $5, true, false, 10, 500, 30, \
                  'active', clock_timestamp() - interval '1 second')",
     )
     .bind(mcp_watcher)
@@ -1568,7 +1624,10 @@ async fn change_watch_worker_scripted_mcp_and_integration_connected_app_event() 
                 source_kind: ChangeWatchSourceKind::McpTool,
                 connection_slug: TriggerConnectionSlug::parse("jira-mcp").unwrap(),
                 operation_name: TriggerOperationName::parse("list_tickets").unwrap(),
-                resolved_query: json!({}),
+                resolved_query: ResolvedWatchQuery {
+                    values: json!({}),
+                    raw_request: json!({}),
+                },
             },
             &mcp_cancel,
         )
@@ -1614,7 +1673,7 @@ async fn change_watch_worker_scripted_mcp_and_integration_connected_app_event() 
           max_seen_items, retention_days, status, next_check_at) \
          VALUES ($1, $2, $3, $4, 'bad-app-event', 'connected_app_event', 'plain-http', 'list_crm', \
                  '{\"method\":\"GET\",\"path\":\"/items\"}'::jsonb, 300, 'UTC', 'item_collection', $5, \
-                 false, false, 10, 100, 30, 'active', clock_timestamp() - interval '1 second')",
+                 false, false, 10, 500, 30, 'active', clock_timestamp() - interval '1 second')",
     )
     .bind(bad_app_watcher)
     .bind(fixture.target.company.as_uuid())
@@ -1705,7 +1764,7 @@ async fn change_watch_worker_scripted_mcp_and_integration_connected_app_event() 
           max_seen_items, retention_days, status, next_check_at) \
          VALUES ($1, $2, $3, $4, 'crm-app-event', 'connected_app_event', 'crm-connected', 'list_crm', \
                  '{\"method\":\"GET\",\"path\":\"/items\"}'::jsonb, 300, 'UTC', 'item_collection', $5, \
-                 false, false, 10, 100, 30, 'active', clock_timestamp() - interval '1 second')",
+                 false, false, 10, 500, 30, 'active', clock_timestamp() - interval '1 second')",
     )
     .bind(app_watcher)
     .bind(fixture.target.company.as_uuid())

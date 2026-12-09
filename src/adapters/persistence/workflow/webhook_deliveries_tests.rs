@@ -43,7 +43,7 @@ use crate::domain::workflow::{
     CompanyId, TriggerRefusalReason, WebhookTriggerId, WorkflowTriggerKind,
 };
 
-type Admission = WorkflowService<
+pub(super) type Admission = WorkflowService<
     PostgresPersistence,
     PostgresPersistence,
     PostgresPersistence,
@@ -51,7 +51,7 @@ type Admission = WorkflowService<
     LifecycleAuthorizer<PostgresPersistence, PostgresPersistence, PostgresPersistence>,
 >;
 
-fn admission(p: &PostgresPersistence) -> Admission {
+pub(super) fn admission(p: &PostgresPersistence) -> Admission {
     WorkflowService::new(
         p.clone(),
         p.clone(),
@@ -71,12 +71,12 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn hmac_sha256_hex(secret: &str, data: &[u8]) -> String {
+pub(super) fn hmac_sha256_hex(secret: &str, data: &[u8]) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
     hex_encode(hmac::sign(&key, data).as_ref())
 }
 
-async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
+pub(super) async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
     crate::adapters::persistence::test_support::create_channel(
         &fixture.persistence,
         fixture.target.company.as_uuid(),
@@ -92,7 +92,7 @@ async fn channel(fixture: &Fixture, slug: &str) -> Uuid {
     .id
 }
 
-async fn company_slug(pool: &sqlx::PgPool, company: Uuid) -> String {
+pub(super) async fn company_slug(pool: &sqlx::PgPool, company: Uuid) -> String {
     sqlx::query_scalar("SELECT slug FROM companies WHERE id = $1")
         .bind(company)
         .fetch_one(pool)
@@ -100,19 +100,22 @@ async fn company_slug(pool: &sqlx::PgPool, company: Uuid) -> String {
         .unwrap()
 }
 
-struct SeedTriggerSpec<'a> {
-    company: Uuid,
-    desk: Option<Uuid>,
-    binding: Uuid,
-    slug: &'a str,
-    verifier_kind: &'a str,
-    filter_rules: Value,
-    input_mapping: Value,
-    idempotency_key_path: Option<&'a str>,
-    max_payload_bytes: i32,
+pub(super) struct SeedTriggerSpec<'a> {
+    pub(super) company: Uuid,
+    pub(super) desk: Option<Uuid>,
+    pub(super) binding: Uuid,
+    pub(super) slug: &'a str,
+    pub(super) verifier_kind: &'a str,
+    pub(super) filter_rules: Value,
+    pub(super) input_mapping: Value,
+    pub(super) idempotency_key_path: Option<&'a str>,
+    pub(super) max_payload_bytes: i32,
 }
 
-async fn seed_trigger_row(pool: &sqlx::PgPool, spec: SeedTriggerSpec<'_>) -> (Uuid, String) {
+pub(super) async fn seed_trigger_row(
+    pool: &sqlx::PgPool,
+    spec: SeedTriggerSpec<'_>,
+) -> (Uuid, String) {
     let id = Uuid::new_v4();
     let endpoint_key = format!("whk_{}_{}", id.simple(), "0123456789");
     sqlx::query(
@@ -138,7 +141,27 @@ async fn seed_trigger_row(pool: &sqlx::PgPool, spec: SeedTriggerSpec<'_>) -> (Uu
     (id, endpoint_key)
 }
 
-async fn activate_trigger(pool: &sqlx::PgPool, company: Uuid, id: Uuid) {
+/// Sets a fresh Stripe-shaped signing secret, as an operator pastes the one Stripe issues:
+/// Stripe secrets are set, never minted (finding 03 #4).
+pub(super) async fn set_provider_secret(
+    p: &PostgresPersistence,
+    company: CompanyId,
+    trigger: Uuid,
+    grace: Duration,
+) -> secrecy::SecretString {
+    let secret = format!("whsec_{}", Uuid::new_v4().simple());
+    p.import_secret(
+        company,
+        WebhookTriggerId::new(trigger),
+        secrecy::SecretString::from(secret.clone()),
+        grace,
+    )
+    .await
+    .expect("set the provider's signing secret");
+    secrecy::SecretString::from(secret)
+}
+
+pub(super) async fn activate_trigger(pool: &sqlx::PgPool, company: Uuid, id: Uuid) {
     sqlx::query(
         "UPDATE workflow_webhook_triggers SET status = 'active' WHERE company_id = $1 AND id = $2",
     )
@@ -149,7 +172,7 @@ async fn activate_trigger(pool: &sqlx::PgPool, company: Uuid, id: Uuid) {
     .unwrap();
 }
 
-async fn delivery_count(pool: &sqlx::PgPool, company: Uuid, trigger_id: Uuid) -> i64 {
+pub(super) async fn delivery_count(pool: &sqlx::PgPool, company: Uuid, trigger_id: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM workflow_webhook_deliveries WHERE company_id = $1 AND trigger_id = $2",
     )
@@ -169,7 +192,7 @@ impl CompanyExecutionPolicy for DenyAllSandboxPolicy {
     }
 }
 
-async fn post_hook(
+pub(super) async fn post_hook(
     router: &axum::Router,
     slug: &str,
     endpoint_key: &str,
@@ -237,15 +260,13 @@ async fn webhook_trigger_ingress_fail_closed_dual_secret_rotation_kek_rewrap_rat
     .await;
 
     // Mint initial secret under KEK v1 while still paused.
-    let secret1 = p_v1
-        .mint_or_rotate_secret(
-            fixture.target.company,
-            WebhookTriggerId::new(stripe_id),
-            Duration::from_secs(3600),
-        )
-        .await
-        .expect("mint primary secret");
-    assert!(secret1.expose_secret().starts_with("whsec_"));
+    let secret1 = set_provider_secret(
+        &p_v1,
+        fixture.target.company,
+        stripe_id,
+        Duration::from_secs(3600),
+    )
+    .await;
 
     let router_v1 = standalone_router(Arc::new(WebhookIngressService::new(
         p_v1.clone(),
@@ -379,14 +400,13 @@ async fn webhook_trigger_ingress_fail_closed_dual_secret_rotation_kek_rewrap_rat
     );
 
     // 8. Dual-secret rotation with grace_window = 3600s -> BOTH secret2 (primary) and secret1 (secondary) verify!
-    let secret2 = p_v1
-        .mint_or_rotate_secret(
-            fixture.target.company,
-            WebhookTriggerId::new(stripe_id),
-            Duration::from_secs(3600),
-        )
-        .await
-        .expect("rotate with grace window");
+    let secret2 = set_provider_secret(
+        &p_v1,
+        fixture.target.company,
+        stripe_id,
+        Duration::from_secs(3600),
+    )
+    .await;
     assert_ne!(secret1.expose_secret(), secret2.expose_secret());
 
     // 9. KEK rotation v1 -> v2 rewraps BOTH primary and secondary envelopes without losing access!
@@ -460,14 +480,13 @@ async fn webhook_trigger_ingress_fail_closed_dual_secret_rotation_kek_rewrap_rat
     );
 
     // 10. Immediate revocation (`grace_window == Duration::ZERO`) clears secondary immediately!
-    let secret3 = p_v2_only
-        .mint_or_rotate_secret(
-            fixture.target.company,
-            WebhookTriggerId::new(stripe_id),
-            Duration::ZERO,
-        )
-        .await
-        .expect("immediate revocation rotate");
+    let secret3 = set_provider_secret(
+        &p_v2_only,
+        fixture.target.company,
+        stripe_id,
+        Duration::ZERO,
+    )
+    .await;
     let sec_after_zero: Option<String> = sqlx::query_scalar(
         "SELECT encrypted_secondary_secret FROM workflow_webhook_triggers WHERE company_id = $1 AND id = $2",
     )
@@ -761,13 +780,17 @@ async fn webhook_trigger_worker_filter_projection_lease_fencing_and_on_delete_se
             .fetch_one(&pool)
             .await
             .unwrap();
+    // Finding 03 #1: GitHub's delivery header is not signed, so the delivery is keyed on its
+    // signed content instead.
+    let key = run_input["key"].as_str().unwrap().to_owned();
+    assert!(key.starts_with("sha256:"), "{key}");
     assert_eq!(
         run_input,
         json!({
             "issue_action": "opened",
             "amount": 250,
             "slug": "billing-events",
-            "key": "deliv-match-1"
+            "key": key
         })
     );
 
@@ -943,14 +966,8 @@ async fn webhook_trigger_worker_competing_claimants_stripe_and_github_burst() {
     )
     .await;
 
-    let stripe_secret = p
-        .mint_or_rotate_secret(
-            fixture.target.company,
-            WebhookTriggerId::new(stripe_id),
-            Duration::ZERO,
-        )
-        .await
-        .unwrap();
+    let stripe_secret =
+        set_provider_secret(&p, fixture.target.company, stripe_id, Duration::ZERO).await;
     let gh_secret = p
         .mint_or_rotate_secret(
             fixture.target.company,
@@ -1381,11 +1398,14 @@ async fn webhook_trigger_worker_reclaims_retryable_handles_long_shared_keys_and_
     assert_eq!(status_b, "completed");
     assert!(run_a.is_some() && run_b.is_some() && run_a != run_b);
 
-    // 3. F3: permanent InvalidPayload (`ProjectedOutputTooLarge` > 64 KiB) settles directly to
-    //    terminal `dead_letter` on attempt 1 without retry storms!
+    // 3. F3: permanent InvalidPayload (`ProjectedOutputTooLarge`) settles directly to terminal
+    //    `dead_letter` on attempt 1 without retry storms. Since finding 03 #7, ingress refuses a
+    //    delivery whose projection is too large, so the worker meets one only when the mapping
+    //    changes after ingress: the delivery is accepted under the default mapping, then 40
+    //    copies of its 60,000-byte field project to over 2 MiB.
     let huge_body = json!({
         "event_id": "evt-huge-projection",
-        "blob": "x".repeat(70_000)
+        "blob": "x".repeat(60_000)
     })
     .to_string()
     .into_bytes();
@@ -1402,6 +1422,18 @@ async fn webhook_trigger_worker_reclaims_retryable_handles_long_shared_keys_and_
     )
     .await;
     assert_eq!(st_huge, StatusCode::ACCEPTED);
+    let amplifying: serde_json::Map<String, Value> = (0..40)
+        .map(|i| (format!("copy_{i}"), json!("$.blob")))
+        .collect();
+    sqlx::query(
+        "UPDATE workflow_webhook_triggers SET input_mapping = $3 WHERE company_id = $1 AND id = $2",
+    )
+    .bind(fixture.target.company.as_uuid())
+    .bind(trigger_a)
+    .bind(Value::Object(amplifying))
+    .execute(&pool)
+    .await
+    .unwrap();
     let huge_id: Uuid = resp_huge["delivery_id"].as_str().unwrap().parse().unwrap();
 
     worker

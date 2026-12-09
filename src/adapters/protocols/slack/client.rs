@@ -46,6 +46,12 @@ pub enum SlackApiError {
         class: FailureClass,
         detail: String,
     },
+    /// Slack answered `ok:false` with a code that does not say it acted: nothing was posted,
+    /// so the request is safe to retry (finding 01 #7).
+    NotApplied {
+        code: String,
+        detail: String,
+    },
 }
 
 impl SlackApiError {
@@ -74,6 +80,10 @@ impl SlackApiError {
             },
             Self::Ambiguous { class, detail } => ProviderSendOutcome::OutcomeUnknown {
                 class,
+                detail: safe_detail(&detail),
+            },
+            Self::NotApplied { detail, .. } => ProviderSendOutcome::Retryable {
+                class: FailureClass::ProviderFault,
                 detail: safe_detail(&detail),
             },
         }
@@ -464,58 +474,70 @@ impl SlackApiClient {
         parse_message_response(&response, Some(bot_token))
     }
 
+    /// One page of a thread's replies sent at or after `oldest` (a Slack `ts`), oldest first,
+    /// with the cursor for the next page when there is one.
     pub async fn conversations_replies(
         &self,
         bot_token: &SecretString,
         channel_id: &str,
         thread_ts: &str,
-        limit: usize,
-    ) -> Result<Vec<SlackHistoryMessage>, SlackApiError> {
-        let limit_str = limit.clamp(1, 50).to_string();
-        let query = serde_urlencoded::to_string([
-            ("channel", channel_id),
-            ("ts", thread_ts),
-            ("limit", limit_str.as_str()),
-            ("include_all_metadata", "true"),
-        ])
-        .map_err(|_| SlackApiError::InvalidPayload {
-            code: "invalid_query".into(),
-            detail: "Invalid conversations.replies query".into(),
-        })?;
-        let path =
-            HttpPath::parse(&format!("/api/conversations.replies?{query}")).map_err(|_| {
-                SlackApiError::InvalidPayload {
-                    code: "invalid_path".into(),
-                    detail: "Invalid conversations.replies path".into(),
-                }
-            })?;
-        let response = self.get(path, bot_token).await?;
-        parse_history_messages(&response, Some(bot_token))
+        window: &SlackHistoryWindow<'_>,
+    ) -> Result<SlackHistoryPage, SlackApiError> {
+        self.history_page(
+            "conversations.replies",
+            bot_token,
+            &[("channel", channel_id), ("ts", thread_ts)],
+            window,
+        )
+        .await
     }
 
+    /// One page of a channel's messages sent at or after `oldest` (a Slack `ts`), newest first,
+    /// with the cursor for the next page when there is one.
     pub async fn conversations_history(
         &self,
         bot_token: &SecretString,
         channel_id: &str,
-        limit: usize,
-    ) -> Result<Vec<SlackHistoryMessage>, SlackApiError> {
-        let limit_str = limit.clamp(1, 50).to_string();
-        let query = serde_urlencoded::to_string([
-            ("channel", channel_id),
-            ("limit", limit_str.as_str()),
-            ("include_all_metadata", "true"),
-        ])
-        .map_err(|_| SlackApiError::InvalidPayload {
-            code: "invalid_query".into(),
-            detail: "Invalid conversations.history query".into(),
-        })?;
-        let path =
-            HttpPath::parse(&format!("/api/conversations.history?{query}")).map_err(|_| {
-                SlackApiError::InvalidPayload {
-                    code: "invalid_path".into(),
-                    detail: "Invalid conversations.history path".into(),
-                }
+        window: &SlackHistoryWindow<'_>,
+    ) -> Result<SlackHistoryPage, SlackApiError> {
+        self.history_page(
+            "conversations.history",
+            bot_token,
+            &[("channel", channel_id)],
+            window,
+        )
+        .await
+    }
+
+    async fn history_page(
+        &self,
+        method: &str,
+        bot_token: &SecretString,
+        fixed: &[(&str, &str)],
+        window: &SlackHistoryWindow<'_>,
+    ) -> Result<SlackHistoryPage, SlackApiError> {
+        let limit_str = window.limit.clamp(1, 200).to_string();
+        let mut params: Vec<(&str, &str)> = fixed.to_vec();
+        params.push(("limit", limit_str.as_str()));
+        params.push(("include_all_metadata", "true"));
+        if let Some(oldest) = window.oldest {
+            params.push(("oldest", oldest));
+            params.push(("inclusive", "true"));
+        }
+        if let Some(cursor) = window.cursor {
+            params.push(("cursor", cursor));
+        }
+        let query =
+            serde_urlencoded::to_string(&params).map_err(|_| SlackApiError::InvalidPayload {
+                code: "invalid_query".into(),
+                detail: format!("Invalid {method} query"),
             })?;
+        let path = HttpPath::parse(&format!("/api/{method}?{query}")).map_err(|_| {
+            SlackApiError::InvalidPayload {
+                code: "invalid_path".into(),
+                detail: format!("Invalid {method} path"),
+            }
+        })?;
         let response = self.get(path, bot_token).await?;
         parse_history_messages(&response, Some(bot_token))
     }
@@ -627,10 +649,30 @@ fn parse_message_response(
     Ok(SlackPostMessageResponse { channel, ts })
 }
 
+/// Which slice of history to read: messages at or after `oldest`, from `cursor` on.
+#[derive(Debug, Clone, Copy)]
+pub struct SlackHistoryWindow<'a> {
+    pub oldest: Option<&'a str>,
+    pub cursor: Option<&'a str>,
+    pub limit: usize,
+}
+
+/// One page of history and where the next one starts.
+#[derive(Debug, Clone)]
+pub struct SlackHistoryPage {
+    pub messages: Vec<SlackHistoryMessage>,
+    pub next_cursor: Option<String>,
+}
+
 fn parse_history_messages(
     response: &ChatHttpResponse,
     secret: Option<&SecretString>,
-) -> Result<Vec<SlackHistoryMessage>, SlackApiError> {
+) -> Result<SlackHistoryPage, SlackApiError> {
+    #[derive(Deserialize)]
+    struct RawMetadata {
+        #[serde(default)]
+        next_cursor: Option<String>,
+    }
     #[derive(Deserialize)]
     struct RawHistory {
         ok: bool,
@@ -638,6 +680,10 @@ fn parse_history_messages(
         error: Option<String>,
         #[serde(default)]
         messages: Vec<SlackHistoryMessage>,
+        #[serde(default)]
+        has_more: bool,
+        #[serde(default)]
+        response_metadata: Option<RawMetadata>,
     }
     let parsed: RawHistory = decode_json(response, secret)?;
     if !parsed.ok {
@@ -646,7 +692,20 @@ fn parse_history_messages(
             response,
         ));
     }
-    Ok(parsed.messages)
+    let next_cursor = parsed
+        .response_metadata
+        .and_then(|metadata| metadata.next_cursor)
+        .filter(|cursor| !cursor.trim().is_empty());
+    // `has_more` without a cursor still means the window was not read to its end.
+    let next_cursor = match (parsed.has_more, next_cursor) {
+        (_, Some(cursor)) => Some(cursor),
+        (true, None) => Some(String::new()),
+        (false, None) => None,
+    };
+    Ok(SlackHistoryPage {
+        messages: parsed.messages,
+        next_cursor,
+    })
 }
 
 fn classify_slack_error(code: &str, response: &ChatHttpResponse) -> SlackApiError {
@@ -690,9 +749,15 @@ fn classify_slack_error(code: &str, response: &ChatHttpResponse) -> SlackApiErro
             code: code.to_string(),
             detail: format!("Slack rejected payload: {code}"),
         },
-        _ => SlackApiError::Ambiguous {
+        // Slack documents these as possibly partly applied: reconcile before any retry.
+        "internal_error" | "fatal_error" | "service_unavailable" => SlackApiError::Ambiguous {
             class: FailureClass::ProviderFault,
             detail: format!("Slack API returned ambiguous error: {code}"),
+        },
+        // Any other `ok:false` is Slack saying it did not do it.
+        _ => SlackApiError::NotApplied {
+            code: code.to_string(),
+            detail: format!("Slack API refused the request: {code}"),
         },
     }
 }
@@ -728,6 +793,10 @@ fn redact_http_error(error: ChatHttpError, secret: Option<&SecretString>) -> Cha
             class,
             detail: redact_text(&detail, secret),
         },
+        ChatHttpError::Unsent { class, detail } => ChatHttpError::Unsent {
+            class,
+            detail: redact_text(&detail, secret),
+        },
     }
 }
 
@@ -746,4 +815,45 @@ fn safe_detail(raw: &str) -> FailureDetail {
     FailureDetail::parse(text).unwrap_or_else(|_| {
         FailureDetail::parse("Slack API request failed").expect("static detail")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome_of(code: &str) -> ProviderSendOutcome {
+        let response = ChatHttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: Vec::new(),
+        };
+        classify_slack_error(code, &response).into_provider_outcome()
+    }
+
+    /// Finding 01 #7: `ok:false` means Slack did not post, except the codes Slack documents as
+    /// possibly partly applied, which stay unknown for the reconciler.
+    #[test]
+    fn slack_ok_false_is_retryable_unless_slack_may_have_acted() {
+        assert!(matches!(
+            outcome_of("some_new_error_code"),
+            ProviderSendOutcome::Retryable { .. }
+        ));
+        for ambiguous in ["internal_error", "fatal_error", "service_unavailable"] {
+            assert!(
+                matches!(
+                    outcome_of(ambiguous),
+                    ProviderSendOutcome::OutcomeUnknown { .. }
+                ),
+                "{ambiguous}"
+            );
+        }
+        assert!(matches!(
+            outcome_of("channel_not_found"),
+            ProviderSendOutcome::Terminal { .. }
+        ));
+        assert!(matches!(
+            outcome_of("invalid_auth"),
+            ProviderSendOutcome::Terminal { .. }
+        ));
+    }
 }

@@ -23,6 +23,8 @@ use super::{
     egress::{decode_whatsapp_button_id, decode_whatsapp_opaque_data},
     media::{InboundWhatsAppMediaRef, WhatsAppMediaError, bridge_inbound_whatsapp_media},
 };
+use crate::application::ports::participant::ParticipantIdentityLinker;
+use crate::application::transport::chat_kit::identity_link::{ChatConversation, screen_link_codes};
 use crate::{
     adapters::storage::FileStorage,
     application::ports::{
@@ -49,6 +51,7 @@ use crate::{
 
 pub struct WhatsAppInboundDecoder {
     client: WhatsAppCloudClient,
+    identities: Arc<dyn ParticipantIdentityLinker>,
     installations: Arc<dyn InstallationPersistence>,
     credentials: Arc<dyn InstallationCredentialStore>,
     bindings: Arc<dyn ChannelBindingPersistence>,
@@ -61,6 +64,7 @@ impl WhatsAppInboundDecoder {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         client: WhatsAppCloudClient,
+        identities: Arc<dyn ParticipantIdentityLinker>,
         installations: Arc<dyn InstallationPersistence>,
         credentials: Arc<dyn InstallationCredentialStore>,
         bindings: Arc<dyn ChannelBindingPersistence>,
@@ -70,6 +74,7 @@ impl WhatsAppInboundDecoder {
     ) -> Self {
         Self {
             client,
+            identities,
             installations,
             credentials,
             bindings,
@@ -139,12 +144,53 @@ impl WhatsAppInboundDecoder {
         InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::DeliveryConfirmation)
     }
 
+    /// Redeems or burns a link code in a text message. Every WhatsApp conversation is 1:1 with
+    /// the business number. `None` lets the message continue to routing.
+    async fn screen_link_code(
+        &self,
+        event: &InboundEventRecord,
+        installation_id: InstallationId,
+        value: &Value,
+        msg: &Value,
+    ) -> Option<InboundEventDecodeOutcome> {
+        if msg.get("type").and_then(Value::as_str) != Some("text") {
+            return None;
+        }
+        let text = msg.pointer("/text/body").and_then(Value::as_str)?;
+        let e164 = msg
+            .get("from")
+            .and_then(Value::as_str)
+            .and_then(|raw| normalize_e164_phone(raw.trim()).ok())?;
+        let namespace = IdentityNamespace::parse(installation_id.to_string()).ok()?;
+        let subject = IdentitySubject::parse(&e164).ok()?;
+        let author = QualifiedIdentity::new(TransportKind::WhatsApp, namespace, subject);
+        let sender_name = value
+            .pointer("/contacts/0/profile/name")
+            .and_then(Value::as_str);
+        match screen_link_codes(
+            self.identities.as_ref(),
+            event.company_id,
+            installation_id,
+            &author,
+            ChatConversation::OneToOne,
+            text,
+            sender_name,
+        )
+        .await
+        {
+            Ok(Some(reason)) => Some(InboundEventDecodeOutcome::Ignore(reason)),
+            Ok(None) => None,
+            Err(error) => Some(retry_storage(&error.to_string())),
+        }
+    }
+
     async fn decode_message(
         &self,
         event: &InboundEventRecord,
         installation_id: InstallationId,
         binding: &crate::entities::transport::ChannelBinding,
         msg: &Value,
+        sender_name: Option<&str>,
     ) -> InboundEventDecodeOutcome {
         let Some(wamid) = msg
             .get("id")
@@ -237,6 +283,8 @@ impl WhatsAppInboundDecoder {
         };
 
         let draft = InboundDraft {
+            sent_at: whatsapp_sent_at(msg),
+            author_display: sender_name.map(ToOwned::to_owned),
             direct_parent_message_key,
             event_key: Some(event.external_event_key.clone()),
             message_key,
@@ -433,6 +481,19 @@ impl InboundEventDecoder for WhatsAppInboundDecoder {
             return terminal_invalid("WhatsApp webhook omitted metadata.phone_number_id");
         };
 
+        // Link codes are screened before binding routing, so a member can link from any number
+        // of the business account and a code is never stored as a message (finding 01 #2).
+        if let Some(msg) = value
+            .get("messages")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            && let Some(outcome) = self
+                .screen_link_code(event, installation_id, value, msg)
+                .await
+        {
+            return outcome;
+        }
+
         let endpoint = match build_endpoint(
             installation_id,
             installation.external_tenant_key.as_str(),
@@ -469,7 +530,15 @@ impl InboundEventDecoder for WhatsAppInboundDecoder {
             .and_then(|arr| arr.first())
         {
             return self
-                .decode_message(event, installation_id, &binding, msg)
+                .decode_message(
+                    event,
+                    installation_id,
+                    &binding,
+                    msg,
+                    value
+                        .pointer("/contacts/0/profile/name")
+                        .and_then(Value::as_str),
+                )
                 .await;
         }
 
@@ -551,6 +620,18 @@ fn extract_message_body_and_media(
         }
         _ => Ok(None),
     }
+}
+
+/// The message's own send time: Meta's `timestamp`, Unix seconds as a string. The customer-care
+/// window runs from it, not from when this event was processed.
+fn whatsapp_sent_at(msg: &Value) -> Option<chrono::DateTime<chrono::Utc>> {
+    let seconds = msg
+        .get("timestamp")
+        .and_then(Value::as_str)?
+        .trim()
+        .parse::<i64>()
+        .ok()?;
+    chrono::DateTime::from_timestamp(seconds, 0)
 }
 
 fn build_endpoint(

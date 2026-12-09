@@ -68,6 +68,7 @@ fn request(
     Ok(InboundCommitRequest {
         company_id: event.company_id,
         envelope: InboundEnvelope {
+            sent_at: None,
             source: InboundSource {
                 binding_id: binding,
                 event_key: None,

@@ -1,0 +1,27 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 49s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 14 tests
+test application::integrations::spec_import::graphql_document::tests::graphql_document_must_be_one_operation_of_its_declared_kind ... ok
+test application::integrations::spec_import::import_tests::servers_on_other_origins_are_ignored_and_variables_take_their_defaults ... ok
+test application::integrations::spec_import::slug_tests::preview_slugs_are_names_a_stored_operation_accepts ... ok
+test application::integrations::spec_import::import_tests::bad_operations_are_skipped_with_their_reason ... ok
+test application::integrations::spec_import::import_tests::operation_parameters_override_path_parameters_and_query_names_may_be_bracketed ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_ssrf_url_fetcher_refuses_private_ips_redirects_and_oversized_payloads ... ok
+test application::integrations::spec_import::import_tests::unsupported_patterns_are_dropped_and_recursive_schemas_accept_any_value ... ok
+test application::integrations::spec_import::import_tests::graphql_recursive_input_types_accept_any_object ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_parser_openapi_yaml_json_and_graphql_sdl_introspection_and_adversarial_rejection ... ok
+test application::integrations::spec_import::import_tests::many_operations_sharing_a_schema_each_have_their_own_budget ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_executes_generated_rest_and_graphql_operations_through_vault_and_approvals ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::blueprint_spec_operations_export_plan_apply_round_trip_across_companies_without_credentials ... ok
+test adapters::http::routes::ui_integrations::tests::ui_integrations_catalog_rbac_tenant_isolation_search_static_connect_spec_import_and_approval_toggle ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_agent_repeated_vault_calls_and_bearer_template_approval_invalidation ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 5954 filtered out; finished in 5.48s
+

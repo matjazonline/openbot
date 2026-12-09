@@ -1585,7 +1585,6 @@ async fn catalog_e2e_competing_oauth_refresh_and_concurrent_grant_revocation() {
         proposal_id: None,
         run_id: Some(s.claim.fence.scope.run.as_uuid()),
         correlation: Some("reconnect-hubspot-1".into()),
-        public_origin: None,
     })
     .expect("valid recovery ConnectAppCard");
     assert_eq!(recovery_card.kind, InteractivePromptKind::ConnectAppCard);
@@ -1656,6 +1655,7 @@ async fn catalog_e2e_blueprint_portability_and_guarded_http_zero_egress() {
             path_template: stripe_preset.path_template.clone(),
             path_params: vec![],
             query_params: vec!["limit".into(), "email".into()],
+            query_names: Default::default(),
             header_params: vec![],
             has_body: false,
         },

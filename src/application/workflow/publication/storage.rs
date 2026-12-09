@@ -70,6 +70,13 @@ fn invalid(reason: &str) -> AppError {
     AppError::Database(format!("Invalid stored workflow bundle: {reason}"))
 }
 
+/// The `workflow_versions.max_context_bytes` column: the version's own input and context limit,
+/// which webhook ingress checks a delivery's projected input against (finding 03 #7).
+pub fn version_context_limit(bundle: &PublishedBundle) -> AppResult<i32> {
+    i32::try_from(bundle.compiled().graph().context_limits().output_bytes)
+        .map_err(|_| invalid("context limit out of range"))
+}
+
 /// The complete deduplicated closure is bounded before serialization allocates.
 /// Persist these bytes as JSON; do not serialize opaque runtime validator objects.
 pub fn store_bundle(bundle: &PublishedBundle) -> AppResult<Vec<u8>> {

@@ -697,6 +697,7 @@ impl ChatEgressClient for ScriptedChatClient {
         &self,
         _: &crate::transport::DeliveryRecord,
         _: &RenderedPart,
+        _: Option<chrono::DateTime<chrono::Utc>>,
     ) -> ChatReconcileOutcome {
         ChatReconcileOutcome::ConfirmedDelivered {
             provider_key: Some(ExternalMessageKey::parse("1700000001.000200").unwrap()),
@@ -891,6 +892,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
             del_multi,
             DeliveryPartId::new(part0_id),
             ChatReconcileOutcome::StillUnknown,
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
         )
         .await
         .unwrap();
@@ -908,6 +910,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
             ChatReconcileOutcome::ConfirmedDelivered {
                 provider_key: Some(ExternalMessageKey::parse("1700000099.000100").unwrap()),
             },
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
         )
         .await
         .unwrap();
@@ -973,6 +976,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
                 del_exhaust,
                 DeliveryPartId::new(ex_part_id),
                 ChatReconcileOutcome::StillUnknown,
+                crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
             )
             .await
             .unwrap();
@@ -989,6 +993,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
             del_exhaust,
             DeliveryPartId::new(ex_part_id),
             ChatReconcileOutcome::StillUnknown,
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
         )
         .await
         .unwrap();
@@ -1071,6 +1076,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
                 del_id,
                 DeliveryPartId::new(p_id),
                 ChatReconcileOutcome::ConfirmedNotApplied,
+                crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
             )
             .await
             .unwrap();
@@ -1143,6 +1149,7 @@ async fn chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unkn
             ChatReconcileOutcome::ConfirmedDelivered {
                 provider_key: Some(ExternalMessageKey::parse("1700000888.000100").unwrap()),
             },
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
         )
         .await
         .unwrap();
@@ -1828,4 +1835,403 @@ async fn chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants(
         final_status, "dead_letter",
         "forged cross-company callback must be terminally refused by InboundEventWorker"
     );
+}
+
+/// A stand-in engine for the sweep: answers every probe with `outcome`, and says whether its
+/// transport has a history to probe at all.
+struct ScriptedProber {
+    transport: TransportKind,
+    probes_history: bool,
+    outcome: ChatReconcileOutcome,
+    probes: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl crate::transport::chat_kit::UnknownPartProber for ScriptedProber {
+    fn transport(&self) -> TransportKind {
+        self.transport
+    }
+
+    fn probes_history(&self) -> bool {
+        self.probes_history
+    }
+
+    async fn probe(
+        &self,
+        _: &crate::transport::DeliveryRecord,
+        _: &crate::transport::StoredPart,
+    ) -> ChatReconcileOutcome {
+        self.probes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.outcome.clone()
+    }
+}
+
+/// Finding 01 #6: the reconcile sweep leases due `outcome_unknown` chat parts disjointly,
+/// settles a part only under its own live lease, yields to a provider's receipt, backs off on
+/// an inconclusive probe, and never probes a transport without history (it waits for the
+/// receipt window instead, so a late receipt still settles the part).
+#[tokio::test]
+async fn chat_reconcile_sweep_claims_disjointly_fences_settlement_and_yields_to_receipts() {
+    use crate::transport::chat_kit::{ChatReconcileQueue, ChatReconcileWorker, ReconcileAuthority};
+    let f = Fixture::new().await;
+    let p = &f.persistence;
+    let company = f.target.company.as_uuid();
+    let owner = f.target.actor.user_id();
+    let desk = create_channel(
+        p,
+        company,
+        ChannelWrite {
+            name: "Sweep desk".into(),
+            slug: format!("sweep-{}", Uuid::new_v4().simple()),
+            ..ChannelWrite::default()
+        },
+    )
+    .await
+    .unwrap();
+    let slack = install_chat(p, company, owner, TransportKind::Slack).await;
+    let slack_binding = bind_chat_desk(p, company, desk.id, owner, &slack, "CSWEEP").await;
+    let whatsapp = install_chat(p, company, owner, TransportKind::WhatsApp).await;
+    let whatsapp_binding = bind_chat_desk(p, company, desk.id, owner, &whatsapp, "15550001").await;
+
+    // One single-part delivery whose part is `outcome_unknown`, its schedule backdated so the
+    // global claim takes it first.
+    let unknown = |transport: TransportKind, binding: &ChannelBinding, inst: InstallationId| {
+        let binding_id = binding.id;
+        async move {
+            let delivery = DeliveryId::random();
+            let key = format!("sweep-{}", Uuid::new_v4().simple());
+            let payload = InteractiveCardRefreshPayload {
+                prompt_id: InteractivePromptId::random(),
+                binding_id,
+                installation_id: Some(inst),
+                external_thread_key: None,
+                external_message_key: ExternalMessageKey::parse(&key).unwrap(),
+                status: crate::entities::transport::InteractivePromptDeliveryStatus::Updated,
+                settled_summary: "Approved".into(),
+            };
+            let part = RenderedPart {
+                index: PartIndex::new(0),
+                key: PartKey::parse("part:0").unwrap(),
+                payload: TransportPayload::encode(
+                    transport,
+                    CHAT_CARD_REFRESH_PAYLOAD_VERSION,
+                    &payload,
+                )
+                .unwrap(),
+                digest: ContentDigest::sha256_of(key.as_bytes()),
+            };
+            let mut tx = p.pool().begin().await.unwrap();
+            insert_binding_notification_delivery_on(
+                &mut tx,
+                &NewBindingNotificationDelivery {
+                    id: delivery,
+                    company_id: company,
+                    target: AddressTarget::Desk(desk.id),
+                    destination_binding_id: binding_id,
+                    correlation_id: crate::entities::correlation::CorrelationId::new(),
+                    transport,
+                    idempotency_key: DeliveryKey::parse(format!("test:{key}")).unwrap(),
+                    max_attempts: MAX_DELIVERY_ATTEMPTS,
+                    parts: NewDelivery::frozen_parts(vec![part]).unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            sqlx::query(
+                "UPDATE message_deliveries SET status = 'outcome_unknown', \
+                 last_error_class = 'timeout', last_error_detail = 'ambiguous' WHERE id = $1",
+            )
+            .bind(delivery.as_uuid())
+            .execute(p.pool())
+            .await
+            .unwrap();
+            let part_id: Uuid = sqlx::query_scalar(
+                "UPDATE message_delivery_parts SET status = 'outcome_unknown', \
+                 request_started_at = clock_timestamp() - interval '1 minute', \
+                 last_error_class = 'timeout', last_error_detail = 'ambiguous' \
+                 WHERE delivery_id = $1 RETURNING id",
+            )
+            .bind(delivery.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+            // The schedule trigger scheduled it on entry; pull it forward.
+            let scheduled: bool = sqlx::query_scalar(
+                "SELECT next_reconcile_at > clock_timestamp() FROM message_delivery_parts \
+                 WHERE id = $1",
+            )
+            .bind(part_id)
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+            assert!(scheduled, "entering outcome_unknown schedules the part");
+            sqlx::query(
+                "UPDATE message_delivery_parts \
+                    SET next_reconcile_at = timestamptz '2000-01-01' WHERE id = $1",
+            )
+            .bind(part_id)
+            .execute(p.pool())
+            .await
+            .unwrap();
+            (delivery, DeliveryPartId::new(part_id))
+        }
+    };
+    let state = |part: DeliveryPartId| async move {
+        sqlx::query_as::<_, (String, i32, Option<Uuid>, bool)>(
+            "SELECT status, reconcile_attempts, reconcile_lease_owner, \
+                    COALESCE(next_reconcile_at > clock_timestamp(), false) \
+               FROM message_delivery_parts WHERE id = $1",
+        )
+        .bind(part.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap()
+    };
+    let lease = std::time::Duration::from_secs(300);
+
+    // 1. Competing claimants take disjoint parts.
+    let mine = [
+        unknown(TransportKind::Slack, &slack_binding, slack.id).await,
+        unknown(TransportKind::Slack, &slack_binding, slack.id).await,
+        unknown(TransportKind::Slack, &slack_binding, slack.id).await,
+    ];
+    let barrier = Arc::new(Barrier::new(2));
+    let claim = |owner: Uuid| {
+        let barrier = barrier.clone();
+        let p = p.clone();
+        async move {
+            barrier.wait().await;
+            p.claim_unknown_parts(owner, 2, lease).await.unwrap()
+        }
+    };
+    // The fixture owns its database, so these parts are every due part there is.
+    let (sweeper_a, sweeper_b) = (Uuid::new_v4(), Uuid::new_v4());
+    let (claimed_a, claimed_b) = tokio::join!(claim(sweeper_a), claim(sweeper_b));
+    assert_eq!(
+        claimed_a.len() + claimed_b.len(),
+        mine.len(),
+        "the two claims took the due parts between them, once each"
+    );
+    let ids = |claimed: &[crate::transport::chat_kit::ClaimedUnknownPart]| {
+        claimed.iter().map(|c| c.part.id).collect::<Vec<_>>()
+    };
+    let (ids_a, ids_b) = (ids(&claimed_a), ids(&claimed_b));
+    assert!(
+        ids_a.iter().all(|id| !ids_b.contains(id)),
+        "claims are disjoint"
+    );
+    for (_, part) in &mine {
+        assert!(
+            ids_a.contains(part) || ids_b.contains(part),
+            "every due part was claimed by one sweeper"
+        );
+    }
+    let (first_delivery, first) = mine[0];
+    let holder = if ids_a.contains(&first) {
+        sweeper_a
+    } else {
+        sweeper_b
+    };
+    let stranger = if holder == sweeper_a {
+        sweeper_b
+    } else {
+        sweeper_a
+    };
+
+    // 2. Only the lease holder's probe settles; a stranger's changes nothing.
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            first_delivery,
+            first,
+            ChatReconcileOutcome::StillUnknown,
+            ReconcileAuthority::Sweep { owner: stranger },
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::LeaseLost
+    );
+    assert_eq!(state(first).await.1, 0, "a refused settle changes nothing");
+    // The holder's inconclusive probe backs off and gives the part back.
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            first_delivery,
+            first,
+            ChatReconcileOutcome::StillUnknown,
+            ReconcileAuthority::Sweep { owner: holder },
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::StillUnknown { probes_used: 1 }
+    );
+    let (status, attempts, lease_owner, later) = state(first).await;
+    assert_eq!(
+        (status.as_str(), attempts, lease_owner, later),
+        ("outcome_unknown", 1, None, true)
+    );
+
+    // 3. A provider receipt settles a part a sweeper holds; the sweeper's later probe is refused.
+    let (second_delivery, second) = mine[1];
+    let second_holder = if ids_a.contains(&second) {
+        sweeper_a
+    } else {
+        sweeper_b
+    };
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            second_delivery,
+            second,
+            ChatReconcileOutcome::ConfirmedDelivered { provider_key: None },
+            ReconcileAuthority::ProviderStatement,
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::Delivered
+    );
+    let (status, _, lease_owner, scheduled) = state(second).await;
+    assert_eq!(
+        (status.as_str(), lease_owner, scheduled),
+        ("delivered", None, false)
+    );
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            second_delivery,
+            second,
+            ChatReconcileOutcome::ConfirmedNotApplied,
+            ReconcileAuthority::Sweep {
+                owner: second_holder
+            },
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::NotOutcomeUnknown
+    );
+    assert_eq!(
+        state(second).await.0,
+        "delivered",
+        "the receipt's answer stands"
+    );
+
+    // 4. A lapsed lease is lost: the holder can no longer settle.
+    let (third_delivery, third) = mine[2];
+    let third_holder = if ids_a.contains(&third) {
+        sweeper_a
+    } else {
+        sweeper_b
+    };
+    sqlx::query(
+        "UPDATE message_delivery_parts \
+            SET reconcile_lease_until = clock_timestamp() - interval '1 second' WHERE id = $1",
+    )
+    .bind(third.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            third_delivery,
+            third,
+            ChatReconcileOutcome::ConfirmedNotApplied,
+            ReconcileAuthority::Sweep {
+                owner: third_holder
+            },
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::LeaseLost
+    );
+
+    // 5. The worker end to end: it claims the lapsed part again and settles it delivered.
+    let delivered_prober = Arc::new(ScriptedProber {
+        transport: TransportKind::Slack,
+        probes_history: true,
+        outcome: ChatReconcileOutcome::ConfirmedDelivered { provider_key: None },
+        probes: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let worker = ChatReconcileWorker::new(
+        Arc::new(p.clone()),
+        Arc::new(p.clone()),
+        vec![delivered_prober.clone()],
+    );
+    sqlx::query(
+        "UPDATE message_delivery_parts SET next_reconcile_at = timestamptz '2000-01-01' \
+          WHERE id = $1",
+    )
+    .bind(third.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+    worker.sweep_once().await.unwrap();
+    assert_eq!(state(third).await.0, "delivered");
+
+    // 6. A transport with no history probe is never probed: the sweep waits out the receipt
+    //    window without counting attempts, and a late receipt still settles it.
+    let (wa_delivery, wa_part) =
+        unknown(TransportKind::WhatsApp, &whatsapp_binding, whatsapp.id).await;
+    let silent_prober = Arc::new(ScriptedProber {
+        transport: TransportKind::WhatsApp,
+        probes_history: false,
+        outcome: ChatReconcileOutcome::StillUnknown,
+        probes: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let wa_worker = ChatReconcileWorker::new(
+        Arc::new(p.clone()),
+        Arc::new(p.clone()),
+        vec![silent_prober.clone(), delivered_prober.clone()],
+    );
+    for _ in 0..5 {
+        sqlx::query(
+            "UPDATE message_delivery_parts SET next_reconcile_at = timestamptz '2000-01-01' \
+              WHERE id = $1",
+        )
+        .bind(wa_part.as_uuid())
+        .execute(p.pool())
+        .await
+        .unwrap();
+        wa_worker.sweep_once().await.unwrap();
+    }
+    let (status, attempts, lease_owner, deferred) = state(wa_part).await;
+    assert_eq!(
+        (status.as_str(), attempts, lease_owner, deferred),
+        ("outcome_unknown", 0, None, true),
+        "deferred to the receipt window, never counted"
+    );
+    assert_eq!(
+        silent_prober
+            .probes
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert_eq!(
+        p.settle_unknown_part(
+            company,
+            wa_delivery,
+            wa_part,
+            ChatReconcileOutcome::ConfirmedDelivered { provider_key: None },
+            ReconcileAuthority::ProviderStatement,
+        )
+        .await
+        .unwrap(),
+        ChatReconcileSettlement::Delivered
+    );
+    // Past the window with no receipt, the sweep dead-letters for a person.
+    let (late_delivery, late_part) =
+        unknown(TransportKind::WhatsApp, &whatsapp_binding, whatsapp.id).await;
+    sqlx::query(
+        "UPDATE message_delivery_parts \
+            SET request_started_at = clock_timestamp() - interval '25 hours' WHERE id = $1",
+    )
+    .bind(late_part.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+    wa_worker.sweep_once().await.unwrap();
+    assert_eq!(state(late_part).await.0, "dead");
+    let _ = late_delivery;
 }

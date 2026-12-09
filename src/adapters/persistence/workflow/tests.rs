@@ -13,6 +13,8 @@ mod binding_association_tests;
 mod binding_schema_tests;
 #[path = "binding_tests.rs"]
 mod binding_tests;
+#[path = "change_watch_fixes_tests.rs"]
+mod change_watch_fixes_tests;
 #[path = "change_watchers_tests.rs"]
 mod change_watchers_tests;
 #[path = "child_publication_tests.rs"]
@@ -45,6 +47,10 @@ mod run_schema_tests;
 mod schedule_tests;
 #[path = "webhook_deliveries_tests.rs"]
 mod webhook_deliveries_tests;
+#[path = "webhook_delivery_fixes_tests.rs"]
+mod webhook_delivery_fixes_tests;
+#[path = "webhook_delivery_queue_tests.rs"]
+mod webhook_delivery_queue_tests;
 use crate::adapters::persistence::test_support::{OwnDatabase, own_database};
 use crate::adapters::workflow_source::WorkflowSourceDecoder;
 use crate::application::use_cases::{
@@ -529,8 +535,8 @@ async fn workflow_sql_corrupt_source_fails_and_cross_company_version_is_rejected
     .await
     .unwrap();
     let error = sqlx::query("INSERT INTO workflow_versions \
-        (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids) \
-        SELECT $1, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids \
+        (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes) \
+        SELECT $1, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes \
         FROM workflow_versions WHERE company_id = $2")
         .bind(other.id).bind(fixture.target.company.as_uuid()).execute(fixture.persistence.pool()).await.unwrap_err();
     assert!(

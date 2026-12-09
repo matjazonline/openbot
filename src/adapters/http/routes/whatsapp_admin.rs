@@ -1,5 +1,5 @@
-//! Authenticated WhatsApp Business Account installation, disconnect, phone-number desk binding,
-//! and verified E.164 phone identity-linking routes.
+//! Authenticated WhatsApp Business Account installation, disconnect, and phone-number desk binding
+//! routes. Members link their WhatsApp number with a one-time code on the messaging page.
 
 use axum::{
     Json, Router,
@@ -41,10 +41,6 @@ pub fn router() -> Router<AppState> {
             "/api/companies/{company_id}/integrations/whatsapp/{installation_id}/bindings",
             post(link_whatsapp_number),
         )
-        .route(
-            "/ui/profile/identities/whatsapp",
-            post(link_profile_whatsapp_identity),
-        )
 }
 
 #[derive(Deserialize)]
@@ -72,14 +68,6 @@ struct LinkWhatsAppBindingBody {
     #[serde(default)]
     templates: WhatsAppBindingTemplates,
     consent_confirmed: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LinkProfileWhatsAppIdentityBody {
-    company_id: Uuid,
-    installation_id: Uuid,
-    phone_number: String,
 }
 
 async fn require_company_admin(state: &AppState, company_id: Uuid, user_id: Uuid) -> AppResult<()> {
@@ -170,30 +158,4 @@ async fn link_whatsapp_number(
         })
         .await?;
     Ok((StatusCode::CREATED, Json(binding)))
-}
-
-async fn link_profile_whatsapp_identity(
-    State(state): State<AppState>,
-    user: AuthenticatedUser,
-    Json(body): Json<LinkProfileWhatsAppIdentityBody>,
-) -> AppResult<impl IntoResponse> {
-    // Enforce active company team membership BEFORE touching installations (03WM-C002).
-    let is_member = state
-        .participant_access
-        .access_context_for_user(body.company_id, user.id)
-        .await?
-        .is_some_and(|ctx| ctx.membership.is_team());
-    if !is_member {
-        return Err(AppError::NotFound("Company not found.".into()));
-    }
-    let linked = state
-        .whatsapp_service
-        .link_member_whatsapp_identity(
-            body.company_id,
-            InstallationId::new(body.installation_id),
-            user.id,
-            &body.phone_number,
-        )
-        .await?;
-    Ok((StatusCode::OK, Json(linked)))
 }

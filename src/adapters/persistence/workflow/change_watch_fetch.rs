@@ -35,11 +35,15 @@ use crate::domain::integrations::{
     HostAuthorityReference, OperationId,
     authority::{AuthorizationSnapshot, HostAuthorityFacts},
 };
+use crate::domain::workflow::change_watch::ResolvedWatchQuery;
 use crate::domain::workflow::{ChangeWatchSourceKind, ChangeWatcherId, CompanyId};
 use crate::entities::mcp::{CompanyMcpConnection, McpAuth, McpEndpoint, McpToolName};
 
 /// Prepared connection-owned HTTP watcher poll.
 pub(crate) struct PreparedWatcherHttp {
+    /// The connection whose origin the guarded client was built for; the post-resolution
+    /// re-read must name the same one (finding 03 #2).
+    pub connection_id: Uuid,
     pub origin: HttpOrigin,
     pub secret: Option<SecretString>,
     pub request: HttpRequest,
@@ -211,7 +215,7 @@ async fn load_read_only_http_op_on(
     company: CompanyId,
     connection_id: Uuid,
     operation_name: &str,
-    resolved_query: &Value,
+    resolved_query: &ResolvedWatchQuery,
 ) -> AppResult<HttpRequest> {
     let op_row: Option<(Value, bool)> = sqlx::query_as(
         "SELECT snapshot, approval_required \
@@ -241,7 +245,7 @@ async fn load_read_only_http_op_on(
             "Change-watchers may only invoke read-only HTTP operations".into(),
         ));
     }
-    validate_schema_if_present(&snapshot.contract.input_schema, resolved_query)?;
+    validate_schema_if_present(&snapshot.contract.input_schema, &resolved_query.values)?;
 
     if let Some(spec_op) =
         super::http::load_spec_operation_on(tx, company, connection_id, operation_name).await?
@@ -253,14 +257,15 @@ async fn load_read_only_http_op_on(
         }
         let compiled = crate::application::integrations::spec_import::compile_operation_request(
             &spec_op,
-            resolved_query,
+            &resolved_query.values,
         )?;
         let value = serde_json::to_value(&compiled).map_err(|_| invalid())?;
         return HttpRequest::parse(&value);
     }
 
-    // Raw non-spec HTTP operations are strictly restricted to read-only GET or HEAD.
-    let parsed = HttpRequest::parse(resolved_query)?;
+    // Raw non-spec HTTP operations are strictly restricted to read-only GET or HEAD. Their
+    // `path` carries placeholders percent-encoded (finding 03 #13).
+    let parsed = HttpRequest::parse(&resolved_query.raw_request)?;
     let method = parsed.method.as_str();
     if !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD") {
         return Err(AppError::Forbidden(
@@ -369,7 +374,7 @@ pub(crate) enum WatcherFetchMode {
     DryRun {
         company_id: CompanyId,
         watcher_id: ChangeWatcherId,
-        resolved_query: Value,
+        resolved_query: ResolvedWatchQuery,
     },
 }
 
@@ -382,7 +387,7 @@ struct ResolvedWatcherTarget {
     source_kind: ChangeWatchSourceKind,
     connection_slug: String,
     operation_name: String,
-    resolved_query: Value,
+    resolved_query: ResolvedWatchQuery,
     lease: Option<ChangeWatcherLease>,
 }
 
@@ -390,7 +395,7 @@ async fn load_dry_run_watcher_on(
     tx: &mut Transaction<'_, Postgres>,
     company_id: CompanyId,
     watcher_id: ChangeWatcherId,
-    resolved_query: Value,
+    resolved_query: ResolvedWatchQuery,
 ) -> AppResult<ResolvedWatcherTarget> {
     let row: Option<(Option<Uuid>, Uuid, String, String, String)> = sqlx::query_as(
         "SELECT watcher.channel_id, watcher.workflow_binding_id, watcher.source_kind, \
@@ -533,7 +538,7 @@ impl DispatchAuthority for WatcherDispatchAuthority {
                     self.target.company_id,
                     &conn,
                     self.target.operation_name.as_str(),
-                    &self.target.resolved_query,
+                    &self.target.resolved_query.values,
                 )
                 .await
                 .map_err(|_| integration::IntegrationError::Denied)?;
@@ -789,6 +794,7 @@ impl PostgresPersistence {
         }
 
         Ok(PreparedWatcherFetch::OwnedHttp(PreparedWatcherHttp {
+            connection_id: conn.id,
             origin: conn.origin,
             secret,
             request: http_request,
@@ -830,7 +836,7 @@ impl PostgresPersistence {
             target.company_id,
             &conn,
             target.operation_name.as_str(),
-            &target.resolved_query,
+            &target.resolved_query.values,
         )
         .await?;
 
@@ -845,7 +851,7 @@ impl PostgresPersistence {
                 auth_snap,
                 target.operation_name.as_str(),
                 op_target,
-                target.resolved_query.clone(),
+                target.resolved_query.values.clone(),
                 target.watcher_id.as_uuid(),
             )?;
             let authority = Arc::new(WatcherDispatchAuthority {
@@ -906,7 +912,7 @@ impl PostgresPersistence {
             secret,
             tool_name,
             operation,
-            arguments: target.resolved_query.clone(),
+            arguments: target.resolved_query.values.clone(),
         }))
     }
 }
@@ -921,5 +927,8 @@ pub(crate) fn watcher_execution_context(
         authority,
         dispatch,
         cancellation,
+        // Finding 03 #6: a watcher's reply feeds only the bounded diff engine, so it may be as
+        // large as an owned-connection watcher's (1 MiB).
+        response_bound: crate::application::integrations::ResponseBound::Extended,
     }
 }

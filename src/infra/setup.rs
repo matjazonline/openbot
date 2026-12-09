@@ -94,7 +94,6 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             foundation.persistence.clone(),
             foundation.persistence.clone(),
             foundation.persistence.clone(),
-            foundation.persistence.clone(),
         ),
     );
     let teams_config = Arc::new(crate::adapters::protocols::teams::TeamsAppConfig::from_env(
@@ -119,8 +118,6 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             foundation.persistence.clone(),
             foundation.persistence.clone(),
             foundation.persistence.clone(),
-            foundation.persistence.clone(),
-            foundation.persistence.clone(),
         ),
     );
     let whatsapp_config =
@@ -132,14 +129,16 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
     let whatsapp_service = Arc::new(
         crate::adapters::protocols::whatsapp::WhatsAppInstallationService::new(
             whatsapp_config.clone(),
-            foundation.persistence.clone(),
-            foundation.persistence.clone(),
+            whatsapp_client.clone(),
             foundation.persistence.clone(),
             foundation.persistence.clone(),
             foundation.persistence.clone(),
         ),
     );
-    let transports = mail::transports(
+    let mail::Transports {
+        registry: transports,
+        probers: reconcile_probers,
+    } = mail::transports(
         &foundation,
         &clients,
         &mail,
@@ -164,6 +163,7 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             composer: mail.composer,
             transports: transports.clone(),
             inbound: inbound.worker,
+            reconcile_probers,
         },
     )?;
     let http = http_state(
@@ -339,6 +339,7 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         deliveries: p.clone(),
         events: MailboxEvents::new(),
         integration_installations: p.clone(),
+        connect_card_sessions: p.clone(),
         integration_credentials: p.clone(),
         channel_bindings: p.clone(),
         participant_access: p.clone(),

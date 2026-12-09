@@ -818,6 +818,15 @@ pub(super) async fn insert_canonical_message(
         MessageStampSource::Public | MessageStampSource::Relay { .. } => None,
         MessageStampSource::Workflow { run, .. } => Some(run.as_uuid()),
     };
+    // A chat link code in any stored message is readable by everyone who can read the message,
+    // so it is dead from the same transaction (FC-P01-B1-F3). The inbound commit burns the same
+    // text before it takes identity locks; by now its rows are settled and this matches nothing.
+    crate::adapters::persistence::participant::burn_exposed_link_codes_on(
+        connection,
+        company_id,
+        &[&write.subject, &write.clean_text_body],
+    )
+    .await?;
     let stamp = stamp.stamp_on(connection, company_id, write.role).await?;
     let id = write.id;
     if let Some(producer) = producer {

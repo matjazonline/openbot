@@ -831,14 +831,16 @@ async fn mock_oauth_server(state: Arc<OAuthMockState>) -> (String, tokio::task::
 async fn oauth_engine_pkce_connect_and_identity_extraction_across_provider_modes() {
     let cases: &[(&str, Value, Value, &str, bool, bool)] = &[
         // (manifest_id, token_reply, identity_reply, expected_subject, expect_basic_header, expect_graphql)
+        // Finding 02 #1: each reply is the vendor's documented code-exchange shape. HubSpot sends
+        // no `scope` (granted as requested, RFC 6749 §5.1); Linear's are comma-joined; Entra echoes
+        // resource-qualified, lower-cased scopes without `openid`/`offline_access`.
         (
             "hubspot",
             json!({
-                "access_token": "hs-access-1",
+                "token_type": "bearer",
                 "refresh_token": "hs-refresh-1",
-                "expires_in": 3600,
-                "token_type": "Bearer",
-                "scope": "crm.objects.contacts.read crm.objects.companies.read crm.objects.deals.read crm.objects.contacts.write crm.objects.deals.write"
+                "access_token": "hs-access-1",
+                "expires_in": 1800
             }),
             json!({"portalId": 424242, "uiDomain": "app.hubspot.com"}),
             "424242",
@@ -852,12 +854,26 @@ async fn oauth_engine_pkce_connect_and_identity_extraction_across_provider_modes
                 "refresh_token": "lin-refresh-1",
                 "expires_in": 3600,
                 "token_type": "Bearer",
-                "scope": "read issues:create comments:create"
+                "scope": "read,issues:create,comments:create"
             }),
             json!({"data": {"viewer": {"id": "lin-user-9", "email": "eng@acme.test"}}}),
             "lin-user-9",
             false,
             true,
+        ),
+        (
+            "microsoft_outlook",
+            json!({
+                "token_type": "Bearer",
+                "scope": "https://graph.microsoft.com/mail.read https://graph.microsoft.com/mail.send https://graph.microsoft.com/calendars.read https://graph.microsoft.com/calendars.readwrite https://graph.microsoft.com/user.read",
+                "expires_in": 3599,
+                "access_token": "ms-access-1",
+                "refresh_token": "ms-refresh-1"
+            }),
+            json!({"id": "ms-user-5", "userPrincipalName": "ops@acme.test"}),
+            "ms-user-5",
+            false,
+            false,
         ),
         (
             "notion",
@@ -937,6 +953,23 @@ async fn oauth_engine_pkce_connect_and_identity_extraction_across_provider_modes
             })
             .expect("authorization_url");
         assert!(auth_url.as_str().starts_with(&oauth.authorize_url));
+        let requested_scope = url::Url::parse(auth_url.as_str())
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "scope")
+            .map(|(_, value)| value.into_owned())
+            .unwrap_or_default();
+        if *manifest_id == "linear" {
+            assert!(
+                requested_scope.contains(',') && !requested_scope.contains(' '),
+                "Linear joins scopes with commas: {requested_scope}"
+            );
+        } else if !requested_scope.is_empty() {
+            assert!(
+                !requested_scope.contains(','),
+                "{manifest_id}: {requested_scope}"
+            );
+        }
         assert_eq!(
             auth_url
                 .as_str()
@@ -971,6 +1004,28 @@ async fn oauth_engine_pkce_connect_and_identity_extraction_across_provider_modes
             *expected_subject,
             "{manifest_id} extracted wrong subject"
         );
+        // The stored scopes are the manifest's own spelling, so later checks match exactly.
+        let stored: Value = serde_json::from_str(candidate.expose_secret()).unwrap();
+        if *manifest_id == "microsoft_outlook" {
+            let scopes = stored["scopes"].as_array().unwrap();
+            for scope in [
+                "Mail.Read",
+                "Mail.Send",
+                "Calendars.Read",
+                "Calendars.ReadWrite",
+            ] {
+                assert!(scopes.contains(&json!(scope)), "{scopes:?}");
+            }
+        }
+        if *manifest_id == "hubspot" {
+            assert!(
+                stored["scopes"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("crm.objects.deals.write")),
+                "HubSpot without `scope` was granted what it requested"
+            );
+        }
         if *expect_basic {
             let expected_hdr = format!(
                 "Basic {}",
@@ -1203,6 +1258,7 @@ async fn manifest_pack_executes_read_and_approval_gated_write_presets_through_lo
             required_capabilities: vec!["acme.read".into()],
         }],
         capabilities: vec!["acme.read".into()],
+        capability_bundles: Default::default(),
         presets: vec![PresetOperation {
             name: "acme.ping".into(),
             description: "Ping".into(),
@@ -1292,9 +1348,11 @@ fn oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar() {
                 challenge: "ch-1",
             })
             .unwrap();
+        // Finding 02 #4: incremental grants would merge one manifest's read-only and write
+        // bundles into one token, so they are not requested.
         assert!(
-            url.as_str().contains("include_granted_scopes=true"),
-            "{name} authorization_url must enable Google incremental scopes"
+            !url.as_str().contains("include_granted_scopes"),
+            "{name} authorization_url must not merge earlier grants"
         );
     }
 
@@ -1322,6 +1380,8 @@ fn oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar() {
         entry
             .adapter
             .validate_use(&combined_payload, &entry.app)
+            // Another manifest's scopes are outside this app's capability vocabulary, so they
+            // neither widen nor narrow it.
             .unwrap_or_else(|e| panic!("combined Google payload must validate for {app}: {e:?}"));
     }
 }
@@ -1446,7 +1506,7 @@ async fn oauth_engine_basic_auth_sends_wire_header_and_redacts_response_echo() {
     let req = HttpRequest::parse(&json!({"method": "GET", "path": "/v1/ping"})).unwrap();
     let secret = SecretString::from(raw_secret.clone());
     let result =
-        guarded_http::send_authenticated(client, &origin, HttpAuthentication::Basic(&secret), req)
+        guarded_http::send_authenticated(&client, &origin, HttpAuthentication::Basic(&secret), req)
             .await
             .unwrap();
 
@@ -1462,4 +1522,201 @@ async fn oauth_engine_basic_auth_sends_wire_header_and_redacts_response_echo() {
     );
     assert_eq!(result["body"]["ok"], true);
     server.abort();
+}
+
+/// Finding 02 #4: a token must carry exactly its app's capability scopes. A read-only GitHub app
+/// handed a token that also carries `repo` (a provider merging an earlier, wider grant) is
+/// refused at connect. A read-only and a write connect by the same person are separate accounts,
+/// so neither replaces the other's token. And a stored token wider than the app that uses it is
+/// refused at use.
+#[tokio::test]
+async fn bundle_apps_take_exactly_their_scopes_and_are_separate_accounts() {
+    async fn connect(
+        app_id: &str,
+        token_scope: &str,
+    ) -> (
+        Result<crate::application::integrations::connect::AuthorizedAccount, ConnectStatus>,
+        crate::application::integrations::registry::Registration,
+    ) {
+        connect_vendor(
+            "github",
+            app_id,
+            json!({
+                "access_token": "gho-access",
+                "token_type": "bearer",
+                "scope": token_scope
+            }),
+            json!({"id": 98765, "login": "acme-bot"}),
+        )
+        .await
+    }
+    async fn connect_vendor(
+        manifest_id: &str,
+        app_id: &str,
+        token_reply: Value,
+        identity_reply: Value,
+    ) -> (
+        Result<crate::application::integrations::connect::AuthorizedAccount, ConnectStatus>,
+        crate::application::integrations::registry::Registration,
+    ) {
+        let state = Arc::new(OAuthMockState {
+            token_reply: Mutex::new(token_reply),
+            identity_reply: Mutex::new(identity_reply),
+            ..Default::default()
+        });
+        let (base, server) = mock_oauth_server(state).await;
+        let app = builtin_manifest(manifest_id)
+            .unwrap()
+            .apps()
+            .unwrap()
+            .into_iter()
+            .find(|app| app.id == app_id)
+            .unwrap();
+        let oauth = app.oauth.as_ref().unwrap();
+        let reg = manifest_registration(
+            &app,
+            Some(OAuthClientCredentials {
+                client_id: ExternalSubject::parse(format!("{manifest_id}-client")).unwrap(),
+                client_secret: SecretString::from("vendor-secret"),
+                redirect_url: url::Url::parse(&format!(
+                    "https://openbot.example/auth/integrations/{manifest_id}/callback"
+                ))
+                .unwrap(),
+            }),
+            Arc::new(OAuthHttpClient::scripted(
+                format!("{base}/token"),
+                oauth
+                    .identity_endpoint
+                    .as_ref()
+                    .map(|_| format!("{base}/identity")),
+            )),
+        )
+        .unwrap();
+        let auth = reg.authorization.as_ref().unwrap();
+        let cancel = CancellationToken::new();
+        let result = match auth
+            .exchange(ProviderExchange {
+                app: &reg.app,
+                code: &SecretString::from("code"),
+                verifier: &SecretString::from("verifier"),
+                deadline: Utc::now() + ChronoDuration::seconds(10),
+                cancellation: &cancel,
+            })
+            .await
+        {
+            Ok(candidate) => auth.finalize(FinalizeAuthorization {
+                app: &reg.app,
+                candidate: &candidate,
+                generation: CredentialGeneration::INITIAL,
+                previous: None,
+            }),
+            Err(status) => Err(status),
+        };
+        server.abort();
+        (result, reg)
+    }
+
+    // Finding 02 #1: GitHub's token here carries no expiry, so it never reads as expired; a
+    // token that does expire (a GitHub App user token) reads as expired once it has, which sends
+    // its account to reconnect instead of handing the token out.
+    let (merged, _) = connect("github-read_only", "read:user,repo").await;
+    assert_eq!(merged.err(), Some(ConnectStatus::ExcessPermissions));
+
+    // FC-P02-F5: Entra echoes resource-qualified scopes in lower case. A write scope echoed that
+    // way is still recognised as the write app's, so the read-only app refuses the token instead
+    // of reading `mail.send` as an unrelated scope.
+    let outlook = |scope: &str| {
+        json!({
+            "token_type": "Bearer",
+            "scope": scope,
+            "expires_in": 3599,
+            "access_token": "ms-access-1",
+            "refresh_token": "ms-refresh-1"
+        })
+    };
+    let ms_identity = json!({"id": "ms-user-5", "userPrincipalName": "ops@acme.test"});
+    let (wider, _) = connect_vendor(
+        "microsoft_outlook",
+        "microsoft_outlook-read_only",
+        outlook(
+            "https://graph.microsoft.com/mail.read https://graph.microsoft.com/mail.send https://graph.microsoft.com/calendars.read https://graph.microsoft.com/user.read",
+        ),
+        ms_identity.clone(),
+    )
+    .await;
+    assert_eq!(wider.err(), Some(ConnectStatus::ExcessPermissions));
+    let (exact, _) = connect_vendor(
+        "microsoft_outlook",
+        "microsoft_outlook-read_only",
+        outlook(
+            "https://graph.microsoft.com/mail.read https://graph.microsoft.com/calendars.read https://graph.microsoft.com/user.read",
+        ),
+        ms_identity,
+    )
+    .await;
+    assert!(exact.is_ok(), "an exact read-only Entra echo connects");
+
+    // Finding 02 #1: `scope` may arrive as a JSON list rather than delimited text.
+    let (listed, _) = connect_vendor(
+        "github",
+        "github-read_only",
+        json!({"access_token": "gho-access", "token_type": "bearer", "scope": ["read:user"]}),
+        json!({"id": 98765, "login": "acme-bot"}),
+    )
+    .await;
+    assert!(listed.is_ok(), "a scope list is read like delimited text");
+
+    let (read_only, read_only_reg) = connect("github-read_only", "read:user").await;
+    let read_only = read_only.expect("an exact read-only token connects");
+    let (write, write_reg) = connect("github-issue_pr_write", "read:user,repo").await;
+    let write = write.expect("an exact write token connects");
+    assert_eq!(read_only.identity.subject, write.identity.subject);
+    assert_ne!(
+        read_only.identity.authorization_key, write.identity.authorization_key,
+        "one person's read-only and write connects are separate accounts"
+    );
+
+    // Each token is usable by its own app only: the write token is too wide for the read-only
+    // app, and the read-only token too narrow for the write app.
+    assert!(
+        read_only_reg
+            .adapter
+            .validate_use(&read_only.payload, &read_only_reg.app)
+            .is_ok()
+    );
+    assert!(
+        read_only_reg
+            .adapter
+            .validate_use(&write.payload, &read_only_reg.app)
+            .is_err()
+    );
+    assert!(
+        write_reg
+            .adapter
+            .validate_use(&read_only.payload, &write_reg.app)
+            .is_err()
+    );
+    let far_future = Utc::now() + ChronoDuration::days(3650);
+    assert!(
+        !read_only_reg
+            .adapter
+            .expired(&read_only.payload, far_future)
+            .unwrap()
+    );
+    let mut expiring: Value = serde_json::from_str(read_only.payload.expose_secret()).unwrap();
+    expiring["access_token"] = json!("ghu-expiring");
+    expiring["expires_at"] = json!((Utc::now() + ChronoDuration::hours(8)).to_rfc3339());
+    let expiring = SecretString::from(expiring.to_string());
+    assert!(
+        !read_only_reg
+            .adapter
+            .expired(&expiring, Utc::now())
+            .unwrap()
+    );
+    assert!(
+        read_only_reg
+            .adapter
+            .expired(&expiring, Utc::now() + ChronoDuration::hours(9))
+            .unwrap()
+    );
 }

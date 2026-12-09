@@ -58,7 +58,11 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
             return Ok(ExternalTriggerPreflight::TriggerNotFound);
         };
 
-        if trigger.status != "active" {
+        let status: crate::domain::workflow::ExternalTriggerStatus = trigger
+            .status
+            .parse()
+            .map_err(|_| AppError::Database("Invalid external trigger status".into()))?;
+        if status != crate::domain::workflow::ExternalTriggerStatus::Active {
             tx.rollback().await?;
             return Ok(ExternalTriggerPreflight::TriggerPaused);
         }
@@ -270,9 +274,13 @@ pub(super) async fn check_quotas_on(
     .execute(&mut **tx)
     .await?;
 
+    // Finding 03 #3: only runs admitted through external triggers count, which are exactly the
+    // runs in the firings ledger; chat, schedule, manual and child runs never block a webhook.
     let active_runs: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM workflow_runs \
-         WHERE company_id = $1 AND state IN ('queued', 'running') AND deadline > clock_timestamp()",
+        "SELECT COUNT(*) FROM workflow_external_trigger_firings AS firing \
+         JOIN workflow_runs AS run ON run.company_id = firing.company_id AND run.id = firing.run_id \
+         WHERE firing.company_id = $1 \
+           AND run.state IN ('queued', 'running') AND run.deadline > clock_timestamp()",
     )
     .bind(command.company_id().as_uuid())
     .fetch_one(&mut **tx)
@@ -303,9 +311,13 @@ pub(super) async fn record_firing_on(
     .await?;
 
     sqlx::query(
-        "DELETE FROM workflow_external_trigger_firings \
-         WHERE company_id = $1 AND trigger_kind = $2 AND trigger_id = $3 \
-           AND admitted_at < clock_timestamp() - interval '1 hour'",
+        "DELETE FROM workflow_external_trigger_firings AS firing \
+         WHERE firing.company_id = $1 AND firing.trigger_kind = $2 AND firing.trigger_id = $3 \
+           AND firing.admitted_at < clock_timestamp() - interval '1 hour' \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM workflow_runs AS run \
+                WHERE run.company_id = firing.company_id AND run.id = firing.run_id \
+                  AND run.state IN ('queued', 'running'))",
     )
     .bind(company.as_uuid())
     .bind(trigger.kind.as_str())

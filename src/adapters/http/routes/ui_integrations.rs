@@ -55,7 +55,7 @@ use crate::{
                 mcp_directory::validate_https_public_origin,
             },
             manifests::{ConnectorAuthKind, builtin_manifests},
-            spec_import::{MAX_SPEC_IMPORT_BYTES, ParsedSpecPreview, SpecFormat, parse_spec},
+            spec_import::{MAX_SPEC_IMPORT_BYTES, ParsedSpecPreview, SpecFormat},
         },
         workflow::{
             WorkflowActor,
@@ -571,38 +571,33 @@ async fn spec_commit(
         ));
     }
 
-    let (connection_id, revision) = if let Some(connection_id) = form.connection_id {
-        let rev = form
+    let operations = workspace.workflow.http_connection_operations();
+    if let Some(connection_id) = form.connection_id {
+        let revision = form
             .expected_revision
             .or(existing_revision)
             .ok_or_else(|| AppError::BadRequest("Missing connection revision".into()))?;
-        (connection_id, rev)
+        operations
+            .import_spec_operations(company_id, actor, connection_id, revision, &chosen)
+            .await?;
     } else {
+        // One transaction: a refused import leaves no connection behind (finding 02 #8).
         let slug = HttpConnectionSlug::parse(&form.new_connection_slug)
             .map_err(|e| AppError::BadRequest(format!("Invalid connection slug: {e}")))?;
         let origin = HttpOrigin::parse(&pinned_origin)?;
-        let created = workspace
-            .workflow
-            .http_connections()
-            .create_http(
+        operations
+            .create_http_with_operations(
                 company_id,
                 actor,
-                None,
                 HttpConnectionWrite {
                     slug,
                     origin,
                     bearer: true,
                 },
+                &chosen,
             )
             .await?;
-        (created.id, created.revision)
-    };
-
-    workspace
-        .workflow
-        .http_connection_operations()
-        .import_spec_operations(company_id, actor, connection_id, revision, &chosen)
-        .await?;
+    }
 
     Ok(no_store_redirect(&format!(
         "/ui/integrations?company_id={}&notice=spec_imported",
@@ -691,7 +686,12 @@ async fn fetch_and_parse_with_digest(
         ));
     };
     let digest = format!("{:x}", Sha256::digest(&raw_bytes));
-    let preview = parse_spec(&raw_bytes, format_hint, pinned_origin, default_graphql_path)?;
+    let preview = crate::application::workflow::http::parse_spec_for_connection(
+        &raw_bytes,
+        format_hint,
+        pinned_origin,
+        default_graphql_path,
+    )?;
     Ok((preview, digest))
 }
 

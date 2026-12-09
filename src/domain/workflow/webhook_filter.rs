@@ -20,7 +20,12 @@ pub const MAX_JSON_PATH_BYTES: usize = 256;
 /// Maximum recursive nesting depth for `input_mapping` projection.
 pub const MAX_PROJECTION_DEPTH: usize = 8;
 /// Maximum serialized byte size of the projected workflow input JSON.
-pub const MAX_PROJECTION_OUTPUT_BYTES: usize = 64 * 1024;
+///
+/// At least the largest accepted payload (`max_payload_bytes` is at most 1 MiB) plus its
+/// envelope, so a delivery acknowledged with 202 is never refused for its default projection
+/// (finding 03 #7). It stays below the 4 MiB `workflow_runs.input` CHECK, which still fails any
+/// larger input at insert. `webhook_filter::tests` pins both edges.
+pub const MAX_PROJECTION_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WebhookFilterError {
@@ -442,7 +447,7 @@ fn compare_optional(op: Comparison, actual: Option<&Value>, expected: &Value) ->
 /// ([`MAX_PROJECTION_OUTPUT_BYTES`]).
 ///
 /// When `input_mapping` is `{}` (empty object), the default projection emits
-/// `{"payload": <payload>, "meta": <meta>}` if within the 64 KiB output bound.
+/// `{"payload": <payload>, "meta": <meta>}` if within the output bound.
 pub fn project_webhook_input(
     input_mapping: &Value,
     payload: &Value,
@@ -612,7 +617,10 @@ mod tests {
             })
         );
 
-        // Enforce 64 KiB projection cap.
+        // Finding 03 #7: a payload at the largest `max_payload_bytes` (1 MiB) projects with the
+        // default mapping; past the cap is still refused.
+        let largest = json!({"blob": "x".repeat(1024 * 1024 - 16)});
+        assert!(project_webhook_input(&json!({}), &largest, &meta).is_ok());
         let huge = json!({"blob": "x".repeat(MAX_PROJECTION_OUTPUT_BYTES + 100)});
         assert_eq!(
             project_webhook_input(&json!({}), &huge, &meta),

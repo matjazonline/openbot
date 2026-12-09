@@ -17,12 +17,11 @@ use crate::{
     app_error::{AppError, AppResult},
     application::ports::{
         integration::{BindingStatusChange, BindingWrite, ChannelBindingPersistence},
-        participant::{ParticipantIdentityLinker, PrincipalAccessPersistence},
+        participant::ParticipantIdentityLinker,
     },
     entities::{
         address::AddressTarget,
         creation::CreationProvenance,
-        participant::PrincipalIdentity,
         transport::{
             BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingChangeReason,
             BindingDeliveryPolicy, BindingStatus, ChannelBinding, EndpointNamespace,
@@ -219,7 +218,6 @@ pub struct SlackInstallationService {
     credentials: Arc<dyn InstallationCredentialStore>,
     bindings: Arc<dyn ChannelBindingPersistence>,
     identities: Arc<dyn ParticipantIdentityLinker>,
-    participant_access: Arc<dyn PrincipalAccessPersistence>,
 }
 
 impl SlackInstallationService {
@@ -232,7 +230,6 @@ impl SlackInstallationService {
         credentials: Arc<dyn InstallationCredentialStore>,
         bindings: Arc<dyn ChannelBindingPersistence>,
         identities: Arc<dyn ParticipantIdentityLinker>,
-        participant_access: Arc<dyn PrincipalAccessPersistence>,
     ) -> Self {
         Self {
             config,
@@ -242,7 +239,6 @@ impl SlackInstallationService {
             credentials,
             bindings,
             identities,
-            participant_access,
         }
     }
 
@@ -348,20 +344,6 @@ impl SlackInstallationService {
                 token_response.bot_access_token,
             )
             .await?;
-
-        if let Some(signing_secret) = &self.config.signing_secret {
-            self.credentials
-                .store_credential(
-                    &CredentialScope {
-                        company_id: state.company_id,
-                        installation_id: installation.id,
-                        transport: TransportKind::Slack,
-                        kind: IntegrationCredentialKind::WebhookSigningSecret,
-                    },
-                    signing_secret.clone(),
-                )
-                .await?;
-        }
 
         Ok(installation)
     }
@@ -554,82 +536,6 @@ impl SlackInstallationService {
             .await
     }
 
-    /// Explicitly links an authenticated company member's Slack user ID to their `person`
-    /// principal. Any Slack profile email is recorded strictly as diagnostic metadata, never as
-    /// an auto-linking key.
-    pub async fn link_member_slack_identity(
-        &self,
-        company_id: Uuid,
-        installation_id: InstallationId,
-        user_id: Uuid,
-        slack_user_id: &str,
-    ) -> AppResult<PrincipalIdentity> {
-        // Check active company membership FIRST before looking up any installation,
-        // decrypting credentials, or calling Slack's `users.info` API (WM-P02-B1-R1-F1).
-        let is_member = self
-            .participant_access
-            .access_context_for_user(company_id, user_id)
-            .await?
-            .is_some_and(|ctx| ctx.membership.is_team());
-        if !is_member {
-            return Err(AppError::Forbidden(
-                "Only active members of this company may link an external messaging identity."
-                    .into(),
-            ));
-        }
-
-        let Some(installation) = self
-            .installations
-            .get_installation(company_id, installation_id)
-            .await?
-        else {
-            return Err(AppError::NotFound("Slack installation not found.".into()));
-        };
-        if installation.transport != TransportKind::Slack || !installation.is_usable() {
-            return Err(AppError::BadRequest(
-                "Slack installation is not active.".into(),
-            ));
-        }
-        let trimmed = slack_user_id.trim();
-        if trimmed.is_empty() || !trimmed.starts_with(['U', 'W']) {
-            return Err(AppError::BadRequest(
-                "Slack user ID must start with 'U' or 'W'.".into(),
-            ));
-        }
-        let namespace = IdentityNamespace::parse(installation.external_tenant_key.as_str())
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        let subject = IdentitySubject::parse(trimmed)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?;
-        let identity = QualifiedIdentity::new(TransportKind::Slack, namespace, subject);
-
-        let mut display_label: Option<String> = None;
-        let mut claimed_email: Option<String> = None;
-        if let Ok(Some(token)) = self
-            .credentials
-            .read_credential(&CredentialScope {
-                company_id,
-                installation_id,
-                transport: TransportKind::Slack,
-                kind: IntegrationCredentialKind::BotAccessToken,
-            })
-            .await
-            && let Ok(profile) = self.api.users_info(&token, trimmed).await
-        {
-            display_label = Some(profile.display_name);
-            claimed_email = profile.email;
-        }
-
-        self.identities
-            .link_verified_identity(
-                company_id,
-                user_id,
-                &identity,
-                display_label.as_deref(),
-                claimed_email.as_deref(),
-            )
-            .await
-    }
-
     /// Records a Slack profile email claim strictly as `provider_profile_claim` (`observed`),
     /// never auto-merging into any `person` principal.
     pub async fn record_slack_profile_claim(
@@ -657,7 +563,9 @@ fn map_slack_api_error(error: SlackApiError) -> AppError {
         SlackApiError::DestinationUnavailable { detail, .. } => AppError::NotFound(detail),
         SlackApiError::InvalidPayload { detail, .. } => AppError::BadRequest(detail),
         SlackApiError::RateLimited { detail, .. } => AppError::ServiceUnavailable(detail),
-        SlackApiError::Ambiguous { detail, .. } => AppError::ServiceUnavailable(detail),
+        SlackApiError::Ambiguous { detail, .. } | SlackApiError::NotApplied { detail, .. } => {
+            AppError::ServiceUnavailable(detail)
+        }
         SlackApiError::Http(err) => match err {
             crate::adapters::protocols::chat_kit::ChatHttpError::PolicyRefused { detail } => {
                 AppError::BadRequest(detail)
@@ -676,7 +584,8 @@ fn map_slack_api_error(error: SlackApiError) -> AppError {
                 ..
             } => AppError::NotFound(detail),
             crate::adapters::protocols::chat_kit::ChatHttpError::RateLimited { detail, .. }
-            | crate::adapters::protocols::chat_kit::ChatHttpError::Ambiguous { detail, .. } => {
+            | crate::adapters::protocols::chat_kit::ChatHttpError::Ambiguous { detail, .. }
+            | crate::adapters::protocols::chat_kit::ChatHttpError::Unsent { detail, .. } => {
                 AppError::ServiceUnavailable(detail)
             }
         },

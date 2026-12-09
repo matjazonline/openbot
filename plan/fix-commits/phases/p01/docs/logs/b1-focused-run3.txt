@@ -1,0 +1,31 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 23s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 3 tests
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_installation_tenant_pinning_service_url_allowlist_cross_company_isolation_and_disconnect ... ok
+test adapters::persistence::workflow::tests::admission_tests::whatsapp_adapter_tests::whatsapp_egress_window_guard_templates_interactive_approval_and_status_receipt_reconciliation ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed' (101752437) panicked at src/adapters/persistence/workflow/slack_adapter_tests.rs:2311:5:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 5924 filtered out; finished in 3.00s
+
+error: test failed, to rerun pass `--lib`

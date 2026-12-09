@@ -34,8 +34,8 @@ pub const DEFAULT_SLACK_BOT_SCOPES: &[&str] = &[
 pub struct SlackAppConfig {
     pub client_id: Option<String>,
     pub client_secret: Option<SecretString>,
-    /// App-level fallback signing secret used for `url_verification` or workspaces without an
-    /// installation-specific `WebhookSigningSecret` override.
+    /// The Slack app's signing secret. Every Events API and interactivity request, from every
+    /// workspace, is verified with it before its body is parsed; required with OAuth.
     pub signing_secret: Option<SecretString>,
     pub api_origin: HttpOrigin,
     pub oauth_authorize_url: String,
@@ -88,6 +88,12 @@ impl SlackAppConfig {
         assert!(
             client_id.is_some() == client_secret.is_some(),
             "SLACK_CLIENT_ID and SLACK_CLIENT_SECRET must either both be set or both be absent"
+        );
+        // Every Slack request is verified with the app's signing secret, so installing workspaces
+        // without one would accept installs whose events are then all refused (finding 01 #11).
+        assert!(
+            client_id.is_none() || signing_secret.is_some(),
+            "SLACK_SIGNING_SECRET must be set when SLACK_CLIENT_ID is set"
         );
         let api_origin_raw = api_origin.unwrap_or_else(|| DEFAULT_SLACK_API_ORIGIN.to_string());
         let api_origin = HttpOrigin::parse(&api_origin_raw)
@@ -146,4 +152,32 @@ fn non_empty_var(name: &str) -> Option<String> {
 fn is_local(domain: &str) -> bool {
     let host = domain.split(':').next().unwrap_or(domain);
     matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Finding 01 #11: every Slack request is verified with the app's signing secret, so OAuth
+    /// installs without one would accept workspaces whose events are all refused.
+    #[test]
+    #[should_panic(expected = "SLACK_SIGNING_SECRET must be set when SLACK_CLIENT_ID is set")]
+    fn slack_oauth_without_a_signing_secret_refuses_to_start() {
+        let _ = SlackAppConfig::from_values(
+            "app.example.test",
+            Some("client".into()),
+            Some("secret".into()),
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+
+    #[test]
+    fn slack_without_oauth_needs_no_signing_secret() {
+        let config =
+            SlackAppConfig::from_values("app.example.test", None, None, None, None, None, None);
+        assert!(!config.oauth_configured());
+    }
 }

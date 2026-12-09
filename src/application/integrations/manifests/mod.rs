@@ -14,7 +14,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 pub const MAX_MANIFEST_ORIGINS: usize = 16;
 pub const MAX_MANIFEST_PATH_POLICIES: usize = 64;
@@ -106,11 +109,13 @@ pub struct OAuthManifestConfig {
     pub revoke_url: Option<String>,
     #[serde(default)]
     pub default_scopes: Vec<String>,
-    #[serde(default)]
-    pub scope_bundles: BTreeMap<String, Vec<String>>,
     /// Maps each manifest capability (e.g. `gmail.read`) to required provider OAuth scopes.
     #[serde(default)]
     pub capability_scopes: BTreeMap<String, Vec<String>>,
+    /// Scopes of the manifest's capabilities that this app does not have, set when a bundle
+    /// app is cut from its manifest. A token carrying one is wider than the app (finding 02 #4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withheld_capability_scopes: Vec<String>,
     /// Canonical provider scope aliases (e.g. `email` -> `https://www.googleapis.com/auth/userinfo.email`).
     #[serde(default)]
     pub scope_aliases: BTreeMap<String, String>,
@@ -124,6 +129,13 @@ pub struct OAuthManifestConfig {
     pub require_refresh_token: bool,
     #[serde(default)]
     pub token_auth_method: OAuthTokenAuthMethod,
+    /// How the authorize request joins scopes: `" "` (RFC 6749) or `","` (e.g. Linear).
+    #[serde(default = "default_scope_delimiter")]
+    pub scope_delimiter: String,
+    /// Prefixes a provider puts on the scopes it echoes back (e.g. Entra's
+    /// `https://graph.microsoft.com/`), stripped before granted scopes are compared.
+    #[serde(default)]
+    pub granted_scope_prefixes: Vec<String>,
     #[serde(default)]
     pub identity_endpoint: Option<String>,
     pub identity_extractor: IdentityExtractor,
@@ -131,6 +143,31 @@ pub struct OAuthManifestConfig {
 
 fn default_true() -> bool {
     true
+}
+impl OAuthManifestConfig {
+    /// What a connect for an app with these capabilities asks for: the default (identity and
+    /// refresh) scopes, then each capability's scopes, once each. The engine and the consent page
+    /// both read it, so what a person is shown is what is requested (finding 02 #4).
+    pub fn requested_scopes<'a>(
+        &self,
+        capabilities: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<String> {
+        let mut scopes: Vec<String> = Vec::new();
+        let capability_scopes = capabilities
+            .into_iter()
+            .filter_map(|capability| self.capability_scopes.get(capability))
+            .flatten();
+        for scope in self.default_scopes.iter().chain(capability_scopes) {
+            if !scopes.contains(scope) {
+                scopes.push(scope.clone());
+            }
+        }
+        scopes
+    }
+}
+
+fn default_scope_delimiter() -> String {
+    " ".to_owned()
 }
 fn default_reusable() -> OAuthRefreshPolicy {
     OAuthRefreshPolicy::Reusable
@@ -196,6 +233,11 @@ pub struct ConnectorManifest {
     pub allowed_origins: Vec<String>,
     pub path_policies: Vec<PathPolicyRule>,
     pub capabilities: Vec<String>,
+    /// Named capability subsets offered as separate apps (finding 02 #4): `read_only` and a
+    /// write tier, say. Each becomes its own app (`{id}-{bundle}`) that asks for, and may use,
+    /// only its own capabilities. Without bundles the manifest is one app with all of them.
+    #[serde(default)]
+    pub capability_bundles: BTreeMap<String, Vec<String>>,
     pub presets: Vec<PresetOperation>,
 }
 
@@ -270,10 +312,27 @@ impl ConnectorManifest {
                 .iter()
                 .all(|cap| allowed.contains(cap.as_str()))
         });
+        copy.capability_bundles.clear();
         if let Some(oauth) = copy.oauth.as_mut() {
+            // The app asks for its own capabilities' scopes; the others' are what its token must
+            // not carry (finding 02 #4).
+            let kept: BTreeSet<String> = oauth
+                .capability_scopes
+                .iter()
+                .filter(|(capability, _)| allowed.contains(capability.as_str()))
+                .flat_map(|(_, scopes)| scopes.iter().cloned())
+                .collect();
+            let withheld: BTreeSet<String> = oauth
+                .capability_scopes
+                .iter()
+                .filter(|(capability, _)| !allowed.contains(capability.as_str()))
+                .flat_map(|(_, scopes)| scopes.iter().cloned())
+                .filter(|scope| !kept.contains(scope))
+                .collect();
             oauth
                 .capability_scopes
-                .retain(|cap, _| allowed.contains(cap.as_str()));
+                .retain(|capability, _| allowed.contains(capability.as_str()));
+            oauth.withheld_capability_scopes.extend(withheld);
         }
         copy.presets.retain(|preset| {
             preset
@@ -283,6 +342,23 @@ impl ConnectorManifest {
         });
         copy.validate()?;
         Ok(copy)
+    }
+
+    /// The apps this manifest registers: one per capability bundle, or itself when it has none.
+    pub fn apps(&self) -> IntegrationResult<Vec<Self>> {
+        if self.capability_bundles.is_empty() {
+            return Ok(vec![self.clone()]);
+        }
+        self.capability_bundles
+            .iter()
+            .map(|(bundle, capabilities)| {
+                let capabilities: Vec<&str> = capabilities.iter().map(String::as_str).collect();
+                let mut app =
+                    self.with_capability_subset(format!("{}-{bundle}", self.id), &capabilities)?;
+                app.display_name = format!("{} ({})", self.display_name, bundle.replace('_', " "));
+                Ok(app)
+            })
+            .collect()
     }
 
     pub fn validate(&self) -> IntegrationResult<()> {
@@ -308,6 +384,25 @@ impl ConnectorManifest {
             if parsed.scheme() != "https" || parsed.path() != "/" {
                 return Err(IntegrationError::Invalid);
             }
+        }
+
+        // Bundles are named capability subsets of an OAuth app; a static app's provider and
+        // config ids derive from its own id, so it cannot be split.
+        if !self.capability_bundles.is_empty() && self.oauth.is_none()
+            || self.capability_bundles.len() > 8
+            || self.capability_bundles.iter().any(|(name, capabilities)| {
+                !name.starts_with(|c: char| c.is_ascii_lowercase())
+                    || !name
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    || name.len() > 32
+                    || capabilities.is_empty()
+                    || capabilities
+                        .iter()
+                        .any(|capability| !self.capabilities.contains(capability))
+            })
+        {
+            return Err(IntegrationError::Invalid);
         }
 
         // Validate capabilities are unique and valid.
@@ -468,11 +563,6 @@ fn validate_oauth_config(
     for scope in &oauth.default_scopes {
         Scope::parse(scope)?;
     }
-    for scopes in oauth.scope_bundles.values() {
-        for scope in scopes {
-            Scope::parse(scope)?;
-        }
-    }
     for (cap, scopes) in &oauth.capability_scopes {
         if !capabilities.contains(cap.as_str()) {
             return Err(IntegrationError::Invalid);
@@ -484,6 +574,18 @@ fn validate_oauth_config(
     for (from, to) in &oauth.scope_aliases {
         Scope::parse(from)?;
         Scope::parse(to)?;
+    }
+    for scope in &oauth.withheld_capability_scopes {
+        Scope::parse(scope)?;
+    }
+    if !matches!(oauth.scope_delimiter.as_str(), " " | ",")
+        || oauth.granted_scope_prefixes.len() > 4
+        || oauth
+            .granted_scope_prefixes
+            .iter()
+            .any(|prefix| validate_https_endpoint(prefix).is_err() || !prefix.ends_with('/'))
+    {
+        return Err(IntegrationError::Invalid);
     }
     for (key, value) in &oauth.extra_auth_params {
         if key.trim().is_empty()
@@ -625,4 +727,132 @@ pub fn builtin_manifest(id: &str) -> IntegrationResult<ConnectorManifest> {
         .find(|m| m.id == id)
         .cloned()
         .ok_or(IntegrationError::NotFound)
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+    use crate::application::integrations::destinations::{AppTransportPolicy, HttpMethodPolicy};
+
+    fn allows(app: &ConnectorManifest, method: HttpMethodPolicy, path: &str) -> bool {
+        let capabilities = app.parsed_capabilities().unwrap();
+        let AppTransportPolicy::HttpRules { rules } = app.transport_policy().unwrap() else {
+            panic!("manifest apps use HTTP rules");
+        };
+        rules
+            .iter()
+            .any(|rule| rule.matches(method, path, &capabilities))
+    }
+
+    /// Finding 02 #4: each capability bundle is its own app that asks for, and may use, only
+    /// its own capabilities. A read-only app requests no write scope and has no write rule, so
+    /// it can neither obtain nor use write access, whatever its token would allow.
+    #[test]
+    fn capability_bundles_become_least_privilege_apps() {
+        let github = builtin_manifest("github").unwrap();
+        let apps = github.apps().unwrap();
+        let ids: Vec<&str> = apps.iter().map(|app| app.id.as_str()).collect();
+        assert_eq!(ids, ["github-issue_pr_write", "github-read_only"]);
+        let read_only = &apps[1];
+        let write = &apps[0];
+        assert_eq!(read_only.capabilities, ["github.repo.read"]);
+        let oauth = github.oauth.as_ref().unwrap();
+        let requested = |app: &ConnectorManifest| {
+            oauth.requested_scopes(app.capabilities.iter().map(String::as_str))
+        };
+        assert_eq!(requested(read_only), ["read:user"]);
+        assert!(requested(write).contains(&"repo".to_owned()));
+
+        assert!(allows(
+            read_only,
+            HttpMethodPolicy::Get,
+            "/repos/acme/api/issues"
+        ));
+        for (method, path) in [
+            (HttpMethodPolicy::Post, "/repos/acme/api/issues"),
+            (HttpMethodPolicy::Patch, "/repos/acme/api"),
+        ] {
+            assert!(!allows(read_only, method, path), "{method:?} {path}");
+        }
+        // The write tier reaches issues and pull requests, not the repository itself.
+        assert!(allows(
+            write,
+            HttpMethodPolicy::Post,
+            "/repos/acme/api/issues"
+        ));
+        assert!(allows(
+            write,
+            HttpMethodPolicy::Patch,
+            "/repos/acme/api/pulls/7"
+        ));
+        assert!(allows(
+            write,
+            HttpMethodPolicy::Post,
+            "/repos/acme/api/issues/7/comments"
+        ));
+        assert!(!allows(write, HttpMethodPolicy::Patch, "/repos/acme/api"));
+        assert!(!allows(
+            write,
+            HttpMethodPolicy::Post,
+            "/repos/acme/api/hooks"
+        ));
+
+        // HubSpot's token response carries no `scope`, so its read-only app is bounded by its
+        // rules alone: it keeps GET and loses POST and PATCH.
+        let hubspot = builtin_manifest("hubspot").unwrap().apps().unwrap();
+        let read_only = hubspot
+            .iter()
+            .find(|app| app.id == "hubspot-read_only")
+            .unwrap();
+        assert!(allows(
+            read_only,
+            HttpMethodPolicy::Get,
+            "/crm/v3/objects/contacts/1"
+        ));
+        for method in [HttpMethodPolicy::Post, HttpMethodPolicy::Patch] {
+            assert!(!allows(read_only, method, "/crm/v3/objects/contacts/1"));
+        }
+
+        // Google would merge Gmail and Calendar grants into one token.
+        for vendor in ["gmail", "google_calendar"] {
+            let manifest = builtin_manifest(vendor).unwrap();
+            assert!(
+                !manifest
+                    .oauth
+                    .unwrap()
+                    .extra_auth_params
+                    .contains_key("include_granted_scopes"),
+                "{vendor}"
+            );
+        }
+        // Every built-in bundle is valid as its own app.
+        for manifest in builtin_manifests().unwrap() {
+            for app in manifest.apps().unwrap() {
+                app.validate().unwrap();
+            }
+        }
+    }
+
+    /// Finding 02 #4: `*` stands for exactly one non-empty segment and must be a whole segment.
+    #[test]
+    fn path_wildcards_match_one_segment() {
+        use crate::application::integrations::destinations::{
+            ApiExactPath, ApiPathPattern, ApiPathPrefix,
+        };
+        let exact = ApiPathPattern::Exact(ApiExactPath::parse("/repos/*/*/issues").unwrap());
+        assert!(exact.matches("/repos/acme/api/issues"));
+        for path in [
+            "/repos/acme/issues",
+            "/repos//api/issues",
+            "/repos/acme/api/issues/1",
+        ] {
+            assert!(!exact.matches(path), "{path}");
+        }
+        let prefix = ApiPathPattern::Prefix(ApiPathPrefix::parse("/repos/*/*/pulls/").unwrap());
+        assert!(prefix.matches("/repos/acme/api/pulls/7/reviews"));
+        assert!(!prefix.matches("/repos/acme/api/pulls"));
+        assert!(!prefix.matches("/repos/acme/pulls/7"));
+        assert!(ApiPathPrefix::parse("/repos/a*/").is_err());
+        assert!(ApiExactPath::parse("/repos/**").is_err());
+    }
 }

@@ -3,8 +3,9 @@
 use super::{
     GeneratedConnectionOperation, GeneratedOperationProtocol, MAX_REF_EXPANSIONS,
     MAX_RESOLVED_NODES, MAX_SPEC_DOCUMENT_NESTING, MAX_SPEC_IMPORT_BYTES,
-    MAX_SPEC_PREVIEW_OPERATIONS, MAX_SPEC_REF_DEPTH, ParsedSpecPreview, SpecFormat,
-    disambiguate_slug, extract_template_params, join_and_validate_path, normalize_operation_slug,
+    MAX_SPEC_PREVIEW_OPERATIONS, MAX_SPEC_REF_DEPTH, ParsedSpecPreview, SkipReason,
+    SkippedOperation, SpecFormat, disambiguate_slug, extract_template_params,
+    join_and_validate_path, normalize_operation_slug, query_argument_name,
     validate_header_param_name, validate_param_name, verify_spec_origin_pinned,
 };
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
     domain::integrations::{IntegrationError, IntegrationResult},
 };
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem::MaybeUninit;
 use unsafe_libyaml as unsafe_yaml;
 
@@ -194,12 +195,13 @@ impl<'a> RefResolver<'a> {
         self.resolve_inner(value, 0, 0, &mut stack)
     }
 
+    /// `stack` holds each `$ref` being expanded with the reference and node depths it was met at.
     fn resolve_inner(
         &mut self,
         value: &Value,
         ref_depth: usize,
         node_depth: usize,
-        stack: &mut Vec<String>,
+        stack: &mut Vec<(String, usize, usize)>,
     ) -> IntegrationResult<Value> {
         if ref_depth > MAX_SPEC_REF_DEPTH || node_depth > MAX_SPEC_DOCUMENT_NESTING {
             return Err(IntegrationError::Limit);
@@ -216,8 +218,18 @@ impl<'a> RefResolver<'a> {
                         // Reject external/file/HTTP `$ref` unconditionally.
                         return Err(IntegrationError::Denied);
                     }
-                    if stack.iter().any(|seen| seen == ref_str) {
-                        return Err(IntegrationError::Limit);
+                    if let Some((_, seen_ref_depth, seen_node_depth)) =
+                        stack.iter().find(|(seen, ..)| seen == ref_str)
+                    {
+                        // Every step back to the repeated reference was another `$ref`: a cycle
+                        // of aliases that names no schema at all, refused.
+                        if node_depth - seen_node_depth == ref_depth - seen_ref_depth {
+                            return Err(IntegrationError::Limit);
+                        }
+                        // Recursion through a property or item (`Node { children: [Node] }`) is
+                        // accepted at its first repetition as any value; the provider validates
+                        // it (finding 02 #6).
+                        return Ok(json!({}));
                     }
                     self.expansions += 1;
                     if self.expansions > MAX_REF_EXPANSIONS {
@@ -225,7 +237,7 @@ impl<'a> RefResolver<'a> {
                     }
                     let target = lookup_json_pointer(self.root, &ref_str[1..])
                         .ok_or(IntegrationError::Invalid)?;
-                    stack.push(ref_str.to_owned());
+                    stack.push((ref_str.to_owned(), ref_depth, node_depth));
                     let resolved = self.resolve_inner(target, ref_depth + 1, node_depth + 1, stack);
                     stack.pop();
                     return resolved;
@@ -283,43 +295,20 @@ fn compile_openapi_root(
     if !(version_str.starts_with("3.0.") || version_str.starts_with("3.1.")) {
         return Err(IntegrationError::Invalid);
     }
-
     let info = obj.get("info").and_then(Value::as_object);
-    let title = info
-        .and_then(|i| i.get("title"))
-        .and_then(Value::as_str)
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-    let version = info
-        .and_then(|i| i.get("version"))
-        .and_then(Value::as_str)
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-
-    // Pin declared server(s) to the company's approved origin.
-    let mut pinned_origin = None;
-    let mut base_path = String::new();
-    if let Some(servers) = obj.get("servers").and_then(Value::as_array)
-        && !servers.is_empty()
-    {
-        for (idx, server) in servers.iter().enumerate() {
-            let server_url = server
-                .as_object()
-                .and_then(|s| s.get("url"))
-                .and_then(Value::as_str)
-                .ok_or(IntegrationError::Invalid)?;
-            let (origin, path) = verify_spec_origin_pinned(approved_origin, Some(server_url))?;
-            if idx == 0 {
-                pinned_origin = Some(origin);
-                base_path = path;
-            }
-        }
-    }
-    let pinned_origin = match pinned_origin {
-        Some(origin) => origin,
-        None => verify_spec_origin_pinned(approved_origin, None)?.0,
+    let info_text = |key: &str| {
+        info.and_then(|i| i.get(key))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
     };
-
+    let (pinned_origin, base_path) = match pinned_server(approved_origin, obj.get("servers"))? {
+        Some(pinned) => pinned,
+        None => (
+            verify_spec_origin_pinned(approved_origin, None)?.0,
+            String::new(),
+        ),
+    };
     let paths = obj
         .get("paths")
         .and_then(Value::as_object)
@@ -328,269 +317,415 @@ fn compile_openapi_root(
         return Err(IntegrationError::Invalid);
     }
 
-    let mut resolver = RefResolver::new(root);
-    let mut operations = Vec::new();
-    let mut used_slugs = BTreeSet::new();
-    let mut truncated_preview = false;
-
-    const METHODS: &[(&str, HttpMethodPolicy)] = &[
-        ("get", HttpMethodPolicy::Get),
-        ("head", HttpMethodPolicy::Head),
-        ("post", HttpMethodPolicy::Post),
-        ("put", HttpMethodPolicy::Put),
-        ("patch", HttpMethodPolicy::Patch),
-        ("delete", HttpMethodPolicy::Delete),
-    ];
-
-    for (raw_path, path_item_val) in paths {
-        let resolved_path_item = resolver.resolve_shallow_ref(path_item_val)?;
-        let Some(path_item) = resolved_path_item.as_object() else {
-            return Err(IntegrationError::Invalid);
-        };
-        // Reject PathItem-level server overrides that escape the approved origin.
-        if let Some(path_servers) = path_item.get("servers").and_then(Value::as_array) {
-            for server in path_servers {
-                let server_url = server
-                    .as_object()
-                    .and_then(|s| s.get("url"))
-                    .and_then(Value::as_str)
-                    .ok_or(IntegrationError::Invalid)?;
-                verify_spec_origin_pinned(approved_origin, Some(server_url))?;
-            }
+    let mut compiled = Compiled::default();
+    'paths: for (raw_path, path_item_val) in paths {
+        // Skips count toward the preview bound too, path items included (FC-P02-S3).
+        if compiled.attempted() >= MAX_SPEC_PREVIEW_OPERATIONS {
+            compiled.truncated_preview = true;
+            break;
         }
-        let full_path = join_and_validate_path(&base_path, raw_path)?;
-        let shared_params = path_item
-            .get("parameters")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-
-        for &(method_key, method_policy) in METHODS {
+        let path_item = match RefResolver::new(root).resolve_shallow_ref(path_item_val) {
+            Ok(Value::Object(item)) => item,
+            Ok(_) => {
+                compiled.record(format!("* {raw_path}"), Err(IntegrationError::Invalid));
+                continue;
+            }
+            Err(error) => {
+                compiled.record(format!("* {raw_path}"), Err(error));
+                continue;
+            }
+        };
+        for &(method_key, method) in METHODS {
             let Some(op_val) = path_item.get(method_key) else {
                 continue;
             };
-            if operations.len() >= MAX_SPEC_PREVIEW_OPERATIONS {
-                truncated_preview = true;
-                break;
+            if compiled.attempted() >= MAX_SPEC_PREVIEW_OPERATIONS {
+                compiled.truncated_preview = true;
+                break 'paths;
             }
-            let op_obj = op_val.as_object().ok_or(IntegrationError::Invalid)?;
-
-            // Reject operation-level server overrides that escape the approved origin.
-            if let Some(op_servers) = op_obj.get("servers").and_then(Value::as_array) {
-                for server in op_servers {
-                    let server_url = server
-                        .as_object()
-                        .and_then(|s| s.get("url"))
-                        .and_then(Value::as_str)
-                        .ok_or(IntegrationError::Invalid)?;
-                    verify_spec_origin_pinned(approved_origin, Some(server_url))?;
-                }
-            }
-
-            let raw_id = op_obj
-                .get("operationId")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("{method_key}_{full_path}"));
-            let base_slug = normalize_operation_slug(&raw_id)?;
-            let slug = disambiguate_slug(&base_slug, &mut used_slugs)?;
-
-            let display_name = op_obj
-                .get("summary")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| s.chars().take(160).collect())
-                .unwrap_or_else(|| slug.clone());
-            let description = op_obj
-                .get("description")
-                .or_else(|| op_obj.get("summary"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("")
-                .chars()
-                .take(2_048)
-                .collect::<String>();
-
-            let mut all_params = shared_params.clone();
-            if let Some(op_params) = op_obj.get("parameters").and_then(Value::as_array) {
-                all_params.extend(op_params.iter().cloned());
-            }
-
-            let mut properties = Map::new();
-            let mut required = BTreeSet::new();
-            let mut path_params = Vec::new();
-            let mut query_params = Vec::new();
-            let mut header_params = Vec::new();
-
-            for param_val in &all_params {
-                let resolved_param = resolver.resolve_value(param_val)?;
-                let param = resolved_param
-                    .as_object()
-                    .ok_or(IntegrationError::Invalid)?;
-                let location = param
-                    .get("in")
-                    .and_then(Value::as_str)
-                    .ok_or(IntegrationError::Invalid)?;
-                let name = param
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .ok_or(IntegrationError::Invalid)?;
-                let schema = match param.get("schema") {
-                    Some(raw_schema) => sanitize_schema(&resolver.resolve_value(raw_schema)?),
-                    None => json!({"type": "string"}),
-                };
-                let is_required = param
-                    .get("required")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                match location {
-                    "path" => {
-                        validate_param_name(name)?;
-                        if properties.contains_key(name) {
-                            return Err(IntegrationError::Invalid);
-                        }
-                        path_params.push(name.to_owned());
-                        properties.insert(name.to_owned(), schema);
-                        required.insert(name.to_owned());
-                    }
-                    "query" => {
-                        validate_param_name(name)?;
-                        if properties.contains_key(name) {
-                            return Err(IntegrationError::Invalid);
-                        }
-                        query_params.push(name.to_owned());
-                        properties.insert(name.to_owned(), schema);
-                        if is_required {
-                            required.insert(name.to_owned());
-                        }
-                    }
-                    "header" => {
-                        if validate_header_param_name(name).is_err() {
-                            // Only allowlisted safe headers (`Accept`, `Content-Type`, `If-Match`,
-                            // `If-None-Match`) may be exposed; auth and custom headers are excluded.
-                            continue;
-                        }
-                        if properties.contains_key(name) {
-                            return Err(IntegrationError::Invalid);
-                        }
-                        header_params.push(name.to_owned());
-                        properties.insert(name.to_owned(), schema);
-                        if is_required {
-                            required.insert(name.to_owned());
-                        }
-                    }
-                    "cookie" => {
-                        // Never allow cookie parameter smuggling from specs.
-                        continue;
-                    }
-                    _ => return Err(IntegrationError::Invalid),
-                }
-            }
-
-            // Ensure every `{param}` in the path template is declared in `path_params` & `input_schema`.
-            for template_var in extract_template_params(&full_path)? {
-                if !path_params.iter().any(|p| p == &template_var) {
-                    path_params.push(template_var.clone());
-                }
-                properties
-                    .entry(template_var.clone())
-                    .or_insert_with(|| json!({"type": "string"}));
-                required.insert(template_var);
-            }
-
-            let mut has_body = false;
-            if let Some(req_body_val) = op_obj.get("requestBody") {
-                let resolved_body = resolver.resolve_value(req_body_val)?;
-                if let Some(body_obj) = resolved_body.as_object()
-                    && let Some(json_schema) = body_obj
-                        .get("content")
-                        .and_then(Value::as_object)
-                        .and_then(|content| {
-                            content
-                                .get("application/json")
-                                .or_else(|| content.get("application/merge-patch+json"))
-                                .or_else(|| content.get("*/*"))
-                        })
-                        .and_then(Value::as_object)
-                        .and_then(|media| media.get("schema"))
-                {
-                    let body_schema = sanitize_schema(&resolver.resolve_value(json_schema)?);
-                    if properties.contains_key("body") {
-                        return Err(IntegrationError::Invalid);
-                    }
-                    properties.insert("body".to_owned(), body_schema);
-                    has_body = true;
-                    if body_obj
-                        .get("required")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        required.insert("body".to_owned());
-                    }
-                }
-            }
-
-            let mut input_schema_obj = Map::new();
-            input_schema_obj.insert("type".to_owned(), json!("object"));
-            input_schema_obj.insert("properties".to_owned(), Value::Object(properties));
-            if !required.is_empty() {
-                input_schema_obj.insert(
-                    "required".to_owned(),
-                    Value::Array(required.into_iter().map(Value::String).collect()),
-                );
-            }
-            input_schema_obj.insert("additionalProperties".to_owned(), json!(false));
-            let input_schema = Value::Object(input_schema_obj);
-            tool_schema::compile(&input_schema).map_err(|_| IntegrationError::Invalid)?;
-
-            let output_schema = extract_success_response_schema(op_obj, &mut resolver)?;
-            tool_schema::compile(&output_schema).map_err(|_| IntegrationError::Invalid)?;
-
-            let read_only = matches!(
-                method_policy,
-                HttpMethodPolicy::Get | HttpMethodPolicy::Head
-            );
-            let op = GeneratedConnectionOperation {
-                operation_slug: slug,
-                display_name,
-                description,
-                method: method_policy,
-                path_template: full_path.clone(),
-                protocol: GeneratedOperationProtocol::Rest {
-                    method: method_policy,
-                    path_template: full_path.clone(),
-                    path_params,
-                    query_params,
-                    header_params,
-                    has_body,
-                },
-                input_schema,
-                output_schema,
-                read_only,
-                requires_approval: !read_only,
+            let site = OperationSite {
+                root,
+                approved_origin,
+                base_path: &base_path,
+                raw_path,
+                path_item,
+                method_key,
+                method,
             };
-            op.validate()?;
-            operations.push(op);
-        }
-        if truncated_preview {
-            break;
+            let result = compile_rest_operation(&site, op_val, &mut compiled.used_slugs);
+            compiled.record(format!("{} {raw_path}", method.as_str()), result);
         }
     }
-
-    if operations.is_empty() {
-        return Err(IntegrationError::Invalid);
-    }
-
-    Ok(ParsedSpecPreview {
+    compiled.into_preview(
         format,
         pinned_origin,
-        title,
-        version,
-        operations,
-        truncated_preview,
-    })
+        info_text("title"),
+        info_text("version"),
+    )
+}
+
+const METHODS: &[(&str, HttpMethodPolicy)] = &[
+    ("get", HttpMethodPolicy::Get),
+    ("head", HttpMethodPolicy::Head),
+    ("post", HttpMethodPolicy::Post),
+    ("put", HttpMethodPolicy::Put),
+    ("patch", HttpMethodPolicy::Patch),
+    ("delete", HttpMethodPolicy::Delete),
+];
+
+/// What a specification compiled to so far, shared by the OpenAPI and GraphQL compilers.
+#[derive(Default)]
+pub(super) struct Compiled {
+    pub(super) operations: Vec<GeneratedConnectionOperation>,
+    pub(super) skipped: Vec<SkippedOperation>,
+    pub(super) used_slugs: BTreeSet<String>,
+    pub(super) truncated_preview: bool,
+}
+
+impl Compiled {
+    /// Operations compiled or skipped: both count toward the preview bound.
+    pub(super) fn attempted(&self) -> usize {
+        self.operations.len() + self.skipped.len()
+    }
+
+    pub(super) fn record(
+        &mut self,
+        operation: String,
+        result: IntegrationResult<GeneratedConnectionOperation>,
+    ) {
+        match result {
+            Ok(op) => self.operations.push(op),
+            Err(error) => self.skipped.push(SkippedOperation {
+                operation: operation.chars().take(200).collect(),
+                reason: SkipReason::of(error),
+            }),
+        }
+    }
+
+    /// A specification none of whose operations compiled is refused as a whole, with the first
+    /// operation's error.
+    pub(super) fn into_preview(
+        self,
+        format: SpecFormat,
+        pinned_origin: String,
+        title: Option<String>,
+        version: Option<String>,
+    ) -> IntegrationResult<ParsedSpecPreview> {
+        if self.operations.is_empty() {
+            return Err(match self.skipped.first().map(|skip| skip.reason) {
+                Some(SkipReason::TooLarge) => IntegrationError::Limit,
+                Some(SkipReason::Refused) => IntegrationError::Denied,
+                _ => IntegrationError::Invalid,
+            });
+        }
+        Ok(ParsedSpecPreview {
+            format,
+            pinned_origin,
+            title,
+            version,
+            operations: self.operations,
+            skipped: self.skipped,
+            truncated_preview: self.truncated_preview,
+        })
+    }
+}
+
+/// One method of one path, with what compiling it needs from the document.
+struct OperationSite<'a> {
+    root: &'a Value,
+    approved_origin: &'a str,
+    base_path: &'a str,
+    raw_path: &'a str,
+    path_item: &'a Map<String, Value>,
+    method_key: &'static str,
+    method: HttpMethodPolicy,
+}
+
+/// A server URL with its variables replaced by their defaults, so `https://{region}.api.x.com`
+/// is judged as the URL it names by default.
+fn server_url(server: &Value) -> Option<String> {
+    let server = server.as_object()?;
+    let mut url = server.get("url")?.as_str()?.to_owned();
+    if let Some(variables) = server.get("variables").and_then(Value::as_object) {
+        for (name, variable) in variables {
+            let value = variable.get("default")?.as_str()?;
+            if value.is_empty()
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+            {
+                return None;
+            }
+            url = url.replace(&format!("{{{name}}}"), value);
+        }
+    }
+    Some(url)
+}
+
+/// The first declared server on the pinned origin, as `(origin, base path)`. Servers on other
+/// origins (a sandbox beside production) are ignored. `Ok(None)` when no servers are declared;
+/// an error when servers are declared but none is on the pinned origin.
+fn pinned_server(
+    approved_origin: &str,
+    servers: Option<&Value>,
+) -> IntegrationResult<Option<(String, String)>> {
+    let Some(servers) = servers.and_then(Value::as_array).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    servers
+        .iter()
+        .filter_map(server_url)
+        .find_map(|url| verify_spec_origin_pinned(approved_origin, Some(&url)).ok())
+        .map(Some)
+        .ok_or(IntegrationError::Denied)
+}
+
+/// Compiles one operation under its own `$ref` budget.
+fn compile_rest_operation(
+    site: &OperationSite<'_>,
+    op_val: &Value,
+    used_slugs: &mut BTreeSet<String>,
+) -> IntegrationResult<GeneratedConnectionOperation> {
+    let mut resolver = RefResolver::new(site.root);
+    compile_rest_operation_in(site, op_val, &mut resolver, used_slugs)
+}
+
+fn compile_rest_operation_in(
+    site: &OperationSite<'_>,
+    op_val: &Value,
+    resolver: &mut RefResolver<'_>,
+    used_slugs: &mut BTreeSet<String>,
+) -> IntegrationResult<GeneratedConnectionOperation> {
+    let op_obj = op_val.as_object().ok_or(IntegrationError::Invalid)?;
+    // An operation's own servers override its path's, which override the document's.
+    let path_item = site.path_item;
+    let base_path = match [op_obj.get("servers"), path_item.get("servers")]
+        .into_iter()
+        .flatten()
+        .find(|servers| servers.as_array().is_some_and(|s| !s.is_empty()))
+    {
+        Some(servers) => pinned_server(site.approved_origin, Some(servers))?
+            .map(|(_, path)| path)
+            .unwrap_or_default(),
+        None => site.base_path.to_owned(),
+    };
+    let full_path = join_and_validate_path(&base_path, site.raw_path)?;
+    let raw_id = op_obj
+        .get("operationId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{}_{full_path}", site.method_key));
+    let slug = disambiguate_slug(&normalize_operation_slug(&raw_id)?, used_slugs)?;
+    let display_name = op_obj
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(160).collect())
+        .unwrap_or_else(|| slug.clone());
+    let description = op_obj
+        .get("description")
+        .or_else(|| op_obj.get("summary"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .chars()
+        .take(2_048)
+        .collect::<String>();
+
+    let parameters = merged_parameters(path_item, op_obj, resolver)?;
+    let mut input = OperationInput::default();
+    for param in &parameters {
+        input.add_parameter(param)?;
+    }
+    for template_var in extract_template_params(&full_path)? {
+        if !input.path_params.contains(&template_var) {
+            input.path_params.push(template_var.clone());
+        }
+        input
+            .properties
+            .entry(template_var.clone())
+            .or_insert_with(|| json!({"type": "string"}));
+        input.required.insert(template_var);
+    }
+    let has_body = match op_obj.get("requestBody") {
+        Some(body) => input.add_body(&resolver.resolve_value(body)?)?,
+        None => false,
+    };
+    let input_schema = input.schema();
+    tool_schema::compile(&input_schema).map_err(|_| IntegrationError::Invalid)?;
+    let output_schema = extract_success_response_schema(op_obj, resolver)?;
+
+    let read_only = matches!(site.method, HttpMethodPolicy::Get | HttpMethodPolicy::Head);
+    let op = GeneratedConnectionOperation {
+        operation_slug: slug,
+        display_name,
+        description,
+        method: site.method,
+        path_template: full_path.clone(),
+        protocol: GeneratedOperationProtocol::Rest {
+            method: site.method,
+            path_template: full_path,
+            path_params: input.path_params,
+            query_params: input.query_params,
+            query_names: input.query_names,
+            header_params: input.header_params,
+            has_body,
+        },
+        input_schema,
+        output_schema,
+        read_only,
+        requires_approval: !read_only,
+    };
+    op.validate()?;
+    Ok(op)
+}
+
+/// Path-level parameters overridden by operation-level ones with the same `in` and `name`, as
+/// OpenAPI defines; each resolved once.
+fn merged_parameters(
+    path_item: &Map<String, Value>,
+    op_obj: &Map<String, Value>,
+    resolver: &mut RefResolver<'_>,
+) -> IntegrationResult<Vec<Map<String, Value>>> {
+    let mut merged: Vec<Map<String, Value>> = Vec::new();
+    for raw in [path_item.get("parameters"), op_obj.get("parameters")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+    {
+        let Value::Object(param) = resolver.resolve_value(raw)? else {
+            return Err(IntegrationError::Invalid);
+        };
+        let key = |p: &Map<String, Value>| {
+            (
+                p.get("in").and_then(Value::as_str).map(str::to_owned),
+                p.get("name").and_then(Value::as_str).map(str::to_owned),
+            )
+        };
+        let this = key(&param);
+        match merged.iter_mut().find(|existing| key(existing) == this) {
+            Some(existing) => *existing = param,
+            None => merged.push(param),
+        }
+    }
+    Ok(merged)
+}
+
+/// An operation's input schema as its parameters and body are added.
+#[derive(Default)]
+struct OperationInput {
+    properties: Map<String, Value>,
+    required: BTreeSet<String>,
+    path_params: Vec<String>,
+    query_params: Vec<String>,
+    query_names: BTreeMap<String, String>,
+    header_params: Vec<String>,
+}
+
+impl OperationInput {
+    fn add_parameter(&mut self, param: &Map<String, Value>) -> IntegrationResult<()> {
+        let location = param
+            .get("in")
+            .and_then(Value::as_str)
+            .ok_or(IntegrationError::Invalid)?;
+        let name = param
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or(IntegrationError::Invalid)?;
+        let is_required = param
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let (list, argument) = match location {
+            "path" => {
+                validate_param_name(name)?;
+                (&mut self.path_params, name.to_owned())
+            }
+            "query" => {
+                let argument = query_argument_name(name)?;
+                if argument != name {
+                    self.query_names.insert(argument.clone(), name.to_owned());
+                }
+                (&mut self.query_params, argument)
+            }
+            // Only allowlisted safe headers (`Accept`, `Content-Type`, `If-Match`,
+            // `If-None-Match`) may be exposed; auth and custom headers are excluded.
+            "header" if validate_header_param_name(name).is_ok() => {
+                (&mut self.header_params, name.to_owned())
+            }
+            // Never allow cookie parameter smuggling from specs.
+            "header" | "cookie" => return Ok(()),
+            _ => return Err(IntegrationError::Invalid),
+        };
+        if self.properties.contains_key(&argument) {
+            return Err(IntegrationError::Invalid);
+        }
+        list.push(argument.clone());
+        // The parameter was resolved whole, so its schema needs no second resolution.
+        let schema = param
+            .get("schema")
+            .map(sanitize_schema)
+            .unwrap_or_else(|| json!({"type": "string"}));
+        self.properties.insert(argument.clone(), schema);
+        if is_required || location == "path" {
+            self.required.insert(argument);
+        }
+        Ok(())
+    }
+
+    /// Adds a resolved `requestBody`'s JSON schema as `body`; `false` when it has none.
+    fn add_body(&mut self, body: &Value) -> IntegrationResult<bool> {
+        let Some(body_obj) = body.as_object() else {
+            return Ok(false);
+        };
+        let Some(schema) = body_obj
+            .get("content")
+            .and_then(Value::as_object)
+            .and_then(|content| {
+                content
+                    .get("application/json")
+                    .or_else(|| content.get("application/merge-patch+json"))
+                    .or_else(|| content.get("*/*"))
+            })
+            .and_then(Value::as_object)
+            .and_then(|media| media.get("schema"))
+        else {
+            return Ok(false);
+        };
+        if self.properties.contains_key("body") {
+            return Err(IntegrationError::Invalid);
+        }
+        self.properties
+            .insert("body".to_owned(), sanitize_schema(schema));
+        if body_obj
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            self.required.insert("body".to_owned());
+        }
+        Ok(true)
+    }
+
+    fn schema(&self) -> Value {
+        let mut schema = Map::new();
+        schema.insert("type".to_owned(), json!("object"));
+        schema.insert(
+            "properties".to_owned(),
+            Value::Object(self.properties.clone()),
+        );
+        if !self.required.is_empty() {
+            schema.insert(
+                "required".to_owned(),
+                self.required.iter().cloned().map(Value::String).collect(),
+            );
+        }
+        schema.insert("additionalProperties".to_owned(), json!(false));
+        Value::Object(schema)
+    }
 }
 
 fn extract_success_response_schema(
@@ -602,6 +737,7 @@ fn extract_success_response_schema(
     };
     for code in ["200", "201", "202", "204", "default"] {
         if let Some(resp) = responses.get(code) {
+            // Resolved whole, so the schema inside needs no second resolution.
             let resolved = resolver.resolve_value(resp)?;
             if let Some(schema) = resolved
                 .as_object()
@@ -611,7 +747,7 @@ fn extract_success_response_schema(
                 .and_then(Value::as_object)
                 .and_then(|m| m.get("schema"))
             {
-                let sanitized = sanitize_schema(&resolver.resolve_value(schema)?);
+                let sanitized = sanitize_schema(schema);
                 if tool_schema::compile(&sanitized).is_ok() {
                     return Ok(sanitized);
                 }
@@ -619,6 +755,11 @@ fn extract_success_response_schema(
         }
     }
     Ok(json!(true))
+}
+
+fn pattern_compiles(pattern: &Value) -> bool {
+    pattern.is_string()
+        && tool_schema::compile(&json!({"type": "string", "pattern": pattern})).is_ok()
 }
 
 /// Normalizes an OpenAPI 3.0/3.1 schema fragment into a clean JSON Schema subset accepted by
@@ -671,6 +812,14 @@ pub(crate) fn sanitize_schema(value: &Value) -> Value {
                 if let Some(v) = map.get(key) {
                     out.insert(key.to_owned(), v.clone());
                 }
+            }
+            // A `pattern` the validator's regex engine cannot compile (a lookahead) is dropped
+            // rather than failing the operation; the provider still checks it (finding 02 #6).
+            if out
+                .get("pattern")
+                .is_some_and(|pattern| !pattern_compiles(pattern))
+            {
+                out.remove("pattern");
             }
             if let Some(props) = map.get("properties").and_then(Value::as_object) {
                 let mut clean_props = Map::new();

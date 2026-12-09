@@ -171,7 +171,7 @@ impl CardTestEnv {
 
     fn workspace(&self, fixture: &Fixture, user_id: Uuid) -> VaultCardsWorkspace {
         VaultCardsWorkspace {
-            db: self.persistence.pool().clone(),
+            connect_sessions: self.persistence.clone(),
             company_use_cases: fixture.companies.clone(),
             integrations: self.integrations.clone(),
             integration_bindings: self.integration_bindings.clone(),
@@ -416,7 +416,6 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
         proposal_id: None,
         run_id: Some(scope.run.as_uuid()),
         correlation: Some(correlation.into()),
-        public_origin: None,
     })
     .expect("valid ConnectAppCard");
     assert_eq!(card_ui.kind, InteractivePromptKind::ConnectAppCard);
@@ -437,11 +436,11 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
         proposal_id: None,
         run_id: Some(scope.run.as_uuid()),
         correlation: Some(correlation.into()),
-        public_origin: Some("https://app.openbots.example".into()),
     })
     .expect("external ConnectAppCard");
 
-    let slack_blocks = render_interactive_prompt_blocks(&card_external);
+    let slack_blocks =
+        render_interactive_prompt_blocks(&card_external, "https://app.openbots.example");
     let slack_actions = slack_blocks
         .iter()
         .find(|b| b["type"] == "actions")
@@ -452,7 +451,7 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
     assert!(slack_url.starts_with("https://app.openbots.example/ui/profile/vault/connect?"));
     assert!(slack_actions["elements"][0].get("value").is_none());
 
-    let teams_card = render_adaptive_card(&card_external);
+    let teams_card = render_adaptive_card(&card_external, "https://app.openbots.example");
     assert_eq!(teams_card["actions"][0]["type"], "Action.OpenUrl");
     assert!(
         teams_card["actions"][0]["url"]
@@ -523,7 +522,6 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.hubapi.com".into(),
-            scopes: "crm.objects.contacts.read".into(),
             proposal_id: Some(proposal.id),
             run_id: Some(scope.run.as_uuid()),
             correlation: Some(correlation.into()),
@@ -542,7 +540,6 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.hubapi.com".into(),
-            scopes: "crm.objects.contacts.read".into(),
             proposal_id: Some(proposal.id),
             run_id: Some(scope.run.as_uuid()),
             correlation: Some(correlation.into()),
@@ -653,7 +650,6 @@ async fn protected_secret_card_writes_encrypted_vault_resumes_workflow_and_never
         proposal_id: None,
         run_id: Some(scope.run.as_uuid()),
         correlation: Some(correlation.into()),
-        public_origin: Some("https://app.openbots.example".into()),
     })
     .expect("valid RequestSecretCard");
     assert_eq!(card.kind, InteractivePromptKind::RequestSecretCard);
@@ -663,7 +659,7 @@ async fn protected_secret_card_writes_encrypted_vault_resumes_workflow_and_never
     assert!(ui_card_html.contains("/ui/profile/vault/request-secret?"));
     assert!(!ui_card_html.contains(concat!("<", "script")));
 
-    let slack_blocks = render_interactive_prompt_blocks(&card);
+    let slack_blocks = render_interactive_prompt_blocks(&card, "https://app.openbots.example");
     let slack_actions = slack_blocks
         .iter()
         .find(|b| b["type"] == "actions")
@@ -675,7 +671,7 @@ async fn protected_secret_card_writes_encrypted_vault_resumes_workflow_and_never
             .starts_with("https://app.openbots.example/ui/profile/vault/request-secret?")
     );
 
-    let teams_card = render_adaptive_card(&card);
+    let teams_card = render_adaptive_card(&card, "https://app.openbots.example");
     assert_eq!(teams_card["actions"][0]["type"], "Action.OpenUrl");
     assert!(
         teams_card["body"]
@@ -1038,7 +1034,6 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://evil.example".into(),
-            scopes: String::new(),
             proposal_id: Some(evil_proposal.id),
             run_id: None,
             correlation: None,
@@ -1296,9 +1291,8 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         env.workspace(&fixture, fixture.owner.id),
         Query(ConnectConsentQuery {
             company_id: fixture.company.id,
-            app: "gmail".into(),
+            app: "gmail-read_only".into(),
             destination: "https://gmail.googleapis.com".into(),
-            scopes: "https://www.googleapis.com/auth/gmail.readonly".into(),
             proposal_id: None,
             run_id: Some(priv_run.as_uuid()),
             correlation: Some(priv_corr.into()),
@@ -1308,6 +1302,15 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     .expect("oauth consent page");
     let (status, oauth_html) = response_text(oauth_page).await;
     assert_eq!(status, StatusCode::OK);
+    // Finding 02 #4: the page shows what this app's connect requests, read-only Gmail here.
+    assert!(
+        oauth_html.contains("https://www.googleapis.com/auth/gmail.readonly"),
+        "the selected app's real scopes are shown"
+    );
+    assert!(
+        !oauth_html.contains("gmail.send"),
+        "no scope beyond the app's"
+    );
     let marker = r#"name="return_target" value="/ui/profile/vault/connect-sessions/"#;
     let start = oauth_html
         .find(marker)
@@ -1315,6 +1318,53 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         + marker.len();
     let end = oauth_html[start..].find('"').unwrap() + start;
     let session_uuid = Uuid::parse_str(&oauth_html[start..end]).expect("valid session UUID");
+
+    // Finding 02 #12: showing the same consent page again reuses its session, so a GET adds no
+    // row per view; an oversized link field is a bad request.
+    let again = connect_consent_page(
+        env.workspace(&fixture, fixture.owner.id),
+        Query(ConnectConsentQuery {
+            company_id: fixture.company.id,
+            app: "gmail-read_only".into(),
+            destination: "https://gmail.googleapis.com".into(),
+            proposal_id: None,
+            run_id: Some(priv_run.as_uuid()),
+            correlation: Some(priv_corr.into()),
+        }),
+    )
+    .await
+    .expect("consent page again");
+    let (_, again_html) = response_text(again).await;
+    assert!(
+        again_html.contains(&format!(
+            "/ui/profile/vault/connect-sessions/{}",
+            &oauth_html[start..end]
+        )),
+        "the same consent context reuses its session"
+    );
+    let sessions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM connect_card_sessions \
+              WHERE user_id = $1 AND app_id = 'gmail-read_only' AND run_id = $2",
+    )
+    .bind(fixture.owner.id)
+    .bind(priv_run.as_uuid())
+    .fetch_one(fixture.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(sessions, 1);
+    let oversized = connect_consent_page(
+        env.workspace(&fixture, fixture.owner.id),
+        Query(ConnectConsentQuery {
+            company_id: fixture.company.id,
+            app: "gmail-read_only".into(),
+            destination: "https://gmail.googleapis.com".into(),
+            proposal_id: None,
+            run_id: None,
+            correlation: Some("c".repeat(257)),
+        }),
+    )
+    .await;
+    assert!(matches!(oversized, Err(AppError::BadRequest(_))));
     let return_target_path = format!("/ui/profile/vault/connect-sessions/{session_uuid}");
     assert!(
         crate::application::integrations::SafeReturnTarget::parse(return_target_path).is_ok(),
@@ -1346,14 +1396,13 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         prompt_id: InteractivePromptId::random(),
         company_id: fixture.company.id,
         company_name: fixture.company.name.clone(),
-        app_slug: "gmail".into(),
+        app_slug: "gmail-read_only".into(),
         app_display_name: "Gmail".into(),
         destination_origin: "https://gmail.googleapis.com".into(),
         scopes: vec!["gmail.readonly".into()],
         proposal_id: None,
         run_id: Some(priv_run.as_uuid()),
         correlation: Some(priv_corr.into()),
-        public_origin: None,
     })
     .unwrap();
     let encoded_card = card_prompt.encode_in_app_card().unwrap();
@@ -1397,11 +1446,17 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         },
         crate::adapters::http::pages::RunLinkAccess::Label,
     );
+    // Finding 02 #3: an agent's body is model output that inbound content can steer, so it never
+    // renders as a native connect or secret card, even a well-formed one. It shows as text.
     assert!(
-        agent_html.contains(r#"data-prompt-kind="connect_app_card""#),
-        "Mailbox/Rooms bubble must render outbound agent ConnectAppCard natively (F4a)"
+        !agent_html.contains(r#"data-prompt-kind="connect_app_card""#),
+        "an outbound agent body never renders as a native card"
     );
-    assert!(agent_html.contains("/ui/profile/vault/connect?"));
+    assert!(!agent_html.contains("Protected Credential"));
+    assert!(
+        agent_html.contains("openbot_interactive_card_v1"),
+        "the envelope is shown as the text it is"
+    );
     assert!(!agent_html.contains(concat!("<", "script")));
 
     let human_html = crate::adapters::http::pages::message_bubble_chat(
@@ -1415,6 +1470,62 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     );
     assert!(
         !human_html.contains(r#"data-prompt-kind="connect_app_card""#),
-        "Untrusted human inbound message must NEVER render as an interactive integration card"
+        "an inbound human message never renders as an integration card either"
+    );
+}
+
+/// Finding 02 #12: a connect-card session is one row per person and consent context. Reopening
+/// returns the same session; another context or person gets another; a session is readable
+/// only by its owner; and one person cannot hold more than the cap open at once.
+#[tokio::test]
+async fn connect_card_sessions_are_one_per_context_owned_and_capped() {
+    use crate::application::ports::connect_card_sessions::{
+        ConnectCardSession, ConnectCardSessions, MAX_OPEN_CONNECT_CARD_SESSIONS,
+    };
+    let _owned = own_database().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let p = &fixture.persistence;
+    let context = |correlation: &str| ConnectCardSession {
+        company_id: fixture.company.id,
+        app_id: "gmail-read_only".into(),
+        destination: "https://gmail.googleapis.com".into(),
+        proposal_id: None,
+        run_id: None,
+        correlation: Some(correlation.into()),
+    };
+    let first = p.open(fixture.owner.id, &context("a")).await.unwrap();
+    assert_eq!(
+        p.open(fixture.owner.id, &context("a")).await.unwrap(),
+        first
+    );
+    assert_ne!(
+        p.open(fixture.owner.id, &context("b")).await.unwrap(),
+        first
+    );
+    assert_ne!(
+        p.open(fixture.member.id, &context("a")).await.unwrap(),
+        first
+    );
+    assert_eq!(
+        p.get(fixture.owner.id, first).await.unwrap(),
+        Some(context("a"))
+    );
+    assert_eq!(p.get(fixture.member.id, first).await.unwrap(), None);
+
+    for i in 2..MAX_OPEN_CONNECT_CARD_SESSIONS {
+        p.open(fixture.owner.id, &context(&format!("c{i}")))
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        p.open(fixture.owner.id, &context("one-too-many")).await,
+        Err(AppError::BadRequest(_))
+    ));
+    assert_eq!(
+        p.open(fixture.owner.id, &context("a")).await.unwrap(),
+        first,
+        "an open context is still reopened at the cap"
     );
 }

@@ -258,6 +258,50 @@ pub enum ChatReconcileOutcome {
     ConfirmedNotApplied,
     /// Lookup was inconclusive; keep `outcome_unknown` up to [`MAX_RECONCILE_PROBES`].
     StillUnknown,
+    /// No further evidence can arrive (a transport with no history probe whose receipt window
+    /// has passed): dead-letter it for a person, as exhausted probes are.
+    Unresolvable,
+}
+
+/// On whose word a part leaves `outcome_unknown` (finding 01 #6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconcileAuthority {
+    /// The provider's own statement about the message, such as a signed status receipt. It
+    /// settles the part whether or not a sweeper holds it.
+    ProviderStatement,
+    /// The reconcile sweep's probe. It settles only while `owner` still holds the part's live
+    /// lease; otherwise nothing changes ([`ChatReconcileSettlement::LeaseLost`]).
+    Sweep { owner: Uuid },
+}
+
+/// One `outcome_unknown` part a sweeper claimed, with what probing it needs.
+#[derive(Debug, Clone)]
+pub struct ClaimedUnknownPart {
+    pub delivery: DeliveryRecord,
+    pub part: StoredPart,
+}
+
+/// The reconcile sweep's queue: leased claims over due `outcome_unknown` chat parts.
+#[async_trait]
+pub trait ChatReconcileQueue: Send + Sync {
+    /// Leases up to `limit` due parts of non-workflow chat deliveries to `owner` for `lease`.
+    /// Concurrent claimants get disjoint parts.
+    async fn claim_unknown_parts(
+        &self,
+        owner: Uuid,
+        limit: i64,
+        lease: Duration,
+    ) -> AppResult<Vec<ClaimedUnknownPart>>;
+
+    /// Gives a claimed part back without a probe, to be looked at again at `until`. `false` when
+    /// `owner` no longer holds it.
+    async fn defer_unknown_part(
+        &self,
+        company_id: Uuid,
+        part_id: DeliveryPartId,
+        owner: Uuid,
+        until: DateTime<Utc>,
+    ) -> AppResult<bool>;
 }
 
 /// Durable outcome recorded by [`ChatDeliveryReconciler`] for one `outcome_unknown` part.
@@ -266,10 +310,16 @@ pub enum ChatReconcileSettlement {
     Delivered,
     RequeuedForContinuation,
     RequeuedNotApplied,
-    DeadLettered { class: FailureClass },
-    StillUnknown { probes_used: i32 },
+    DeadLettered {
+        class: FailureClass,
+    },
+    StillUnknown {
+        probes_used: i32,
+    },
     WorkflowOwnedRequiresEvidence,
     NotOutcomeUnknown,
+    /// A sweep settlement whose lease had lapsed or passed to another sweeper: nothing changed.
+    LeaseLost,
 }
 
 /// Persistence port settling non-workflow `outcome_unknown` chat delivery parts honestly.
@@ -281,6 +331,7 @@ pub trait ChatDeliveryReconciler: Send + Sync {
         delivery_id: DeliveryId,
         part_id: DeliveryPartId,
         outcome: ChatReconcileOutcome,
+        authority: ReconcileAuthority,
     ) -> AppResult<ChatReconcileSettlement>;
 }
 
@@ -362,12 +413,29 @@ pub trait ChatEgressClient: Send + Sync {
         part: &RenderedPart,
     ) -> ProviderSendOutcome;
 
-    /// Bounded provider lookup using the part's non-secret digest/idempotency marker.
+    /// Bounded provider lookup using the part's non-secret digest/idempotency marker. Absence is
+    /// reported (`ConfirmedNotApplied`) only over a window that provably covers `sent_at`, the
+    /// moment the request started; anything less is `StillUnknown`.
     async fn reconcile_part(
         &self,
         delivery: &DeliveryRecord,
         part: &RenderedPart,
+        sent_at: Option<DateTime<Utc>>,
     ) -> ChatReconcileOutcome;
+
+    /// Whether [`Self::reconcile_part`] can ever learn anything. A transport without a history
+    /// API (WhatsApp) settles only through provider receipts, so the sweep never probes it.
+    fn probes_history(&self) -> bool {
+        true
+    }
+}
+
+/// What the reconcile sweep needs from one transport's engine.
+#[async_trait]
+pub trait UnknownPartProber: Send + Sync {
+    fn transport(&self) -> TransportKind;
+    fn probes_history(&self) -> bool;
+    async fn probe(&self, delivery: &DeliveryRecord, part: &StoredPart) -> ChatReconcileOutcome;
 }
 
 /// Shared resilient chat sender implementing [`TransportSender`].
@@ -396,10 +464,37 @@ impl<C: ChatEgressClient> ChatDeliveryEngine<C> {
         reconciler: &dyn ChatDeliveryReconciler,
         delivery: &DeliveryRecord,
         part: &StoredPart,
+        authority: ReconcileAuthority,
     ) -> AppResult<ChatReconcileSettlement> {
-        let outcome = self.client.reconcile_part(delivery, &part.rendered).await;
+        let outcome = self
+            .client
+            .reconcile_part(delivery, &part.rendered, part.request_started_at)
+            .await;
         reconciler
-            .settle_unknown_part(delivery.company_id, delivery.id, part.id, outcome)
+            .settle_unknown_part(
+                delivery.company_id,
+                delivery.id,
+                part.id,
+                outcome,
+                authority,
+            )
+            .await
+    }
+}
+
+#[async_trait]
+impl<C: ChatEgressClient> UnknownPartProber for ChatDeliveryEngine<C> {
+    fn transport(&self) -> TransportKind {
+        self.client.transport()
+    }
+
+    fn probes_history(&self) -> bool {
+        self.client.probes_history()
+    }
+
+    async fn probe(&self, delivery: &DeliveryRecord, part: &StoredPart) -> ChatReconcileOutcome {
+        self.client
+            .reconcile_part(delivery, &part.rendered, part.request_started_at)
             .await
     }
 }

@@ -16,7 +16,7 @@ use crate::{
     adapters::guarded_http::{self, HttpAuthentication, HttpDestinationPolicy},
     app_error::{AppError, AppResult},
     application::{
-        agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy},
+        agent::ActionEffect,
         integrations::{
             IntegrationGateway, StaticAccountInput, VerifiedOwner,
             catalog::{
@@ -33,8 +33,6 @@ use crate::{
                 HttpConnection, HttpConnectionWrite, HttpConnections, HttpOperation, HttpOrigin,
                 HttpRequest,
             },
-            publication::ToolSnapshot,
-            registry::ToolContract,
         },
     },
     domain::{
@@ -346,7 +344,7 @@ impl ExternalConnectorGateway {
         }))
         .map_err(|_| IntegrationError::Invalid)?;
         let reply =
-            guarded_http::send_authenticated(client, transport_origin, self.auth(api_key), req)
+            guarded_http::send_authenticated(&client, transport_origin, self.auth(api_key), req)
                 .await
                 .map_err(|_| IntegrationError::Unavailable)?;
         let body = reply
@@ -542,30 +540,20 @@ impl ExternalConnectorGateway {
             let approval_required = selection
                 .action
                 .effective_approval_required(selection.admin_auto_approve);
-            let op = HttpOperation {
-                tool: ToolSnapshot {
-                    workflow: None,
-                    company_id: company,
-                    contract: ToolContract {
-                        name,
-                        connection: None,
-                        input_schema: compiled_schema,
-                        output_schema: json!(true),
-                    },
-                    policy: ApprovedActionPolicy {
-                        capability: TypeName::parse("http.request")
-                            .expect("static http.request capability"),
-                        policy_revision: 1,
-                        effect: if selection.action.read_only {
-                            ActionEffect::Read
-                        } else {
-                            ActionEffect::Write
-                        },
-                        recovery: ActionRecovery::Reconcile,
-                    },
+            let op = HttpOperation::new(
+                company,
+                name,
+                compiled_schema,
+                json!(true),
+                if selection.action.read_only {
+                    ActionEffect::Read
+                } else {
+                    ActionEffect::Write
                 },
+                1,
                 approval_required,
-            };
+            )
+            .map_err(|_| IntegrationError::Invalid)?;
             connection = self
                 .connections
                 .register_http_operation(company, actor, connection.id, connection.revision, op)

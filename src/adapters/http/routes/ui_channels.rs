@@ -56,6 +56,86 @@ where
             "/ui/channels/{channel_id}",
             get(edit_pane).put(update_channel).delete(delete_channel),
         )
+        .route(
+            "/ui/channels/{channel_id}/chat-mirror",
+            get(chat_mirror_card).put(update_chat_mirror),
+        )
+}
+
+/// The email-mirror form: one free-text list of addresses.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatMirrorForm {
+    #[serde(default)]
+    pub recipients: String,
+}
+
+/// GET /ui/channels/{channel_id}/chat-mirror - The desk's email-mirror card (Protected).
+#[instrument(skip_all)]
+async fn chat_mirror_card(
+    workspace: Workspace,
+    Path(channel_id): Path<Uuid>,
+    Query(query): Query<CompanyQuery>,
+) -> AppResult<Html<String>> {
+    let company = workspace.scoped_company(query.company_id).await?;
+    let recipients = workspace
+        .channel_use_cases
+        .chat_mirror_recipients(workspace.user_id, company.id, channel_id)
+        .await?;
+    let recipients: Vec<String> = recipients
+        .into_iter()
+        .map(EmailAddress::into_string)
+        .collect();
+    Ok(Html(pages::chat_mirror_card(
+        company.id,
+        channel_id,
+        &recipients,
+        None,
+        None,
+    )))
+}
+
+/// PUT /ui/channels/{channel_id}/chat-mirror - Replace the desk's email-mirror recipients
+/// (Protected). A refused list re-renders the card with the error and what was typed.
+#[instrument(skip_all)]
+async fn update_chat_mirror(
+    workspace: Workspace,
+    Path(channel_id): Path<Uuid>,
+    Query(query): Query<CompanyQuery>,
+    Form(form): Form<ChatMirrorForm>,
+) -> AppResult<Html<String>> {
+    let company = workspace.scoped_company(query.company_id).await?;
+    let saved = workspace
+        .channel_use_cases
+        .set_chat_mirror_recipients(workspace.user_id, company.id, channel_id, &form.recipients)
+        .await;
+    let html = match saved {
+        Ok(recipients) => {
+            let recipients: Vec<String> = recipients
+                .into_iter()
+                .map(EmailAddress::into_string)
+                .collect();
+            let shown = recipients.join("\n");
+            pages::chat_mirror_card(company.id, channel_id, &recipients, Some(&shown), None)
+        }
+        Err(AppError::BadRequest(message)) => {
+            let current: Vec<String> = workspace
+                .channel_use_cases
+                .chat_mirror_recipients(workspace.user_id, company.id, channel_id)
+                .await?
+                .into_iter()
+                .map(EmailAddress::into_string)
+                .collect();
+            pages::chat_mirror_card(
+                company.id,
+                channel_id,
+                &current,
+                Some(&form.recipients),
+                Some(&message),
+            )
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(Html(html))
 }
 
 /// What the workspace has selected, all optional so `/ui/channels` alone is a valid entry point.

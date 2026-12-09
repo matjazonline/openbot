@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "round": "FC-P01-B1-R1",
+  "artifact": "dd0b1fabb0e5aecc77f2ea648f58119ad78f9e4d1773b9c2f36f53911f2645e2",
+  "checks": [
+    {
+      "criteria": [
+        "#2",
+        "#3",
+        "#5",
+        "#8",
+        "#9",
+        "#10",
+        "#11",
+        "#12"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- teams:: slack:: whatsapp:: identity_link webhooks:: cross_transport integration::tests ui_messaging participant inbound slack_adapter_tests teams_adapter_tests whatsapp_adapter_tests chat_kit_tests thread::ingest",
+      "fixture": "local Postgres database openbot_fc_p01_author (phase-owned, freshly migrated)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-focused-final.txt",
+          "sha256": "7d0aa3ea162a10003a76f552ba81bc727b447f7db960ea2cd09113c52cb07be4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "#2",
+        "#3",
+        "#10",
+        "#12"
+      ],
+      "command": "earlier focused iterations (failures fixed before final run)",
+      "fixture": "local Postgres database openbot_fc_p01_author (phase-owned, freshly migrated)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/b1-focused-run1.txt",
+          "sha256": "3d681e339c014f0e6f2156117e9015edf07e94412c5882e22ad2853108bbe11c"
+        },
+        {
+          "path": "logs/b1-focused-run2.txt",
+          "sha256": "7e47262dc6c10596099e1818ad8a2125a5d82f02b50e7375fc84997b15aaf344"
+        },
+        {
+          "path": "logs/b1-focused-run3.txt",
+          "sha256": "5a5d708eb19dff46c1edacda84ac60a6e13b1c73c579f9b3b0e35ab79e836970"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "#2",
+        "#3",
+        "#12"
+      ],
+      "command": "correction reruns of the failed tests",
+      "fixture": "local Postgres database openbot_fc_p01_author (phase-owned, freshly migrated)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-focused-run4.txt",
+          "sha256": "e27839c186a951ea8a02288175316ef051bcd3816d8a64a1b5b5302c4d743fcd"
+        },
+        {
+          "path": "logs/b1-focused-run5.txt",
+          "sha256": "aa1d7a9a17b3b3c84be175c1e2fbdd11f253eb0bcccd79c19be271290f4cb491"
+        },
+        {
+          "path": "logs/b1-focused-run6.txt",
+          "sha256": "578d9100d65828a908515793e1d6696ae088d7f2fe807d5639143bdb300ea1b5"
+        },
+        {
+          "path": "logs/b1-focused-run7.txt",
+          "sha256": "1e3bdb5f383b841c3d8252b75764c5678ee3a28790775841e58e58805c952ab6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "new modules registered"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "no database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-source-modules.txt",
+          "sha256": "e51ddc877f007e706d4f97540154e2319e76b4697f64ef86051c21f4254bf581"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-fmt.txt",
+          "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-clippy.txt",
+          "sha256": "e3ad32ece8d2a12ba3f00ad88e6af786b35a9d025c51b796fd67b048606766cc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "transport boundary"
+      ],
+      "command": "bash scripts/transport-boundary-check.sh (real ripgrep on PATH)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-transport-boundary.txt",
+          "sha256": "c4bb30acb8528ad0dd085b1b3d89a9c2595be157c9acc5dac490e4b2b9888aa4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "#3 Graph phone_numbers paging beyond one page"
+      ],
+      "command": "none",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "mock serves one page; paging loop bounded by MAX_PHONE_NUMBER_PAGES is covered by inspection only"
+    }
+  ]
+}

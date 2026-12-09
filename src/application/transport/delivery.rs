@@ -439,7 +439,12 @@ pub struct ChatDeliveryContext {
     pub reply_to_message_key: Option<ExternalMessageKey>,
     pub interactive_prompt: Option<InteractivePrompt>,
     pub card_refresh: Option<InteractiveCardRefreshPayload>,
+    /// Who sent a mirrored message, rendered ahead of its text (finding 01 #4). `None` for
+    /// messages the platform itself sends.
     pub author_label: Option<String>,
+    /// The destination conversation's kind, from the binding's access grant. A Teams personal
+    /// chat needs it to report delivered keys in the form its ingress uses.
+    pub conversation_kind: Option<crate::entities::transport::ExternalConversationKind>,
 }
 
 /// Everything mail addressing needs that a canonical message does not carry.

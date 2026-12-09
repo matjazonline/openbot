@@ -150,6 +150,23 @@ impl ChannelPersistence for NamespaceChannels {
     ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
         Ok(Vec::new())
     }
+    async fn chat_mirror_recipients(
+        &self,
+        _company_id: Uuid,
+        _channel_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::value_objects::EmailAddress>> {
+        Ok(Vec::new())
+    }
+
+    async fn set_chat_mirror_recipients(
+        &self,
+        _company_id: Uuid,
+        _channel_id: Uuid,
+        _recipients: &[crate::entities::value_objects::EmailAddress],
+    ) -> AppResult<()> {
+        Ok(())
+    }
+
     async fn room_member_counts(
         &self,
         _company_id: uuid::Uuid,

@@ -3,7 +3,7 @@ use super::{
     GeneratedConnectionOperation, GeneratedOperationProtocol, GraphQlOperationKind,
     MAX_REF_EXPANSIONS, MAX_SPEC_IMPORT_BYTES, MAX_SPEC_PREVIEW_OPERATIONS, MAX_SPEC_REF_DEPTH,
     ParsedSpecPreview, SpecFormat, disambiguate_slug, is_graphql_ident, normalize_operation_slug,
-    validate_path_template, verify_spec_origin_pinned,
+    openapi::Compiled, validate_path_template, verify_spec_origin_pinned,
 };
 use crate::{
     application::{integrations::destinations::HttpMethodPolicy, services::tool_schema},
@@ -655,129 +655,136 @@ fn compile_graphql_schema(
     }
     validate_path_template(endpoint_path)?;
 
-    let mut operations = Vec::new();
-    let mut used_slugs = BTreeSet::new();
-    let mut expansions = 0usize;
-    let mut truncated_preview = false;
-
+    let mut compiled = Compiled::default();
     let mut roots: Vec<(GraphQlOperationKind, &str)> =
         vec![(GraphQlOperationKind::Query, &schema.query_type)];
     if let Some(ref mut_ty) = schema.mutation_type {
         roots.push((GraphQlOperationKind::Mutation, mut_ty.as_str()));
     }
 
-    for (op_kind, root_name) in roots {
+    'roots: for (op_kind, root_name) in roots {
         let Some(fields) = schema.objects.get(root_name) else {
             continue;
         };
-        let prefix = match op_kind {
-            GraphQlOperationKind::Query => "query",
-            GraphQlOperationKind::Mutation => "mutation",
-        };
         for field in fields {
-            if operations.len() >= MAX_SPEC_PREVIEW_OPERATIONS {
-                truncated_preview = true;
-                break;
+            if compiled.attempted() >= MAX_SPEC_PREVIEW_OPERATIONS {
+                compiled.truncated_preview = true;
+                break 'roots;
             }
-            let base_slug = normalize_operation_slug(&format!("{prefix}.{}", field.name))?;
-            let slug = disambiguate_slug(&base_slug, &mut used_slugs)?;
-            let mut properties = Map::new();
-            let mut required = Vec::new();
-            let mut variable_names = Vec::new();
-            let mut var_defs = Vec::new();
-            let mut call_args = Vec::new();
-
-            for arg in &field.args {
-                let mut stack = Vec::new();
-                let mut arg_schema =
-                    type_ref_to_json_schema(&arg.ty, schema, 0, &mut stack, &mut expansions)?;
-                if let (Some(desc), Some(obj)) = (&arg.description, arg_schema.as_object_mut())
-                    && !desc.trim().is_empty()
-                {
-                    obj.insert("description".to_owned(), json!(desc.trim()));
-                }
-                properties.insert(arg.name.clone(), arg_schema);
-                if arg.ty.is_non_null() {
-                    required.push(Value::String(arg.name.clone()));
-                }
-                variable_names.push(arg.name.clone());
-                var_defs.push(format!("${}: {}", arg.name, arg.ty.render_gql()));
-                call_args.push(format!("{}: ${}", arg.name, arg.name));
-            }
-
-            let selection_set = build_selection_set(&field.return_type, schema);
-            let document = if var_defs.is_empty() {
-                format!(
-                    "{prefix} {} {{ {}{} }}",
-                    field.name, field.name, selection_set
-                )
-            } else {
-                format!(
-                    "{prefix} {}({}) {{ {}({}){} }}",
-                    field.name,
-                    var_defs.join(", "),
-                    field.name,
-                    call_args.join(", "),
-                    selection_set
-                )
-            };
-
-            let mut input_obj = Map::new();
-            input_obj.insert("type".to_owned(), json!("object"));
-            input_obj.insert("properties".to_owned(), Value::Object(properties));
-            if !required.is_empty() {
-                input_obj.insert("required".to_owned(), Value::Array(required));
-            }
-            input_obj.insert("additionalProperties".to_owned(), json!(false));
-            let input_schema = Value::Object(input_obj);
-            tool_schema::compile(&input_schema).map_err(|_| IntegrationError::Invalid)?;
-
-            let read_only = op_kind == GraphQlOperationKind::Query;
-            let op = GeneratedConnectionOperation {
-                operation_slug: slug,
-                display_name: field.name.clone(),
-                description: field
-                    .description
-                    .as_deref()
-                    .unwrap_or("")
-                    .trim()
-                    .chars()
-                    .take(2_048)
-                    .collect(),
-                method: HttpMethodPolicy::Post,
-                path_template: endpoint_path.to_owned(),
-                protocol: GeneratedOperationProtocol::GraphQl {
-                    endpoint_path: endpoint_path.to_owned(),
-                    operation_kind: op_kind,
-                    field_name: field.name.clone(),
-                    document,
-                    variable_names,
-                },
-                input_schema,
-                output_schema: json!(true),
-                read_only,
-                requires_approval: !read_only,
-            };
-            op.validate()?;
-            operations.push(op);
-        }
-        if truncated_preview {
-            break;
+            let result = compile_graphql_field(
+                schema,
+                op_kind,
+                field,
+                endpoint_path,
+                &mut compiled.used_slugs,
+            );
+            compiled.record(
+                format!("{}.{}", operation_prefix(op_kind), field.name),
+                result,
+            );
         }
     }
+    compiled.into_preview(format, pinned_origin, None, None)
+}
 
-    if operations.is_empty() {
-        return Err(IntegrationError::Invalid);
+fn operation_prefix(kind: GraphQlOperationKind) -> &'static str {
+    match kind {
+        GraphQlOperationKind::Query => "query",
+        GraphQlOperationKind::Mutation => "mutation",
+    }
+}
+
+/// Compiles one root field under its own expansion budget (finding 02 #6).
+fn compile_graphql_field(
+    schema: &GqlSchema,
+    op_kind: GraphQlOperationKind,
+    field: &GqlField,
+    endpoint_path: &str,
+    used_slugs: &mut BTreeSet<String>,
+) -> IntegrationResult<GeneratedConnectionOperation> {
+    let prefix = operation_prefix(op_kind);
+    let base_slug = normalize_operation_slug(&format!("{prefix}.{}", field.name))?;
+    let slug = disambiguate_slug(&base_slug, used_slugs)?;
+    let mut expansions = 0usize;
+    let mut properties = Map::new();
+    let mut required = Vec::new();
+    let mut variable_names = Vec::new();
+    let mut var_defs = Vec::new();
+    let mut call_args = Vec::new();
+
+    for arg in &field.args {
+        let mut stack = Vec::new();
+        let mut arg_schema =
+            type_ref_to_json_schema(&arg.ty, schema, 0, &mut stack, &mut expansions)?;
+        if let (Some(desc), Some(obj)) = (&arg.description, arg_schema.as_object_mut())
+            && !desc.trim().is_empty()
+        {
+            obj.insert("description".to_owned(), json!(desc.trim()));
+        }
+        properties.insert(arg.name.clone(), arg_schema);
+        if arg.ty.is_non_null() {
+            required.push(Value::String(arg.name.clone()));
+        }
+        variable_names.push(arg.name.clone());
+        var_defs.push(format!("${}: {}", arg.name, arg.ty.render_gql()));
+        call_args.push(format!("{}: ${}", arg.name, arg.name));
     }
 
-    Ok(ParsedSpecPreview {
-        format,
-        pinned_origin,
-        title: None,
-        version: None,
-        operations,
-        truncated_preview,
-    })
+    let selection_set = build_selection_set(&field.return_type, schema);
+    let document = if var_defs.is_empty() {
+        format!(
+            "{prefix} {} {{ {}{} }}",
+            field.name, field.name, selection_set
+        )
+    } else {
+        format!(
+            "{prefix} {}({}) {{ {}({}){} }}",
+            field.name,
+            var_defs.join(", "),
+            field.name,
+            call_args.join(", "),
+            selection_set
+        )
+    };
+
+    let mut input_obj = Map::new();
+    input_obj.insert("type".to_owned(), json!("object"));
+    input_obj.insert("properties".to_owned(), Value::Object(properties));
+    if !required.is_empty() {
+        input_obj.insert("required".to_owned(), Value::Array(required));
+    }
+    input_obj.insert("additionalProperties".to_owned(), json!(false));
+    let input_schema = Value::Object(input_obj);
+    tool_schema::compile(&input_schema).map_err(|_| IntegrationError::Invalid)?;
+
+    let read_only = op_kind == GraphQlOperationKind::Query;
+    let op = GeneratedConnectionOperation {
+        operation_slug: slug,
+        display_name: field.name.clone(),
+        description: field
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(2_048)
+            .collect(),
+        method: HttpMethodPolicy::Post,
+        path_template: endpoint_path.to_owned(),
+        protocol: GeneratedOperationProtocol::GraphQl {
+            endpoint_path: endpoint_path.to_owned(),
+            operation_kind: op_kind,
+            field_name: field.name.clone(),
+            document,
+            variable_names,
+        },
+        input_schema,
+        output_schema: json!(true),
+        read_only,
+        requires_approval: !read_only,
+    };
+    op.validate()?;
+    Ok(op)
 }
 
 fn is_leaf_type(name: &str, schema: &GqlSchema) -> bool {
@@ -845,8 +852,11 @@ fn type_ref_to_json_schema(
                 })),
                 Some(GqlNamedType::Scalar) => Ok(json!({"type": "string"})),
                 Some(GqlNamedType::InputObject(fields)) => {
+                    // A recursive input type (`Node { children: [Node] }`, Hasura's
+                    // `*_bool_exp`) is accepted at its first repetition as any object; the
+                    // provider validates it (finding 02 #6).
                     if stack.iter().any(|s| s == other) {
-                        return Err(IntegrationError::Limit);
+                        return Ok(json!({"type": "object"}));
                     }
                     *expansions += 1;
                     if *expansions > MAX_REF_EXPANSIONS {

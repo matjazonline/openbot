@@ -14,16 +14,25 @@ use serde::Deserialize;
 use std::{
     net::IpAddr,
     sync::{Arc, RwLock},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 pub const MAX_MCP_DIRECTORY_BYTES: usize = 1024 * 1024;
 pub const MAX_MCP_DIRECTORY_ENTRIES: usize = 512;
 pub const DEFAULT_MCP_DIRECTORY_CACHE_TTL: Duration = Duration::from_secs(300);
+/// How long a failed fetch is remembered: a directory that is down costs one fetch per interval
+/// rather than one per catalog view (finding 02 #9).
+pub const MCP_DIRECTORY_FAILURE_TTL: Duration = Duration::from_secs(60);
+/// The longest a directory fetch may hold up a catalog view; past it, the view shows the other
+/// sources and the failure is cached.
+pub const MCP_DIRECTORY_FETCH_DEADLINE: Duration = Duration::from_secs(5);
 
+/// Entries stay raw JSON here and are decoded one at a time, so an entry of the wrong shape
+/// costs that entry rather than the directory (FC-P02-F9).
 #[derive(Debug, Clone, Deserialize)]
 struct RawMcpDirectoryIndex {
-    servers: Vec<RawMcpDirectoryServer>,
+    servers: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,37 +143,56 @@ pub fn parse_mcp_directory_index(bytes: &[u8]) -> IntegrationResult<Vec<CatalogE
     if index.servers.len() > MAX_MCP_DIRECTORY_ENTRIES {
         return Err(IntegrationError::Limit);
     }
-    let mut entries = Vec::with_capacity(index.servers.len());
-    for server in index.servers {
-        let validated_endpoint = validate_https_public_origin(&server.endpoint_url)?;
-        let parsed =
-            url::Url::parse(validated_endpoint.as_str()).map_err(|_| IntegrationError::Invalid)?;
-        let origin = parsed.origin().ascii_serialization();
-        let auth_mode = match server.auth_mode {
-            RawMcpAuthMode::None => CatalogAuthMode::McpNone,
-            RawMcpAuthMode::Bearer => CatalogAuthMode::McpBearer,
-        };
-        let entry = CatalogEntry {
-            source_kind: CatalogSourceKind::McpDirectory,
-            entry_id: server.id.trim().to_owned(),
-            display_name: server.display_name.trim().to_owned(),
-            description: server.description.trim().to_owned(),
-            category: server.category.trim().to_ascii_lowercase(),
-            auth_modes: vec![auth_mode],
-            capabilities: server.capabilities,
-            verified_origin: origin,
-            install_preview: CatalogInstallPreview {
-                connection_kind: CatalogConnectionKind::Mcp,
-                pinned_origins: vec![validated_endpoint.as_str().to_owned()],
-                requires_tool_review: true,
-                default_enabled: false,
-                operations: Vec::new(),
-            },
-        };
-        entry.validate()?;
-        entries.push(entry);
+    let total = index.servers.len();
+    let entries: Vec<CatalogEntry> = index
+        .servers
+        .into_iter()
+        .filter_map(|server| {
+            serde_json::from_value::<RawMcpDirectoryServer>(server)
+                .map_err(|_| IntegrationError::Invalid)
+                .and_then(parse_mcp_directory_entry)
+                .ok()
+        })
+        .collect();
+    // One bad entry costs that entry, not the directory (finding 02 #9).
+    if entries.len() < total {
+        tracing::warn!(
+            skipped = total - entries.len(),
+            total,
+            "MCP directory entries skipped as invalid"
+        );
     }
     Ok(entries)
+}
+
+fn parse_mcp_directory_entry(server: RawMcpDirectoryServer) -> IntegrationResult<CatalogEntry> {
+    let validated_endpoint = validate_https_public_origin(&server.endpoint_url)?;
+    let parsed =
+        url::Url::parse(validated_endpoint.as_str()).map_err(|_| IntegrationError::Invalid)?;
+    let origin = parsed.origin().ascii_serialization();
+    let auth_mode = match server.auth_mode {
+        RawMcpAuthMode::None => CatalogAuthMode::McpNone,
+        RawMcpAuthMode::Bearer => CatalogAuthMode::McpBearer,
+    };
+    let entry = CatalogEntry {
+        source_kind: CatalogSourceKind::McpDirectory,
+        entry_id: server.id.trim().to_owned(),
+        display_name: server.display_name.trim().to_owned(),
+        description: server.description.trim().to_owned(),
+        category: server.category.trim().to_ascii_lowercase(),
+        auth_modes: vec![auth_mode],
+        capabilities: server.capabilities,
+        verified_origin: origin,
+        install_preview: CatalogInstallPreview {
+            connection_kind: CatalogConnectionKind::Mcp,
+            pinned_origins: vec![validated_endpoint.as_str().to_owned()],
+            requires_tool_review: true,
+            default_enabled: false,
+            operations: Vec::new(),
+        },
+    };
+    entry.validate()?;
+    Ok(entry)
 }
 
 #[async_trait]
@@ -174,7 +202,8 @@ pub trait McpDirectoryFetcher: Send + Sync {
 
 struct CachedIndex {
     fetched_at: Instant,
-    entries: Vec<CatalogEntry>,
+    /// A failure is cached too, for [`MCP_DIRECTORY_FAILURE_TTL`].
+    entries: IntegrationResult<Vec<CatalogEntry>>,
 }
 
 /// Public MCP directory [`CatalogSource`] with TTL cache and offline empty fallback.
@@ -183,6 +212,9 @@ pub struct McpDirectorySource {
     fetcher: Arc<dyn McpDirectoryFetcher>,
     cache_ttl: Duration,
     cache: RwLock<Option<CachedIndex>>,
+    /// Held while a fetch runs, so concurrent cache misses wait for that one fetch instead of
+    /// each making their own.
+    refresh: tokio::sync::Mutex<()>,
 }
 
 impl McpDirectorySource {
@@ -199,6 +231,27 @@ impl McpDirectorySource {
             fetcher,
             cache_ttl,
             cache: RwLock::new(None),
+            refresh: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn fresh(&self) -> Option<IntegrationResult<Vec<CatalogEntry>>> {
+        let guard = self.cache.read().ok()?;
+        let cached = guard.as_ref()?;
+        let ttl = match cached.entries {
+            Ok(_) => self.cache_ttl,
+            Err(_) => MCP_DIRECTORY_FAILURE_TTL,
+        };
+        (cached.fetched_at.elapsed() < ttl).then(|| cached.entries.clone())
+    }
+
+    async fn fetch(&self, url: &str) -> IntegrationResult<Vec<CatalogEntry>> {
+        match tokio::time::timeout(MCP_DIRECTORY_FETCH_DEADLINE, self.fetcher.fetch_index(url))
+            .await
+        {
+            Ok(Ok(bytes)) => parse_mcp_directory_index(&bytes),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(IntegrationError::Unavailable),
         }
     }
 
@@ -223,20 +276,160 @@ impl CatalogSource for McpDirectorySource {
         let Some(url) = self.index_url.as_deref() else {
             return Ok(Vec::new());
         };
-        if let Ok(guard) = self.cache.read()
-            && let Some(cached) = guard.as_ref()
-            && cached.fetched_at.elapsed() < self.cache_ttl
-        {
-            return Ok(cached.entries.clone());
+        if let Some(cached) = self.fresh() {
+            return cached;
         }
-        let bytes = self.fetcher.fetch_index(url).await?;
-        let entries = parse_mcp_directory_index(&bytes)?;
+        let _refresh = self.refresh.lock().await;
+        // Another caller may have refreshed while this one waited.
+        if let Some(cached) = self.fresh() {
+            return cached;
+        }
+        let entries = self.fetch(url).await;
         if let Ok(mut guard) = self.cache.write() {
             *guard = Some(CachedIndex {
                 fetched_at: Instant::now(),
                 entries: entries.clone(),
             });
         }
-        Ok(entries)
+        entries
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ScriptedDirectory {
+        calls: AtomicUsize,
+        delay: Duration,
+        reply: IntegrationResult<Vec<u8>>,
+    }
+
+    #[async_trait]
+    impl McpDirectoryFetcher for ScriptedDirectory {
+        async fn fetch_index(&self, _index_url: &str) -> IntegrationResult<Vec<u8>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(self.delay).await;
+            self.reply.clone()
+        }
+    }
+
+    fn index(endpoints: &[&str]) -> Vec<u8> {
+        let servers: Vec<_> = endpoints
+            .iter()
+            .enumerate()
+            .map(|(i, endpoint)| {
+                serde_json::json!({
+                    "id": format!("srv-{i}"),
+                    "display_name": format!("Server {i}"),
+                    "description": "A server",
+                    "endpoint_url": endpoint
+                })
+            })
+            .collect();
+        serde_json::json!({ "servers": servers })
+            .to_string()
+            .into_bytes()
+    }
+
+    fn source(
+        delay: Duration,
+        reply: IntegrationResult<Vec<u8>>,
+    ) -> (Arc<McpDirectorySource>, Arc<ScriptedDirectory>) {
+        let fetcher = Arc::new(ScriptedDirectory {
+            calls: AtomicUsize::new(0),
+            delay,
+            reply,
+        });
+        let source = Arc::new(McpDirectorySource::new(
+            Some("https://directory.example.com/index.json".into()),
+            fetcher.clone(),
+            DEFAULT_MCP_DIRECTORY_CACHE_TTL,
+        ));
+        (source, fetcher)
+    }
+
+    impl ScriptedDirectory {
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Finding 02 #9: concurrent catalog views on a cold cache share one fetch.
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_cache_misses_share_one_fetch() {
+        let (source, fetcher) = source(
+            Duration::from_millis(500),
+            Ok(index(&["https://mcp.example.com/sse"])),
+        );
+        let views: Vec<_> = (0..8)
+            .map(|_| {
+                let source = source.clone();
+                tokio::spawn(async move { source.list_entries().await })
+            })
+            .collect();
+        for view in views {
+            assert_eq!(view.await.unwrap().unwrap().len(), 1);
+        }
+        assert_eq!(fetcher.calls(), 1);
+    }
+
+    /// Finding 02 #9: a failure is cached for a short while, and a fetch that outlasts its
+    /// deadline fails instead of holding the view up.
+    #[tokio::test(start_paused = true)]
+    async fn failures_and_overdue_fetches_are_cached_briefly() {
+        let (down, down_fetcher) = source(Duration::ZERO, Err(IntegrationError::Unavailable));
+        for _ in 0..3 {
+            assert_eq!(
+                down.list_entries().await.unwrap_err(),
+                IntegrationError::Unavailable
+            );
+        }
+        assert_eq!(down_fetcher.calls(), 1, "one fetch per failure interval");
+        tokio::time::advance(MCP_DIRECTORY_FAILURE_TTL).await;
+        assert!(down.list_entries().await.is_err());
+        assert_eq!(
+            down_fetcher.calls(),
+            2,
+            "retried once the failure has expired"
+        );
+
+        let (blackholed, blackholed_fetcher) = source(
+            MCP_DIRECTORY_FETCH_DEADLINE * 10,
+            Ok(index(&["https://mcp.example.com/sse"])),
+        );
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            blackholed.list_entries().await.unwrap_err(),
+            IntegrationError::Unavailable
+        );
+        assert_eq!(started.elapsed(), MCP_DIRECTORY_FETCH_DEADLINE);
+        assert!(blackholed.list_entries().await.is_err());
+        assert_eq!(blackholed_fetcher.calls(), 1);
+    }
+
+    /// Finding 02 #9: one bad entry costs that entry, not the directory.
+    #[test]
+    fn invalid_entries_are_skipped() {
+        let mut raw: serde_json::Value = serde_json::from_slice(&index(&[
+            "https://mcp.example.com/sse",
+            "https://127.0.0.1/mcp",
+            "http://plain.example.com/mcp",
+        ]))
+        .unwrap();
+        let servers = raw["servers"].as_array_mut().unwrap();
+        // Entries of the wrong shape: a missing field, an unknown auth mode, not an object.
+        servers.push(
+            serde_json::json!({"id": "no-endpoint", "display_name": "X", "description": "X"}),
+        );
+        servers.push(serde_json::json!({
+            "id": "odd-auth", "display_name": "X", "description": "X",
+            "endpoint_url": "https://mcp.example.com/other", "auth_mode": "kerberos"
+        }));
+        servers.push(serde_json::json!("not an entry"));
+        let entries = parse_mcp_directory_index(raw.to_string().as_bytes()).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].entry_id, "srv-0");
     }
 }

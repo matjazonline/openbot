@@ -685,6 +685,51 @@ impl ChannelPersistence for PostgresPersistence {
         super::room::room_members(self, company_id, room_id).await
     }
 
+    async fn chat_mirror_recipients(
+        &self,
+        company_id: Uuid,
+        channel_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::value_objects::EmailAddress>> {
+        let stored: Option<Vec<String>> = sqlx::query_scalar(
+            "SELECT chat_mirror_emails FROM channels \
+              WHERE company_id = $1 AND id = $2 AND kind = 'desk'",
+        )
+        .bind(company_id)
+        .bind(channel_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(stored
+            .unwrap_or_default()
+            .into_iter()
+            .map(crate::entities::value_objects::EmailAddress::from)
+            .collect())
+    }
+
+    async fn set_chat_mirror_recipients(
+        &self,
+        company_id: Uuid,
+        channel_id: Uuid,
+        recipients: &[crate::entities::value_objects::EmailAddress],
+    ) -> AppResult<()> {
+        // A settings edit: bumping the revision makes an inbound commit planned against the old
+        // list retry with the new one, as every other desk settings change does.
+        let stored: Vec<&str> = recipients.iter().map(|address| address.as_str()).collect();
+        let updated = sqlx::query(
+            "UPDATE channels \
+                SET chat_mirror_emails = $3, settings_revision = settings_revision + 1 \
+              WHERE company_id = $1 AND id = $2 AND kind = 'desk'",
+        )
+        .bind(company_id)
+        .bind(channel_id)
+        .bind(&stored)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(AppError::NotFound("Desk not found".into()));
+        }
+        Ok(())
+    }
+
     async fn room_member_counts(
         &self,
         company_id: Uuid,

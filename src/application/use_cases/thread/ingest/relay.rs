@@ -70,6 +70,8 @@ impl ThreadUseCases {
             MessageDisposition::Answer
         };
         let draft = InboundDraft {
+            sent_at: None,
+            author_display: None,
             direct_parent_message_key: metadata
                 .direct_parent_id()
                 .map(external_message_key)

@@ -886,6 +886,13 @@ async fn submit_business_on(
     // Invalid choice, data or feedback: `BadRequest`, the transaction rolls back and the
     // decision stays open (R5).
     let completion = prepare_submission(binding.bundle(), &activation, command)?;
+    // Feedback is shown to everyone who can read the decision: a link code in it is dead.
+    crate::adapters::persistence::participant::burn_exposed_link_codes_on(
+        tx,
+        scope.company.as_uuid(),
+        &[&command.feedback],
+    )
+    .await?;
     sqlx::query("UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL")
         .bind(scope.company.as_uuid()).bind(command.decision.0).bind(principal).bind(command.command_key.as_str()).bind(fingerprint).bind(&command.choice).bind(&command.feedback).bind(&command.data).execute(&mut **tx).await?;
     let revision = command.expected_revision + 1;
@@ -995,6 +1002,12 @@ async fn comment_on(
             "Workflow decision comment limit reached".into(),
         ));
     }
+    crate::adapters::persistence::participant::burn_exposed_link_codes_on(
+        tx,
+        scope.company.as_uuid(),
+        &[&command.body],
+    )
+    .await?;
     sqlx::query("INSERT INTO workflow_decision_comments(company_id,decision_id,sequence,author_principal_id,command_key,body) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(scope.company.as_uuid()).bind(command.decision.0).bind(last + 1).bind(reviewer.principal).bind(command.command_key.as_str()).bind(&command.body).execute(&mut **tx).await?;
     Ok(DecisionComment {

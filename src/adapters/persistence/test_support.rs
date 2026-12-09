@@ -42,6 +42,10 @@
 mod channel_access;
 pub use channel_access::{empty_channel_department, restrict_channel_to_configured_grants};
 
+#[path = "chat_link_test_support.rs"]
+mod chat_link;
+pub(crate) use chat_link::{chat_identity_on, link_chat_account};
+
 #[path = "managed_desk_test_support.rs"]
 mod managed_desk;
 pub(crate) use managed_desk::{

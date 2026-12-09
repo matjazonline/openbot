@@ -989,7 +989,7 @@ Google mailbox and calendar consent can reuse `GOOGLE_OAUTH_CLIENT_ID` and
 - `INTEGRATION_LINEAR_CLIENT_ID` / `INTEGRATION_LINEAR_CLIENT_SECRET` (`linear`)
 - `INTEGRATION_NOTION_CLIENT_ID` / `INTEGRATION_NOTION_CLIENT_SECRET` (`notion`)
 - `INTEGRATION_GITHUB_CLIENT_ID` / `INTEGRATION_GITHUB_CLIENT_SECRET` (`github`)
-- `MCP_DIRECTORY_URL` (optional public HTTPS MCP directory index for `/ui/integrations`; omit for air-gapped deployments)
+- `MCP_DIRECTORY_URL` (optional public HTTPS MCP directory index listed in `/ui/integrations`, listing only; omit for air-gapped deployments)
 
 Each OAuth vendor pair must be either both set or both absent (a half-configured pair fails
 startup). Register `<public-base>/auth/integrations/<provider>/callback` on each vendor's OAuth
@@ -1078,12 +1078,20 @@ at rest in `integration_credentials` (`enc:v2` using `CREDENTIAL_ENCRYPTION_KEYS
 `/ui/integrations/messaging` or the authenticated `/api/companies/{company_id}/integrations/*`
 endpoints.
 
+Chat webhooks (`/webhooks/slack/*`, `/webhooks/teams/messages`, `/webhooks/whatsapp`) share one
+process-wide bound on unauthenticated work: at most 64 requests are read and verified at once, and
+each may take at most 10 seconds; beyond that, requests get `503` and the provider retries. A
+client that opens connections and never finishes its bodies can therefore keep the bound full at
+about 6–7 new requests per second. Put a reverse proxy that buffers request bodies before
+forwarding (nginx's default `proxy_request_buffering on`, or an equivalent) in front of the
+application to remove that exposure.
+
 ### Slack (`src/adapters/protocols/slack/config.rs`)
 
 | Variable | Notes |
 | --- | --- |
 | `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET` | Optional Slack OAuth v2 app credentials. Startup asserts that both are set together or both are absent. |
-| `SLACK_SIGNING_SECRET` | Optional app-level Slack webhook signing secret (used for `url_verification` or installations without a per-installation `WebhookSigningSecret` override). |
+| `SLACK_SIGNING_SECRET` | The Slack App's signing secret. Every request to `/webhooks/slack/events` and `/webhooks/slack/interactions` is verified with it before anything is parsed; there is no per-installation secret. Required when `SLACK_CLIENT_ID` is set (startup stops otherwise); without it every Slack webhook is refused with `401`. |
 | `SLACK_API_ORIGIN` | Optional HTTPS origin for Slack Web API (defaults to `https://slack.com`). Startup asserts a valid `https://` origin. |
 | `SLACK_OAUTH_REDIRECT_URI` | Optional OAuth callback override; defaults to `https://<APP_DOMAIN_NAME>/api/integrations/slack/oauth/callback` (or `http://` for localhost) when `SLACK_CLIENT_ID` is set. |
 | `SLACK_WEBHOOK_MAX_AGE_SECS` | Optional replay-window bound in seconds (defaults to `300`). Startup asserts a positive integer when set. |
@@ -1095,16 +1103,16 @@ and Interactivity Request URL to `https://<APP_DOMAIN_NAME>/webhooks/slack/inter
 
 | Variable | Notes |
 | --- | --- |
-| `TEAMS_APP_ID` | Optional Azure Bot / Entra application ID. When unset, Teams JWT verification fails closed (rejecting inbound Bot Framework tokens) and admin-consent start is disabled. |
+| `TEAMS_APP_ID` | Optional Azure Bot / Entra application ID. When set, inbound Bot Framework tokens must carry it as `aud`, and the admin-consent link uses it. When unset, admin-consent start is disabled and an inbound token is accepted only when its `aud` equals the `app_id` pinned on the Teams installation for the activity's tenant (an installation without a pinned `app_id` refuses every token). |
 | `TEAMS_CLIENT_SECRET` | Optional deployment-level Entra client secret fallback when an installation does not store its own `OauthClientSecret`. |
 | `TEAMS_OPENID_CONFIG_URL` | Optional Bot Framework OpenID configuration URL (defaults to `https://login.botframework.com/v1/.well-known/openidconfiguration`). |
-| `TEAMS_TOKEN_URL` | Optional Entra OAuth2 token URL template containing `{tenant_id}` (defaults to `https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token`). |
+| `TEAMS_TOKEN_URL` | Optional Entra OAuth2 token URL template (defaults to `https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token`). It must contain `{tenant_id}`; startup stops otherwise, because connecting a Teams installation proves the app and secret by requesting a token from the claimed tenant's own authority. |
 | `TEAMS_OAUTH_SCOPE` | Optional OAuth2 scope (defaults to `https://api.botframework.com/.default`). |
-| `TEAMS_ALLOWED_SERVICE_HOSTS` | Optional comma-separated host suffix allowlist for Bot Connector `serviceUrl` SSRF checks (defaults to `botframework.com,teams.microsoft.com`). |
+| `TEAMS_ALLOWED_SERVICE_HOSTS` | Optional comma-separated allowlist for Bot Connector `serviceUrl` SSRF checks; each entry matches that host and its subdomains. Defaults to `smba.trafficmanager.net,botframework.com,teams.microsoft.com,teams.microsoft.us`, which covers the commercial Teams connector (`https://smba.trafficmanager.net/{amer,emea,apac,teams}/`) and the government clouds. Setting it replaces the whole list. |
 | `TEAMS_REDIRECT_URI` | Optional admin-consent callback override (defaults to `https://<APP_DOMAIN_NAME>/api/integrations/teams/callback`). |
 
 Configure your Azure Bot Messaging Endpoint to `https://<APP_DOMAIN_NAME>/webhooks/teams/messages`.
-Startup does not contact Microsoft Entra or Bot Framework to validate credentials or app approval.
+Startup does not contact Microsoft Entra or Bot Framework. Connecting a Teams installation does: it requests a client-credentials token for the submitted app and secret from the claimed tenant, and refuses the installation when Entra does not issue one (and, when `TEAMS_APP_ID` is set, refuses any other app).
 
 ### WhatsApp Business (`src/adapters/protocols/whatsapp/config.rs`)
 
@@ -1118,8 +1126,10 @@ Startup does not contact Microsoft Entra or Bot Framework to validate credential
 Configure your Meta App webhook callback URL to `https://<APP_DOMAIN_NAME>/webhooks/whatsapp` (or
 `https://<APP_DOMAIN_NAME>/webhooks/whatsapp?waba_id=<WABA_ID>` for per-installation verify token
 challenges). Inbound media downloads are restricted to `fbsbx.com`, `whatsapp.net`, and
-`graph.facebook.com` over HTTPS. Startup does not contact Meta Graph API to verify credentials or
-template approvals.
+`graph.facebook.com` over HTTPS. Startup does not contact Meta Graph API. Connecting a WhatsApp
+installation does: the submitted access token must list the phone number among the business
+account's numbers (`GET /{waba_id}/phone_numbers`), or the installation is refused. Template
+approvals are not checked.
 
 ## External event triggers (signed webhooks and change-watchers)
 
@@ -1139,7 +1149,8 @@ Existing startup-read keys that govern this subsystem:
   connection headroom for admitted trigger runs (`DATABASE_MAX_CONNECTIONS >= 14 + 2 × WORKFLOW_WORKER_SLOTS`).
 - `RUST_LOG`: keep `monitoring::counter=info,monitoring::gauge=info` enabled so
   `webhook_triggers_received_total`, `webhook_signature_failed_total`,
-  `webhook_triggers_rate_limited_total`, and `change_watch_polls_total` export alongside `GET /metrics`.
+  `webhook_triggers_rate_limited_total`, `webhook_triggers_deferred_total`, and
+  `change_watch_polls_total` export alongside `GET /metrics`.
 
 Startup validates local configuration only; it does not probe external webhook providers, verify
 per-trigger signing secrets, or contact change-watcher upstream origins. See

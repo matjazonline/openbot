@@ -16,7 +16,8 @@ use crate::application::transport::{
 };
 use crate::domain::entities::correlation::CorrelationId;
 use crate::domain::workflow::{
-    CompanyId, TriggerSlug, WebhookDeliveryId, WebhookTriggerId, WebhookVerifierKind,
+    CompanyId, TriggerRefusalReason, TriggerSlug, WebhookDeliveryId, WebhookTriggerId,
+    WebhookVerifierKind,
 };
 
 /// Default lease duration held by one `WebhookTriggerWorker` while evaluating & admitting a delivery.
@@ -35,8 +36,38 @@ pub const WEBHOOK_BACKOFF_BASE_SECONDS: u64 = 5;
 pub const WEBHOOK_BACKOFF_CAP_SECONDS: u64 = 300;
 /// Maximum byte length of `workflow_webhook_deliveries.last_error_detail`.
 pub const MAX_WEBHOOK_ERROR_DETAIL_BYTES: usize = 512;
-/// Ignore reason recorded when declarative filter rules do not match the payload.
-pub const WEBHOOK_IGNORE_FILTER_NOT_MATCHED: &str = "filter_not_matched";
+/// Unsettled deliveries (`pending`, `retryable` or `processing`) one trigger may hold. Ingress
+/// refuses a new delivery with 429 at this bound, so deferral cannot grow a trigger's backlog
+/// without limit while its sender stays over the rate (finding 03 #3, FC-P03-F1). The bound may
+/// be overrun by the number of concurrent ingress requests for the trigger.
+pub const MAX_UNSETTLED_WEBHOOK_DELIVERIES: i64 = 1_000;
+/// How long a delivery may be deferred for rate or capacity before it is dead-lettered as
+/// `deferral_expired`, counted from `received_at` on the database clock.
+pub const MAX_WEBHOOK_DEFERRAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Shortest wait before a deferred delivery is offered again; the wait is a quarter of the
+/// delivery's age within [`WEBHOOK_DEFERRAL_MIN_BACKOFF`, `WEBHOOK_DEFERRAL_MAX_BACKOFF`].
+pub const WEBHOOK_DEFERRAL_MIN_BACKOFF: Duration = Duration::from_secs(15);
+/// Longest wait before a deferred delivery is offered again.
+pub const WEBHOOK_DEFERRAL_MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// Why a delivery settled `ignored` (finding 03 #19). Stored as its code, one of
+/// `valid_webhook_delivery_ignore_reason`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookDeliveryIgnoreReason {
+    /// The trigger's filter rules did not match the payload.
+    FilterNotMatched,
+    /// Admission refused the run for good.
+    Refused(TriggerRefusalReason),
+}
+
+impl WebhookDeliveryIgnoreReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FilterNotMatched => "filter_not_matched",
+            Self::Refused(reason) => reason.code(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
@@ -78,6 +109,10 @@ pub enum WebhookDeliveryErrorClass {
     Transient,
     LeaseExpired,
     Internal,
+    /// Waiting for a rate or capacity limit (`retryable`); the attempt was given back.
+    Deferred,
+    /// Deferred for longer than [`MAX_WEBHOOK_DEFERRAL`] (`dead_letter`).
+    DeferralExpired,
 }
 
 impl WebhookDeliveryErrorClass {
@@ -87,6 +122,8 @@ impl WebhookDeliveryErrorClass {
             Self::Transient => "transient",
             Self::LeaseExpired => "lease_expired",
             Self::Internal => "internal",
+            Self::Deferred => "deferred",
+            Self::DeferralExpired => "deferral_expired",
         }
     }
 }
@@ -109,6 +146,13 @@ pub struct ResolvedWebhookEndpoint {
     pub max_dedup_rows: i32,
     pub primary_secret: SecretString,
     pub secondary_secret: Option<SecretString>,
+    /// Declarative filter rules and input mapping, so ingress can build the input the worker
+    /// will build (finding 03 #7).
+    pub filter_rules: Value,
+    pub input_mapping: Value,
+    /// The bound workflow version's input limit (`workflow_versions.max_context_bytes`), or
+    /// `None` when the binding has no current version.
+    pub max_context_bytes: Option<usize>,
 }
 
 impl fmt::Debug for ResolvedWebhookEndpoint {
@@ -138,12 +182,33 @@ pub struct AuthenticatedWebhookDelivery {
     pub content_hash: InboundPayloadDigest,
     pub safe_header_facts: SafeHeaderFacts,
     pub received_at: DateTime<Utc>,
+    /// The input this delivery would project to is over the bound workflow's limit: a new
+    /// delivery is refused (`InputTooLarge`), while a duplicate of a stored one is still
+    /// answered as a duplicate (finding 03 #7).
+    pub over_input_limit: bool,
+    /// The redacted, bounded preview the delivery inspector shows, computed once here
+    /// (finding 03 #16).
+    pub payload_preview: String,
+}
+
+/// The two path segments that address a webhook endpoint, named so they cannot be swapped
+/// (finding 03 #19).
+#[derive(Debug, Clone, Copy)]
+pub struct WebhookEndpointAddress<'a> {
+    pub company_slug: &'a str,
+    pub endpoint_key: &'a str,
 }
 
 /// Result of durably storing an authenticated webhook delivery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WebhookDeliveryStoreOutcome {
     Stored(WebhookDeliveryId),
+    /// The trigger already holds [`MAX_UNSETTLED_WEBHOOK_DELIVERIES`]; nothing was stored and the
+    /// sender is answered 429 so it retries later.
+    BacklogFull,
+    /// A new delivery whose input is over the bound workflow's limit; nothing was stored and the
+    /// sender is answered 413.
+    InputTooLarge,
     Duplicate {
         existing_id: WebhookDeliveryId,
         content_hash_matched: bool,
@@ -186,6 +251,19 @@ pub trait WebhookSecretManager: Send + Sync {
         grace_window: Duration,
     ) -> AppResult<SecretString>;
 
+    /// Seal a signing secret the provider issued as the primary, under the same
+    /// `(company_id, trigger_id, Primary)` context as a minted one. The input is checked against
+    /// the trigger's scheme with `WebhookSigningSecret::parse` while the trigger row is locked.
+    /// When `grace_window > Duration::ZERO`, the previous primary becomes the secondary exactly as
+    /// in a rotation.
+    async fn import_secret(
+        &self,
+        company_id: CompanyId,
+        trigger_id: WebhookTriggerId,
+        secret: SecretString,
+        grace_window: Duration,
+    ) -> AppResult<()>;
+
     /// Immediately clear any active grace-window secondary secret.
     async fn expire_secondary_secret(
         &self,
@@ -199,8 +277,7 @@ pub trait WebhookSecretManager: Send + Sync {
 pub trait WebhookIngressStore: Send + Sync {
     async fn resolve_active_endpoint(
         &self,
-        company_slug: &str,
-        endpoint_key: &str,
+        address: WebhookEndpointAddress<'_>,
     ) -> AppResult<Option<ResolvedWebhookEndpoint>>;
 }
 
@@ -230,7 +307,7 @@ pub trait WebhookDeliveryQueue: Send + Sync {
         company_id: CompanyId,
         delivery_id: WebhookDeliveryId,
         lease: ExecutionLease<WebhookDeliveryId>,
-        ignore_reason: &'static str,
+        ignore_reason: WebhookDeliveryIgnoreReason,
     ) -> AppResult<bool>;
 
     async fn mark_retryable_or_dead_letter(
@@ -252,6 +329,18 @@ pub trait WebhookDeliveryQueue: Send + Sync {
         error_detail: &str,
     ) -> AppResult<bool>;
 
+    /// Puts a leased delivery back after a rate or capacity refusal: `retryable` with the
+    /// claim's attempt given back and the deferral backoff, or `dead_letter` as
+    /// `deferral_expired` once [`MAX_WEBHOOK_DEFERRAL`] has passed since `received_at`. Fenced on
+    /// the lease like every settlement; `false` means the lease was lost.
+    async fn defer(
+        &self,
+        company_id: CompanyId,
+        delivery_id: WebhookDeliveryId,
+        lease: ExecutionLease<WebhookDeliveryId>,
+        reason: TriggerRefusalReason,
+    ) -> AppResult<bool>;
+
     async fn prune_expired_deliveries(&self, batch_limit: i64) -> AppResult<u64>;
 }
 
@@ -265,6 +354,18 @@ impl<T: WebhookSecretManager + ?Sized> WebhookSecretManager for Arc<T> {
     ) -> AppResult<SecretString> {
         (**self)
             .mint_or_rotate_secret(company_id, trigger_id, grace_window)
+            .await
+    }
+
+    async fn import_secret(
+        &self,
+        company_id: CompanyId,
+        trigger_id: WebhookTriggerId,
+        secret: SecretString,
+        grace_window: Duration,
+    ) -> AppResult<()> {
+        (**self)
+            .import_secret(company_id, trigger_id, secret, grace_window)
             .await
     }
 
@@ -283,12 +384,9 @@ impl<T: WebhookSecretManager + ?Sized> WebhookSecretManager for Arc<T> {
 impl<T: WebhookIngressStore + ?Sized> WebhookIngressStore for Arc<T> {
     async fn resolve_active_endpoint(
         &self,
-        company_slug: &str,
-        endpoint_key: &str,
+        address: WebhookEndpointAddress<'_>,
     ) -> AppResult<Option<ResolvedWebhookEndpoint>> {
-        (**self)
-            .resolve_active_endpoint(company_slug, endpoint_key)
-            .await
+        (**self).resolve_active_endpoint(address).await
     }
 }
 
@@ -324,7 +422,7 @@ impl<T: WebhookDeliveryQueue + ?Sized> WebhookDeliveryQueue for Arc<T> {
         company_id: CompanyId,
         delivery_id: WebhookDeliveryId,
         lease: ExecutionLease<WebhookDeliveryId>,
-        ignore_reason: &'static str,
+        ignore_reason: WebhookDeliveryIgnoreReason,
     ) -> AppResult<bool> {
         (**self)
             .mark_ignored(company_id, delivery_id, lease, ignore_reason)
@@ -363,6 +461,16 @@ impl<T: WebhookDeliveryQueue + ?Sized> WebhookDeliveryQueue for Arc<T> {
         (**self)
             .mark_dead_letter(company_id, delivery_id, lease, error_class, error_detail)
             .await
+    }
+
+    async fn defer(
+        &self,
+        company_id: CompanyId,
+        delivery_id: WebhookDeliveryId,
+        lease: ExecutionLease<WebhookDeliveryId>,
+        reason: TriggerRefusalReason,
+    ) -> AppResult<bool> {
+        (**self).defer(company_id, delivery_id, lease, reason).await
     }
 
     async fn prune_expired_deliveries(&self, batch_limit: i64) -> AppResult<u64> {

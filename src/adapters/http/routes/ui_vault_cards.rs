@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::application::ports::connect_card_sessions::{ConnectCardSession, ConnectCardSessions};
 use axum::{
     Form, Router,
     extract::{DefaultBodyLimit, FromRequestParts, Path, Query},
@@ -16,7 +17,6 @@ use axum::{
 use secrecy::SecretString;
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -40,7 +40,6 @@ use crate::{
         use_cases::integration_binding::{BindingProposal, IntegrationBindings},
         workflow::{
             WorkflowActor,
-            activation::{ActivationRequest, WorkflowJobId},
             waits::{WorkflowEvent, WorkflowEventCorrelation, WorkflowEventId, WorkflowEventName},
         },
     },
@@ -50,7 +49,7 @@ use crate::{
             AccountId, AccountKey, AccountMetadata, AccountStatus, AppId, AuthorizationRevision,
             IntegrationError, PageRequest,
         },
-        workflow::{CompanyId, ExecutionId, RunId},
+        workflow::{CompanyId, RunId},
     },
     infra::workflow::WorkflowServices,
     use_cases::company::CompanyUseCases,
@@ -94,7 +93,7 @@ pub(super) fn router() -> Router<AppState> {
 }
 
 struct VaultCardsWorkspace {
-    db: PgPool,
+    connect_sessions: Arc<dyn ConnectCardSessions>,
     company_use_cases: Arc<CompanyUseCases>,
     integrations: Arc<dyn IntegrationGateway>,
     integration_bindings: Arc<dyn IntegrationBindings>,
@@ -111,7 +110,7 @@ impl FromRequestParts<AppState> for VaultCardsWorkspace {
     ) -> Result<Self, Self::Rejection> {
         let user = AuthenticatedUser::from_request_parts(parts, state).await?;
         Ok(Self {
-            db: state.db.clone(),
+            connect_sessions: state.connect_card_sessions.clone(),
             company_use_cases: state.company_use_cases.clone(),
             integrations: state.integrations.clone(),
             integration_bindings: state.integration_bindings.clone(),
@@ -126,48 +125,59 @@ struct ConnectConsentQuery {
     company_id: Uuid,
     app: String,
     destination: String,
-    #[serde(default)]
-    scopes: String,
     #[serde(default, deserialize_with = "super::deserialize_empty_string_as_none")]
     proposal_id: Option<Uuid>,
     #[serde(default, deserialize_with = "super::deserialize_empty_string_as_none")]
     run_id: Option<Uuid>,
     #[serde(default)]
     correlation: Option<String>,
+}
+
+/// The longest values these pages take from a link, matching what a session row can store:
+/// a longer value is a bad request, not a database error (finding 02 #12).
+const MAX_APP_BYTES: usize = 128;
+const MAX_DESTINATION_BYTES: usize = 2048;
+const MAX_CORRELATION_BYTES: usize = 256;
+const MAX_LABEL_BYTES: usize = 256;
+
+fn bounded(field: &str, value: &str, max: usize) -> AppResult<()> {
+    if value.len() > max {
+        return Err(AppError::BadRequest(format!(
+            "`{field}` is longer than {max} bytes"
+        )));
+    }
+    Ok(())
+}
+
+impl ConnectConsentQuery {
+    fn check_bounds(&self) -> AppResult<()> {
+        bounded("app", &self.app, MAX_APP_BYTES)?;
+        bounded("destination", &self.destination, MAX_DESTINATION_BYTES)?;
+        bounded(
+            "correlation",
+            self.correlation.as_deref().unwrap_or_default(),
+            MAX_CORRELATION_BYTES,
+        )
+    }
 }
 
 async fn connect_consent_page(
     workspace: VaultCardsWorkspace,
     Query(query): Query<ConnectConsentQuery>,
 ) -> AppResult<Response> {
+    query.check_bounds()?;
     render_connect_consent(&workspace, query, None).await
-}
-
-#[derive(sqlx::FromRow)]
-struct ConnectCardSessionRow {
-    company_id: Uuid,
-    app_id: String,
-    destination: String,
-    scopes: String,
-    proposal_id: Option<Uuid>,
-    run_id: Option<Uuid>,
-    correlation: Option<String>,
 }
 
 async fn resume_connect_session(
     workspace: VaultCardsWorkspace,
     Path(session_id): Path<Uuid>,
 ) -> AppResult<Response> {
-    let row = sqlx::query_as::<_, ConnectCardSessionRow>(
-        "SELECT company_id, app_id, destination, scopes, proposal_id, run_id, correlation \
-         FROM connect_card_sessions \
-         WHERE id = $1 AND user_id = $2 AND expires_at > clock_timestamp()",
-    )
-    .bind(session_id)
-    .bind(workspace.user.id)
-    .fetch_optional(&workspace.db)
-    .await?
-    .ok_or_else(|| AppError::NotFound("Connect session not found or expired".into()))?;
+    let row = workspace
+        .connect_sessions
+        .get(workspace.user.id, session_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Connect session not found or expired".into()))?;
 
     render_connect_consent(
         &workspace,
@@ -175,7 +185,6 @@ async fn resume_connect_session(
             company_id: row.company_id,
             app: row.app_id,
             destination: row.destination,
-            scopes: row.scopes,
             proposal_id: row.proposal_id,
             run_id: row.run_id,
             correlation: row.correlation,
@@ -230,12 +239,18 @@ async fn render_connect_consent(
             .await?;
     }
 
-    let connectable = workspace
+    // What the page shows is what the connect will request, from the app itself, never from
+    // the link that opened it (finding 02 #4).
+    let selected = workspace
         .integrations
         .connectable_apps()
         .await?
         .into_iter()
-        .any(|c| c.id == app_id);
+        .find(|c| c.id == app_id);
+    let connectable = selected.is_some();
+    let requested_scopes = selected
+        .map(|app| app.requested_scopes.join(" "))
+        .unwrap_or_default();
     let choices = workspace
         .integrations
         .account_choices(&owner, &app_id, PageRequest::new(None, 50)?)
@@ -267,18 +282,20 @@ async fn render_connect_consent(
         let session_id = match existing_session {
             Some(id) => id,
             None => {
-                create_connect_card_session(
-                    &workspace.db,
-                    workspace.user.id,
-                    company.id,
-                    display_app,
-                    display_destination,
-                    query.scopes.trim(),
-                    query.proposal_id,
-                    query.run_id,
-                    clean_correlation,
-                )
-                .await?
+                workspace
+                    .connect_sessions
+                    .open(
+                        workspace.user.id,
+                        &ConnectCardSession {
+                            company_id: company.id,
+                            app_id: display_app.to_owned(),
+                            destination: display_destination.to_owned(),
+                            proposal_id: query.proposal_id,
+                            run_id: query.run_id,
+                            correlation: clean_correlation.map(str::to_owned),
+                        },
+                    )
+                    .await?
             }
         };
         format!("/ui/profile/vault/connect-sessions/{session_id}")
@@ -291,7 +308,7 @@ async fn render_connect_consent(
         company_name: display_company,
         app_slug: display_app,
         destination: display_destination,
-        scopes: query.scopes.trim(),
+        scopes: &requested_scopes,
         oauth_connectable: connectable,
         ready_accounts: &ready_accounts,
         proposal_id: query.proposal_id,
@@ -410,7 +427,6 @@ async fn confirm_connect_and_resume(
             .filter(|s| !s.is_empty()),
     ) {
         record_and_resume_event_wait(
-            &workspace.db,
             &workspace.workflow,
             CompanyId::new(company.id),
             RunId::new(run_id),
@@ -473,10 +489,25 @@ struct RequestSecretQuery {
     correlation: Option<String>,
 }
 
+impl RequestSecretQuery {
+    fn check_bounds(&self) -> AppResult<()> {
+        bounded("key", &self.key, MAX_LABEL_BYTES)?;
+        bounded("app", &self.app, MAX_APP_BYTES)?;
+        bounded("label", &self.label, MAX_LABEL_BYTES)?;
+        bounded("destination", &self.destination, MAX_DESTINATION_BYTES)?;
+        bounded(
+            "correlation",
+            self.correlation.as_deref().unwrap_or_default(),
+            MAX_CORRELATION_BYTES,
+        )
+    }
+}
+
 async fn request_secret_page(
     workspace: VaultCardsWorkspace,
     Query(query): Query<RequestSecretQuery>,
 ) -> AppResult<Response> {
+    query.check_bounds()?;
     let (_, access) = load_readable_company(
         &workspace.company_use_cases,
         workspace.user.id,
@@ -654,7 +685,6 @@ async fn submit_request_secret(
             .filter(|s| !s.is_empty()),
     ) {
         record_and_resume_event_wait(
-            &workspace.db,
             &workspace.workflow,
             CompanyId::new(company.id),
             RunId::new(run_id),
@@ -719,50 +749,6 @@ async fn verify_proposal_binding(
     Ok(proposal)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Persists the exact connect-card session fields into connect_card_sessions"
-)]
-async fn create_connect_card_session(
-    db: &PgPool,
-    user_id: Uuid,
-    company_id: Uuid,
-    app_id: &str,
-    destination: &str,
-    scopes: &str,
-    proposal_id: Option<Uuid>,
-    run_id: Option<Uuid>,
-    correlation: Option<&str>,
-) -> AppResult<Uuid> {
-    // Prune expired rows for this user to keep the session table bounded.
-    sqlx::query(
-        "DELETE FROM connect_card_sessions \
-         WHERE user_id = $1 AND expires_at <= clock_timestamp()",
-    )
-    .bind(user_id)
-    .execute(db)
-    .await?;
-
-    let session_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO connect_card_sessions \
-            (id, user_id, company_id, app_id, destination, scopes, proposal_id, run_id, correlation, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp() + interval '30 minutes')",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .bind(company_id)
-    .bind(app_id)
-    .bind(destination)
-    .bind(scopes)
-    .bind(proposal_id)
-    .bind(run_id)
-    .bind(correlation)
-    .execute(db)
-    .await?;
-    Ok(session_id)
-}
-
 fn normalize_static_app(raw: &str) -> AppResult<&'static str> {
     match raw.trim() {
         "" | "static-bearer" => Ok("static-bearer"),
@@ -773,16 +759,11 @@ fn normalize_static_app(raw: &str) -> AppResult<&'static str> {
     }
 }
 
-/// Authorizes the user for `(company, run)`, verifies a matching active waiting row exists in
-/// `workflow_waits` BEFORE inserting into `workflow_wait_events` (preventing event-queue DoS
-/// flooding), records a strictly non-secret `WorkflowEvent`, and immediately resumes the parked
-/// wait through the atomic `WorkflowWaits` transition engine.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit company/run/actor/event correlation parameters keep authorization boundaries visible"
-)]
+/// Authorizes the user for `(company, run)`, checks that a matching event wait is open BEFORE
+/// recording anything in `workflow_wait_events` (preventing event-queue flooding), records a
+/// strictly non-secret `WorkflowEvent`, and resumes the parked wait through the atomic
+/// `WorkflowWaits` transition engine.
 async fn record_and_resume_event_wait(
-    db: &PgPool,
     workflow: &WorkflowServices,
     company: CompanyId,
     run: RunId,
@@ -794,33 +775,13 @@ async fn record_and_resume_event_wait(
     workflow
         .authorize_run_event_resume(company, run, actor)
         .await?;
-
-    let waiting: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT wait.execution_id, job.id \
-         FROM workflow_waits AS wait \
-         JOIN background_tasks AS job \
-           ON job.company_id = wait.company_id \
-          AND job.workflow_execution_id = wait.execution_id \
-         WHERE wait.company_id = $1 \
-           AND wait.run_id = $2 \
-           AND wait.state = 'waiting' \
-           AND wait.reason = 'event' \
-           AND wait.event_name = $3 \
-           AND wait.correlation = $4 \
-         ORDER BY wait.id \
-         LIMIT 1",
-    )
-    .bind(company.as_uuid())
-    .bind(run.as_uuid())
-    .bind(event_name)
-    .bind(correlation)
-    .fetch_optional(db)
-    .await?;
-
-    let Some((execution_id, job_id)) = waiting else {
+    let Some(wait) = workflow
+        .waits()
+        .event_wait(company, run, event_name, correlation)
+        .await?
+    else {
         return Ok(false);
     };
-
     let event = WorkflowEvent {
         company,
         run,
@@ -830,16 +791,7 @@ async fn record_and_resume_event_wait(
         payload,
     };
     workflow.waits().record_event(event).await?;
-
-    let progress = workflow
-        .waits()
-        .resume_wait(ActivationRequest {
-            company,
-            run,
-            execution: ExecutionId::new(execution_id),
-            job: WorkflowJobId(job_id),
-        })
-        .await?;
+    let progress = workflow.waits().resume_wait(wait).await?;
     workflow.wake_workers();
     Ok(matches!(
         progress,

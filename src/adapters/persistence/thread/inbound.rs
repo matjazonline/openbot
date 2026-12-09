@@ -140,6 +140,16 @@ pub(super) async fn commit_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
 ) -> AppResult<InboundCommitOutcome> {
+    // A chat identity link code that reaches a stored message is dead before anyone can read it
+    // (finding 01 #2). First in the transaction: it locks challenge rows before any identity key,
+    // the same order redemption uses.
+    let content = &request.envelope.content;
+    crate::adapters::persistence::participant::burn_exposed_link_codes_on(
+        tx,
+        request.company_id,
+        &[content.subject(), content.body_text()],
+    )
+    .await?;
     let author = match super::relay::RelayClaim::from_request(request)? {
         Some(claim) => {
             let source = super::relay::authenticate_on(tx, &claim)
@@ -890,6 +900,16 @@ async fn add_thread_principals(
 ///
 /// Before the message is materialized so every later write uses the locked, winning conversation.
 /// A later failure rolls this mapping back with the rest of the transaction.
+/// When the customer's message opened its window: the provider's send time, which is when the
+/// provider's own window starts (finding 01 #10), never later than now so a skewed or forged
+/// future timestamp cannot extend it. Without a send time, the commit time.
+fn customer_window_start(
+    sent_at: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> chrono::DateTime<chrono::Utc> {
+    sent_at.map_or(now, |sent| sent.min(now))
+}
+
 async fn bind_conversations(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
@@ -915,7 +935,7 @@ async fn bind_conversations(
                 request.company_id,
                 thread.binding_id,
                 thread_key,
-                chrono::Utc::now(),
+                customer_window_start(request.envelope.sent_at, chrono::Utc::now()),
             )
             .await?;
         }

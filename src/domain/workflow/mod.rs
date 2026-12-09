@@ -20,6 +20,7 @@ mod state;
 mod transition;
 mod trigger;
 pub mod webhook_filter;
+pub mod webhook_signing;
 
 pub use budget::{
     BudgetCharge, BudgetLimitError, BudgetResource, MAX_ROOT_REPETITIONS, RootBudgetLimits,

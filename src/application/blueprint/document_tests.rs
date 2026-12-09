@@ -927,3 +927,80 @@ fn blueprint_document_deepest_admitted_unit_tree_reaches_the_depth_rule_in_both_
 
 #[path = "document_bindings_tests.rs"]
 mod bindings;
+
+/// A document with one generated operation per named connection, from a one-operation spec.
+fn with_http_operations(connections: usize, origin: &str, method: &str) -> Value {
+    use crate::application::integrations::spec_import::parse_spec;
+    let spec = r#"{"openapi": "3.0.3", "info": {"title": "T", "version": "1"},
+      "paths": {"/users": {"get": {"operationId": "users.list", "responses": {"200": {
+        "description": "ok"}}}}}}"#;
+    let generated = parse_spec(spec.as_bytes(), None, "https://api.example.com", None)
+        .unwrap()
+        .operations
+        .remove(0);
+    let operations: Vec<Value> = (0..connections)
+        .map(|index| {
+            let mut op = serde_json::to_value(
+                super::document::HttpConnectionOperationSpec::from_generated(
+                    crate::entities::value_objects::HttpConnectionSlug::parse(&format!(
+                        "api-{index}"
+                    ))
+                    .unwrap(),
+                    origin.into(),
+                    &generated,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            op["method"] = json!(method);
+            op
+        })
+        .collect();
+    let mut document = minimal();
+    document["unit"]["http_operations"] = json!(operations);
+    document
+}
+
+/// Finding 02 #10: an operation's origin and method are stored canonical, so a trailing slash,
+/// an upper-case host, `:443` or a lower-case method is the same document, not a change the
+/// plan would apply again.
+#[test]
+fn blueprint_document_http_operation_origin_and_method_are_canonical() {
+    let canonical = json_doc(&with_http_operations(1, "https://api.example.com", "GET")).unwrap();
+    let loose = json_doc(&with_http_operations(
+        1,
+        "https://API.Example.com:443/",
+        "get",
+    ))
+    .unwrap();
+    assert_eq!(
+        loose.unit.http_operations[0].origin,
+        "https://api.example.com"
+    );
+    assert_eq!(loose.unit.http_operations[0].method, "GET");
+    assert_eq!(
+        document_digest(&loose).unwrap(),
+        document_digest(&canonical).unwrap()
+    );
+}
+
+/// Finding 02 #11: a document names at most `MAX_HTTP_CONNECTIONS` connections.
+#[test]
+fn blueprint_document_caps_distinct_http_connections() {
+    use super::parse::MAX_HTTP_CONNECTIONS;
+    json_doc(&with_http_operations(
+        MAX_HTTP_CONNECTIONS,
+        "https://api.example.com",
+        "GET",
+    ))
+    .expect("the cap itself is accepted");
+    assert_invalid(
+        json_doc(&with_http_operations(
+            MAX_HTTP_CONNECTIONS + 1,
+            "https://api.example.com",
+            "GET",
+        )),
+        "unit.http_operations[32]",
+        "at most 32 HTTP connections per document",
+    );
+}

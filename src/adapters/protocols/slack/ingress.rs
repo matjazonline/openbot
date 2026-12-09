@@ -18,6 +18,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::blocks::SlackActionValue;
+use crate::application::transport::chat_kit::identity_link::{
+    ChatConversation, burn_seen_link_codes, screen_link_codes,
+};
 use crate::{
     application::ports::{
         integration::{ChannelBindingPersistence, InboundEndpoint},
@@ -302,6 +305,14 @@ impl SlackInboundDecoder {
             ts: Option<String>,
             #[serde(default)]
             thread_ts: Option<String>,
+            /// The edited message, on a `message_changed` event.
+            #[serde(default)]
+            message: Option<SlackEditedMessage>,
+        }
+        #[derive(Deserialize)]
+        struct SlackEditedMessage {
+            #[serde(default)]
+            text: Option<String>,
         }
 
         let parsed: Envelope = match serde_json::from_slice(event.payload.as_bytes()) {
@@ -333,6 +344,14 @@ impl SlackInboundDecoder {
         if let Some(subtype) = body.subtype.as_deref()
             && !ALLOWED_MESSAGE_SUBTYPES.contains(&subtype)
         {
+            // An edit is not stored, but everyone in the conversation sees it: a link code
+            // edited in is burned all the same (finding 01 #2).
+            if let Some(edited) = body.message.as_ref().and_then(|m| m.text.as_deref())
+                && let Err(error) =
+                    burn_seen_link_codes(self.identities.as_ref(), event.company_id, edited).await
+            {
+                return retry_storage(&error.to_string());
+            }
             return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::UnsupportedSubtype);
         }
 
@@ -385,6 +404,29 @@ impl SlackInboundDecoder {
             Err(error) => return terminal_invalid(&error.to_string()),
         };
 
+        // Link codes are screened before any routing, so a code is redeemed only from a DM and
+        // never stored anywhere others can read it (finding 01 #2).
+        let conversation = if body.channel_type.as_deref() == Some("im") {
+            ChatConversation::OneToOne
+        } else {
+            ChatConversation::Shared
+        };
+        match screen_link_codes(
+            self.identities.as_ref(),
+            event.company_id,
+            installation_id,
+            &author,
+            conversation,
+            raw_text,
+            None,
+        )
+        .await
+        {
+            Ok(Some(reason)) => return InboundEventDecodeOutcome::Ignore(reason),
+            Ok(None) => {}
+            Err(error) => return retry_storage(&error.to_string()),
+        }
+
         let endpoint = match build_endpoint(installation_id, expected_team_id, channel_id) {
             Ok(ep) => ep,
             Err(detail) => return terminal_invalid(detail),
@@ -400,6 +442,8 @@ impl SlackInboundDecoder {
 
         if let Some(binding) = active_binding {
             let draft = InboundDraft {
+                sent_at: None,
+                author_display: None,
                 direct_parent_message_key,
                 event_key: Some(event.external_event_key.clone()),
                 message_key,
@@ -532,6 +576,8 @@ impl SlackInboundDecoder {
             Err(error) => return terminal_invalid(&error.to_string()),
         };
         let draft = InboundDraft {
+            sent_at: None,
+            author_display: None,
             direct_parent_message_key,
             event_key: Some(event.external_event_key.clone()),
             message_key,

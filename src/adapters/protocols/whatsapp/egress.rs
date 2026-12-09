@@ -546,10 +546,12 @@ impl ChatEgressClient for WhatsAppEgressClient {
                     detail: safe_detail("WhatsApp installation has no stored BotAccessToken"),
                 };
             }
+            // A storage or decryption failure says nothing about the credential: retry, bounded
+            // by the delivery's attempts (finding 01 #7).
             Err(error) => {
-                return ProviderSendOutcome::Terminal {
-                    class: FailureClass::Authentication,
-                    detail: safe_detail(&format!("Unable to decrypt WhatsApp token: {error}")),
+                return ProviderSendOutcome::Retryable {
+                    class: FailureClass::Internal,
+                    detail: safe_detail(&format!("Unable to read WhatsApp token: {error}")),
                 };
             }
         };
@@ -644,11 +646,17 @@ impl ChatEgressClient for WhatsAppEgressClient {
         &self,
         _delivery: &DeliveryRecord,
         _part: &RenderedPart,
+        _sent_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> ChatReconcileOutcome {
         // Meta Cloud API does not expose a message-history GET endpoint; WhatsApp reconciles
         // `outcome_unknown` parts asynchronously via signed `statuses[]` webhook callbacks carrying
         // `biz_opaque_callback_data` / `wamid`.
         ChatReconcileOutcome::StillUnknown
+    }
+
+    /// No history API: the sweep never probes WhatsApp parts, and waits for their receipt.
+    fn probes_history(&self) -> bool {
+        false
     }
 }
 

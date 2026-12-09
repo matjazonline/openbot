@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "round": "FC-P01-B1-R2",
+  "artifact": "0795efe312d7594180611dc7794c67898a0cee595b2a699d39a874a978b4eebb",
+  "checks": [
+    {
+      "criteria": [
+        "#2",
+        "#3",
+        "#5",
+        "#8",
+        "#9",
+        "#10",
+        "#11",
+        "#12",
+        "F1",
+        "F2",
+        "F3",
+        "S1"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- teams:: slack:: whatsapp:: identity_link webhooks:: cross_transport integration::tests ui_messaging participant inbound slack_adapter_tests teams_adapter_tests whatsapp_adapter_tests chat_kit_tests thread::ingest decisions thread::tests thread::read_tests",
+      "fixture": "local Postgres database openbot_fc_p01_author (phase-owned, reset and migrated for R2)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-focused.txt",
+          "sha256": "ab969bde564955a883386be07fcc4e92ea35346676c4d54e96df45aebd940a1b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "new modules registered"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "no database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-source-modules.txt",
+          "sha256": "ffe3f296ae105e707993b313ed279ba1248da5dc699f593aa33fef42e00dd512"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo fmt --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-fmt.txt",
+          "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-clippy.txt",
+          "sha256": "e0dd43ec9e35e8370b662f6e1aaa0f395047a5a6df4c2a1b5d0d9cff8bd25d1d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "transport boundary"
+      ],
+      "command": "bash scripts/transport-boundary-check.sh (real ripgrep on PATH)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-r2-transport-boundary.txt",
+          "sha256": "c4bb30acb8528ad0dd085b1b3d89a9c2595be157c9acc5dac490e4b2b9888aa4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "#3 Graph phone_numbers paging beyond one page"
+      ],
+      "command": "none",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "mock serves one page; bounded paging loop covered by inspection only"
+    },
+    {
+      "criteria": [
+        "S1 Teams messageUpdate burn"
+      ],
+      "command": "none",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "Teams edit path covered by inspection; Slack edit path is tested"
+    }
+  ]
+}

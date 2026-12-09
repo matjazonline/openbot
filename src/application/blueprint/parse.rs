@@ -8,6 +8,12 @@
 use std::collections::BTreeSet;
 
 use crate::app_error::{AppError, AppResult};
+use crate::application::workflow::trigger_specs::{
+    DEFAULT_TRIGGER_BOUNDED_ROWS, DEFAULT_TRIGGER_RETENTION_DAYS,
+    DEFAULT_WATCHER_MAX_RUNS_PER_MINUTE, DEFAULT_WATCHER_MAX_RUNS_PER_POLL,
+    DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES, DEFAULT_WEBHOOK_MAX_RUNS_PER_MINUTE, WatcherSpec,
+    WebhookSpec, validate_watcher_spec, validate_webhook_spec,
+};
 use crate::entities::agent::MAX_AGENT_SKILLS;
 use crate::entities::agent_capability::{AgentBuiltinTool, MAX_AGENT_BINDINGS};
 use crate::entities::channel::MAX_ROOM_MEMBERS;
@@ -60,6 +66,9 @@ pub const MAX_PROCEDURES: usize = 64;
 pub const MAX_PROCEDURE_OPERATIONS: usize = 32;
 /// Runtime resource slot assignments per desk binding.
 pub const MAX_BINDING_RESOURCES: usize = 16;
+/// Distinct HTTP connections one document may name; the company cap is checked again at apply
+/// (finding 02 #11).
+pub const MAX_HTTP_CONNECTIONS: usize = 32;
 /// The schedule use case's interval bounds (`validate_write`), so a parsed `every` is one apply
 /// can write.
 pub const MIN_SCHEDULE_INTERVAL_SECONDS: u64 =
@@ -213,6 +222,20 @@ fn trim_slugs<T: From<String> + AsRef<str>>(values: &mut Option<Vec<T>>) {
     }
 }
 
+/// The origin and method as they are stored, so the plan compares like with like: a trailing
+/// slash, upper-case host, `:443` or lower-case method is not a change (finding 02 #10). A
+/// value that does not parse is left for validation to refuse.
+fn tidy_http_operation(op: &mut super::document::HttpConnectionOperationSpec) {
+    if let Ok(origin) = crate::application::workflow::http::HttpOrigin::parse(op.origin.trim()) {
+        op.origin = origin.as_str().to_owned();
+    }
+    if let Ok(method) =
+        crate::application::integrations::destinations::HttpMethodPolicy::parse(&op.method)
+    {
+        op.method = method.as_str().to_owned();
+    }
+}
+
 fn tidy_unit(unit: &mut UnitSpec) {
     trim_slug(&mut unit.slug);
     trim(&mut unit.name);
@@ -276,6 +299,9 @@ fn tidy_unit(unit: &mut UnitSpec) {
         if title.len() != procedure.title.len() {
             procedure.title = title.to_owned();
         }
+    }
+    for op in &mut unit.http_operations {
+        tidy_http_operation(op);
     }
     for room in &mut unit.rooms {
         trim_slug(&mut room.slug);
@@ -536,6 +562,14 @@ fn validate_http_operation(
                 "duplicate HTTP operation `{}` on connection `{}`",
                 op.operation_slug, op.connection
             ),
+        ));
+    }
+    if !totals.http_operations_per_connection.contains_key(&key.0)
+        && totals.http_operations_per_connection.len() >= MAX_HTTP_CONNECTIONS
+    {
+        return Err(invalid(
+            path,
+            format!("at most {MAX_HTTP_CONNECTIONS} HTTP connections per document"),
         ));
     }
     let count = totals
@@ -1096,32 +1130,6 @@ fn validate_webhooks(
         if let Some(mapping) = &webhook.input_mapping {
             validate_json_object_bound(mapping, 16_384, &format!("{at}.input_mapping"))?;
         }
-        if let Some(key_path) = &webhook.idempotency_key_path
-            && (key_path.trim().is_empty()
-                || key_path.len() > 256
-                || key_path.chars().any(char::is_control))
-        {
-            return Err(invalid(
-                &format!("{at}.idempotency_key_path"),
-                "must be 1..=256 non-blank bytes without control characters",
-            ));
-        }
-        if let Some(max_payload) = webhook.max_payload_bytes
-            && !(1024..=1_048_576).contains(&max_payload)
-        {
-            return Err(invalid(
-                &format!("{at}.max_payload_bytes"),
-                "must be between 1024 and 1048576",
-            ));
-        }
-        if let Some(rate) = webhook.max_runs_per_minute
-            && !(1..=600).contains(&rate)
-        {
-            return Err(invalid(
-                &format!("{at}.max_runs_per_minute"),
-                "must be between 1 and 600",
-            ));
-        }
         if let Some(days) = webhook.retention_days
             && !(1..=365).contains(&days)
         {
@@ -1138,6 +1146,24 @@ fn validate_webhooks(
                 "must be between 100 and 100000",
             ));
         }
+        // Finding 03 #10: the rules the UI applies, over the values the plan will store.
+        let empty = serde_json::json!({});
+        let filter_rules =
+            serde_json::Value::Array(webhook.filter_rules.clone().unwrap_or_default());
+        validate_webhook_spec(WebhookSpec {
+            verifier_kind: webhook.verifier,
+            verifier_config: webhook.verifier_config.as_ref().unwrap_or(&empty),
+            filter_rules: &filter_rules,
+            input_mapping: webhook.input_mapping.as_ref().unwrap_or(&empty),
+            idempotency_key_path: webhook.idempotency_key_path.as_deref(),
+            max_payload_bytes: webhook
+                .max_payload_bytes
+                .unwrap_or(DEFAULT_WEBHOOK_MAX_PAYLOAD_BYTES),
+            max_runs_per_minute: webhook
+                .max_runs_per_minute
+                .unwrap_or(DEFAULT_WEBHOOK_MAX_RUNS_PER_MINUTE),
+        })
+        .map_err(|err| invalid(&format!("{at}.{}", err.field), err.message))?;
     }
     Ok(())
 }
@@ -1164,50 +1190,37 @@ fn validate_watchers(
                 "duplicate change-watcher slug in blueprint (slugs are unique per company)",
             ));
         }
-        if !(300..=86_400).contains(&watcher.check_interval_seconds) {
-            return Err(invalid(
-                &format!("{at}.check_interval_seconds"),
-                "must be between 300 and 86400 seconds",
-            ));
-        }
         if let Some(template) = &watcher.query_template {
             validate_json_object_bound(template, 16_384, &format!("{at}.query_template"))?;
         }
         if let Some(diff) = &watcher.diff_config {
             validate_json_object_bound(diff, 16_384, &format!("{at}.diff_config"))?;
         }
-        if let Some(runs) = watcher.max_runs_per_poll
-            && !(1..=100).contains(&runs)
-        {
-            return Err(invalid(
-                &format!("{at}.max_runs_per_poll"),
-                "must be between 1 and 100",
-            ));
-        }
-        if let Some(rate) = watcher.max_runs_per_minute
-            && !(1..=600).contains(&rate)
-        {
-            return Err(invalid(
-                &format!("{at}.max_runs_per_minute"),
-                "must be between 1 and 600",
-            ));
-        }
-        if let Some(days) = watcher.retention_days
-            && !(1..=365).contains(&days)
-        {
-            return Err(invalid(
-                &format!("{at}.retention_days"),
-                "must be between 1 and 365",
-            ));
-        }
-        if let Some(items) = watcher.max_seen_items
-            && !(100..=100_000).contains(&items)
-        {
-            return Err(invalid(
-                &format!("{at}.max_seen_items"),
-                "must be between 100 and 100000",
-            ));
-        }
+        // Finding 03 #10: the rules the UI applies, over the values the plan will store.
+        let empty = serde_json::json!({});
+        validate_watcher_spec(
+            WatcherSpec {
+                timezone: watcher.timezone,
+                check_interval_seconds: watcher.check_interval_seconds,
+                query_template: watcher.query_template.as_ref().unwrap_or(&empty),
+                diff_mode: watcher.diff_mode,
+                diff_config: watcher.diff_config.as_ref().unwrap_or(&empty),
+                max_runs_per_poll: watcher
+                    .max_runs_per_poll
+                    .unwrap_or(DEFAULT_WATCHER_MAX_RUNS_PER_POLL),
+                max_runs_per_minute: watcher
+                    .max_runs_per_minute
+                    .unwrap_or(DEFAULT_WATCHER_MAX_RUNS_PER_MINUTE),
+                retention_days: watcher
+                    .retention_days
+                    .unwrap_or(DEFAULT_TRIGGER_RETENTION_DAYS),
+                max_seen_items: watcher
+                    .max_seen_items
+                    .unwrap_or(DEFAULT_TRIGGER_BOUNDED_ROWS),
+            },
+            chrono::Utc::now(),
+        )
+        .map_err(|err| invalid(&format!("{at}.{}", err.field), err.message))?;
     }
     Ok(())
 }

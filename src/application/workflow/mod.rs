@@ -74,10 +74,12 @@ pub mod supervise;
 pub mod templates;
 pub mod tools;
 pub mod trigger_admission;
+pub mod trigger_specs;
 pub mod triggers;
 pub mod triggers_admin;
 pub mod waits;
 pub mod wakeups;
+pub mod watcher_dry_run_limit;
 pub mod webhook_trigger;
 pub mod webhook_trigger_worker;
 

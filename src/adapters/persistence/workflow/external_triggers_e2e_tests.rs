@@ -543,7 +543,12 @@ async fn external_triggers_e2e_adversarial_webhook_security_and_admission() {
         )
         .await
         .unwrap();
-    let secret = created.plaintext_secret.expose_secret().to_owned();
+    let secret = created
+        .plaintext_secret
+        .as_ref()
+        .expect("minted")
+        .expose_secret()
+        .to_owned();
     let slug_a = company_slug(&db.pool, company_a.id).await;
     let slug_b = company_slug(&db.pool, company_b.id).await;
     let endpoint_a = created.trigger.endpoint_key.clone();
@@ -690,9 +695,7 @@ async fn external_triggers_e2e_adversarial_webhook_security_and_admission() {
     assert_eq!((st, j), (StatusCode::UNAUTHORIZED, expected_unauth.clone()));
 
     // 8. Paused trigger -> uniform 401
-    p.toggle_webhook(&scope_a, created.trigger.id, false)
-        .await
-        .unwrap();
+    p.pause_webhook(&scope_a, created.trigger.id).await.unwrap();
     let (st, j) = post_hook(
         &live_router,
         &slug_a,
@@ -706,7 +709,7 @@ async fn external_triggers_e2e_adversarial_webhook_security_and_admission() {
     )
     .await;
     assert_eq!((st, j), (StatusCode::UNAUTHORIZED, expected_unauth.clone()));
-    p.toggle_webhook(&scope_a, created.trigger.id, true)
+    p.resume_webhook(&scope_a, created.trigger.id)
         .await
         .unwrap();
 
@@ -937,9 +940,11 @@ async fn external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue
     let cancel = CancellationToken::new();
 
     // Poll 1: baseline poll seeds 10 existing items with 0 workflow runs.
+    // One watcher claimed per tick (finding 03 #11), so a poll that progressed reports that
+    // more may be waiting.
     assert_eq!(
         worker.run_once(&cancel).await.unwrap(),
-        ChangeWatchTick::Drained
+        ChangeWatchTick::MoreWaiting
     );
     let (seen_1, runs_1): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM watch_seen_items WHERE company_id = $1 AND watcher_id = $2), \
@@ -962,9 +967,11 @@ async fn external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue
     .execute(&db.pool)
     .await
     .unwrap();
+    // One watcher claimed per tick (finding 03 #11), so a poll that progressed reports that
+    // more may be waiting.
     assert_eq!(
         worker.run_once(&cancel).await.unwrap(),
-        ChangeWatchTick::Drained
+        ChangeWatchTick::MoreWaiting
     );
     let runs_2: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM workflow_runs WHERE company_id = $1")
@@ -989,9 +996,11 @@ async fn external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue
     .execute(&db.pool)
     .await
     .unwrap();
+    // One watcher claimed per tick (finding 03 #11), so a poll that progressed reports that
+    // more may be waiting.
     assert_eq!(
         worker.run_once(&cancel).await.unwrap(),
-        ChangeWatchTick::Drained
+        ChangeWatchTick::MoreWaiting
     );
 
     let runs_3: i64 =
@@ -1038,9 +1047,11 @@ async fn external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue
     .execute(&db.pool)
     .await
     .unwrap();
+    // One watcher claimed per tick (finding 03 #11), so a poll that progressed reports that
+    // more may be waiting.
     assert_eq!(
         worker.run_once(&cancel).await.unwrap(),
-        ChangeWatchTick::Drained
+        ChangeWatchTick::MoreWaiting
     );
     let runs_4: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM workflow_runs WHERE company_id = $1")
@@ -1165,7 +1176,12 @@ async fn external_triggers_e2e_competing_claimants_and_live_secret_rotation() {
         )
         .await
         .unwrap();
-    let secret_v1 = wh.plaintext_secret.expose_secret().to_owned();
+    let secret_v1 = wh
+        .plaintext_secret
+        .as_ref()
+        .expect("minted")
+        .expose_secret()
+        .to_owned();
     let c_slug = company_slug(&db.pool, company.id).await;
     let ep = wh.trigger.endpoint_key.clone();
     let wakeups = Arc::new(Notify::new());
@@ -1572,6 +1588,17 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
         proc_source = proc_source
     );
 
+    // The watcher starts enabled, so the apply requires its read-only operation (finding 03 #10).
+    let root_a = root_department(&db.pool, company_a.id).await;
+    seed_read_only_http_op(
+        &db.pool,
+        company_a.id,
+        root_a,
+        "crm-api",
+        "https://crm-a.example.test",
+        "list_deals",
+    )
+    .await;
     let prev_a = bp_uc
         .preview(
             owner_a.id,
@@ -1606,26 +1633,21 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
     .fetch_one(&db.pool)
     .await
     .unwrap();
-    let sec_a_old = <PostgresPersistence as WebhookSecretManager>::mint_or_rotate_secret(
-        &p,
-        CompanyId::new(company_a.id),
-        WebhookTriggerId::new(wh_a_id),
-        Duration::from_secs(0),
-    )
-    .await
-    .unwrap()
-    .expose_secret()
-    .to_owned();
-    let sec_a_new = <PostgresPersistence as WebhookSecretManager>::mint_or_rotate_secret(
-        &p,
-        CompanyId::new(company_a.id),
-        WebhookTriggerId::new(wh_a_id),
-        Duration::from_secs(3600),
-    )
-    .await
-    .unwrap()
-    .expose_secret()
-    .to_owned();
+    // Stripe issues its signing secrets, so they are set rather than minted (finding 03 #4); the
+    // second is set with a grace window, keeping the first as the secondary.
+    let sec_a_old = "whsec_e2eOldStripeSecret0123456789".to_owned();
+    let sec_a_new = "whsec_e2eNewStripeSecret0123456789".to_owned();
+    for (secret, grace) in [(&sec_a_old, 0), (&sec_a_new, 3600)] {
+        <PostgresPersistence as WebhookSecretManager>::import_secret(
+            &p,
+            CompanyId::new(company_a.id),
+            WebhookTriggerId::new(wh_a_id),
+            secrecy::SecretString::from(secret.clone()),
+            Duration::from_secs(grace),
+        )
+        .await
+        .unwrap();
+    }
 
     // Export Company A unit -> ZERO secret material or endpoint_key in exported YAML!
     let exported_bytes = bp_uc
@@ -1676,6 +1698,18 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
     .unwrap();
     let ported_yaml = exported_yaml.replace(&addr_a, &addr_b);
 
+    // Company B's operation exists before the import, as company A's did (finding 03 #10).
+    let crm_b = ScriptedCrmServer::start(json!({"results": [{"id": "SB-1"}]})).await;
+    seed_read_only_http_op(
+        &db.pool,
+        company_b.id,
+        root_b,
+        "crm-api",
+        &crm_b.origin,
+        "list_deals",
+    )
+    .await;
+
     let prev_b = bp_uc
         .preview(
             owner_b.id,
@@ -1719,7 +1753,7 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
     assert!(!wh_b.has_primary_secret);
 
     // Imported secretless webhook refuses activation and rejects ingress with uniform 401.
-    assert!(p.toggle_webhook(&scope_b, wh_b.id, true).await.is_err());
+    assert!(p.resume_webhook(&scope_b, wh_b.id).await.is_err());
     let slug_b = company_slug(&db.pool, company_b.id).await;
     let wakeups = Arc::new(Notify::new());
     let live_router = standalone_router(Arc::new(WebhookIngressService::new(
@@ -1745,18 +1779,31 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
         json!({"accepted": false, "error": "Webhook verification failed"})
     );
 
-    // Rotate secret & activate in Company B -> now accepts signed Stripe webhook!
-    let rot_b = ExternalTriggersAdminStore::rotate_webhook_secret(
+    // Set Stripe's secret & activate in Company B -> now accepts signed Stripe webhook! A Stripe
+    // secret is issued by Stripe, so rotating (minting) is refused (finding 03 #4).
+    assert!(matches!(
+        ExternalTriggersAdminStore::rotate_webhook_secret(
+            &p,
+            &scope_b,
+            wh_b.id,
+            Duration::from_secs(0),
+        )
+        .await,
+        Err(AppError::BadRequest(_))
+    ));
+    let stripe_b = "whsec_CompanyBStripeSecret0123456789";
+    ExternalTriggersAdminStore::import_webhook_secret(
         &p,
         &scope_b,
         wh_b.id,
+        secrecy::SecretString::from(stripe_b.to_owned()),
         Duration::from_secs(0),
     )
     .await
     .unwrap();
-    let active_b = p.toggle_webhook(&scope_b, wh_b.id, true).await.unwrap();
+    let active_b = p.resume_webhook(&scope_b, wh_b.id).await.unwrap();
     assert_eq!(active_b.status, ExternalTriggerStatus::Active);
-    let sig_b = sign_stripe_webhook(rot_b.plaintext_secret.expose_secret(), ts_b, &body_b);
+    let sig_b = sign_stripe_webhook(stripe_b, ts_b, &body_b);
     let (st_ok, _) = post_hook(
         &live_router,
         &slug_b,
@@ -1781,16 +1828,6 @@ async fn external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit
     .await;
     assert_eq!(st_sb, StatusCode::UNAUTHORIZED);
 
-    let crm_b = ScriptedCrmServer::start(json!({"results": [{"id": "SB-1"}]})).await;
-    seed_read_only_http_op(
-        &db.pool,
-        company_b.id,
-        root_b,
-        "crm-api",
-        &crm_b.origin,
-        "list_deals",
-    )
-    .await;
     let watchers_b = p.list_watchers(&scope_b).await.unwrap();
     assert_eq!(watchers_b.len(), 1);
     let watcher_b = &watchers_b[0];

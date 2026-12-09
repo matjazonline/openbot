@@ -3,6 +3,7 @@
 //! Zero network access happens inside this module. Spec URL fetching lives in the adapter layer
 //! (`src/adapters/integrations/spec_import.rs`) behind `guarded_http`.
 pub mod graphql;
+mod graphql_document;
 pub mod openapi;
 
 use crate::{
@@ -22,9 +23,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_SPEC_IMPORT_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum `$ref` / nested input type resolution depth before rejecting recursion.
 pub const MAX_SPEC_REF_DEPTH: usize = 12;
-/// Maximum total `$ref` / nested type expansions per specification (defeats DAG billion-laughs).
+/// Maximum `$ref` / nested type expansions while compiling one operation (defeats DAG
+/// billion-laughs).
 pub const MAX_REF_EXPANSIONS: usize = 2_048;
-/// Maximum total materialized JSON nodes across `$ref` resolution (defeats non-cyclic amplification).
+/// Maximum JSON nodes materialized by `$ref` resolution while compiling one operation (defeats
+/// non-cyclic amplification).
+///
+/// Both budgets were per document; they are per operation so one large operation costs itself
+/// and not the rest (finding 02 #6). An operation over budget is skipped as
+/// [`SkipReason::TooLarge`], which `spec_import_tests` pins. The document as a whole stays
+/// bounded by [`MAX_SPEC_PREVIEW_OPERATIONS`] operations at this budget each, compiled one at a
+/// time.
 pub const MAX_RESOLVED_NODES: usize = 16_384;
 /// Maximum operations imported onto a single HTTP connection.
 pub const MAX_SPEC_OPERATIONS_PER_CONNECTION: usize = 64;
@@ -62,8 +71,14 @@ pub enum GeneratedOperationProtocol {
         path_template: String,
         #[serde(default)]
         path_params: Vec<String>,
+        /// Argument names of the query parameters; each is a safe tool-schema property name.
         #[serde(default)]
         query_params: Vec<String>,
+        /// The name sent on the wire for an argument whose spec name is not a safe property
+        /// name (argument `top` for `$top`, `filter_status` for `filter[status]`); any other
+        /// argument is sent under its own name (finding 02 #6, FC-P02-S3).
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        query_names: BTreeMap<String, String>,
         #[serde(default)]
         header_params: Vec<String>,
         #[serde(default)]
@@ -104,7 +119,66 @@ pub struct ParsedSpecPreview {
     pub title: Option<String>,
     pub version: Option<String>,
     pub operations: Vec<GeneratedConnectionOperation>,
+    /// Operations that could not be compiled, each with why; the rest still import (finding
+    /// 02 #6).
+    pub skipped: Vec<SkippedOperation>,
     pub truncated_preview: bool,
+}
+
+impl ParsedSpecPreview {
+    /// Moves every operation whose name the host reserves into `skipped` as refused, so the
+    /// preview offers only operations the commit will store (finding 02 #8).
+    pub fn refuse_names(&mut self, reserved: impl Fn(&str) -> bool) {
+        let (refused, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.operations)
+            .into_iter()
+            .partition(|op| reserved(&op.operation_slug));
+        self.operations = kept;
+        self.skipped
+            .extend(refused.into_iter().map(|op| SkippedOperation {
+                operation: op.operation_slug,
+                reason: SkipReason::Refused,
+            }));
+    }
+}
+
+/// An operation a specification declares but the importer could not compile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkippedOperation {
+    /// `GET /users/{id}`, or `query.customer` for GraphQL.
+    pub operation: String,
+    pub reason: SkipReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    /// A construct the importer does not support, or an invalid one.
+    Unsupported,
+    /// Its schemas exceed the per-operation budget.
+    TooLarge,
+    /// It points outside the pinned origin, references an external document, or takes a
+    /// reserved name.
+    Refused,
+}
+
+impl SkipReason {
+    pub(crate) fn of(error: IntegrationError) -> Self {
+        match error {
+            IntegrationError::Limit => Self::TooLarge,
+            IntegrationError::Denied => Self::Refused,
+            _ => Self::Unsupported,
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Unsupported => "uses a construct the importer does not support",
+            Self::TooLarge => "its schemas are larger than one operation may be",
+            Self::Refused => {
+                "points outside the pinned origin, references another document, or takes a reserved name"
+            }
+        }
+    }
 }
 
 /// Canonical HTTP request payload compiled from a `GeneratedConnectionOperation` and validated
@@ -218,6 +292,7 @@ impl GeneratedConnectionOperation {
                 path_template,
                 path_params,
                 query_params,
+                query_names,
                 header_params,
                 ..
             } => {
@@ -245,6 +320,12 @@ impl GeneratedConnectionOperation {
                 for name in query_params {
                     validate_param_name(name)?;
                 }
+                for (argument, wire) in query_names {
+                    if !query_params.contains(argument) {
+                        return Err(IntegrationError::Invalid);
+                    }
+                    validate_query_param_name(wire)?;
+                }
                 for name in header_params {
                     validate_header_param_name(name)?;
                 }
@@ -269,6 +350,9 @@ impl GeneratedConnectionOperation {
                 {
                     return Err(IntegrationError::Invalid);
                 }
+                // The flag above follows `operation_kind`, so the document must be exactly that
+                // operation on that field (finding 02 #5).
+                graphql_document::validate_graphql_document(document, *operation_kind, field_name)?;
                 for var in variable_names {
                     if !is_graphql_ident(var) {
                         return Err(IntegrationError::Invalid);
@@ -449,6 +533,7 @@ pub fn compile_operation_request(
             path_template,
             path_params,
             query_params,
+            query_names,
             header_params,
             has_body,
         } => {
@@ -480,17 +565,18 @@ pub fn compile_operation_request(
             validate_final_path_prefix(&expanded_path)?;
             let mut query_pairs = Vec::new();
             for qname in query_params {
+                let wire = query_names.get(qname).unwrap_or(qname).as_str();
                 if let Some(val) = args_obj.get(qname)
                     && !val.is_null()
                 {
                     match val {
                         Value::Array(items) => {
                             for item in items {
-                                query_pairs.push((qname.as_str(), scalar_to_string(item)?));
+                                query_pairs.push((wire, scalar_to_string(item)?));
                             }
                         }
                         _ => {
-                            query_pairs.push((qname.as_str(), scalar_to_string(val)?));
+                            query_pairs.push((wire, scalar_to_string(val)?));
                         }
                     }
                 }
@@ -623,11 +709,21 @@ pub fn normalize_operation_slug(raw: &str) -> IntegrationResult<String> {
         }
     }
     let slug = slug.trim_matches(['.', '_', '-']).to_owned();
-    let slug = if slug.starts_with(|c: char| c.is_ascii_digit()) {
-        format!("op_{slug}")
-    } else {
-        slug
-    };
+    // Every dotted part must start with a letter, as a stored operation's `TypeName` requires:
+    // the first part gains `op_`, a later one `v` (`get_v1.0_users` → `get_v1.v0_users`), so every
+    // slug the preview offers also commits (finding 02 #8).
+    let slug = slug
+        .split('.')
+        .enumerate()
+        .map(
+            |(index, part)| match part.starts_with(|c: char| c.is_ascii_digit()) {
+                true if index == 0 => format!("op_{part}"),
+                true => format!("v{part}"),
+                false => part.to_owned(),
+            },
+        )
+        .collect::<Vec<_>>()
+        .join(".");
     let slug: String = slug.chars().take(MAX_OPERATION_SLUG_LEN).collect();
     let slug = slug.trim_end_matches(['.', '_', '-']).to_owned();
     validate_operation_slug(&slug)?;
@@ -643,9 +739,16 @@ pub fn validate_operation_slug(slug: &str) -> IntegrationResult<()> {
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
         || slug.contains("..")
+        // Every dotted part starts with a letter, as the stored operation's name requires
+        // (finding 02 #8); `workflow::http` tests that the two rules agree.
+        || !slug
+            .split('.')
+            .all(|part| part.starts_with(|c: char| c.is_ascii_lowercase()))
     {
         return Err(IntegrationError::Invalid);
     }
+    // Names a built-in always takes. The full reserved set belongs to the host, which refuses
+    // it in `workflow::http::parse_spec_for_connection` before a preview is shown.
     if slug.starts_with("message.")
         || matches!(
             slug,
@@ -655,6 +758,41 @@ pub fn validate_operation_slug(slug: &str) -> IntegrationResult<()> {
         return Err(IntegrationError::Denied);
     }
     Ok(())
+}
+
+/// A query parameter's wire name is percent-encoded when a request is built, so any printable
+/// ASCII name is safe: `filter[status]`, `$top` (finding 02 #6).
+pub fn validate_query_param_name(name: &str) -> IntegrationResult<()> {
+    if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(IntegrationError::Invalid);
+    }
+    Ok(())
+}
+
+/// The argument name for a query parameter: its own name when that is a safe tool-schema
+/// property name, otherwise the name with every other character turned into `_` and the
+/// underscores at either end dropped (`$top` → `top`, `filter[status]` → `filter_status`).
+/// Model providers restrict tool property names, so a raw `$top` could make every call with
+/// that tool fail (FC-P02-S3).
+pub(crate) fn query_argument_name(wire: &str) -> IntegrationResult<String> {
+    validate_query_param_name(wire)?;
+    if validate_param_name(wire).is_ok() {
+        return Ok(wire.to_owned());
+    }
+    let mut argument = String::with_capacity(wire.len());
+    for c in wire.chars() {
+        let c = if c.is_ascii_alphanumeric() || c == '-' {
+            c
+        } else {
+            '_'
+        };
+        if !(c == '_' && argument.ends_with('_')) {
+            argument.push(c);
+        }
+    }
+    let argument = argument.trim_matches('_').to_owned();
+    validate_param_name(&argument)?;
+    Ok(argument)
 }
 
 pub fn validate_param_name(name: &str) -> IntegrationResult<()> {
@@ -718,4 +856,47 @@ pub(crate) fn is_graphql_ident(name: &str) -> bool {
     name.len() <= 64
         && (first.is_ascii_alphabetic() || first == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+#[cfg(test)]
+mod import_tests;
+
+#[cfg(test)]
+mod slug_tests {
+    use super::*;
+
+    /// Finding 02 #8: every slug the preview derives starts each dotted part with a letter, as
+    /// a stored operation's name requires. `workflow::http`'s tests check the agreement with
+    /// `TypeName` and the reserved names.
+    #[test]
+    fn preview_slugs_start_every_part_with_a_letter() {
+        for (raw, expected) in [
+            ("get_/v1.0/users", "get_v1.v0_users"),
+            ("GET /2.0/3.1/items", "get_2.v0_3.v1_items"),
+            ("1.2.3", "op_1.v2.v3"),
+            ("crm.getContact", "crm.getcontact"),
+            ("users.list", "users.list"),
+        ] {
+            let slug = normalize_operation_slug(raw).unwrap();
+            assert_eq!(slug, expected, "{raw}");
+            assert_eq!(
+                normalize_operation_slug(&slug).unwrap(),
+                slug,
+                "stable: {slug}"
+            );
+        }
+        let long = format!("get_/{}", "9.".repeat(60));
+        assert!(normalize_operation_slug(&long).unwrap().len() <= MAX_OPERATION_SLUG_LEN);
+        assert_eq!(
+            validate_operation_slug("get_v1.0_users"),
+            Err(IntegrationError::Invalid)
+        );
+        for reserved in ["message.send", "create_agent", "http.request", "tool.call"] {
+            assert_eq!(
+                validate_operation_slug(reserved),
+                Err(IntegrationError::Denied),
+                "{reserved}"
+            );
+        }
+    }
 }

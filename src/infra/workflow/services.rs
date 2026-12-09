@@ -17,6 +17,8 @@ pub struct WorkflowServices {
         Arc<crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher>,
     /// The configured memory provisioner credential id; `None` while memory is unconfigured.
     pub(super) memory_provisioner: Option<Uuid>,
+    pub(super) dry_run_limiter:
+        crate::application::workflow::watcher_dry_run_limit::WatcherDryRunLimiter,
 }
 impl WorkflowServices {
     pub fn agent_authoring_reads(&self) -> &dyn crate::application::agent::AgentAuthoringReads {
@@ -93,6 +95,16 @@ impl WorkflowServices {
     ) -> crate::app_error::AppResult<
         crate::application::workflow::triggers_admin::WatcherDryRunResult,
     > {
+        // Finding 03 #17: a dry run is a live upstream request, so it is rate limited per watcher
+        // and per company. The refusal is shown to the author like any other dry-run outcome.
+        let _permit = self
+            .dry_run_limiter
+            .try_start(
+                scope.company_id.as_uuid(),
+                watcher_id.as_uuid(),
+                std::time::Instant::now(),
+            )
+            .map_err(|refusal| crate::app_error::AppError::BadRequest(refusal.message().into()))?;
         crate::adapters::persistence::workflow::triggers_admin::dry_run_watcher_with_fetcher(
             &self.persistence,
             &self.change_watch_fetcher,
@@ -147,6 +159,7 @@ impl WorkflowServices {
             webhook_ingress,
             change_watch_fetcher,
             memory_provisioner: None,
+            dry_run_limiter: Default::default(),
         })
     }
 

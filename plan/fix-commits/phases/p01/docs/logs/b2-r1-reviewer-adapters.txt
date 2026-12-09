@@ -1,0 +1,32 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 20 tests
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_refuses_shared_archived_public_unconfirmed_and_records_consent ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_installation_oauth_encrypts_tokens_isolates_companies_and_disconnect_preserves_threads ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_webhook_guard_enforces_cap_hmac_replay_challenge_and_atomic_store ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unknown ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_agent_dm ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_ingress_webhook_guard_rejects_bad_sig_stale_timestamp_and_answers_challenge ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unknown_without_duplicates ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_identity_linking_and_profile_claim_never_auto_merges ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_transport_domain_db_consent_and_composite_fks ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_reconcile_sweep_claims_disjointly_fences_settlement_and_yields_to_receipts ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_interactivity_block_kit_approval_settles_decision_updates_card_and_rejects_second_and_unlinked_clicks ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_adaptive_card_execute_settles_human_decision_updates_card_and_rejects_unlinked_and_second_clicks ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_egress_single_flight_token_refresh_under_concurrency_429_and_outcome_unknown_reconciliation ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_desk_non_override ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse_rejection ... ok
+test adapters::persistence::workflow::tests::admission_tests::teams_adapter_tests::teams_installation_tenant_pinning_service_url_allowlist_cross_company_isolation_and_disconnect ... ok
+test adapters::persistence::workflow::tests::admission_tests::whatsapp_adapter_tests::whatsapp_egress_window_guard_templates_interactive_approval_and_status_receipt_reconciliation ... ok
+test adapters::persistence::workflow::tests::admission_tests::whatsapp_adapter_tests::whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tracking ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 5926 filtered out; finished in 13.41s
+

@@ -36,7 +36,9 @@ pub struct TeamsActionData {
 }
 
 /// Renders a transport-neutral [`InteractivePrompt`] into an Adaptive Card v1.5 JSON payload.
-pub fn render_adaptive_card(prompt: &InteractivePrompt) -> Value {
+/// `public_origin` is this application's configured origin; a card's links are paths under it
+/// (finding 02 #3).
+pub fn render_adaptive_card(prompt: &InteractivePrompt, public_origin: &str) -> Value {
     let mut body = vec![
         json!({
             "type": "TextBlock",
@@ -97,7 +99,7 @@ pub fn render_adaptive_card(prompt: &InteractivePrompt) -> Value {
                 return json!({
                     "type": "Action.OpenUrl",
                     "title": action.label,
-                    "url": url,
+                    "url": format!("{}{url}", public_origin.trim_end_matches('/')),
                     "style": style,
                 });
             }
@@ -222,7 +224,7 @@ mod tests {
             decision_binding: None,
         };
 
-        let card = render_adaptive_card(&prompt);
+        let card = render_adaptive_card(&prompt, "https://openbot.example");
         assert_eq!(card["type"], "AdaptiveCard");
         assert_eq!(card["version"], "1.5");
         let actions = card["actions"].as_array().unwrap();

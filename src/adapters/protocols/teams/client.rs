@@ -41,8 +41,13 @@ impl TeamsApiError {
                 class: FailureClass::DestinationUnavailable,
                 detail: safe_detail(&detail),
             },
+            // No activity is posted before a token is in hand, so a token failure is never an
+            // unknown outcome: it is terminal when Entra refused the app, else retryable
+            // (finding 01 #7).
             Self::TokenAcquisitionFailed { class, detail } => match class {
-                FailureClass::Authentication => ProviderSendOutcome::Terminal {
+                FailureClass::Authentication
+                | FailureClass::InvalidPayload
+                | FailureClass::DestinationUnavailable => ProviderSendOutcome::Terminal {
                     class,
                     detail: safe_detail(&detail),
                 },
@@ -51,7 +56,7 @@ impl TeamsApiError {
                     class,
                     detail: safe_detail(&detail),
                 },
-                _ => ProviderSendOutcome::OutcomeUnknown {
+                _ => ProviderSendOutcome::Retryable {
                     class,
                     detail: safe_detail(&detail),
                 },
@@ -62,6 +67,28 @@ impl TeamsApiError {
             },
         }
     }
+}
+
+/// Classifies a failed Entra token request. Entra refuses an unknown app, a wrong secret or an
+/// app absent from the tenant with `400`/`401` (`invalid_client`, `unauthorized_client`,
+/// `invalid_request`): that is the app's credentials, terminal. A refused token URL is
+/// configuration, terminal too. Anything else (unreachable, `5xx`, timeout) is retryable, since
+/// nothing was posted.
+fn token_failure(error: ChatHttpError) -> TeamsApiError {
+    let (class, detail) = match error {
+        ChatHttpError::AuthRejected { detail, .. }
+        | ChatHttpError::ClientRejected { detail, .. } => (FailureClass::Authentication, detail),
+        ChatHttpError::PolicyRefused { detail } => (FailureClass::DestinationUnavailable, detail),
+        ChatHttpError::RateLimited { detail, .. } => (FailureClass::RateLimited, detail),
+        ChatHttpError::DestinationUnavailable { detail, .. }
+        | ChatHttpError::Ambiguous { detail, .. }
+        | ChatHttpError::Unsent { detail, .. } => (FailureClass::Network, detail),
+        ChatHttpError::BodyTooLarge { limit } => (
+            FailureClass::ProviderFault,
+            format!("Entra token response exceeded {limit} bytes"),
+        ),
+    };
+    TeamsApiError::TokenAcquisitionFailed { class, detail }
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +183,46 @@ impl TeamsBotConnectorClient {
             }
         }
 
+        let parsed = self
+            .exchange_client_credentials(tenant_id, app_id, client_secret)
+            .await?;
+
+        let secret = SecretString::from(parsed.access_token);
+        let ttl = Duration::from_secs(parsed.expires_in.max(120));
+        let expires_at = Instant::now() + ttl;
+
+        let mut guard = self.tokens.write().await;
+        guard.insert(
+            installation_id,
+            CachedToken {
+                access_token: secret.clone(),
+                expires_at,
+            },
+        );
+        Ok(secret)
+    }
+
+    /// Proves that Entra issues a token for `app_id` / `client_secret` in `tenant_id`: it does so
+    /// only when the app exists in that tenant (registered there, or consented by its admin) and
+    /// the secret is valid. Nothing is cached, so the proof is fresh (finding 01 #3).
+    pub async fn verify_credentials(
+        &self,
+        tenant_id: &str,
+        app_id: &str,
+        client_secret: &SecretString,
+    ) -> Result<(), TeamsApiError> {
+        self.exchange_client_credentials(tenant_id, app_id, client_secret)
+            .await
+            .map(|_| ())
+    }
+
+    /// One client-credentials request to the token endpoint of `tenant_id`.
+    async fn exchange_client_credentials(
+        &self,
+        tenant_id: &str,
+        app_id: &str,
+        client_secret: &SecretString,
+    ) -> Result<EntraTokenResponse, TeamsApiError> {
         let token_url = self
             .config
             .token_url_for_tenant(tenant_id)
@@ -194,38 +261,23 @@ impl TeamsBotConnectorClient {
                 &form,
             )
             .await
-            .map_err(|err| match err {
-                ChatHttpError::AuthRejected { detail, .. } => {
-                    TeamsApiError::TokenAcquisitionFailed {
-                        class: FailureClass::Authentication,
-                        detail,
-                    }
-                }
-                other => TeamsApiError::Http(other),
-            })?;
+            .map_err(token_failure)?;
 
-        let parsed: EntraTokenResponse = response.json().map_err(|err| {
-            TeamsApiError::InvalidResponse(format!("Invalid Entra token JSON: {err}"))
-        })?;
+        let parsed: EntraTokenResponse =
+            response
+                .json()
+                .map_err(|err| TeamsApiError::TokenAcquisitionFailed {
+                    class: FailureClass::ProviderFault,
+                    detail: format!("Invalid Entra token JSON: {err}"),
+                })?;
         if parsed.access_token.trim().is_empty() {
-            return Err(TeamsApiError::InvalidResponse(
-                "Entra token response returned empty access_token".into(),
-            ));
+            return Err(TeamsApiError::TokenAcquisitionFailed {
+                class: FailureClass::ProviderFault,
+                detail: "Entra token response returned empty access_token".into(),
+            });
         }
 
-        let secret = SecretString::from(parsed.access_token);
-        let ttl = Duration::from_secs(parsed.expires_in.max(120));
-        let expires_at = Instant::now() + ttl;
-
-        let mut guard = self.tokens.write().await;
-        guard.insert(
-            installation_id,
-            CachedToken {
-                access_token: secret.clone(),
-                expires_at,
-            },
-        );
-        Ok(secret)
+        Ok(parsed)
     }
 
     /// Evicts any cached OAuth token for an installation unconditionally (used on disconnect).
@@ -413,4 +465,49 @@ fn safe_detail(detail: &str) -> FailureDetail {
     };
     FailureDetail::parse(final_str)
         .unwrap_or_else(|_| FailureDetail::parse("Teams Bot Connector request failed").unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Finding 01 #7: no activity is posted before a token is in hand. Entra refusing the app is
+    /// terminal; Entra being unreachable or failing is retryable; neither is an unknown outcome.
+    #[test]
+    fn entra_token_failures_are_terminal_or_retryable_never_unknown() {
+        let outcome = |error: ChatHttpError| token_failure(error).into_provider_outcome();
+        for refused in [
+            ChatHttpError::AuthRejected {
+                status: 401,
+                detail: "invalid_client".into(),
+            },
+            ChatHttpError::ClientRejected {
+                status: 400,
+                detail: "unauthorized_client".into(),
+            },
+        ] {
+            assert!(matches!(
+                outcome(refused),
+                ProviderSendOutcome::Terminal {
+                    class: FailureClass::Authentication,
+                    ..
+                }
+            ));
+        }
+        for transient in [
+            ChatHttpError::Ambiguous {
+                class: FailureClass::ProviderFault,
+                detail: "503".into(),
+            },
+            ChatHttpError::Unsent {
+                class: FailureClass::Network,
+                detail: "refused".into(),
+            },
+        ] {
+            assert!(matches!(
+                outcome(transient),
+                ProviderSendOutcome::Retryable { .. }
+            ));
+        }
+    }
 }

@@ -18,15 +18,6 @@
       "openid",
       "email"
     ],
-    "scope_bundles": {
-      "read_only": [
-        "https://www.googleapis.com/auth/calendar.readonly"
-      ],
-      "events_write": [
-        "https://www.googleapis.com/auth/calendar.readonly",
-        "https://www.googleapis.com/auth/calendar.events"
-      ]
-    },
     "capability_scopes": {
       "calendar.read": [
         "https://www.googleapis.com/auth/calendar.readonly"
@@ -41,7 +32,6 @@
     "pkce_required": true,
     "extra_auth_params": {
       "access_type": "offline",
-      "include_granted_scopes": "true",
       "prompt": "consent"
     },
     "refresh_policy": "reusable",
@@ -71,6 +61,10 @@
     "calendar.read",
     "calendar.write"
   ],
+  "capability_bundles": {
+    "read_only": ["calendar.read"],
+    "events_write": ["calendar.read", "calendar.write"]
+  },
   "presets": [
     {
       "name": "google_calendar.list_events",

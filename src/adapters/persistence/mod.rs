@@ -16,6 +16,8 @@ mod blueprint;
 pub mod blueprint_apply;
 mod blueprint_bindings;
 mod blueprint_plan;
+#[cfg(test)]
+pub(crate) mod blueprint_test_support;
 pub mod building;
 pub mod channel;
 pub(crate) mod channel_edit;
@@ -24,6 +26,7 @@ pub mod company;
 pub(crate) mod company_agent;
 pub mod company_invite;
 pub mod company_resend_api;
+mod connect_card_sessions;
 pub mod credential_rotation;
 pub mod credentials;
 pub mod dashboard;

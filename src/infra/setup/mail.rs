@@ -10,8 +10,15 @@ pub(super) struct Mail {
 }
 pub(super) fn build(f: &foundation::Foundation) -> anyhow::Result<Mail> {
     let email = Arc::new(EmailRenderer::new(&f.config.app_domain_name));
-    let slack = Arc::new(crate::adapters::protocols::slack::SlackRenderer::new());
-    let teams = Arc::new(crate::adapters::protocols::teams::TeamsRenderer::new());
+    // Card links are paths on this application, joined with its public origin (finding 02 #3).
+    let slack = Arc::new(
+        crate::adapters::protocols::slack::SlackRenderer::new()
+            .with_public_origin(f.config.public_base_url()),
+    );
+    let teams = Arc::new(
+        crate::adapters::protocols::teams::TeamsRenderer::new()
+            .with_public_origin(f.config.public_base_url()),
+    );
     let whatsapp = Arc::new(crate::adapters::protocols::whatsapp::WhatsAppRenderer::new());
     let renderers = Arc::new(
         TransportRenderers::new()
@@ -112,6 +119,12 @@ pub(super) fn threads(
         .with_intent_wakeups(workflow.intent_wakeups.clone()),
     )
 }
+/// The delivery registry, and the chat engines the reconcile sweep probes with.
+pub(super) struct Transports {
+    pub registry: Arc<TransportRegistry>,
+    pub probers: Vec<Arc<dyn crate::transport::chat_kit::UnknownPartProber>>,
+}
+
 pub(super) fn transports(
     f: &foundation::Foundation,
     clients: &clients::Clients,
@@ -120,7 +133,7 @@ pub(super) fn transports(
     slack_api: crate::adapters::protocols::slack::SlackApiClient,
     teams_client: crate::adapters::protocols::teams::TeamsBotConnectorClient,
     whatsapp_client: crate::adapters::protocols::whatsapp::WhatsAppCloudClient,
-) -> anyhow::Result<Arc<TransportRegistry>> {
+) -> anyhow::Result<Transports> {
     let rate_limiter = Arc::new(crate::transport::chat_kit::ChatRateLimiter::default());
     let slack_sender = Arc::new(crate::transport::chat_kit::ChatDeliveryEngine::new(
         crate::adapters::protocols::slack::SlackEgressClient::new(
@@ -148,7 +161,13 @@ pub(super) fn transports(
         ),
         rate_limiter,
     ));
-    Ok(Arc::new(
+    // The reconcile sweep asks the same engines whether a part left `outcome_unknown` landed.
+    let probers: Vec<Arc<dyn crate::transport::chat_kit::UnknownPartProber>> = vec![
+        slack_sender.clone(),
+        teams_sender.clone(),
+        whatsapp_sender.clone(),
+    ];
+    let registry = Arc::new(
         TransportRegistry::new()
             .register(
                 mail.email.clone(),
@@ -169,5 +188,6 @@ pub(super) fn transports(
             .map_err(|error| {
                 anyhow::anyhow!("Could not register the whatsapp transport: {error}")
             })?,
-    ))
+    );
+    Ok(Transports { registry, probers })
 }

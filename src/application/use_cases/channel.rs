@@ -23,7 +23,7 @@ use crate::{
         participant::{IdentityProvenance, PrincipalAccessContext},
         transport::QualifiedIdentity,
         user::Viewer,
-        value_objects::{ChannelSlug, CompanySlug},
+        value_objects::{ChannelSlug, CompanySlug, EmailAddress},
     },
     use_cases::agent::SpamScanning,
     use_cases::company::{CompanyPersistence, managed_company},
@@ -140,6 +140,54 @@ pub(crate) fn check_spam_interlock(
 
 /// A channel belonging to another company is reported exactly like a missing one, so an id probe
 /// cannot tell a foreign channel from a nonexistent one. See [`managed_company`].
+/// How many addresses may receive email copies of one desk's chat messages.
+pub const MAX_CHAT_MIRROR_RECIPIENTS: usize = 10;
+
+/// Parses a desk editor's email-mirror list: entries separated by commas, semicolons or
+/// whitespace, each one plain `local@domain` address, compared without case. `@public` and
+/// anything with a display name, quotes or angle brackets are refused, so a list can only name
+/// mailboxes.
+pub fn parse_chat_mirror_recipients(raw: &str) -> AppResult<Vec<EmailAddress>> {
+    let mut recipients: Vec<EmailAddress> = Vec::new();
+    for entry in raw
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let address = entry.to_lowercase();
+        let valid = address.len() <= 254
+            && address.split_once('@').is_some_and(|(local, domain)| {
+                !local.is_empty()
+                    && !domain.is_empty()
+                    && !domain.contains('@')
+                    && domain.contains('.')
+                    && !domain.starts_with('.')
+                    && !domain.ends_with('.')
+            })
+            && address
+                .chars()
+                .all(|c| c.is_ascii_graphic() && !"<>\"(),:;[]\\".contains(c));
+        if !valid {
+            return Err(AppError::BadRequest(format!(
+                "'{entry}' is not an email address."
+            )));
+        }
+        let address = EmailAddress::from(address);
+        if !recipients
+            .iter()
+            .any(|known| known.eq_ignore_case(&address))
+        {
+            recipients.push(address);
+        }
+    }
+    if recipients.len() > MAX_CHAT_MIRROR_RECIPIENTS {
+        return Err(AppError::BadRequest(format!(
+            "At most {MAX_CHAT_MIRROR_RECIPIENTS} addresses may receive email copies of chat messages."
+        )));
+    }
+    Ok(recipients)
+}
+
 pub fn channel_not_found() -> AppError {
     AppError::NotFound("Desk not found in this company.".into())
 }
@@ -753,6 +801,53 @@ impl ChannelUseCases {
             .await
     }
 
+    /// The desk's email-mirror recipients, for a unit manager of the desk (finding 01 #4).
+    pub async fn chat_mirror_recipients(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        channel_id: Uuid,
+    ) -> AppResult<Vec<EmailAddress>> {
+        let channel = self.managed_desk(user_id, company_id, channel_id).await?;
+        self.channel_persistence
+            .chat_mirror_recipients(company_id, channel.id)
+            .await
+    }
+
+    /// Replaces the desk's email-mirror recipients from a free-text list, for a unit manager of
+    /// the desk. Every address is validated; an empty list turns the email mirror off.
+    pub async fn set_chat_mirror_recipients(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        channel_id: Uuid,
+        raw: &str,
+    ) -> AppResult<Vec<EmailAddress>> {
+        let channel = self.managed_desk(user_id, company_id, channel_id).await?;
+        let recipients = parse_chat_mirror_recipients(raw)?;
+        self.channel_persistence
+            .set_chat_mirror_recipients(company_id, channel.id, &recipients)
+            .await?;
+        Ok(recipients)
+    }
+
+    async fn managed_desk(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        channel_id: Uuid,
+    ) -> AppResult<Channel> {
+        let channel = self
+            .channel_persistence
+            .get_by_id(channel_id)
+            .await?
+            .filter(|channel| channel.company_id == company_id && !channel.is_room())
+            .ok_or_else(channel_not_found)?;
+        self.verify_unit_manager(user_id, company_id, Some(channel.department_id))
+            .await?;
+        Ok(channel)
+    }
+
     #[instrument(skip_all)]
     pub async fn delete_channel(
         &self,
@@ -994,6 +1089,31 @@ pub fn find_similar_channel_slugs(target: &str, available: &[Channel]) -> Vec<Ch
 mod tests {
     use super::*;
 
+    /// Finding 01 #4: the email-mirror list names only plain mailboxes, deduplicated without
+    /// case, bounded, and never `@public`.
+    #[test]
+    fn chat_mirror_recipients_are_plain_bounded_mailboxes() {
+        let parsed = parse_chat_mirror_recipients(
+            "Ops@Example.com, ops@example.com;\n support@example.co.uk",
+        )
+        .unwrap();
+        let parsed: Vec<&str> = parsed.iter().map(|address| address.as_str()).collect();
+        assert_eq!(parsed, vec!["ops@example.com", "support@example.co.uk"]);
+        assert!(parse_chat_mirror_recipients("").unwrap().is_empty());
+        for refused in [
+            "@public",
+            "not-an-address",
+            "Ops <ops@example.com>",
+            "\"ops\"@example.com",
+            "ops@localhost",
+            "a@b@example.com",
+        ] {
+            assert!(parse_chat_mirror_recipients(refused).is_err(), "{refused}");
+        }
+        let eleven: String = (0..11).map(|n| format!("user{n}@example.com ")).collect();
+        assert!(parse_chat_mirror_recipients(&eleven).is_err());
+    }
+
     use crate::adapters::protocols::email::EmailAddressParser;
     use crate::entities::channel::ChannelAccessMode;
     use crate::entities::company::Company;
@@ -1203,6 +1323,23 @@ mod tests {
         ) -> crate::app_error::AppResult<Vec<crate::entities::channel::RoomMember>> {
             Ok(Vec::new())
         }
+        async fn chat_mirror_recipients(
+            &self,
+            _company_id: Uuid,
+            _channel_id: Uuid,
+        ) -> AppResult<Vec<crate::entities::value_objects::EmailAddress>> {
+            Ok(Vec::new())
+        }
+
+        async fn set_chat_mirror_recipients(
+            &self,
+            _company_id: Uuid,
+            _channel_id: Uuid,
+            _recipients: &[crate::entities::value_objects::EmailAddress],
+        ) -> AppResult<()> {
+            Ok(())
+        }
+
         async fn room_member_counts(
             &self,
             _company_id: uuid::Uuid,

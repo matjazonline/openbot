@@ -78,6 +78,10 @@ stored_enum! {
         EmptyContent => "empty_content",
         InactiveBinding => "inactive_binding",
         DeliveryConfirmation => "delivery_confirmation",
+        /// A 1:1 message that was a link code and linked its sender's chat account.
+        IdentityLinked => "identity_linked",
+        /// A 1:1 message that was a link code whose redemption was refused; the code is burned.
+        IdentityLinkRefused => "identity_link_refused",
     }
 }
 

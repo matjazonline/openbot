@@ -253,7 +253,7 @@ impl HttpConnections for PostgresPersistence {
         // Only connections of units this person manages (Plan07).
         let rows=sqlx::query_as::<_,ConnectionRow>("SELECT connection.company_id,connection.id,connection.unit_id,connection.slug,connection.origin,connection.enabled,connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration,connection.revision,connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND unit_management_role($2,$1,connection.unit_id) IS NOT NULL ORDER BY connection.slug, connection.id LIMIT 257")
             .bind(company.as_uuid()).bind(actor.user_id()).fetch_all(&mut *tx).await?;
-        if rows.len() > 256 {
+        if rows.len() as i64 > MAX_HTTP_CONNECTIONS_PER_COMPANY {
             return Err(AppError::BadRequest(
                 "At most 256 HTTP connections are supported".into(),
             ));
@@ -298,66 +298,8 @@ impl HttpConnections for PostgresPersistence {
         unit: Option<crate::entities::department::DepartmentId>,
         write: HttpConnectionWrite,
     ) -> AppResult<HttpConnection> {
-        use crate::application::ports::administration::ManagementTarget;
         let mut tx = begin_http(self).await?;
-        authority::authorize_person_with_locks(
-            &mut tx,
-            company,
-            actor,
-            super::row_locks::RowLocks::Wait,
-        )
-        .await?;
-        super::super::administration::management_role_on(
-            &mut tx,
-            actor.user_id(),
-            company,
-            ManagementTarget::AnyUnit,
-        )
-        .await?
-        .ok_or_else(missing)?;
-        let unit = match unit {
-            Some(unit) => unit,
-            None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
-                .bind(actor.user_id())
-                .bind(company.as_uuid())
-                .fetch_one(&mut *tx)
-                .await?
-                .map(crate::entities::department::DepartmentId::new)
-                .ok_or_else(|| AppError::BadRequest("Choose a unit for this resource.".into()))?,
-        };
-        super::super::administration::management_role_on(
-            &mut tx,
-            actor.user_id(),
-            company,
-            ManagementTarget::Unit(unit),
-        )
-        .await?
-        .ok_or_else(missing)?;
-        let slug = crate::entities::value_objects::HttpConnectionSlug::parse(write.slug.as_str())
-            .map_err(AppError::BadRequest)?;
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM workflow_http_connections WHERE company_id=$1",
-        )
-        .bind(company.as_uuid())
-        .fetch_one(&mut *tx)
-        .await?;
-        if count >= 256 {
-            return Err(invalid());
-        }
-        let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,$2,$3,$4,$5,$6)")
-            .bind(company.as_uuid())
-            .bind(id)
-            .bind(slug.as_str())
-            .bind(write.origin.as_str())
-            .bind(write.bearer)
-            .bind(unit.as_uuid())
-            .execute(&mut *tx)
-            .await
-            .map_err(map_http_slug_conflict)?;
-        let connection = connection_on(&mut tx, company, id)
-            .await?
-            .ok_or_else(missing)?;
+        let connection = create_http_on(&mut tx, company, actor, unit, write).await?;
         tx.commit().await?;
         Ok(connection)
     }
@@ -717,6 +659,24 @@ impl HttpConnectionOperations for PostgresPersistence {
         Ok(result)
     }
 
+    async fn create_http_with_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        write: HttpConnectionWrite,
+        operations: &[crate::application::integrations::spec_import::GeneratedConnectionOperation],
+    ) -> AppResult<HttpConnection> {
+        crate::application::integrations::spec_import::validate_operation_selection(operations)?;
+        let mut tx = begin_http(self).await?;
+        let created = create_http_on(&mut tx, company, actor, None, write).await?;
+        for op in operations {
+            upsert_spec_operation_on(&mut tx, company, created.id, op).await?;
+        }
+        let result = revised(&mut tx, company, created.id).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
     async fn revoke_spec_operation(
         &self,
         company: CompanyId,
@@ -728,6 +688,90 @@ impl HttpConnectionOperations for PostgresPersistence {
         self.revoke_http_operation(company, actor, connection_id, revision, operation_slug)
             .await
     }
+}
+
+/// Creates a connection inside the caller's transaction: the creator must manage the unit, and
+/// the company stays within its connection cap.
+async fn create_http_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    unit: Option<crate::entities::department::DepartmentId>,
+    write: HttpConnectionWrite,
+) -> AppResult<HttpConnection> {
+    use crate::application::ports::administration::ManagementTarget;
+    authority::authorize_person_with_locks(tx, company, actor, super::row_locks::RowLocks::Wait)
+        .await?;
+    super::super::administration::management_role_on(
+        tx,
+        actor.user_id(),
+        company,
+        ManagementTarget::AnyUnit,
+    )
+    .await?
+    .ok_or_else(missing)?;
+    let unit = match unit {
+        Some(unit) => unit,
+        None => sqlx::query_scalar::<_, Option<Uuid>>("SELECT public.default_unit($1,$2)")
+            .bind(actor.user_id())
+            .bind(company.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?
+            .map(crate::entities::department::DepartmentId::new)
+            .ok_or_else(|| AppError::BadRequest("Choose a unit for this resource.".into()))?,
+    };
+    super::super::administration::management_role_on(
+        tx,
+        actor.user_id(),
+        company,
+        ManagementTarget::Unit(unit),
+    )
+    .await?
+    .ok_or_else(missing)?;
+    let slug = crate::entities::value_objects::HttpConnectionSlug::parse(write.slug.as_str())
+        .map_err(AppError::BadRequest)?;
+    ensure_http_connection_capacity(tx, company).await?;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO workflow_http_connections(company_id,id,slug,origin,bearer,unit_id) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(company.as_uuid())
+        .bind(id)
+        .bind(slug.as_str())
+        .bind(write.origin.as_str())
+        .bind(write.bearer)
+        .bind(unit.as_uuid())
+        .execute(&mut **tx)
+        .await
+        .map_err(map_http_slug_conflict)?;
+    connection_on(tx, company, id).await?.ok_or_else(missing)
+}
+
+/// The most HTTP connections one company may have; `list_http` refuses to list more.
+pub(crate) const MAX_HTTP_CONNECTIONS_PER_COMPANY: i64 = 256;
+
+/// Refuses a new connection once the company has the most it may have. The count runs under the
+/// company write lock (`companies FOR NO KEY UPDATE`), which every creator already holds (the UI
+/// through `authorize_person_with_locks`, a Blueprint apply through `begin_department_write`);
+/// taking it here again makes the guarantee local, so concurrent creators cannot each see room
+/// for the last slot (finding 02 #11).
+pub(crate) async fn ensure_http_connection_capacity(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+) -> AppResult<()> {
+    sqlx::query("SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(company.as_uuid())
+        .execute(&mut **tx)
+        .await?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workflow_http_connections WHERE company_id=$1")
+            .bind(company.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+    if count >= MAX_HTTP_CONNECTIONS_PER_COMPANY {
+        return Err(AppError::BadRequest(format!(
+            "A company can have at most {MAX_HTTP_CONNECTIONS_PER_COMPANY} HTTP connections"
+        )));
+    }
+    Ok(())
 }
 
 pub(super) async fn status_on(

@@ -159,6 +159,7 @@ fn ordinary_request(
     InboundCommitRequest {
         company_id: f.people.role.company().as_uuid(),
         envelope: InboundEnvelope {
+            sent_at: None,
             source: InboundSource {
                 binding_id: binding,
                 event_key: None,

@@ -88,13 +88,15 @@ impl EndpointPolicy {
         let url = url::Url::parse(endpoint.as_str()).map_err(|_| denied())?;
         let host = url.host_str().ok_or_else(denied)?.trim_matches(['[', ']']);
         let port = url.port_or_known_default().ok_or_else(denied)?;
+        // A resolver that fails or times out says nothing about the destination: that is
+        // `ServiceUnavailable` (worth retrying), never the policy's refusal.
         let addresses: Vec<SocketAddr> = tokio::time::timeout(
             Duration::from_secs(5),
             tokio::net::lookup_host((host, port)),
         )
         .await
-        .map_err(|_| denied())?
-        .map_err(|_| denied())?
+        .map_err(|_| unresolved())?
+        .map_err(|_| unresolved())?
         .take(17)
         .collect();
         self.client_resolved(endpoint, addresses)
@@ -138,6 +140,10 @@ fn pinned_client_builder(host: &str, addresses: &[SocketAddr]) -> reqwest::Clien
 }
 fn denied() -> AppError {
     AppError::BadRequest("MCP destination is prohibited or unavailable".into())
+}
+
+fn unresolved() -> AppError {
+    AppError::ServiceUnavailable("Destination host could not be resolved".into())
 }
 
 // Conservative special-use ranges, matching the guarded web-fetch policy. Restrict IPv6 to

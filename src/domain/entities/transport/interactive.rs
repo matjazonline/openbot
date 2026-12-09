@@ -158,6 +158,8 @@ fn validate_ascii_token(
     Ok(())
 }
 
+/// A card's link is a path on this application, never a URL: external renderers join it with
+/// the configured public origin, so no card can point anywhere else (finding 02 #3).
 fn validate_safe_action_url(value: &str) -> Result<(), InteractiveValidationError> {
     if value.is_empty() {
         return Err(InteractiveValidationError::Blank {
@@ -176,20 +178,17 @@ fn validate_safe_action_url(value: &str) -> Result<(), InteractiveValidationErro
             field: "action.action_url",
         });
     }
-    if value.starts_with("/ui/profile/vault/") {
-        if value.contains("..") || value.starts_with("//") {
-            return Err(InteractiveValidationError::InvalidActionUrl);
-        }
-        return Ok(());
-    }
-    let parsed =
-        url::Url::parse(value).map_err(|_| InteractiveValidationError::InvalidActionUrl)?;
-    if parsed.scheme() != "https"
-        || parsed.host().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || !parsed.path().starts_with("/ui/profile/vault/")
-        || parsed.path().contains("..")
+    let path = value.split(['?', '#']).next().unwrap_or_default();
+    if !value.starts_with("/ui/profile/vault/")
+        || value.starts_with("//")
+        || value.contains('\\')
+        || path
+            .split('/')
+            .any(|segment| segment == ".." || segment == ".")
+        || path.contains("//")
+        // Vault paths need no escapes, so an encoded dot or slash in the path is refused
+        // outright (FC-P02-S2).
+        || path.contains('%')
     {
         return Err(InteractiveValidationError::InvalidActionUrl);
     }
@@ -447,11 +446,7 @@ impl InteractivePrompt {
         if let Some(correlation) = spec.correlation.as_deref().filter(|s| !s.trim().is_empty()) {
             query.append_pair("correlation", correlation);
         }
-        let path = format!("/ui/profile/vault/connect?{}", query.finish());
-        let action_url = match spec.public_origin.as_deref() {
-            Some(origin) => format!("{}{path}", origin.trim_end_matches('/')),
-            None => path,
-        };
+        let action_url = format!("/ui/profile/vault/connect?{}", query.finish());
 
         let mut metadata = vec![
             InteractiveMetadataPair::parse("Company", &spec.company_name)?,
@@ -519,11 +514,7 @@ impl InteractivePrompt {
         if let Some(correlation) = spec.correlation.as_deref().filter(|s| !s.trim().is_empty()) {
             query.append_pair("correlation", correlation);
         }
-        let path = format!("/ui/profile/vault/request-secret?{}", query.finish());
-        let action_url = match spec.public_origin.as_deref() {
-            Some(origin) => format!("{}{path}", origin.trim_end_matches('/')),
-            None => path,
-        };
+        let action_url = format!("/ui/profile/vault/request-secret?{}", query.finish());
 
         let mut metadata = vec![
             InteractiveMetadataPair::parse("Company", &spec.company_name)?,
@@ -561,6 +552,9 @@ impl InteractivePrompt {
     /// Encodes a validated `ConnectAppCard` or `RequestSecretCard` into the canonical JSON
     /// envelope stored in an outbound agent/system thread message so `/ui` Mailbox and Rooms
     /// render it natively as a server-rendered HTMX card fragment.
+    ///
+    /// No production caller: cards come from a trusted prompt-delivery record, never a message
+    /// body (finding 02 #3). `plan/fix-connections/02` wires the trusted producer.
     pub fn encode_in_app_card(&self) -> Result<String, InteractiveValidationError> {
         self.validate()?;
         if !matches!(
@@ -578,6 +572,9 @@ impl InteractivePrompt {
     /// Decodes and strictly validates an in-app `ConnectAppCard` or `RequestSecretCard` envelope
     /// from an outbound agent/system message body. Returns `None` for ordinary text or invalid
     /// payloads.
+    ///
+    /// No production caller: cards come from a trusted prompt-delivery record, never a message
+    /// body (finding 02 #3). `plan/fix-connections/02` wires the trusted producer.
     pub fn decode_in_app_card(body: &str) -> Option<Self> {
         let trimmed = body.trim();
         if !trimmed.starts_with('{') || !trimmed.contains("\"openbot_interactive_card_v1\"") {
@@ -614,9 +611,6 @@ pub struct ConnectAppCardSpec {
     pub proposal_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
     pub correlation: Option<String>,
-    /// Optional `https://...` public origin of OpenBots (used for external Slack/Teams links;
-    /// omitted for in-app `/ui` relative links).
-    pub public_origin: Option<String>,
 }
 
 /// Non-secret specification for an in-chat `RequestSecretCard` (`request_secret` flow).
@@ -632,9 +626,6 @@ pub struct RequestSecretCardSpec {
     pub proposal_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
     pub correlation: Option<String>,
-    /// Optional `https://...` public origin of OpenBots (used for external Slack/Teams links;
-    /// omitted for in-app `/ui` relative links).
-    pub public_origin: Option<String>,
 }
 
 /// A verified interactive button click normalized by a provider decoder.
@@ -709,6 +700,37 @@ pub struct InteractiveCardRefreshPayload {
 mod tests {
     use super::*;
     use crate::entities::transport::{IdentityNamespace, IdentitySubject};
+
+    /// Finding 02 #3: a card link is a path on this application. A link to any other host, a
+    /// scheme-relative link, and paths that climb or hide a separator are refused.
+    #[test]
+    fn card_links_are_application_paths_only() {
+        for accepted in [
+            "/ui/profile/vault/connect?company_id=1&app=github-read_only",
+            "/ui/profile/vault/request-secret?label=Stripe%20key",
+        ] {
+            assert_eq!(validate_safe_action_url(accepted), Ok(()), "{accepted}");
+        }
+        for refused in [
+            "https://evil.example/ui/profile/vault/request-secret?label=Stripe",
+            "https://app.openbots.example/ui/profile/vault/connect",
+            "//evil.example/ui/profile/vault/connect",
+            "/ui/profile/vault/../../admin",
+            "/ui/profile/vault/./connect",
+            "/ui/profile/vault//evil.example",
+            "/ui/profile/vault/\\evil.example",
+            "/ui/profile/vault/%2e%2e/%2E%2E/admin",
+            "/ui/profile/vault/%2fevil.example",
+            "/ui/other",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(
+                validate_safe_action_url(refused),
+                Err(InteractiveValidationError::InvalidActionUrl),
+                "{refused}"
+            );
+        }
+    }
 
     fn valid_artifact() -> String {
         "a".repeat(64)

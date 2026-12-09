@@ -103,7 +103,7 @@ for **resolved values**; every `with` field still needs a binding wrapper.
 | `decision.human` | `proposal`, `reviewers`, `deadline`, literal `data_schema` | Optional literal `feedback_required` choice list and literal `reviewers_follow_role`; result `{choice, feedback, data}` |
 | `decision.agent` | `agent`, `context`, literal `data_schema` | Result `{choice, data}` |
 | `data.map` | `value`, literal `output_schema` | Direct constructed value, validated against the schema |
-| `http.request` | literal `connection`, `method`, `path` | Optional `headers`, `body`; result `{status, headers, body}` |
+| `http.request` | literal `connection`, `method`, `path` | Optional `headers`, `body`; result `{status, headers, body}`. With a registered `operation`, `body` is held to the operation's response-body schema |
 | `tool.call` | literal `tool`, `arguments` | Supplied tool schemas govern arguments and direct result |
 | `mcp.call` | literal `connection`, literal `tool`, `arguments` | Result `{content, structuredContent?, isError}`; selected tool governs structured data |
 | `message.send` | `content`, `destinations` | Result `{message_id, status: accepted}` |

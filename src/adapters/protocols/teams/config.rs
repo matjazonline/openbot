@@ -2,11 +2,13 @@
 //! allowlist validation.
 //!
 //! Enforces SSRF protection for Teams Bot Connector `serviceUrl` values: in production, only
-//! HTTPS URLs whose domain is an exact or subdomain match of allowlisted Microsoft Bot Framework
-//! / Teams hosts (`*.botframework.com`, `*.teams.microsoft.com`, `*.trafficmanager.net` only if
-//! explicitly allowlisted by operator — default strictly `botframework.com` and
-//! `teams.microsoft.com` per spec) are permitted. HTTP, IP literals, userinfo, query strings,
-//! fragments, and arbitrary/internal domains are refused.
+//! HTTPS URLs whose domain is an exact or subdomain match (on a label boundary) of an allowlisted
+//! Microsoft host are permitted. The default list covers the commercial-cloud Teams connector
+//! (`smba.trafficmanager.net`, the host Teams actually sends), Bot Framework
+//! (`botframework.com`), and the Teams government clouds (`teams.microsoft.com`,
+//! `teams.microsoft.us`). Only the exact `smba` profile is listed under `trafficmanager.net`,
+//! because anyone can create other `*.trafficmanager.net` profiles. HTTP, IP literals, userinfo,
+//! query strings, fragments, and arbitrary/internal domains are refused.
 
 use std::time::Duration;
 
@@ -19,13 +21,19 @@ pub const DEFAULT_TEAMS_OPENID_CONFIG_URL: &str =
     "https://login.botframework.com/v1/.well-known/openidconfiguration";
 pub const DEFAULT_TEAMS_TOKEN_URL_TEMPLATE: &str =
     "https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token";
+/// Where the tenant goes in `TEAMS_TOKEN_URL`.
+pub const TENANT_PLACEHOLDER: &str = "{tenant_id}";
 pub const DEFAULT_TEAMS_OAUTH_SCOPE: &str = "https://api.botframework.com/.default";
 pub const DEFAULT_TEAMS_JWKS_CACHE_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 pub const DEFAULT_TEAMS_JWKS_REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
 pub const DEFAULT_TEAMS_ADMIN_CONSENT_BASE_URL: &str = "https://login.microsoftonline.com";
 
-pub const DEFAULT_TEAMS_ALLOWED_SERVICE_HOSTS: &[&str] =
-    &["botframework.com", "teams.microsoft.com"];
+pub const DEFAULT_TEAMS_ALLOWED_SERVICE_HOSTS: &[&str] = &[
+    "smba.trafficmanager.net",
+    "botframework.com",
+    "teams.microsoft.com",
+    "teams.microsoft.us",
+];
 
 pub const DEFAULT_TEAMS_ALLOWED_ISSUERS: &[&str] = &[
     "https://api.botframework.com",
@@ -61,6 +69,12 @@ impl TeamsAppConfig {
             .unwrap_or_else(|| DEFAULT_TEAMS_OPENID_CONFIG_URL.to_string());
         let token_url_template = non_empty_env("TEAMS_TOKEN_URL")
             .unwrap_or_else(|| DEFAULT_TEAMS_TOKEN_URL_TEMPLATE.to_string());
+        // A fixed-authority token URL would let any valid app secret pass the tenant proof that
+        // connecting an installation relies on (finding 01 #3).
+        assert!(
+            token_url_template.contains(TENANT_PLACEHOLDER),
+            "TEAMS_TOKEN_URL must contain {TENANT_PLACEHOLDER}"
+        );
         let oauth_scope = non_empty_env("TEAMS_OAUTH_SCOPE")
             .unwrap_or_else(|| DEFAULT_TEAMS_OAUTH_SCOPE.to_string());
         let allowed_service_hosts = non_empty_env("TEAMS_ALLOWED_SERVICE_HOSTS")
@@ -126,9 +140,18 @@ impl TeamsAppConfig {
 
     /// Resolves the Entra OAuth token URL for one tenant after strictly validating `tenant_id`
     /// as a canonical Entra UUID so no path/query injection can occur.
+    /// The token endpoint of `tenant_id`. A template without `{tenant_id}` is refused: a token
+    /// from a fixed authority would not prove anything about the tenant an installation claims.
     pub fn token_url_for_tenant(&self, tenant_id: &str) -> Result<String, String> {
+        if !self.token_url_template.contains(TENANT_PLACEHOLDER) {
+            return Err(format!(
+                "TEAMS_TOKEN_URL must contain {TENANT_PLACEHOLDER} so tokens come from the tenant's own authority."
+            ));
+        }
         let canonical = canonical_teams_tenant_id(tenant_id)?;
-        Ok(self.token_url_template.replace("{tenant_id}", &canonical))
+        Ok(self
+            .token_url_template
+            .replace(TENANT_PLACEHOLDER, &canonical))
     }
 
     /// Validates an OpenID-discovered `jwks_uri` so a compromised metadata payload cannot redirect
@@ -382,6 +405,34 @@ fn non_empty_env(key: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Finding 01 #3: the credential proof must ask the claimed tenant's own authority, so a
+    /// template without `{tenant_id}` is refused rather than silently asking a fixed one.
+    #[test]
+    fn teams_token_url_requires_the_tenant_placeholder() {
+        let mut config = TeamsAppConfig::for_test(
+            Some("app".into()),
+            None,
+            "https://login.botframework.com/v1/.well-known/openidconfiguration".into(),
+            "https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token".into(),
+            vec![],
+            vec![],
+            false,
+        );
+        assert_eq!(
+            config
+                .token_url_for_tenant("AAAAAAAA-1111-2222-3333-BBBBBBBBBBBB")
+                .unwrap(),
+            "https://login.microsoftonline.com/aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb/oauth2/v2.0/token"
+        );
+        config.token_url_template =
+            "https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token".into();
+        assert!(
+            config
+                .token_url_for_tenant("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb")
+                .is_err()
+        );
+    }
+
     #[test]
     fn teams_service_url_allowlist_accepts_microsoft_subdomains_and_refuses_ssrf_targets() {
         let allowed: Vec<String> = DEFAULT_TEAMS_ALLOWED_SERVICE_HOSTS
@@ -389,8 +440,28 @@ mod tests {
             .map(|s| (*s).to_string())
             .collect();
 
-        assert!(
+        // The commercial-cloud Teams connector host is accepted by default (finding 01 #5)...
+        assert_eq!(
             validate_teams_service_url("https://smba.trafficmanager.net/amer/", &allowed, false)
+                .unwrap(),
+            "https://smba.trafficmanager.net/amer"
+        );
+        assert_eq!(
+            validate_teams_service_url(
+                "https://smba.infra.gov.teams.microsoft.us/teams/",
+                &allowed,
+                false
+            )
+            .unwrap(),
+            "https://smba.infra.gov.teams.microsoft.us/teams"
+        );
+        // ...but other Traffic Manager profiles, which anyone can create, are not.
+        assert!(
+            validate_teams_service_url("https://evil.trafficmanager.net/amer/", &allowed, false)
+                .is_err()
+        );
+        assert!(
+            validate_teams_service_url("https://xsmba.trafficmanager.net/amer/", &allowed, false)
                 .is_err()
         );
         assert_eq!(

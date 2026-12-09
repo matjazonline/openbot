@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-pub use storage::{restore_bundle, store_bundle};
+pub use storage::{restore_bundle, store_bundle, version_context_limit};
 pub use types::*;
 
 pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;

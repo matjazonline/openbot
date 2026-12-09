@@ -257,6 +257,7 @@ mod renewal;
 
 mod catalog_e2e_tests;
 mod catalog_gateway_tests;
+mod connection_creation_tests;
 mod execution;
 mod manifest_pack_tests;
 mod spec_import_tests;

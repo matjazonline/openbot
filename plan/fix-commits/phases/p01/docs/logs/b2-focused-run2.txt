@@ -1,0 +1,89 @@
+
+running 70 tests
+test adapters::http::routes::webhooks::teams::tests::teams_event_key_is_scoped_to_the_conversation ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_company_workspace_count ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_flash_messages_say_desk ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_settings_breadcrumb ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_desks_page_heading ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_nav_names_the_desks_link ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_scan_reads_text_nodes_in_every_literal_form ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_provider_clients_respect_guarded_http_egress_wall ... ok
+test adapters::http::pages::tests::desk_wording::desk_wording_page_sources_keep_channel_out_of_text_nodes ... ok
+test adapters::http::routes::ui_channels::tests::chat_mirror_recipients_are_set_by_the_desks_managers_only ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops ... FAILED
+test adapters::protocols::chat_kit::http::tests::a_refused_connection_is_retryable_not_unknown ... ok
+test adapters::protocols::chat_kit::http::tests::an_unresolvable_host_is_retryable_not_a_policy_refusal ... ok
+test adapters::protocols::chat_kit::tests::chat_kit_hmac_and_replay_window_checks ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_interactive_prompt_and_refresh_render_cleanly ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_markdown_preserves_fences_and_converts_links_and_bold ... ok
+test adapters::protocols::slack::blocks::tests::slack_mrkdwn_escapes_control_sequences_and_shows_link_targets ... ok
+test adapters::protocols::slack::client::tests::slack_ok_false_is_retryable_unless_slack_may_have_acted ... ok
+test adapters::protocols::slack::config::tests::slack_oauth_without_a_signing_secret_refuses_to_start - should panic ... ok
+test adapters::protocols::slack::config::tests::slack_without_oauth_needs_no_signing_secret ... ok
+test adapters::protocols::teams::cards::tests::teams_adaptive_card_renders_v15_execute_actions_and_settled_card_clears_buttons ... ok
+test adapters::protocols::teams::client::tests::entra_token_failures_are_terminal_or_retryable_never_unknown ... ok
+test adapters::protocols::teams::config::tests::teams_service_url_allowlist_accepts_microsoft_subdomains_and_refuses_ssrf_targets ... ok
+test adapters::protocols::teams::config::tests::teams_token_url_requires_the_tenant_placeholder ... ok
+test adapters::protocols::teams::egress::tests::teams_listing_proves_absence_only_over_a_window_covering_the_send ... ok
+test adapters::protocols::teams::egress::tests::teams_reports_delivered_keys_in_the_ingress_form ... ok
+test adapters::protocols::teams::ingress::tests::teams_personal_chat_message_keys_carry_the_conversation ... ok
+test adapters::protocols::teams::ingress::tests::teams_strip_at_mentions_converts_tags_to_canonical_slugs ... ok
+test adapters::protocols::teams::jwt::tests::teams_jwks_failed_refresh_starts_the_cooldown_and_reports_unavailable ... ok
+test adapters::protocols::teams::jwt::tests::teams_jwks_serves_the_last_good_keys_when_a_refresh_fails ... ok
+test adapters::protocols::whatsapp::config::tests::whatsapp_window_config_normalizes_e164_and_enforces_media_allowlist ... ok
+test adapters::protocols::whatsapp::media::tests::whatsapp_media_mime_allowlist_blocks_html_and_scripts ... ok
+test adapters::protocols::whatsapp::window::tests::whatsapp_window_guard_allows_inside_24h_and_requires_template_outside_24h ... ok
+test application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_bounds_tracked_scopes ... ok
+test application::transport::chat_kit::delivery::tests::chat_kit_delivery_rate_limiter_isolates_installations_clamps_and_evicts ... ok
+test application::transport::chat_kit::tests::chat_kit_delivery_chunking_preserves_code_fences_and_determinism ... ok
+test application::transport::chat_kit::tests::chat_kit_delivery_chunking_respects_utf8_and_max_parts ... ok
+test application::use_cases::builtin_agent_library::tests::desk_wording_agent_builder_prompt_says_desk ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_members_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_keeps_an_omitted_owner_omitted ... ok
+test application::use_cases::channel::public_settings_tests::access_mode_public_normalization_preserves_explicit_owner ... ok
+test application::use_cases::channel::tests::a_platform_address_splits_into_its_company_and_untouched_local_part ... ok
+test application::use_cases::channel::tests::address_slug_derivation_keeps_the_database_shape ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::channel::tests::address_slug_shape_matches_the_format_constraint ... ok
+test application::use_cases::channel::tests::admins_manage_channels_while_members_cannot ... ok
+test application::use_cases::channel::tests::chat_mirror_recipients_are_plain_bounded_mailboxes ... ok
+test application::use_cases::channel::tests::company_owner_channel_crud_flow_works ... ok
+test application::use_cases::channel::tests::normalize_canonicalizes_and_dedupes_alias_slugs ... ok
+test application::use_cases::channel::tests::normalize_rejects_an_alias_ending_in_a_reserved_suffix ... ok
+test application::use_cases::channel::tests::parse_recipient_address_works ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::channel::tests::reads_and_writes_refuse_a_foreign_channel_exactly_like_a_missing_one ... ok
+test application::use_cases::channel::tests::rejected_slugs_are_bad_requests_that_name_the_field_and_the_reason ... ok
+test application::use_cases::channel::tests::security_email_identity_unverified_account_cannot_read_participant_channel ... ok
+test application::use_cases::channel::tests::test_channel_creation_spam_disabled_confirmation ... ok
+test application::use_cases::channel::tests::test_levenshtein_and_fuzzy_channel_suggestions ... ok
+test application::use_cases::channel::tests::test_slug_validation_reserved_suffixes ... ok
+test application::use_cases::channel::tests::the_platform_domain_test_is_wider_than_the_address_parser ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_transport_domain_db_consent_and_composite_fks ... ok
+test adapters::persistence::delivery::tests::a_reaped_lease_retries_only_what_never_reached_the_provider ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_two_company_tenant_isolation_and_access_boundaries ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_reconcile_sweep_claims_disjointly_fences_settlement_and_yields_to_receipts ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_competing_claimants_concurrency_and_rate_pacing ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_webhook_guard_enforces_cap_hmac_replay_challenge_and_atomic_store ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_cross_channel_approval_sync_and_late_click ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_kit_tests::chat_kit_delivery_pacing_isolates_tenants_and_reconciles_multipart_unknown ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unknown_without_duplicates ... ok
+test adapters::persistence::workflow::tests::message_tests::delivery_tests::chat_kit_delivery_reconciler_refuses_workflow_owned_delivery ... ok
+
+failures:
+
+---- adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops stdout ----
+
+thread 'adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops' (102045894) panicked at src/adapters/persistence/transport/cross_transport_tests.rs:1160:5:
+assertion `left == right` failed: the Teams reply was stored
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops
+
+test result: FAILED. 69 passed; 1 failed; 0 ignored; 0 measured; 5875 filtered out; finished in 8.45s
+

@@ -9,14 +9,15 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
+    client::{BusinessPhoneNumber, WhatsAppApiError, WhatsAppCloudClient},
     config::{WhatsAppAppConfig, normalize_e164_phone, validate_whatsapp_numeric_id},
     window::WhatsAppBindingTemplates,
 };
+use crate::adapters::protocols::chat_kit::ChatHttpError;
 use crate::{
     app_error::{AppError, AppResult},
-    application::ports::{
-        integration::{BindingStatusChange, BindingWrite, ChannelBindingPersistence},
-        participant::{ParticipantIdentityLinker, PrincipalAccessPersistence},
+    application::ports::integration::{
+        BindingStatusChange, BindingWrite, ChannelBindingPersistence,
     },
     entities::{
         address::AddressTarget,
@@ -24,9 +25,8 @@ use crate::{
         transport::{
             BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingChangeReason,
             BindingDeliveryPolicy, BindingStatus, ChannelBinding, EndpointNamespace,
-            ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey, IdentityNamespace,
-            IdentitySubject, InstallationId, InstallationStatus, IntegrationCredentialKind,
-            IntegrationInstallation, QualifiedIdentity, TransportKind,
+            ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey, InstallationId,
+            InstallationStatus, IntegrationCredentialKind, IntegrationInstallation, TransportKind,
         },
     },
     use_cases::integration::{
@@ -69,34 +69,73 @@ pub struct WhatsAppBindingRequest {
 #[derive(Clone)]
 pub struct WhatsAppInstallationService {
     config: Arc<WhatsAppAppConfig>,
+    client: WhatsAppCloudClient,
     installations: Arc<dyn InstallationPersistence>,
     credentials: Arc<dyn InstallationCredentialStore>,
     bindings: Arc<dyn ChannelBindingPersistence>,
-    identities: Arc<dyn ParticipantIdentityLinker>,
-    participant_access: Arc<dyn PrincipalAccessPersistence>,
 }
 
 impl WhatsAppInstallationService {
     pub fn new(
         config: Arc<WhatsAppAppConfig>,
+        client: WhatsAppCloudClient,
         installations: Arc<dyn InstallationPersistence>,
         credentials: Arc<dyn InstallationCredentialStore>,
         bindings: Arc<dyn ChannelBindingPersistence>,
-        identities: Arc<dyn ParticipantIdentityLinker>,
-        participant_access: Arc<dyn PrincipalAccessPersistence>,
     ) -> Self {
         Self {
             config,
+            client,
             installations,
             credentials,
             bindings,
-            identities,
-            participant_access,
         }
     }
 
     pub fn config(&self) -> &WhatsAppAppConfig {
         &self.config
+    }
+
+    /// Proves the caller controls the business account before anything is stored: the submitted
+    /// token must be able to list the account's phone numbers through Graph, and the number to
+    /// bind must be among them. A typed `waba_id` alone proves nothing (finding 01 #3).
+    async fn prove_business_account(
+        &self,
+        waba_id: &str,
+        phone_number_id: &str,
+        access_token: &SecretString,
+    ) -> AppResult<BusinessPhoneNumber> {
+        let refused = || {
+            AppError::BadRequest(
+                "Meta did not confirm that this access token manages that WhatsApp Business \
+                 Account and phone number."
+                    .into(),
+            )
+        };
+        match self
+            .client
+            .find_business_phone_number(waba_id, phone_number_id, access_token)
+            .await
+        {
+            Ok(Some(number)) => Ok(number),
+            Ok(None) => Err(refused()),
+            Err(WhatsAppApiError::Http(
+                ChatHttpError::AuthRejected { .. }
+                | ChatHttpError::ClientRejected { .. }
+                | ChatHttpError::DestinationUnavailable { .. },
+            )) => Err(refused()),
+            Err(WhatsAppApiError::InvalidParameter(detail)) => Err(AppError::BadRequest(detail)),
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    "WhatsApp business account proof could not reach Graph"
+                );
+                Err(AppError::ServiceUnavailable(
+                    "Meta could not be reached to verify the WhatsApp Business Account; try again."
+                        .into(),
+                ))
+            }
+        }
     }
 
     /// Connects a company's WhatsApp Business Account (`waba_id`, `phone_number_id`), encrypting
@@ -128,17 +167,28 @@ impl WhatsAppInstallationService {
         let tenant_key = ExternalTenantKey::parse(&waba_id)
             .map_err(|err| AppError::BadRequest(format!("Invalid WhatsApp waba_id: {err}")))?;
 
+        let proven = self
+            .prove_business_account(&waba_id, &phone_number_id, &request.access_token)
+            .await?;
+
         let mut metadata = json!({
             "waba_id": waba_id,
             "phone_number_id": phone_number_id,
         });
-        if let Some(display_phone) = request
+        // Prefer the number as Meta reports it; fall back to what the admin typed.
+        let reported = proven
             .display_phone_number
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let normalized = normalize_e164_phone(display_phone).map_err(AppError::BadRequest)?;
+            .and_then(|raw| normalize_e164_phone(raw).ok());
+        if let Some(display_phone) = reported.or_else(|| {
+            request
+                .display_phone_number
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        }) {
+            let normalized = normalize_e164_phone(&display_phone).map_err(AppError::BadRequest)?;
             metadata["display_phone_number"] = json!(normalized);
         }
 
@@ -327,56 +377,5 @@ impl WhatsAppInstallationService {
                 created_by: request.actor,
             })
             .await
-    }
-
-    /// Links a signed-in company team member's verified E.164 WhatsApp phone number (`wa_id`) to
-    /// their principal. Enforces active company team membership FIRST (03WM-C002).
-    pub async fn link_member_whatsapp_identity(
-        &self,
-        company_id: Uuid,
-        installation_id: InstallationId,
-        user_id: Uuid,
-        phone_number: &str,
-    ) -> AppResult<QualifiedIdentity> {
-        let Some(_access) = self
-            .participant_access
-            .access_context_for_user(company_id, user_id)
-            .await?
-            .filter(|ctx| ctx.membership.is_team())
-        else {
-            return Err(AppError::Forbidden(
-                "Only active company members may link a WhatsApp identity.".into(),
-            ));
-        };
-
-        let e164 = normalize_e164_phone(phone_number).map_err(AppError::BadRequest)?;
-
-        let Some(installation) = self
-            .installations
-            .get_installation(company_id, installation_id)
-            .await?
-        else {
-            return Err(AppError::NotFound(
-                "WhatsApp installation not found.".into(),
-            ));
-        };
-        if installation.transport != TransportKind::WhatsApp || !installation.is_usable() {
-            return Err(AppError::Conflict(
-                "WhatsApp installation is not active.".into(),
-            ));
-        }
-
-        // Spec: `QualifiedIdentity (WhatsApp, installation_id, wa_id)`.
-        let namespace = IdentityNamespace::parse(installation.id.to_string())
-            .map_err(|err| AppError::Internal(format!("Invalid WhatsApp namespace: {err}")))?;
-        let subject = IdentitySubject::parse(&e164).map_err(|err| {
-            AppError::BadRequest(format!("Invalid WhatsApp E.164 subject: {err}"))
-        })?;
-        let identity = QualifiedIdentity::new(TransportKind::WhatsApp, namespace, subject);
-        let _verified = self
-            .identities
-            .link_verified_identity(company_id, user_id, &identity, None, None)
-            .await?;
-        Ok(identity)
     }
 }

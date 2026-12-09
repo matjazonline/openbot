@@ -74,6 +74,9 @@ pub enum ChatHttpError {
     BodyTooLarge { limit: usize },
     /// Request was dispatched and timed out, dropped, or returned `5xx`; provider may have acted.
     Ambiguous { class: FailureClass, detail: String },
+    /// Nothing reached the provider: the host did not resolve, or the connection (TCP or TLS)
+    /// was never established. Safe to retry (finding 01 #7).
+    Unsent { class: FailureClass, detail: String },
 }
 
 impl ChatHttpError {
@@ -110,6 +113,10 @@ impl ChatHttpError {
                 )),
             },
             Self::Ambiguous { class, detail } => ProviderSendOutcome::OutcomeUnknown {
+                class,
+                detail: bounded_failure_detail(&detail),
+            },
+            Self::Unsent { class, detail } => ProviderSendOutcome::Retryable {
                 class,
                 detail: bounded_failure_detail(&detail),
             },
@@ -174,10 +181,17 @@ impl ChatHttpClient {
         form: Option<&[(String, String)]>,
         max_response_bytes: usize,
     ) -> Result<ChatHttpResponse, ChatHttpError> {
-        let client = guarded_http::client(&self.policy, &request.origin)
+        let client = guarded_http::resolve_client(&self.policy, &request.origin)
             .await
-            .map_err(|_| ChatHttpError::PolicyRefused {
-                detail: "Outbound chat destination is refused by HTTP destination policy".into(),
+            .map_err(|refusal| match refusal {
+                guarded_http::ClientRefusal::Refused => ChatHttpError::PolicyRefused {
+                    detail: "Outbound chat destination is refused by HTTP destination policy"
+                        .into(),
+                },
+                guarded_http::ClientRefusal::Unresolved => ChatHttpError::Unsent {
+                    class: FailureClass::Network,
+                    detail: "Chat provider host could not be resolved".into(),
+                },
             })?;
 
         let workflow_req = HttpRequest {
@@ -200,7 +214,12 @@ impl ChatHttpClient {
                 }
             })?;
 
-        let mut outgoing = client.request(method, url).timeout(self.timeout);
+        let mut outgoing = client
+            .request(method, url)
+            .map_err(|_| ChatHttpError::PolicyRefused {
+                detail: "Outbound chat destination is outside the resolved origin".into(),
+            })?
+            .timeout(self.timeout);
         for (name, value) in &request.headers {
             outgoing = outgoing.header(name.as_str(), value.as_str());
         }
@@ -216,12 +235,20 @@ impl ChatHttpClient {
         let response = match outgoing.send().await {
             Ok(resp) => resp,
             Err(error) => {
+                let redacted = redact_text(&error.to_string(), request.bearer_token.as_ref());
+                // A connection that was never established (refused, unreachable, TLS handshake)
+                // carried no request: retry it. Anything after that may have reached the provider.
+                if error.is_connect() {
+                    return Err(ChatHttpError::Unsent {
+                        class: FailureClass::Network,
+                        detail: format!("Chat provider connection failed: {redacted}"),
+                    });
+                }
                 let class = if error.is_timeout() {
                     FailureClass::Timeout
                 } else {
                     FailureClass::Network
                 };
-                let redacted = redact_text(&error.to_string(), request.bearer_token.as_ref());
                 return Err(ChatHttpError::Ambiguous {
                     class,
                     detail: format!("Chat provider request did not confirm completion: {redacted}"),
@@ -383,4 +410,63 @@ fn bounded_failure_detail(detail: &str) -> FailureDetail {
     FailureDetail::parse(text).unwrap_or_else(|_| {
         FailureDetail::parse("Chat provider request failed").expect("static ASCII failure detail")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_to(origin: &str) -> ChatHttpRequest {
+        ChatHttpRequest {
+            origin: HttpOrigin::parse(origin).unwrap(),
+            method: HttpMethod::Post,
+            path: HttpPath::parse("/api/chat.postMessage").unwrap(),
+            headers: BTreeMap::new(),
+            bearer_token: None,
+            json_body: Some(serde_json::json!({ "text": "hi" })),
+        }
+    }
+
+    /// Finding 01 #7: a connection that is refused carried no request, so it is retryable,
+    /// never an unknown outcome.
+    #[tokio::test]
+    async fn a_refused_connection_is_retryable_not_unknown() {
+        let client = ChatHttpClient::new(
+            HttpDestinationPolicy::new(["http://127.0.0.1:9".to_string()]).unwrap(),
+        );
+        let error = client
+            .send(request_to("http://127.0.0.1:9"))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ChatHttpError::Unsent { .. }), "{error:?}");
+        assert!(matches!(
+            error.into_provider_outcome(),
+            ProviderSendOutcome::Retryable { .. }
+        ));
+    }
+
+    /// Finding 01 #7: a host that does not resolve is not a policy refusal: retryable.
+    #[tokio::test]
+    async fn an_unresolvable_host_is_retryable_not_a_policy_refusal() {
+        let client = ChatHttpClient::new(HttpDestinationPolicy::default());
+        let error = client
+            .send(request_to("https://openbot-chat-test.invalid"))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ChatHttpError::Unsent { .. }), "{error:?}");
+
+        // A destination the policy refuses stays terminal.
+        let refused = client
+            .send(request_to("http://127.0.0.1:9"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(refused, ChatHttpError::PolicyRefused { .. }),
+            "{refused:?}"
+        );
+        assert!(matches!(
+            refused.into_provider_outcome(),
+            ProviderSendOutcome::Terminal { .. }
+        ));
+    }
 }

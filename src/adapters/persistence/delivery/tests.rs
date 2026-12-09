@@ -644,6 +644,17 @@ async fn a_reaped_lease_retries_only_what_never_reached_the_provider() {
         part_statuses(&persistence, after.delivery.id).await,
         vec![DeliveryPartStatus::OutcomeUnknown]
     );
+    // Finding 01 #6: a part stranded this way is scheduled for the reconcile sweep, with a fresh
+    // probe count, rather than left blocking its delivery for ever.
+    let (scheduled, probes): (bool, i32) = sqlx::query_as(
+        "SELECT next_reconcile_at IS NOT NULL, reconcile_attempts FROM message_delivery_parts \
+          WHERE delivery_id = $1",
+    )
+    .bind(after.delivery.id.as_uuid())
+    .fetch_one(&persistence.pool)
+    .await
+    .unwrap();
+    assert_eq!((scheduled, probes), (true, 0));
     // And it is not claimable, which is the property that stops the duplicate.
     assert!(!DeliveryStatus::OutcomeUnknown.is_claimable());
     let reclaimed = persistence

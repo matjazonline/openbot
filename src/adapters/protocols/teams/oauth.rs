@@ -11,14 +11,13 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    client::TeamsBotConnectorClient,
+    client::{TeamsApiError, TeamsBotConnectorClient},
     config::{TeamsAppConfig, canonical_teams_tenant_id},
 };
 use crate::{
     app_error::{AppError, AppResult},
-    application::ports::{
-        integration::{BindingStatusChange, BindingWrite, ChannelBindingPersistence},
-        participant::{ParticipantIdentityLinker, PrincipalAccessPersistence},
+    application::ports::integration::{
+        BindingStatusChange, BindingWrite, ChannelBindingPersistence,
     },
     entities::{
         address::AddressTarget,
@@ -26,9 +25,9 @@ use crate::{
         transport::{
             BindingAccessGrant, BindingAccessPolicy, BindingAccessSnapshot, BindingChangeReason,
             BindingDeliveryPolicy, BindingStatus, ChannelBinding, EndpointNamespace,
-            ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey, IdentityNamespace,
-            IdentitySubject, InstallationId, InstallationStatus, IntegrationCredentialKind,
-            IntegrationInstallation, QualifiedIdentity, TransportKind,
+            ExternalConversationKind, ExternalEndpointKey, ExternalTenantKey, FailureClass,
+            InstallationId, InstallationStatus, IntegrationCredentialKind, IntegrationInstallation,
+            TransportKind,
         },
     },
     use_cases::integration::{
@@ -147,8 +146,6 @@ pub struct TeamsInstallationService {
     installations: Arc<dyn InstallationPersistence>,
     credentials: Arc<dyn InstallationCredentialStore>,
     bindings: Arc<dyn ChannelBindingPersistence>,
-    identities: Arc<dyn ParticipantIdentityLinker>,
-    participant_access: Arc<dyn PrincipalAccessPersistence>,
 }
 
 impl TeamsInstallationService {
@@ -160,8 +157,6 @@ impl TeamsInstallationService {
         installations: Arc<dyn InstallationPersistence>,
         credentials: Arc<dyn InstallationCredentialStore>,
         bindings: Arc<dyn ChannelBindingPersistence>,
-        identities: Arc<dyn ParticipantIdentityLinker>,
-        participant_access: Arc<dyn PrincipalAccessPersistence>,
     ) -> Self {
         Self {
             config,
@@ -170,8 +165,6 @@ impl TeamsInstallationService {
             installations,
             credentials,
             bindings,
-            identities,
-            participant_access,
         }
     }
 
@@ -242,6 +235,50 @@ impl TeamsInstallationService {
         })
     }
 
+    /// Proves that the submitted app belongs in the claimed tenant before anything is stored:
+    /// Entra must issue a token for this app and secret from that tenant's own authority. Holding
+    /// the secret of an app present in the tenant is what entitles a company to install it there;
+    /// a typed tenant ID alone is not (finding 01 #3). In shared-app mode only the deployment's
+    /// app may be installed, since no other app's traffic would ever be accepted.
+    async fn prove_tenant_credentials(
+        &self,
+        tenant_id: &str,
+        app_id: &str,
+        client_secret: &SecretString,
+    ) -> AppResult<()> {
+        if let Some(shared) = self.config.app_id.as_deref()
+            && shared != app_id
+        {
+            return Err(AppError::BadRequest(
+                "This deployment's Teams bot uses a fixed app_id; connect with that app.".into(),
+            ));
+        }
+        match self
+            .client
+            .verify_credentials(tenant_id, app_id, client_secret)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(TeamsApiError::TokenAcquisitionFailed {
+                class: FailureClass::Authentication,
+                ..
+            }) => {
+                Err(AppError::BadRequest(
+                    "Microsoft did not accept this app and secret for that tenant. Check the \
+                     app_id, the client secret, and that the tenant's admin has consented to the app."
+                        .into(),
+                ))
+            }
+            Err(error) => {
+                tracing::warn!(?error, "Teams credential proof could not reach Entra");
+                Err(AppError::ServiceUnavailable(
+                    "Microsoft sign-in could not be reached to verify the Teams credentials; try again."
+                        .into(),
+                ))
+            }
+        }
+    }
+
     /// Connects a company's Microsoft 365 tenant with tenant pinning, strict `serviceUrl`
     /// allowlist validation, and encrypted Bot Framework client secret storage.
     pub async fn connect_installation(
@@ -267,6 +304,8 @@ impl TeamsInstallationService {
         let tenant_key = ExternalTenantKey::parse(&canonical_tenant).map_err(|error| {
             AppError::BadRequest(format!("Invalid Microsoft 365 tenant_id: {error}"))
         })?;
+        self.prove_tenant_credentials(&canonical_tenant, app_id, &request.client_secret)
+            .await?;
 
         let mut metadata = json!({
             "app_id": app_id,
@@ -488,62 +527,5 @@ impl TeamsInstallationService {
                 created_by: request.actor,
             })
             .await
-    }
-
-    /// Links a signed-in company member's verified Microsoft Entra AAD Object ID (`aadObjectId`)
-    /// to their principal. Enforces active company membership FIRST before looking up the
-    /// installation (WM-P02-B1-R1-F1 / 03WM-C002).
-    pub async fn link_member_teams_identity(
-        &self,
-        company_id: Uuid,
-        installation_id: InstallationId,
-        user_id: Uuid,
-        aad_object_id: &str,
-    ) -> AppResult<QualifiedIdentity> {
-        // 1. Enforce active company team membership BEFORE touching installation records.
-        let Some(_access) = self
-            .participant_access
-            .access_context_for_user(company_id, user_id)
-            .await?
-            .filter(|ctx| ctx.membership.is_team())
-        else {
-            return Err(AppError::Forbidden(
-                "Only active company members may link a Microsoft Teams identity.".into(),
-            ));
-        };
-
-        // 2. Validate immutable Entra AAD Object ID (must be a UUID, never email/display name).
-        let trimmed = aad_object_id.trim();
-        let parsed_oid = Uuid::parse_str(trimmed).map_err(|_| {
-            AppError::BadRequest(
-                "Microsoft Teams identity must be an immutable Entra AAD Object ID (UUID).".into(),
-            )
-        })?;
-        let canonical_oid = parsed_oid.to_string();
-
-        // 3. Verify installation belongs to this company and is active.
-        let Some(installation) = self
-            .installations
-            .get_installation(company_id, installation_id)
-            .await?
-        else {
-            return Err(AppError::NotFound("Teams installation not found.".into()));
-        };
-        if installation.transport != TransportKind::MicrosoftTeams || !installation.is_usable() {
-            return Err(AppError::Conflict(
-                "Teams installation is not active.".into(),
-            ));
-        }
-
-        let namespace = IdentityNamespace::parse(installation.external_tenant_key.as_str())
-            .map_err(|err| AppError::Internal(format!("Invalid Teams tenant namespace: {err}")))?;
-        let subject = IdentitySubject::parse(&canonical_oid)
-            .map_err(|err| AppError::BadRequest(format!("Invalid Teams AAD object ID: {err}")))?;
-        let identity = QualifiedIdentity::new(TransportKind::MicrosoftTeams, namespace, subject);
-        let _verified = self
-            .identities
-            .link_verified_identity(company_id, user_id, &identity, None, None)
-            .await?;
-        Ok(identity)
     }
 }

@@ -48,7 +48,7 @@ pub(super) fn gateway(
         Some(url) => HttpDestinationPolicy::default().reserving(url)?,
         None => HttpDestinationPolicy::default(),
     };
-    let oauth_config = IntegrationOAuthConfig::from_env();
+    let oauth_config = IntegrationOAuthConfig::from_env()?;
     let registry = Arc::new(configured_registry_with_oauth(
         c,
         GoogleOAuthConfig::from_env(),
@@ -182,22 +182,28 @@ pub(crate) fn configured_registry_with_oauth(
                     continue;
                 };
                 let redirect_url = provider_redirect_url(&base, &oauth.provider_id)?;
-                let entry = manifest_registration(
-                    manifest,
-                    Some(OAuthClientCredentials {
-                        client_id: ExternalSubject::parse(client_id)?,
-                        client_secret,
-                        redirect_url,
-                    }),
-                    oauth_http.clone(),
-                )?;
-                registry.register_with_manifest(entry, manifest.clone())?;
+                // One app per capability bundle, each asking for only its own scopes
+                // (finding 02 #4).
+                for app in manifest.apps()? {
+                    let entry = manifest_registration(
+                        &app,
+                        Some(OAuthClientCredentials {
+                            client_id: ExternalSubject::parse(client_id.clone())?,
+                            client_secret: client_secret.clone(),
+                            redirect_url: redirect_url.clone(),
+                        }),
+                        oauth_http.clone(),
+                    )?;
+                    registry.register_with_manifest(entry, app)?;
+                }
             }
             ConnectorAuthKind::BearerToken
             | ConnectorAuthKind::ApiKeyHeader { .. }
             | ConnectorAuthKind::BasicAuth => {
-                let entry = manifest_registration(manifest, None, oauth_http.clone())?;
-                registry.register_with_manifest(entry, manifest.clone())?;
+                for app in manifest.apps()? {
+                    let entry = manifest_registration(&app, None, oauth_http.clone())?;
+                    registry.register_with_manifest(entry, app)?;
+                }
             }
         }
     }
@@ -233,22 +239,27 @@ mod tests {
                     .is_ok()
             );
             assert!(registry.get(&AppId::parse("stripe").unwrap()).is_ok());
-            assert_eq!(
-                registry.get(&AppId::parse("gmail").unwrap()).is_ok(),
-                enabled
-            );
-            assert_eq!(
-                registry
-                    .get(&AppId::parse("google_calendar").unwrap())
-                    .is_ok(),
-                enabled
-            );
-            assert!(registry.get(&AppId::parse("hubspot").unwrap()).is_err());
-            assert!(
-                registry
-                    .get(&AppId::parse("microsoft_outlook").unwrap())
-                    .is_err()
-            );
+            // Finding 02 #4: one app per capability bundle, none for the whole manifest.
+            for app in [
+                "gmail-read_only",
+                "gmail-send_and_write",
+                "google_calendar-read_only",
+                "google_calendar-events_write",
+            ] {
+                assert_eq!(
+                    registry.get(&AppId::parse(app).unwrap()).is_ok(),
+                    enabled,
+                    "{app}"
+                );
+            }
+            for app in [
+                "gmail",
+                "google_calendar",
+                "hubspot-read_only",
+                "microsoft_outlook",
+            ] {
+                assert!(registry.get(&AppId::parse(app).unwrap()).is_err(), "{app}");
+            }
             for fixture in [
                 "portable-key-fixture",
                 "workspace-reader",
@@ -296,17 +307,29 @@ mod tests {
         let registry =
             configured_registry_with_oauth(&config, None, &oauth, HttpDestinationPolicy::default())
                 .unwrap();
-        assert!(registry.get(&AppId::parse("hubspot").unwrap()).is_ok());
+        // Finding 02 #4: each bundle is its own app with only its own capabilities and rules.
+        let read_only = AppId::parse("hubspot-read_only").unwrap();
+        let crm_write = AppId::parse("hubspot-crm_write").unwrap();
         assert_eq!(
-            registry
-                .manifest(&AppId::parse("hubspot").unwrap())
-                .map(|m| m.id.as_str()),
-            Some("hubspot")
+            registry.manifest(&read_only).map(|m| m.id.as_str()),
+            Some("hubspot-read_only")
         );
-        assert_eq!(registry.manifests().len(), 3);
+        let read_only_app = &registry.get(&read_only).unwrap().app;
+        assert_eq!(
+            read_only_app
+                .capabilities
+                .iter()
+                .map(|capability| capability.as_str())
+                .collect::<Vec<_>>(),
+            ["hubspot.crm.read"]
+        );
+        assert!(registry.get(&crm_write).unwrap().app.capabilities.len() == 2);
+        assert!(registry.get(&AppId::parse("hubspot").unwrap()).is_err());
+        // Two HubSpot apps, two Outlook apps and Stripe.
+        assert_eq!(registry.manifests().len(), 5);
         assert!(
             registry
-                .get(&AppId::parse("microsoft_outlook").unwrap())
+                .get(&AppId::parse("microsoft_outlook-read_only").unwrap())
                 .is_ok()
         );
         assert!(registry.get(&AppId::parse("stripe").unwrap()).is_ok());
@@ -329,21 +352,26 @@ mod tests {
         }
     }
 
+    /// Finding 02 #12: a half-configured vendor stops startup with an error naming both keys,
+    /// returned to the caller rather than panicking.
     #[test]
-    #[should_panic(
-        expected = "INTEGRATION_HUBSPOT_CLIENT_ID and INTEGRATION_HUBSPOT_CLIENT_SECRET"
-    )]
-    fn connector_registry_half_configured_oauth_vendor_panics_closed() {
-        let _ = IntegrationOAuthConfig::from_lookup(|key| {
-            (key == "INTEGRATION_HUBSPOT_CLIENT_ID").then(|| "only-id-set".to_owned())
-        });
-    }
-
-    #[test]
-    #[should_panic(expected = "INTEGRATION_LINEAR_CLIENT_ID and INTEGRATION_LINEAR_CLIENT_SECRET")]
-    fn connector_registry_half_configured_secret_only_panics_closed() {
-        let _ = IntegrationOAuthConfig::from_lookup(|key| {
-            (key == "INTEGRATION_LINEAR_CLIENT_SECRET").then(|| "only-secret-set".to_owned())
-        });
+    fn connector_registry_half_configured_oauth_vendor_fails_closed() {
+        for (set, vendor) in [
+            ("INTEGRATION_HUBSPOT_CLIENT_ID", "HUBSPOT"),
+            ("INTEGRATION_LINEAR_CLIENT_SECRET", "LINEAR"),
+        ] {
+            let error = IntegrationOAuthConfig::from_lookup(|key| {
+                (key == set).then(|| "only-one-set".to_owned())
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains(&format!(
+                    "INTEGRATION_{vendor}_CLIENT_ID and INTEGRATION_{vendor}_CLIENT_SECRET"
+                )),
+                "{error}"
+            );
+        }
+        assert!(IntegrationOAuthConfig::from_lookup(|_| None).is_ok());
     }
 }

@@ -127,7 +127,9 @@ impl PreparedBusinessCall for ScriptedCall {
         if matches!(self.delivery, Delivery::Uncertain) {
             return Err(integration::IntegrationError::Unavailable);
         }
-        ProviderData::from_redacted(json!({"status":200,"headers":{},"body":{"accepted":true}}))
+        ProviderData::from_redacted(
+            json!({"status":200,"headers":{},"body":{"accepted":true,"id":"contact-1"}}),
+        )
     }
     async fn close(&self) -> integration::IntegrationResult<()> {
         self.closes.fetch_add(1, Ordering::SeqCst);

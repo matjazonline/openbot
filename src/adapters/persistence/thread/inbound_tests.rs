@@ -187,6 +187,7 @@ fn envelope(binding_id: ChannelBindingId, rfc: &str, body: &str) -> InboundEnvel
     let metadata = EmailMessageMetadata::new(MessageId::from(rfc.to_string()))
         .raw_bodies(Some(body.to_string()), None);
     InboundEnvelope {
+        sent_at: None,
         source: InboundSource {
             binding_id,
             event_key: None,
@@ -1625,4 +1626,111 @@ async fn unit_archive_competing_archive_queued_behind_a_mail_commit_applies_afte
     assert_eq!(channel_settings(&fixture).await, (true, revision + 1));
 
     fixture.cleanup().await;
+}
+
+/// Finding 01 #2: an inbound message that carries a chat link code, here an email to a desk, is
+/// stored only with that code burned, in the same transaction, so nobody who can read the message
+/// can redeem it. The decoders burn codes they see too; this is the backstop for every transport.
+#[tokio::test]
+async fn a_stored_inbound_message_burns_any_link_code_it_carries() {
+    use crate::application::ports::participant::{LinkCodeRedemption, ParticipantIdentityLinker};
+    use crate::application::transport::chat_kit::identity_link::issue_identity_link_code;
+    use crate::entities::transport::InstallationId;
+
+    let Some(fixture) = Fixture::new("inbound_link_burn").await else {
+        return;
+    };
+    fixture.slack_binding(&format!("C{}", fixture.suffix)).await;
+    let installation_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM integration_installations WHERE company_id = $1 AND transport = 'slack'",
+    )
+    .bind(fixture.company_id)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    let installation_id = InstallationId::new(installation_id);
+    let issued = issue_identity_link_code(
+        &fixture.persistence,
+        fixture.company_id,
+        fixture.owner_id,
+        installation_id,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+
+    let rfc = format!("<burn-{}@example.com>", fixture.suffix);
+    let body = format!(
+        "Forwarding my code: {}",
+        issued.code.as_str().to_lowercase()
+    );
+    fixture
+        .persistence
+        .commit_inbound(request(&fixture, &rfc, &body).await)
+        .await
+        .unwrap();
+
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM chat_identity_link_challenges WHERE company_id = $1 AND code_digest = $2",
+    )
+    .bind(fixture.company_id)
+    .bind(issued.code.digest_hex())
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(state, "burned");
+    let reader = slack_identity(&format!("T{}", fixture.suffix), "U_READER");
+    assert_eq!(
+        fixture
+            .persistence
+            .redeem_identity_link_code(
+                fixture.company_id,
+                installation_id,
+                &reader,
+                &issued.code,
+                None
+            )
+            .await
+            .unwrap(),
+        LinkCodeRedemption::Refused
+    );
+
+    // FC-P01-B1-F3: a message the product itself stores (a member's composer post, an agent's
+    // note) burns a code too; it is not only inbound transport mail that exposes one.
+    use crate::application::ports::thread::ThreadPersistence as _;
+    use crate::entities::{
+        correlation::CorrelationId,
+        message::{MessageDirection, MessageRole},
+    };
+    let posted = issue_identity_link_code(
+        &fixture.persistence,
+        fixture.company_id,
+        fixture.owner_id,
+        installation_id,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    fixture
+        .persistence
+        .create_message(&crate::application::ports::thread::MessageWrite::internal(
+            fixture.thread.id,
+            crate::application::ports::thread::MessageAuthorWrite::Platform,
+            "Note",
+            format!("pasted {}", posted.code.as_str()),
+            MessageDirection::Outbound,
+            MessageRole::Agent,
+            CorrelationId::new(),
+        ))
+        .await
+        .unwrap();
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM chat_identity_link_challenges WHERE company_id = $1 AND code_digest = $2",
+    )
+    .bind(fixture.company_id)
+    .bind(posted.code.digest_hex())
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    assert_eq!(state, "burned");
 }

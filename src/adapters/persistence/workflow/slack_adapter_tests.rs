@@ -5,6 +5,9 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use crate::adapters::persistence::test_support::{chat_identity_on, link_chat_account};
+use crate::application::ports::participant::LinkCodeRedemption;
+use crate::application::transport::chat_kit::identity_link::issue_identity_link_code;
 use axum::{
     Json, Router,
     body::Body,
@@ -59,9 +62,8 @@ use crate::{
             CanonicalContent, ChatDeliveryContext, DeliveryComposer, DeliveryContext,
             DeliveryRequest, InboundEventDecoderRegistry, TransportRegistry, TransportRenderers,
             chat_kit::{
-                ChatDeliveryEngine, ChatRateLimiter, ChatReconcileSettlement,
-                InteractiveCallbackRouter, InteractivePromptDeliveryStore,
-                NewInteractivePromptDelivery,
+                ChatDeliveryEngine, ChatRateLimiter, InteractiveCallbackRouter,
+                InteractivePromptDeliveryStore, NewInteractivePromptDelivery,
             },
         },
         use_cases::{
@@ -104,6 +106,9 @@ struct MockSlackState {
     fail_next_post_with_502_after_recording: Arc<AtomicBool>,
     post_calls: Arc<AtomicUsize>,
     next_ts_seq: Arc<AtomicUsize>,
+    /// Unrelated messages listed ahead of the posted ones, and the page size (0: one page).
+    history_filler: Arc<AtomicUsize>,
+    history_page_size: Arc<AtomicUsize>,
 }
 
 impl MockSlackState {
@@ -121,6 +126,8 @@ impl MockSlackState {
             fail_next_post_with_502_after_recording: Arc::new(AtomicBool::new(false)),
             post_calls: Arc::new(AtomicUsize::new(0)),
             next_ts_seq: Arc::new(AtomicUsize::new(1)),
+            history_filler: Arc::new(AtomicUsize::new(0)),
+            history_page_size: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -272,14 +279,32 @@ async fn mock_conversations_replies(
 ) -> impl IntoResponse {
     let channel = params.get("channel").cloned().unwrap_or_default();
     let posted = state.posted_messages.lock().await;
-    let messages: Vec<Value> = posted
-        .iter()
-        .filter(|m| m.get("channel").and_then(Value::as_str) == Some(channel.as_str()))
-        .cloned()
+    let filler = state.history_filler.load(Ordering::SeqCst);
+    let messages: Vec<Value> = (0..filler)
+        .map(|n| json!({ "ts": format!("1600000000.{n:06}"), "text": "unrelated" }))
+        .chain(
+            posted
+                .iter()
+                .filter(|m| m.get("channel").and_then(Value::as_str) == Some(channel.as_str()))
+                .cloned(),
+        )
         .collect();
+    let page_size = state.history_page_size.load(Ordering::SeqCst);
+    if page_size == 0 {
+        return Json(json!({ "ok": true, "messages": messages }));
+    }
+    let offset: usize = params
+        .get("cursor")
+        .and_then(|cursor| cursor.parse().ok())
+        .unwrap_or(0);
+    let end = (offset + page_size).min(messages.len());
+    let page = messages[offset.min(end)..end].to_vec();
+    let more = end < messages.len();
     Json(json!({
         "ok": true,
-        "messages": messages
+        "messages": page,
+        "has_more": more,
+        "response_metadata": { "next_cursor": if more { end.to_string() } else { String::new() } }
     }))
 }
 
@@ -315,7 +340,6 @@ fn slack_service(
         config.clone(),
         api.clone(),
         codec.clone(),
-        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -792,26 +816,24 @@ async fn slack_binding_identity_linking_and_profile_claim_never_auto_merges() {
     let (_other_company, foreign_user) = setup_company(&p, "slackforeign").await;
     let calls_before = mock.users_info_calls.load(Ordering::SeqCst);
     assert!(matches!(
-        service
-            .link_member_slack_identity(company_id, inst.id, foreign_user, "U_PROBE_1")
-            .await,
+        link_chat_account(p.as_ref(), company_id, foreign_user, inst.id, "U_PROBE_1").await,
         Err(AppError::Forbidden(_))
     ));
     assert!(matches!(
-        service
-            .link_member_slack_identity(
-                company_id,
-                crate::entities::transport::InstallationId::random(),
-                foreign_user,
-                "U_PROBE_2"
-            )
-            .await,
+        link_chat_account(
+            p.as_ref(),
+            company_id,
+            foreign_user,
+            crate::entities::transport::InstallationId::random(),
+            "U_PROBE_2"
+        )
+        .await,
         Err(AppError::Forbidden(_))
     ));
     assert_eq!(
         mock.users_info_calls.load(Ordering::SeqCst),
         calls_before,
-        "non-member identity link must never decrypt victim credentials or call Slack users.info"
+        "a non-member link attempt must never decrypt victim credentials or call Slack users.info"
     );
 
     // Profile email matching the owner's email must NEVER auto-link into the owner's person principal.
@@ -833,23 +855,19 @@ async fn slack_binding_identity_linking_and_profile_claim_never_auto_merges() {
     );
 
     // Explicit member linking attaches the Slack user ID to the owner's verified person principal.
-    let linked = service
-        .link_member_slack_identity(company_id, inst.id, owner_id, "U_OWNER_01")
+    link_chat_account(p.as_ref(), company_id, owner_id, inst.id, "U_OWNER_01")
         .await
         .unwrap();
-    assert_eq!(linked.status, IdentityStatus::Verified);
-    assert_eq!(linked.provenance, IdentityProvenance::Account);
-    assert_eq!(linked.subject.as_str(), "U_OWNER_01");
-
     let listed = p
         .list_verified_identities_for_user(company_id, owner_id)
         .await
         .unwrap();
-    assert!(
-        listed.iter().any(|id| {
-            id.transport == TransportKind::Slack && id.subject.as_str() == "U_OWNER_01"
-        })
-    );
+    let linked = listed
+        .iter()
+        .find(|id| id.transport == TransportKind::Slack && id.subject.as_str() == "U_OWNER_01")
+        .expect("linked Slack identity");
+    assert_eq!(linked.status, IdentityStatus::Verified);
+    assert_eq!(linked.provenance, IdentityProvenance::Account);
 
     // Another company member cannot steal an already-verified Slack user ID.
     let other_user = p
@@ -865,9 +883,7 @@ async fn slack_binding_identity_linking_and_profile_claim_never_auto_merges() {
     )
     .await;
     assert!(matches!(
-        service
-            .link_member_slack_identity(company_id, inst.id, other_user.id, "U_OWNER_01")
-            .await,
+        link_chat_account(p.as_ref(), company_id, other_user.id, inst.id, "U_OWNER_01").await,
         Err(AppError::Conflict(_))
     ));
 
@@ -892,8 +908,7 @@ async fn slack_ingress_webhook_guard_rejects_bad_sig_stale_timestamp_and_answers
         .await
         .unwrap();
 
-    let verifier =
-        SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone(), p.clone());
+    let verifier = SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone());
     let monitor = Arc::new(InMemoryMonitor::new());
     let guard = WebhookAdmissionGuard::new(p.clone(), InboundEventWakeups::new(), monitor);
 
@@ -1139,8 +1154,7 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
         .await
         .unwrap();
 
-    service
-        .link_member_slack_identity(company_id, inst.id, owner_id, "U_OWNER_ING")
+    link_chat_account(p.as_ref(), company_id, owner_id, inst.id, "U_OWNER_ING")
         .await
         .unwrap();
 
@@ -1198,8 +1212,7 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
         .await
         .unwrap();
 
-    let verifier =
-        SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone(), p.clone());
+    let verifier = SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone());
     let monitor = Arc::new(InMemoryMonitor::new());
     let guard = WebhookAdmissionGuard::new(p.clone(), InboundEventWakeups::new(), monitor);
     let threads = thread_use_cases(&p);
@@ -1556,9 +1569,14 @@ async fn slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unkno
     let composer = DeliveryComposer::new(renderers, p.clone());
 
     let egress_client = SlackEgressClient::new(api, p.clone(), p.clone());
+    // Pacing has its own test; here a roomy bucket lets every step post at once.
+    let roomy = crate::transport::chat_kit::TokenBucketPolicy {
+        capacity: 100.0,
+        refill_per_sec: 100.0,
+    };
     let engine = Arc::new(ChatDeliveryEngine::new(
         egress_client,
-        Arc::new(ChatRateLimiter::default()),
+        Arc::new(ChatRateLimiter::new(roomy, roomy)),
     ));
     let registry = Arc::new(
         TransportRegistry::new()
@@ -1593,6 +1611,7 @@ async fn slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unkno
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1633,6 +1652,59 @@ async fn slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unkno
         }
     }
 
+    // 1b. Finding 01 #4: a mirrored message is posted under its sender's attribution, and
+    //     neither the label nor the body can broadcast, mention or hide a link target.
+    let mirror_content = CanonicalContent::parse(
+        "Mirror",
+        "<!channel> see [the runbook](https://evil.example/x) & <@U_ADMIN>",
+    )
+    .unwrap();
+    let mirrored = composer
+        .compose(DeliveryRequest {
+            company_id,
+            target: AddressTarget::Desk(desk.id),
+            message_id: canon_msg_id,
+            correlation_id: crate::entities::correlation::CorrelationId::new(),
+            purpose: DeliveryPurpose::Notification,
+            source_key: format!("slack-mirror:{}", Uuid::new_v4()),
+            content: &mirror_content,
+            context: DeliveryContext::Chat(Box::new(ChatDeliveryContext {
+                transport: TransportKind::Slack,
+                installation_id: inst.id,
+                binding_id: binding.id,
+                external_endpoint_key: ExternalEndpointKey::parse("C_EG_01").unwrap(),
+                external_thread_key: None,
+                reply_to_message_key: None,
+                interactive_prompt: None,
+                card_refresh: None,
+                author_label: Some("+14155550123 “<!here> Maya” (via WhatsApp)".into()),
+                conversation_kind: None,
+            })),
+        })
+        .await
+        .unwrap();
+    {
+        let mut tx = p.pool().begin().await.unwrap();
+        insert_delivery_on(&mut tx, &mirrored.delivery)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    while worker.drain_once(&mut rx).await.unwrap() > 0 {}
+    {
+        let posted = mock.posted_messages.lock().await;
+        let text = posted
+            .last()
+            .and_then(|msg| msg.get("text"))
+            .and_then(Value::as_str)
+            .unwrap();
+        assert_eq!(
+            text,
+            "*+14155550123 “&lt;!here&gt; Maya” (via WhatsApp)*\n\
+             &lt;!channel&gt; see the runbook (https://evil.example/x) &amp; &lt;@U_ADMIN&gt;"
+        );
+    }
+
     // 2. Ambiguous HTTP 502 after provider recorded the message -> enters `outcome_unknown`
     // and reconciles via `conversations.replies` with ZERO duplicate posts!
     mock.fail_next_post_with_502_after_recording
@@ -1659,6 +1731,7 @@ async fn slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unkno
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1723,11 +1796,72 @@ async fn slack_egress_chunks_mrkdwn_threads_replies_and_reconciles_outcome_unkno
         cancellation: None,
     };
 
-    let settled = engine
-        .reconcile_unknown_part(p.as_ref(), &delivery_record, &stored_part)
-        .await
-        .unwrap();
-    assert_eq!(settled, ChatReconcileSettlement::Delivered);
+    // Finding 01 #6: absence is proven only over a window read to its end. The probe pages
+    // through history from a minute before the send; a match deep in it is found, a window with
+    // more pages than a probe reads is not proven absent, and no send time proves nothing.
+    {
+        use crate::transport::chat_kit::{ChatEgressClient, ChatReconcileOutcome};
+        let probe = |record: crate::transport::DeliveryRecord,
+                     sent_at: Option<chrono::DateTime<Utc>>| {
+            let engine = &engine;
+            let rendered = stored_part.rendered.clone();
+            async move {
+                engine
+                    .client()
+                    .reconcile_part(&record, &rendered, sent_at)
+                    .await
+            }
+        };
+        mock.history_page_size.store(200, Ordering::SeqCst);
+        mock.history_filler.store(450, Ordering::SeqCst);
+        assert!(matches!(
+            probe(delivery_record.clone(), Some(Utc::now())).await,
+            ChatReconcileOutcome::ConfirmedDelivered { .. }
+        ));
+        mock.history_filler.store(1200, Ordering::SeqCst);
+        assert_eq!(
+            probe(delivery_record.clone(), Some(Utc::now())).await,
+            ChatReconcileOutcome::StillUnknown
+        );
+        mock.history_filler.store(0, Ordering::SeqCst);
+        let mut other = delivery_record.clone();
+        other.id = crate::entities::transport::DeliveryId::random();
+        assert_eq!(
+            probe(other, Some(Utc::now())).await,
+            ChatReconcileOutcome::ConfirmedNotApplied
+        );
+        assert_eq!(
+            probe(delivery_record.clone(), None).await,
+            ChatReconcileOutcome::StillUnknown
+        );
+        mock.history_page_size.store(0, Ordering::SeqCst);
+    }
+
+    // Finding 01 #6: the reconcile sweep, not a person, settles it. The part was scheduled when
+    // it went `outcome_unknown`; once due, the worker leases it, the real Slack engine finds the
+    // posted message in history, and the part and delivery complete without a second post.
+    // (This test owns its database, so the sweep's global claim takes only this part.)
+    let scheduled: bool = sqlx::query_scalar(
+        "SELECT next_reconcile_at IS NOT NULL FROM message_delivery_parts WHERE id = $1",
+    )
+    .bind(part_id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert!(scheduled, "the timed-out part is scheduled for the sweep");
+    sqlx::query(
+        "UPDATE message_delivery_parts SET next_reconcile_at = clock_timestamp() WHERE id = $1",
+    )
+    .bind(part_id)
+    .execute(p.pool())
+    .await
+    .unwrap();
+    let sweep = crate::transport::chat_kit::ChatReconcileWorker::new(
+        p.clone(),
+        p.clone(),
+        vec![engine.clone()],
+    );
+    assert_eq!(sweep.sweep_once().await.unwrap(), 1);
     assert_eq!(
         mock.post_calls.load(Ordering::SeqCst),
         posts_before + 1,
@@ -1784,14 +1918,24 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
 
     let reviewer_user_id = fixture.users[0];
     // Link owner (non-reviewer) and reviewer[0] (configured reviewer) on Slack.
-    service
-        .link_member_slack_identity(company_id, inst.id, owner_id, "U_NON_REVIEWER_01")
-        .await
-        .unwrap();
-    service
-        .link_member_slack_identity(company_id, inst.id, reviewer_user_id, "U_REVIEWER_01")
-        .await
-        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        owner_id,
+        inst.id,
+        "U_NON_REVIEWER_01",
+    )
+    .await
+    .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_user_id,
+        inst.id,
+        "U_REVIEWER_01",
+    )
+    .await
+    .unwrap();
 
     let desk = create_channel(
         &p,
@@ -1912,6 +2056,7 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
                 interactive_prompt: Some(prompt),
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1955,12 +2100,8 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
     .await
     .unwrap();
 
-    let ix_verifier = SlackWebhookVerifier::new(
-        SlackWebhookEndpoint::Interactions,
-        config,
-        p.clone(),
-        p.clone(),
-    );
+    let ix_verifier =
+        SlackWebhookVerifier::new(SlackWebhookEndpoint::Interactions, config, p.clone());
     let monitor = Arc::new(InMemoryMonitor::new());
     let guard = WebhookAdmissionGuard::new(p.clone(), InboundEventWakeups::new(), monitor);
     let threads = thread_use_cases(&p);
@@ -2104,6 +2245,311 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
         prompt_rows[0].status,
         InteractivePromptDeliveryStatus::Updated
     );
+
+    server.abort();
+}
+
+/// Finding 01 #2: a Slack account is linked only by sending the member's one-time code, alone,
+/// in a DM to the bot. A code seen anywhere others can read it is burned, and a burned or
+/// consumed code links nobody. Two accounts racing to redeem one code link exactly one.
+#[tokio::test]
+async fn slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed() {
+    let Some(db) = own_database().await else {
+        return;
+    };
+    let p = test_persistence(db.pool.clone());
+    let (company_id, owner_id) = setup_company(&p, "slacklink").await;
+    let desk = create_channel(
+        &p,
+        company_id,
+        ChannelWrite {
+            name: "Support".into(),
+            slug: "support".into(),
+            participant_emails: Some(vec!["@public".into()]),
+            enabled: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mock = MockSlackState::new("T_LINK_01");
+    mock.add_channel(SlackConversationInfo {
+        id: "C_LINK_DESK".into(),
+        name: "support-priv".into(),
+        is_private: true,
+        is_im: false,
+        is_mpim: false,
+        is_shared: false,
+        is_ext_shared: false,
+        is_org_shared: false,
+        is_archived: false,
+        num_members: 5,
+    })
+    .await;
+    let (origin_str, origin, server) = start_mock_slack(mock).await;
+    let signing_secret = "link-secret-123";
+    let (service, _, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
+    let now = Utc::now();
+    let (_, state) = service.begin_install(company_id, owner_id, now).unwrap();
+    let inst = service
+        .complete_install("code", &state, owner_id, now)
+        .await
+        .unwrap();
+    service
+        .link_conversation(SlackBindingRequest {
+            company_id,
+            installation_id: inst.id,
+            target: AddressTarget::Desk(desk.id),
+            target_is_public_desk: true,
+            caller_is_company_admin: true,
+            explicit_public_opt_in: false,
+            slack_channel_id: "C_LINK_DESK".into(),
+            access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+            delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+            consent_confirmed: true,
+            granted_by_user_id: owner_id,
+            actor: CreationProvenance::user(owner_id),
+        })
+        .await
+        .unwrap();
+
+    let verifier = SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone());
+    let guard = WebhookAdmissionGuard::new(
+        p.clone(),
+        InboundEventWakeups::new(),
+        Arc::new(InMemoryMonitor::new()),
+    );
+    let decoder = Arc::new(SlackInboundDecoder::new(
+        p.clone(),
+        p.clone(),
+        p.clone(),
+        p.clone(),
+        thread_use_cases(&p),
+    ));
+    let worker = Arc::new(InboundEventWorker::new(
+        p.clone(),
+        p.clone(),
+        Arc::new(
+            InboundEventDecoderRegistry::new()
+                .register(decoder)
+                .unwrap(),
+        ),
+        InboundEventWakeups::new(),
+    ));
+    let (_tx, rx) = broadcast::channel(1);
+    let deliver = |event_id: &str, channel: &str, channel_type: &str, user: &str, text: &str| {
+        let payload = json!({
+            "type": "event_callback",
+            "team_id": "T_LINK_01",
+            "event_id": event_id,
+            "event": {
+                "type": "message",
+                "channel_type": channel_type,
+                "user": user,
+                "channel": channel,
+                "text": text,
+                "ts": format!("1700000100.{:06}", event_id.len()),
+            }
+        });
+        let bytes = serde_json::to_vec(&payload).unwrap();
+        let headers = signed_slack_headers(signing_secret, now.timestamp(), &bytes);
+        let guard = guard.clone();
+        let verifier = &verifier;
+        let worker = worker.clone();
+        let rx = rx.resubscribe();
+        async move {
+            let resp = guard
+                .admit_at(verifier, &headers, Body::from(bytes), now)
+                .await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            while worker.drain_once(rx.resubscribe()).await.unwrap() > 0 {}
+        }
+    };
+    let issue = || async {
+        issue_identity_link_code(p.as_ref(), company_id, owner_id, inst.id, Utc::now())
+            .await
+            .unwrap()
+            .code
+    };
+    let linked_subjects = || async {
+        p.list_verified_identities_for_user(company_id, owner_id)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|identity| identity.transport == TransportKind::Slack)
+            .map(|identity| identity.subject.as_str().to_string())
+            .collect::<Vec<_>>()
+    };
+    let pool = p.pool().clone();
+    let event_status = |event_id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT status, ignore_reason FROM inbound_events WHERE external_event_key = $1",
+            )
+            .bind(format!("slack-ev:{event_id}"))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let stored_with = |needle: String| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM messages WHERE company_id = $1 AND clean_text_body LIKE $2",
+            )
+            .bind(company_id)
+            .bind(format!("%{needle}%"))
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    // 1. The code alone, in a DM, from the account: linked, and never stored as a message.
+    let code = issue().await;
+    deliver(
+        "Ev_LINK_DM",
+        "D_DM_1",
+        "im",
+        "U_PHONE_OWNER",
+        &format!("`{}`", code.as_str()),
+    )
+    .await;
+    assert_eq!(linked_subjects().await, vec!["U_PHONE_OWNER".to_string()]);
+    assert_eq!(
+        event_status("Ev_LINK_DM").await,
+        ("ignored".into(), Some("identity_linked".into()))
+    );
+    assert_eq!(stored_with(code.as_str().to_string()).await, 0);
+    // A retried redemption by the same account stays linked; another account is refused.
+    let same = chat_identity_on(&p, company_id, inst.id, "U_PHONE_OWNER").await;
+    let other = chat_identity_on(&p, company_id, inst.id, "U_SOMEONE_ELSE").await;
+    assert_eq!(
+        p.redeem_identity_link_code(company_id, inst.id, &same, &code, None)
+            .await
+            .unwrap(),
+        LinkCodeRedemption::Linked
+    );
+    assert_eq!(
+        p.redeem_identity_link_code(company_id, inst.id, &other, &code, None)
+            .await
+            .unwrap(),
+        LinkCodeRedemption::Refused
+    );
+
+    // 2. Posted in a bound channel: burned before anyone there can use it.
+    let exposed = issue().await;
+    deliver(
+        "Ev_LINK_CHANNEL",
+        "C_LINK_DESK",
+        "group",
+        "U_PHONE_OWNER",
+        exposed.as_str(),
+    )
+    .await;
+    deliver(
+        "Ev_LINK_REUSE",
+        "D_DM_2",
+        "im",
+        "U_READER",
+        exposed.as_str(),
+    )
+    .await;
+    assert_eq!(linked_subjects().await, vec!["U_PHONE_OWNER".to_string()]);
+
+    // 3. Inside a sentence, even in a DM: not redeemed, and burned.
+    let chatty = issue().await;
+    deliver(
+        "Ev_LINK_SENTENCE",
+        "D_DM_3",
+        "im",
+        "U_CHATTY",
+        &format!("my code is {}", chatty.as_str()),
+    )
+    .await;
+    deliver("Ev_LINK_LATE", "D_DM_3", "im", "U_CHATTY", chatty.as_str()).await;
+    assert_eq!(linked_subjects().await, vec!["U_PHONE_OWNER".to_string()]);
+    // 3b. Edited into a channel message: an edit is not stored, but it is burned all the same.
+    let edited = issue().await;
+    let edit_payload = json!({
+        "type": "event_callback",
+        "team_id": "T_LINK_01",
+        "event_id": "Ev_LINK_EDIT",
+        "event": {
+            "type": "message",
+            "subtype": "message_changed",
+            "channel": "C_LINK_DESK",
+            "channel_type": "group",
+            "ts": "1700000200.000001",
+            "message": { "user": "U_PHONE_OWNER", "text": format!("oops {}", edited.as_str()) }
+        }
+    });
+    let edit_bytes = serde_json::to_vec(&edit_payload).unwrap();
+    let edit_headers = signed_slack_headers(signing_secret, now.timestamp(), &edit_bytes);
+    assert_eq!(
+        guard
+            .admit_at(&verifier, &edit_headers, Body::from(edit_bytes), now)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while worker.drain_once(rx.resubscribe()).await.unwrap() > 0 {}
+
+    // 3c. A provider redelivery of the linking DM changes nothing.
+    deliver(
+        "Ev_LINK_DM",
+        "D_DM_1",
+        "im",
+        "U_PHONE_OWNER",
+        &format!("`{}`", code.as_str()),
+    )
+    .await;
+    assert_eq!(linked_subjects().await, vec!["U_PHONE_OWNER".to_string()]);
+
+    let burned: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM chat_identity_link_challenges \
+         WHERE company_id = $1 AND code_digest = ANY($2) AND state = 'burned'",
+    )
+    .bind(company_id)
+    .bind(vec![
+        exposed.digest_hex(),
+        chatty.digest_hex(),
+        edited.digest_hex(),
+    ])
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(burned, 3);
+
+    // 4. Competing claimants: two accounts redeeming one code at once link exactly one.
+    let contested = issue().await;
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let redeem = |subject: &'static str| {
+        let p = p.clone();
+        let barrier = barrier.clone();
+        let code = contested.clone();
+        let installation_id = inst.id;
+        tokio::spawn(async move {
+            let identity = chat_identity_on(&p, company_id, installation_id, subject).await;
+            barrier.wait().await;
+            p.redeem_identity_link_code(company_id, installation_id, &identity, &code, None)
+                .await
+                .unwrap()
+        })
+    };
+    let (left, right) = tokio::join!(redeem("U_RACE_A"), redeem("U_RACE_B"));
+    let outcomes = [left.unwrap(), right.unwrap()];
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| **outcome == LinkCodeRedemption::Linked)
+            .count(),
+        1,
+        "{outcomes:?}"
+    );
+    assert_eq!(linked_subjects().await.len(), 2);
 
     server.abort();
 }

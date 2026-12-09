@@ -14,6 +14,9 @@ impl ApiPathPrefix {
             || value.starts_with("//")
             || value.contains(['%', '?', '#', '\\'])
             || value.split('/').any(|part| matches!(part, "." | ".."))
+            || value
+                .split('/')
+                .any(|part| part.contains('*') && part != "*")
             || value.bytes().any(|b| !(33..=126).contains(&b))
         {
             return Err(IntegrationError::Invalid);
@@ -49,6 +52,9 @@ impl ApiExactPath {
             || value.starts_with("//")
             || value.contains(['%', '?', '#', '\\'])
             || value.split('/').any(|part| matches!(part, "." | ".."))
+            || value
+                .split('/')
+                .any(|part| part.contains('*') && part != "*")
             || value.bytes().any(|b| !(33..=126).contains(&b))
         {
             return Err(IntegrationError::Invalid);
@@ -118,11 +124,43 @@ pub enum ApiPathPattern {
     Exact(ApiExactPath),
 }
 impl ApiPathPattern {
+    /// A `*` segment matches exactly one non-empty path segment (`/repos/*/*/issues`), so a rule
+    /// can name a resource under a variable owner and repository (finding 02 #4). Patterns
+    /// without `*` match as plain prefixes or exact paths. Paths reach this already free of
+    /// percent-encoding and dot segments.
     pub fn matches(&self, path: &str) -> bool {
-        match self {
-            Self::Prefix(prefix) => path.starts_with(prefix.as_str()),
-            Self::Exact(exact) => path == exact.as_str(),
+        let (pattern, prefix) = match self {
+            Self::Prefix(prefix) => (prefix.as_str(), true),
+            Self::Exact(exact) => (exact.as_str(), false),
+        };
+        if !pattern.contains('*') {
+            return if prefix {
+                path.starts_with(pattern)
+            } else {
+                path == pattern
+            };
         }
+        let wanted: Vec<&str> = pattern.split('/').collect();
+        let actual: Vec<&str> = path.split('/').collect();
+        // A prefix ends in `/`: its last (empty) segment stands for whatever follows.
+        let compared = if prefix {
+            wanted.len() - 1
+        } else {
+            wanted.len()
+        };
+        let long_enough = if prefix {
+            actual.len() >= wanted.len()
+        } else {
+            actual.len() == wanted.len()
+        };
+        long_enough
+            && wanted[..compared].iter().zip(&actual).all(|(want, got)| {
+                if *want == "*" {
+                    !got.is_empty()
+                } else {
+                    want == got
+                }
+            })
     }
 }
 

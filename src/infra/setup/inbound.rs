@@ -49,6 +49,7 @@ pub(super) fn build(
                 f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
+                f.persistence.clone(),
                 f.storage.clone(),
                 threads,
             ),

@@ -34,8 +34,8 @@ use crate::{
     },
     app_error::{AppError, AppResult},
     entities::transport::{
-        DeliveryId, DeliveryPartId, DeliveryPartStatus, DeliveryStatus, FailureClass,
-        aggregate_parent_status,
+        DeliveryId, DeliveryPartId, DeliveryPartStatus, DeliveryStatus, ExternalMessageKey,
+        FailureClass, aggregate_parent_status,
     },
     transport::{
         ClaimedDelivery, DeliveryCreation, DeliveryFailure, DeliveryOutcome, DeliveryQueue,
@@ -326,6 +326,12 @@ impl DeliveryQueue for PostgresPersistence {
             return Ok(DeliveryOutcome::LeaseLost);
         }
 
+        if transition.status == DeliveryPartStatus::Delivered
+            && let Some(key) = transition.provider_key.as_ref()
+        {
+            map_delivered_key_on(&mut tx, result.fence.row.as_uuid(), key).await?;
+        }
+
         let outcome = match held {
             HeldDelivery::Cancelled(reason) => {
                 settle_cancelled_on(&mut tx, result.fence, reason, Some(&transition)).await?
@@ -607,6 +613,35 @@ async fn retry_parent_on(
         .map_err(AppError::from)?
         .rows_affected()
         == 1)
+}
+
+/// Maps a delivered part's provider key to the message it carried, in the destination binding,
+/// so a reply that quotes the posted copy (a Slack thread reply, a Teams channel reply, an email
+/// `In-Reply-To`) resolves to the same canonical thread (finding 01 #4). Egress reports keys in
+/// the destination ingress's own form, so the stored key is the one such a reply carries. A
+/// delivery with no destination binding or no message maps nothing; an existing mapping is kept.
+pub(super) async fn map_delivered_key_on(
+    tx: &mut Transaction<'_, Postgres>,
+    delivery_id: Uuid,
+    key: &ExternalMessageKey,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"INSERT INTO external_messages
+               (id, company_id, binding_id, external_message_key, message_id)
+           SELECT $1, delivery.company_id, delivery.destination_binding_id, $3, delivery.message_id
+             FROM message_deliveries AS delivery
+            WHERE delivery.id = $2
+              AND delivery.destination_binding_id IS NOT NULL
+              AND delivery.message_id IS NOT NULL
+           ON CONFLICT (binding_id, external_message_key) DO NOTHING"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(delivery_id)
+    .bind(key.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    Ok(())
 }
 
 /// The parent has reached a terminal state: delivered, ambiguous, or poisoned.

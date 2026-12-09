@@ -15,6 +15,7 @@ use std::{
     },
 };
 
+use crate::adapters::persistence::test_support::link_chat_account;
 use async_trait::async_trait;
 use axum::{
     Json, Router,
@@ -307,6 +308,10 @@ async fn start_unified_mock(state: UnifiedMockState) -> (String, tokio::task::Jo
             post(mock_teams_post_reply).put(mock_teams_put_update),
         )
         .route("/v21.0/{phone_number_id}/messages", post(mock_wa_post))
+        .route(
+            "/v21.0/{phone_number_id}/phone_numbers",
+            get(mock_wa_business_numbers),
+        )
         .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -462,6 +467,16 @@ async fn mock_teams_put_update(
     (StatusCode::OK, Json(json!({ "id": act_id })))
 }
 
+/// Graph's phone-number list for the business accounts these tests connect (finding 01 #3):
+/// each account `<n>001` owns number `<n>002`.
+async fn mock_wa_business_numbers(Path(waba_id): Path<String>) -> impl IntoResponse {
+    let number = waba_id
+        .strip_suffix("001")
+        .map(|stem| format!("{stem}002"))
+        .unwrap_or_default();
+    Json(json!({ "data": [{ "id": number }] }))
+}
+
 async fn mock_wa_post(
     State(state): State<UnifiedMockState>,
     Path(phone_number_id): Path<String>,
@@ -593,7 +608,6 @@ fn make_slack_service(
         p.clone(),
         p.clone(),
         p.clone(),
-        p.clone(),
     );
     (api, svc)
 }
@@ -611,8 +625,6 @@ fn make_teams_service(
         p.clone(),
         p.clone(),
         p.clone(),
-        p.clone(),
-        p.clone(),
     );
     (client, svc)
 }
@@ -621,7 +633,6 @@ async fn install_slack_fixture(
     p: &Arc<PostgresPersistence>,
     company_id: Uuid,
     team_id: &str,
-    signing_secret: &str,
     actor: Uuid,
 ) -> crate::entities::transport::IntegrationInstallation {
     let inst = p
@@ -644,17 +655,6 @@ async fn install_slack_fixture(
             kind: IntegrationCredentialKind::BotAccessToken,
         },
         SecretString::from(format!("xoxb-token-{team_id}")),
-    )
-    .await
-    .unwrap();
-    p.store_credential(
-        &CredentialScope {
-            company_id,
-            installation_id: inst.id,
-            transport: TransportKind::Slack,
-            kind: IntegrationCredentialKind::WebhookSigningSecret,
-        },
-        SecretString::from(signing_secret.to_string()),
     )
     .await
     .unwrap();
@@ -719,8 +719,7 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
     let teams_cfg = teams_config_for(&base_url);
     let (teams_client, teams_svc) = make_teams_service(&p, http.clone(), teams_cfg.clone());
 
-    let slack_inst =
-        install_slack_fixture(&p, company_id, "T_MIRROR_1", slack_secret, owner_id).await;
+    let slack_inst = install_slack_fixture(&p, company_id, "T_MIRROR_1", owner_id).await;
     mock.register_private_slack_channel("G_MIRROR_1", "ops-private")
         .await;
     let slack_binding = slack_svc
@@ -787,12 +786,8 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
     let wakeups = InboundEventWakeups::new();
     let guard =
         WebhookAdmissionGuard::new(p.clone(), wakeups.clone(), Arc::new(InMemoryMonitor::new()));
-    let slack_events_verifier = SlackWebhookVerifier::new(
-        SlackWebhookEndpoint::Events,
-        slack_cfg.clone(),
-        p.clone(),
-        p.clone(),
-    );
+    let slack_events_verifier =
+        SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, slack_cfg.clone(), p.clone());
     let teams_verifier = TeamsWebhookVerifier::new(
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
@@ -855,6 +850,20 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
             .unwrap(),
     );
     let delivery_worker = DeliveryWorker::new(p.clone(), registry);
+
+    // Finding 01 #4: an email copy of a chat message goes only to addresses a desk editor
+    // listed for exactly that purpose (here two), never to the intake allowlist.
+    crate::application::ports::channel::ChannelPersistence::set_chat_mirror_recipients(
+        p.as_ref(),
+        company_id,
+        desk.id,
+        &[
+            crate::entities::value_objects::EmailAddress::from("mirror-lead@example.test"),
+            crate::entities::value_objects::EmailAddress::from("mirror-ops@example.test"),
+        ],
+    )
+    .await
+    .unwrap();
 
     // 1. Human sends a message in Slack.
     let now = Utc::now();
@@ -935,6 +944,61 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
     assert_eq!(mock.teams_posts.lock().await.len(), 1);
     assert_eq!(mock.slack_posts.lock().await.len(), 0);
 
+    // Finding 01 #4: the mirror says whose words they are, as plain text, and only the listed
+    // addresses receive the email copy.
+    {
+        let teams_posts = mock.teams_posts.lock().await;
+        let mirror = &teams_posts[0];
+        assert_eq!(mirror["textFormat"], "plain", "{mirror}");
+        let text = mirror["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("U_HUMAN_ALICE (via Slack):\n"),
+            "attributed to the sender: {text}"
+        );
+    }
+    let email_payload: Value = sqlx::query_scalar(
+        "SELECT part.payload FROM message_delivery_parts AS part \
+           JOIN message_deliveries AS delivery ON delivery.id = part.delivery_id \
+          WHERE delivery.company_id = $1 AND delivery.transport = 'email'",
+    )
+    .bind(company_id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let email_payload = email_payload.to_string();
+    assert!(
+        email_payload.contains("mirror-lead@example.test"),
+        "{email_payload}"
+    );
+    assert!(
+        email_payload.contains("mirror-ops@example.test"),
+        "{email_payload}"
+    );
+    assert!(
+        email_payload.contains("U_HUMAN_ALICE (via Slack) wrote:"),
+        "{email_payload}"
+    );
+    // Finding 01 #4: the delivered Teams copy is mapped to the canonical message, so a reply
+    // quoting it resolves to the same thread.
+    let mirror_activity = mock.teams_posts.lock().await[0]["_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mapped: Option<Uuid> = sqlx::query_scalar(
+        "SELECT message_id FROM external_messages WHERE binding_id = $1 AND external_message_key = $2",
+    )
+    .bind(teams_binding.id.as_uuid())
+    .bind(&mirror_activity)
+    .fetch_optional(&db.pool)
+    .await
+    .unwrap();
+    let original: Uuid = sqlx::query_scalar("SELECT id FROM messages WHERE company_id = $1")
+        .bind(company_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(mapped, Some(original), "the delivered mirror is mapped");
+
     // 2. Feed provider ECHOES back on ALL 3 transports -> ALL ignored with ZERO secondary messages/intents!
     let slack_echo = serde_json::to_vec(&json!({
         "type": "event_callback",
@@ -996,6 +1060,8 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
 
     // Email Auto-Submitted (`is_auto_reply = true`) echo -> rejected by ingress guard!
     let email_echo_draft = InboundDraft {
+        sent_at: None,
+        author_display: None,
         direct_parent_message_key: None,
         event_key: None,
         message_key: ExternalMessageKey::parse("<auto-echo-1@example.test>").unwrap(),
@@ -1048,6 +1114,150 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
     assert_eq!(final_msg_count, 1);
     assert_eq!(final_intent_count, 1);
 
+    // 3. Finding 01 #4: a member's message is mirrored under their name. Then that member, who
+    //    is no party to Alice's thread, answers in Teams under Alice's mirrored message: the
+    //    reply carries the mirror's activity as its root, the delivered-key mapping resolves it to
+    //    Alice's message, and the bound conversation's access admits the member into her thread
+    //    (user decision 2026-12-08), so the answer lands under the customer's message.
+    for (installation, subject) in [
+        (slack_inst.id, "U_HUMAN_OWNER"),
+        (teams_inst.id, "bbbbbbbb-0000-4000-8000-000000000001"),
+    ] {
+        link_chat_account(p.as_ref(), company_id, owner_id, installation, subject)
+            .await
+            .expect("link the owner's chat account");
+    }
+    // With the email-mirror list emptied, the member's message gets no email copy at all.
+    crate::application::ports::channel::ChannelPersistence::set_chat_mirror_recipients(
+        p.as_ref(),
+        company_id,
+        desk.id,
+        &[],
+    )
+    .await
+    .unwrap();
+    let member_event = serde_json::to_vec(&json!({
+        "type": "event_callback",
+        "team_id": "T_MIRROR_1",
+        "event_id": "Ev_MIRROR_MEMBER_2",
+        "event": {
+            "type": "message",
+            "channel": "G_MIRROR_1",
+            "user": "U_HUMAN_OWNER",
+            "text": "Failing over to EU-Central",
+            "ts": "1735000200.000100"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        guard
+            .admit_at(
+                &slack_events_verifier,
+                &slack_signed_headers(
+                    slack_secret,
+                    now.timestamp(),
+                    &member_event,
+                    "application/json"
+                ),
+                Body::from(member_event),
+                now,
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while inbound_worker.drain_once(irx.resubscribe()).await.unwrap() > 0 {}
+    while delivery_worker.drain_once(&mut drx).await.unwrap() > 0 {}
+    let (member_mirror, member_text) = {
+        let posts = mock.teams_posts.lock().await;
+        assert_eq!(posts.len(), 2, "the member's message was mirrored to Teams");
+        (
+            posts[1]["_id"].as_str().unwrap().to_string(),
+            posts[1]["text"].as_str().unwrap().to_string(),
+        )
+    };
+    assert!(
+        member_text.contains("(member, via Slack):\n") && !member_text.contains("U_HUMAN_OWNER"),
+        "a member is named, not their provider handle: {member_text}"
+    );
+    assert_eq!(
+        email_sender.sent.lock().await.len(),
+        1,
+        "no email copy without listed recipients"
+    );
+    let email_deliveries: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM message_deliveries WHERE company_id = $1 AND transport = 'email'",
+    )
+    .bind(company_id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(email_deliveries, 1, "no email delivery was even planned");
+
+    let teams_reply = serde_json::to_vec(&json!({
+        "type": "message",
+        "id": "teams-human-reply-1",
+        "serviceUrl": base_url,
+        "channelId": "msteams",
+        "channelData": { "tenant": { "id": tenant_uuid } },
+        "conversation": {
+            "id": format!("19:mirror-conv@thread.tacv2;messageid={mirror_activity}"),
+            "tenantId": tenant_uuid
+        },
+        "replyToId": mirror_activity,
+        "from": {
+            "id": "29:teams-owner",
+            "name": "Owner",
+            "aadObjectId": "bbbbbbbb-0000-4000-8000-000000000001"
+        },
+        "text": "We are on it, failing over now"
+    }))
+    .unwrap();
+    assert_eq!(
+        guard
+            .admit_at(
+                &teams_verifier,
+                &teams_auth_headers(&base_url),
+                Body::from(teams_reply),
+                now,
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while inbound_worker.drain_once(irx.resubscribe()).await.unwrap() > 0 {}
+    let thread_of = |key: String| {
+        let pool = db.pool.clone();
+        let binding = teams_binding.id.as_uuid();
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT tm.thread_id FROM external_messages AS em \
+                   JOIN thread_messages AS tm ON tm.message_id = em.message_id \
+                  WHERE em.binding_id = $1 AND em.external_message_key = $2",
+            )
+            .bind(binding)
+            .bind(key)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let alice_thread = thread_of(mirror_activity.clone()).await;
+    let member_thread = thread_of(member_mirror.clone()).await;
+    assert!(
+        alice_thread.is_some() && member_thread.is_some(),
+        "both mirrors are mapped"
+    );
+    assert_ne!(
+        alice_thread, member_thread,
+        "the member's message opened its own thread"
+    );
+    assert_eq!(
+        thread_of("teams-human-reply-1".into()).await,
+        alice_thread,
+        "the colleague's Teams answer joined the customer's thread"
+    );
+
     server.abort();
 }
 
@@ -1090,8 +1300,7 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
     let slack_secret = "slack-sync-secret";
     let slack_cfg = slack_config_for(&base_url, Some(slack_secret));
     let (slack_api, slack_svc) = make_slack_service(&p, http.clone(), slack_cfg.clone());
-    let slack_inst =
-        install_slack_fixture(&p, company_id, "T_SYNC_1", slack_secret, owner_id).await;
+    let slack_inst = install_slack_fixture(&p, company_id, "T_SYNC_1", owner_id).await;
     mock.register_private_slack_channel("G_SYNC_1", "approvals-private")
         .await;
     let slack_binding = slack_svc
@@ -1145,15 +1354,25 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
         .unwrap();
 
     // Link the SAME reviewer principal on BOTH Slack and Teams.
-    slack_svc
-        .link_member_slack_identity(company_id, slack_inst.id, reviewer_user_id, "U_REV_SYNC")
-        .await
-        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_user_id,
+        slack_inst.id,
+        "U_REV_SYNC",
+    )
+    .await
+    .unwrap();
     let reviewer_aad = "33333333-3333-3333-3333-333333333333";
-    teams_svc
-        .link_member_teams_identity(company_id, teams_inst.id, reviewer_user_id, reviewer_aad)
-        .await
-        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_user_id,
+        teams_inst.id,
+        reviewer_aad,
+    )
+    .await
+    .unwrap();
 
     let composer = DeliveryComposer::new(build_all_renderers(), p.clone());
     let fast_policy = TokenBucketPolicy {
@@ -1207,12 +1426,8 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
             .with_interactive_callbacks(Arc::new(InteractiveCallbackRouter::new(p.clone()))),
     );
     let guard = WebhookAdmissionGuard::new(p.clone(), wakeups, Arc::new(InMemoryMonitor::new()));
-    let slack_inter_verifier = SlackWebhookVerifier::new(
-        SlackWebhookEndpoint::Interactions,
-        slack_cfg,
-        p.clone(),
-        p.clone(),
-    );
+    let slack_inter_verifier =
+        SlackWebhookVerifier::new(SlackWebhookEndpoint::Interactions, slack_cfg, p.clone());
     let teams_verifier = TeamsWebhookVerifier::new(
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
@@ -1283,6 +1498,7 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
                 interactive_prompt: Some(prompt.clone()),
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1307,6 +1523,7 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
                 interactive_prompt: Some(prompt),
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1555,12 +1772,14 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     .unwrap();
 
     // Slack on Company A & Company B (per-installation signing secrets, no global secret).
-    let slack_secret_a = "slack-secret-tenant-a";
-    let slack_secret_b = "slack-secret-tenant-b";
-    let slack_cfg_no_global = slack_config_for(&base_url, None);
+    // One Slack app serves every workspace, so both tenants' events carry its one signing secret
+    // (finding 01 #11); tenant isolation is by `team_id` and installation, not by secret.
+    let slack_secret_a = "slack-deployment-signing-secret";
+    let slack_secret_b = slack_secret_a;
+    let slack_cfg_no_global = slack_config_for(&base_url, Some(slack_secret_a));
     let (_, slack_svc) = make_slack_service(&p, http.clone(), slack_cfg_no_global.clone());
-    let slack_a = install_slack_fixture(&p, company_a, "T_TENANT_A", slack_secret_a, owner_a).await;
-    let slack_b = install_slack_fixture(&p, company_b, "T_TENANT_B", slack_secret_b, owner_b).await;
+    let slack_a = install_slack_fixture(&p, company_a, "T_TENANT_A", owner_a).await;
+    let slack_b = install_slack_fixture(&p, company_b, "T_TENANT_B", owner_b).await;
     mock.register_private_slack_channel("G_TENANT_A", "priv-a")
         .await;
     mock.register_private_slack_channel("G_TENANT_B", "priv-b")
@@ -1599,8 +1818,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
         })
         .await
         .unwrap();
-    slack_svc
-        .link_member_slack_identity(company_b, slack_b.id, owner_b, "U_OWNER_B")
+    link_chat_account(p.as_ref(), company_b, owner_b, slack_b.id, "U_OWNER_B")
         .await
         .unwrap();
 
@@ -1610,8 +1828,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     let wa_cfg_no_global = wa_config_for(&base_url, None);
     let wa_svc = WhatsAppInstallationService::new(
         wa_cfg_no_global.clone(),
-        p.clone(),
-        p.clone(),
+        WhatsAppCloudClient::new(http.clone(), wa_cfg_no_global.clone()),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -1717,6 +1934,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
                 p.clone(),
                 p.clone(),
                 p.clone(),
+                p.clone(),
                 None,
                 thread_uc,
             )))
@@ -1731,12 +1949,10 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
         SlackWebhookEndpoint::Events,
         slack_cfg_no_global.clone(),
         p.clone(),
-        p.clone(),
     );
     let slack_inter_verifier = SlackWebhookVerifier::new(
         SlackWebhookEndpoint::Interactions,
         slack_cfg_no_global,
-        p.clone(),
         p.clone(),
     );
     let teams_verifier = TeamsWebhookVerifier::new(
@@ -1747,7 +1963,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     let wa_verifier = WhatsAppWebhookVerifier::new(wa_cfg_no_global, p.clone(), p.clone());
     let now = Utc::now();
 
-    // 1. Forged Slack payload signed with Company B's secret claiming Company A's `team_id` -> 401!
+    // 1. Forged Slack payload not signed by the Slack app, claiming Company A's `team_id` -> 401!
     let forged_slack = serde_json::to_vec(&json!({
         "type": "event_callback",
         "team_id": "T_TENANT_A",
@@ -1760,7 +1976,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
             .admit_at(
                 &slack_events_verifier,
                 &slack_signed_headers(
-                    slack_secret_b,
+                    "not-the-slack-app-signing-secret",
                     now.timestamp(),
                     &forged_slack,
                     "application/json",
@@ -2042,8 +2258,7 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
     let slack_secret = "slack-race-secret";
     let slack_cfg = slack_config_for(&base_url, Some(slack_secret));
     let (slack_api, slack_svc) = make_slack_service(&p, http.clone(), slack_cfg.clone());
-    let slack_inst =
-        install_slack_fixture(&p, company_id, "T_RACE_1", slack_secret, owner_id).await;
+    let slack_inst = install_slack_fixture(&p, company_id, "T_RACE_1", owner_id).await;
     mock.register_private_slack_channel("G_RACE_1", "race-priv")
         .await;
     let slack_binding = slack_svc
@@ -2101,8 +2316,7 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
     let wa_client = WhatsAppCloudClient::new(http.clone(), wa_cfg.clone());
     let wa_svc = WhatsAppInstallationService::new(
         wa_cfg.clone(),
-        p.clone(),
-        p.clone(),
+        wa_client.clone(),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -2138,19 +2352,28 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
         .await
         .unwrap();
 
-    slack_svc
-        .link_member_slack_identity(company_id, slack_inst.id, reviewer_a, "U_RACE_A")
-        .await
-        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_a,
+        slack_inst.id,
+        "U_RACE_A",
+    )
+    .await
+    .unwrap();
     let rev_b_aad = "66666666-6666-6666-6666-666666666666";
-    teams_svc
-        .link_member_teams_identity(company_id, teams_inst.id, reviewer_b, rev_b_aad)
+    link_chat_account(p.as_ref(), company_id, reviewer_b, teams_inst.id, rev_b_aad)
         .await
         .unwrap();
-    wa_svc
-        .link_member_whatsapp_identity(company_id, wa_inst.id, reviewer_a, "+14155550444")
-        .await
-        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_a,
+        wa_inst.id,
+        "+14155550444",
+    )
+    .await
+    .unwrap();
 
     let binding_meta = InteractiveDecisionBinding::parse(
         pending.decision.0,
@@ -2195,12 +2418,8 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
     let wakeups = InboundEventWakeups::new();
     let guard =
         WebhookAdmissionGuard::new(p.clone(), wakeups.clone(), Arc::new(InMemoryMonitor::new()));
-    let slack_inter_verifier = SlackWebhookVerifier::new(
-        SlackWebhookEndpoint::Interactions,
-        slack_cfg,
-        p.clone(),
-        p.clone(),
-    );
+    let slack_inter_verifier =
+        SlackWebhookVerifier::new(SlackWebhookEndpoint::Interactions, slack_cfg, p.clone());
     let teams_verifier = TeamsWebhookVerifier::new(
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
@@ -2385,6 +2604,7 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
             .unwrap()
             .register(Arc::new(WhatsAppInboundDecoder::new(
                 wa_client.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),

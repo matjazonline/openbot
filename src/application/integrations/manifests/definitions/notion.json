@@ -14,9 +14,6 @@
     "authorize_url": "https://api.notion.com/v1/oauth/authorize",
     "token_url": "https://api.notion.com/v1/oauth/token",
     "default_scopes": [],
-    "scope_bundles": {
-      "workspace_default": []
-    },
     "capability_scopes": {},
     "pkce_required": false,
     "extra_auth_params": {

@@ -10,6 +10,7 @@
 
 use crate::application::ports::thread::ProtocolExtension;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
@@ -312,6 +313,14 @@ pub struct InboundDraft {
     pub policy: IngressPolicyFacts,
     pub correlation_id: CorrelationId,
     pub extension: ProtocolExtension,
+    /// When the provider says the sender sent it, for providers that carry it (WhatsApp's
+    /// `timestamp`). Windows that run from the customer's message, such as WhatsApp's 24-hour
+    /// customer-care window, start here rather than when the event was processed.
+    pub sent_at: Option<DateTime<Utc>>,
+    /// The name the provider reports for the sender (Teams `from.name`, a WhatsApp profile
+    /// name), never verified. Shown only as a quoted hint after the sender's identity
+    /// (finding 01 #4).
+    pub author_display: Option<String>,
 }
 
 impl InboundDraft {
@@ -344,6 +353,7 @@ impl InboundDraft {
             policy: self.policy,
             correlation_id: self.correlation_id,
             extension: self.extension,
+            sent_at: self.sent_at,
         }
     }
 }
@@ -373,6 +383,8 @@ pub struct InboundEnvelope {
     /// when it did not. Never re-minted downstream.
     pub correlation_id: CorrelationId,
     pub extension: ProtocolExtension,
+    /// The provider's send time, when it carries one (see [`InboundDraft::sent_at`]).
+    pub sent_at: Option<DateTime<Utc>>,
 }
 
 /// A reserved platform address that the platform answers itself instead of routing to a channel.

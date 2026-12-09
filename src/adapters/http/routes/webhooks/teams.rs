@@ -16,15 +16,15 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use axum::{
-    Router,
+    Json, Router,
     body::Body,
     extract::State,
-    http::{HeaderMap, header},
-    response::Response,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
     routing::post,
 };
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -96,7 +96,14 @@ impl WebhookVerifier for TeamsWebhookVerifier {
                 now.timestamp(),
             )
             .await
-            .map_err(|err| WebhookRejection::unauthorized(err.reason()))?;
+            .map_err(|err| {
+                if err.is_unavailable() {
+                    // The key host is down: a retryable status, so Teams redelivers.
+                    WebhookRejection::unavailable(err.reason())
+                } else {
+                    WebhookRejection::unauthorized(err.reason())
+                }
+            })?;
 
         // 2. Parse activity JSON after JWT verification succeeds.
         let activity: Value = serde_json::from_slice(raw_body)
@@ -165,15 +172,7 @@ impl WebhookVerifier for TeamsWebhookVerifier {
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or("unknown");
-        let raw_event_key = activity
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .map(|id| format!("teams:{activity_type}:{id}"))
-            .unwrap_or_else(|| {
-                let hash = Sha256::digest(raw_body);
-                format!("teams:{activity_type}:sha256:{hash:x}")
-            });
+        let raw_event_key = teams_event_key(&activity, activity_type, raw_body);
         let external_event_key = ExternalEventKey::parse(raw_event_key)
             .map_err(|_| WebhookRejection::bad_request("invalid_event_key"))?;
 
@@ -190,7 +189,7 @@ impl WebhookVerifier for TeamsWebhookVerifier {
         let content_type = InboundContentType::parse("application/json")
             .map_err(|_| WebhookRejection::internal("content_type_bounds"))?;
 
-        Ok(VerifiedWebhookEvent::Admit(AuthenticatedInboundEvent {
+        let event = AuthenticatedInboundEvent {
             company_id: installation.company_id,
             transport: TransportKind::MicrosoftTeams,
             installation_id: Some(installation.id),
@@ -200,8 +199,59 @@ impl WebhookVerifier for TeamsWebhookVerifier {
             safe_header_facts: headers_fact,
             correlation_id: CorrelationId::new(),
             received_at: now,
-        }))
+        };
+        if activity_type == "invoke"
+            && activity.get("name").and_then(Value::as_str) == Some("adaptiveCard/action")
+        {
+            // Universal Actions read the invoke response; an empty body shows the clicker an
+            // error even though the click was recorded (finding 01 #12).
+            return Ok(VerifiedWebhookEvent::AdmitThenRespond(
+                event,
+                card_action_acknowledgement(),
+            ));
+        }
+        Ok(VerifiedWebhookEvent::Admit(event))
     }
+}
+
+/// The invoke response for a stored `adaptiveCard/action`: settlement happens in the inbound
+/// worker, and the refreshed card follows as a separate update.
+fn card_action_acknowledgement() -> Response {
+    (
+        StatusCode::OK,
+        Json(json!({
+            "statusCode": 200,
+            "type": "application/vnd.microsoft.activity.message",
+            "value": "Your response was recorded.",
+        })),
+    )
+        .into_response()
+}
+
+/// The inbound dedup key of one activity. Teams activity IDs are unique only within their
+/// conversation (message IDs are millisecond timestamps), so the key is scoped by a digest of the
+/// conversation ID: two channels of one tenant posting in the same millisecond stay distinct
+/// (finding 01 #9). An activity without an ID is keyed by its body digest.
+fn teams_event_key(activity: &Value, activity_type: &str, raw_body: &[u8]) -> String {
+    let Some(id) = activity
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        let hash = Sha256::digest(raw_body);
+        return format!("teams:{activity_type}:sha256:{hash:x}");
+    };
+    let conversation = activity
+        .pointer("/conversation/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let digest = Sha256::digest(conversation.as_bytes());
+    let scope = digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("teams:{activity_type}:{scope}:{id}")
 }
 
 async fn receive_messages(
@@ -220,4 +270,27 @@ async fn receive_messages(
         state.integration_installations.clone(),
     );
     guard.admit(&verifier, &headers, body).await
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::teams_event_key;
+
+    #[test]
+    fn teams_event_key_is_scoped_to_the_conversation() {
+        let in_a = json!({ "id": "1700000000123", "conversation": { "id": "19:a@thread.tacv2" } });
+        let in_b = json!({ "id": "1700000000123", "conversation": { "id": "19:b@thread.tacv2" } });
+
+        let key_a = teams_event_key(&in_a, "message", b"a");
+        let key_b = teams_event_key(&in_b, "message", b"b");
+
+        assert_ne!(
+            key_a, key_b,
+            "same activity ID in two conversations must not collide"
+        );
+        assert_eq!(key_a, teams_event_key(&in_a, "message", b"redelivery"));
+        assert!(key_a.starts_with("teams:message:") && key_a.ends_with(":1700000000123"));
+    }
 }

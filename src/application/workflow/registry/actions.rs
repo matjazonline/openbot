@@ -106,10 +106,9 @@ impl Registration<'_> {
             return Ok(contract(
                 json!({"connection":{"const":connection},"operation":{"const":op_name},"arguments":arguments}),
                 &["connection", "operation", "arguments"],
-                object(
-                    json!({"status":{"type":"integer","minimum":100,"maximum":599},"headers":headers(),"body":true}),
-                    &["status", "headers", "body"],
-                ),
+                // The operation's stored contract is already the result envelope around its
+                // body schema (finding 02 #2).
+                tool.output_schema.clone(),
             ));
         }
         self.check(InputCheck::Http)?;

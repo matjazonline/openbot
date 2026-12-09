@@ -18,15 +18,16 @@ use crate::{
 
 #[async_trait]
 impl InstallationPersistence for PostgresPersistence {
-    /// Install, or refresh the installation this company already holds for the same external
-    /// account.
+    /// Install, or refresh the live installation this company already holds for the same
+    /// external account.
     ///
-    /// The conflict target is `(transport, external_tenant_key)` — the deployment-wide key — and
-    /// the `DO UPDATE` re-asserts `company_id` in its `WHERE`. So a workspace re-installing into
-    /// the company that already owns it refreshes scopes, name and status, while a workspace
-    /// installing into a *second* company updates nothing and returns no row. That is the
-    /// difference between a re-install and one tenant quietly adopting another's workspace, and it
-    /// is settled by the database rather than by a read-then-write race.
+    /// The conflict target is the partial unique index on `(transport, external_tenant_key)` over
+    /// non-revoked rows — the deployment-wide key of a *live* installation — and the `DO UPDATE`
+    /// re-asserts `company_id` in its `WHERE`. So a workspace re-installing into the company that
+    /// already owns it refreshes scopes, name and status, while a workspace installing into a
+    /// *second* company updates nothing and returns no row. A revoked row is outside the index:
+    /// it stays as history and no longer blocks anyone, including another company (finding 01
+    /// #3). All of this is settled by the database rather than by a read-then-write race.
     async fn install(&self, write: InstallationWrite) -> AppResult<IntegrationInstallation> {
         crate::entities::transport::validate_non_secret_metadata(
             "integration_installations.metadata",
@@ -39,7 +40,7 @@ impl InstallationPersistence for PostgresPersistence {
                    (id, company_id, transport, external_tenant_key, display_name, status,
                     granted_scopes, metadata, installed_by, updated_by)
                VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $8)
-               ON CONFLICT (transport, external_tenant_key) DO UPDATE
+               ON CONFLICT (transport, external_tenant_key) WHERE status <> 'revoked' DO UPDATE
                    SET display_name = EXCLUDED.display_name,
                        granted_scopes = EXCLUDED.granted_scopes,
                        metadata = EXCLUDED.metadata,
@@ -95,15 +96,17 @@ impl InstallationPersistence for PostgresPersistence {
     }
 
     /// An inbound provider event names a workspace before it names a company, so this is the one
-    /// lookup that is deliberately not company-scoped. `(transport, external_tenant_key)` is
-    /// unique across the deployment, which is what makes the answer unambiguous.
+    /// lookup that is deliberately not company-scoped. Among non-revoked rows
+    /// `(transport, external_tenant_key)` is unique across the deployment, which is what makes the
+    /// answer unambiguous; revoked rows are history and never answer.
     async fn find_installation_by_tenant(
         &self,
         transport: TransportKind,
         external_tenant_key: &ExternalTenantKey,
     ) -> AppResult<Option<IntegrationInstallation>> {
         let query = format!(
-            "{} WHERE installation.transport = $1 AND installation.external_tenant_key = $2",
+            "{} WHERE installation.transport = $1 AND installation.external_tenant_key = $2 \
+             AND installation.status <> 'revoked'",
             installation_select()
         );
         sqlx::query_as::<_, InstallationDb>(&query)
@@ -140,6 +143,9 @@ impl InstallationPersistence for PostgresPersistence {
     /// Revocation is the transition the database insists carries an actor and a time, so the
     /// revocation columns are written from the same actor in the same statement rather than by a
     /// follow-up update that could be lost.
+    ///
+    /// Revocation is final: a revoked row has released its key (another company may hold it now),
+    /// so it never moves back. Installing again creates a new row.
     async fn set_installation_status(
         &self,
         change: InstallationStatusChange,
@@ -154,11 +160,12 @@ impl InstallationPersistence for PostgresPersistence {
                    revoked_by = CASE WHEN $5 THEN $4 ELSE NULL END,
                    revoked_at = CASE WHEN $5 THEN CURRENT_TIMESTAMP ELSE NULL END
                WHERE installation.company_id = $1 AND installation.id = $2
+                 AND installation.status <> 'revoked'
                RETURNING {}"#,
             installation_columns_for_returning()
         );
 
-        sqlx::query_as::<_, InstallationDb>(&query)
+        let updated = sqlx::query_as::<_, InstallationDb>(&query)
             .bind(change.company_id)
             .bind(change.installation_id.as_uuid())
             .bind(change.status.as_str())
@@ -166,11 +173,26 @@ impl InstallationPersistence for PostgresPersistence {
             .bind(revoking)
             .fetch_optional(&self.pool)
             .await
-            .map_err(AppError::from)?
-            .ok_or_else(|| {
-                AppError::NotFound("That integration installation was not found.".into())
-            })?
-            .try_into()
+            .map_err(AppError::from)?;
+        if let Some(row) = updated {
+            return row.try_into();
+        }
+        let revoked: Option<bool> = sqlx::query_scalar(
+            "SELECT status = 'revoked' FROM integration_installations WHERE company_id = $1 AND id = $2",
+        )
+        .bind(change.company_id)
+        .bind(change.installation_id.as_uuid())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(AppError::from)?;
+        match revoked {
+            Some(true) => Err(AppError::Conflict(
+                "That integration installation was revoked; install it again instead.".into(),
+            )),
+            _ => Err(AppError::NotFound(
+                "That integration installation was not found.".into(),
+            )),
+        }
     }
 }
 

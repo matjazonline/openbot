@@ -242,8 +242,8 @@ impl BuildingStreamFixture {
         sqlx::query(
             "INSERT INTO workflow_versions \
                  (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
-                  description, source, bundle, content_hash, agent_ids) \
-             VALUES ($1, $2, $3, 1, 'stream-v1', $4, 'Stream Flow', '', '{}', '\\x00'::bytea, $5, $6)",
+                  description, source, bundle, content_hash, agent_ids, max_context_bytes) \
+             VALUES ($1, $2, $3, 1, 'stream-v1', $4, 'Stream Flow', '', '{}', '\\x00'::bytea, $5, $6, 65536)",
         )
         .bind(company_id)
         .bind(wf_id)

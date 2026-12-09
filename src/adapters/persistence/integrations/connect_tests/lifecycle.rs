@@ -258,7 +258,7 @@ fn read_and_full_registry(f: &Fixture) -> Arc<CodeOwnedRegistry> {
     Arc::new(registry)
 }
 #[tokio::test]
-async fn google_vault_callback_broader_consent_requires_reconnect_and_invalidates_old_grants() {
+async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one_in_place() {
     use crate::{
         application::integrations::grants::GrantWriter, domain::integrations::authority::*,
     };
@@ -310,9 +310,51 @@ async fn google_vault_callback_broader_consent_requires_reconnect_and_invalidate
         )
         .await
         .unwrap();
+    // Finding 02 #4: broader consent is another app's, so it is another account. Connecting the
+    // full app leaves the read-only account, its token and its grant exactly as they were, and
+    // the read-only account cannot be widened in place by reconnecting it with more scopes.
     f.script.token.lock().unwrap()["scope"] = json!(
         "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
     );
+    let start = service
+        .begin_connect(&f.owner, command(None))
+        .await
+        .unwrap();
+    let done = service
+        .finish_connect(&f.owner, f.callback(&start), work(CancellationToken::new()))
+        .await
+        .unwrap();
+    assert_eq!(done.status, ConnectStatus::Connected);
+    let full_account = done.account.unwrap();
+    assert_ne!(
+        full_account, id,
+        "the full app's connect is a separate account"
+    );
+    let after = vault.get(f.owner.owner(), id).await.unwrap();
+    assert_eq!(
+        after.authorization_revision, before.authorization_revision,
+        "the read-only account is untouched"
+    );
+    let inspection = vault.grants(f.owner.owner(), id, None).await.unwrap();
+    assert!(
+        inspection
+            .grants
+            .iter()
+            .find(|g| g.id == grant.id)
+            .unwrap()
+            .enabled,
+        "the read-only grant still works"
+    );
+    let payload = vault
+        .read_usable(f.owner.owner(), full_account)
+        .await
+        .unwrap();
+    assert!(
+        full.adapter
+            .validate_use(&payload.payload, &full.app)
+            .is_ok()
+    );
+
     let start = service
         .begin_connect(
             &f.owner,
@@ -327,20 +369,22 @@ async fn google_vault_callback_broader_consent_requires_reconnect_and_invalidate
         .finish_connect(&f.owner, f.callback(&start), work(CancellationToken::new()))
         .await
         .unwrap();
-    assert_eq!(done.status, ConnectStatus::Connected);
-    let after = vault.get(f.owner.owner(), id).await.unwrap();
+    // The wider token is another authorization, so it cannot replace the read-only one.
     assert_eq!(
-        after.authorization_revision.get(),
-        before.authorization_revision.get() + 1
+        done.status,
+        ConnectStatus::IdentityMismatch,
+        "a read-only account is not widened in place"
     );
-    let inspection = vault.grants(f.owner.owner(), id, None).await.unwrap();
-    let stale = inspection.grants.iter().find(|g| g.id == grant.id).unwrap();
-    assert!(!stale.enabled);
-    assert_ne!(stale.account_authorization, after.authorization_revision);
+    let unchanged = vault.get(f.owner.owner(), id).await.unwrap();
+    assert_eq!(
+        unchanged.authorization_revision,
+        before.authorization_revision
+    );
     let payload = vault.read_usable(f.owner.owner(), id).await.unwrap();
     assert!(
         full.adapter
             .validate_use(&payload.payload, &full.app)
-            .is_ok()
+            .is_err(),
+        "the read-only account still holds its read-only token"
     );
 }

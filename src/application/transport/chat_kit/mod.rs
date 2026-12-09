@@ -5,20 +5,23 @@
 //! routing. Imports zero adapter, HTTP, SQL, or provider SDK crates.
 
 pub mod delivery;
+pub mod identity_link;
 pub mod interactivity;
+pub mod reconcile_worker;
 
 pub use delivery::{
     ChatDeliveryEngine, ChatDeliveryReconciler, ChatEgressClient, ChatRateLimiter,
-    ChatReconcileOutcome, ChatReconcileSettlement, CustomerCareWindowStore,
-    DeliveryStatusReceiptStore, MAX_PACING_SCOPES, MAX_RECONCILE_PROBES, MAX_RETRY_AFTER,
-    MIN_RETRY_AFTER, PacingScope, ProviderDeliveryStatus, ProviderStatusReceipt,
-    StatusReceiptOutcome, TokenBucketPolicy,
+    ChatReconcileOutcome, ChatReconcileQueue, ChatReconcileSettlement, ClaimedUnknownPart,
+    CustomerCareWindowStore, DeliveryStatusReceiptStore, MAX_PACING_SCOPES, MAX_RECONCILE_PROBES,
+    MAX_RETRY_AFTER, MIN_RETRY_AFTER, PacingScope, ProviderDeliveryStatus, ProviderStatusReceipt,
+    ReconcileAuthority, StatusReceiptOutcome, TokenBucketPolicy, UnknownPartProber,
 };
 pub use interactivity::{
     InteractiveCallbackExecution, InteractiveCallbackOutcome, InteractiveCallbackRouter,
     InteractiveCallbackStore, InteractivePromptDeliveryStore, NewInteractivePromptDelivery,
     UNLINKED_ACTOR_APPROVAL_HINT,
 };
+pub use reconcile_worker::ChatReconcileWorker;
 
 use crate::transport::{ContentDigest, MAX_DELIVERY_PARTS, PartKey};
 

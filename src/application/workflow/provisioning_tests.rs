@@ -212,6 +212,11 @@ fn http_operations_cannot_take_a_built_in_name() {
         )
         .unwrap(),
     ] {
+        // An HTTP operation's result contract is the envelope of its body (finding 02 #2).
+        let mut tool = tool;
+        tool.contract.output_schema = crate::application::workflow::registry::http_result_schema(
+            tool.contract.output_schema.clone(),
+        );
         let mut renamed = tool.clone();
         renamed.contract.name = TypeName::parse("crm.lookup").unwrap();
         assert!(

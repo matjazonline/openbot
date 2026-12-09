@@ -645,6 +645,17 @@ pub struct ChangeWatcherChanges {
 }
 
 impl ChangeWatcherChanges {
+    /// Whether the change alters what the watcher reads or how it compares it, which makes its
+    /// baseline, cursor, watermark and seen items describe another source (finding 03 #9).
+    pub fn redefines_source(&self) -> bool {
+        self.source_kind.is_some()
+            || self.connection_slug.is_some()
+            || self.operation_name.is_some()
+            || self.query_template.is_some()
+            || self.diff_mode.is_some()
+            || self.diff_config.is_some()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.source_kind.is_none()
             && self.connection_slug.is_none()

@@ -106,7 +106,38 @@ pub struct ExecutionContext {
     pub(crate) authority: std::sync::Arc<dyn DispatchAuthority>,
     pub(crate) dispatch: std::sync::Arc<dyn super::BusinessDispatch>,
     pub cancellation: CancellationToken,
+    /// How large a reply this call may return.
+    pub(crate) response_bound: ResponseBound,
 }
+
+/// How large a provider reply a call may return (finding 03 #6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResponseBound {
+    /// A reply that may reach a model: 32 KiB of HTTP body and 64 KiB of provider data.
+    Standard,
+    /// A reply only a bounded reader consumes: up to 1 MiB of HTTP body and 2 MiB of provider
+    /// data (the body plus its envelope and string escaping).
+    Extended,
+}
+
+impl ResponseBound {
+    pub const fn http_body_bytes(self) -> usize {
+        match self {
+            Self::Standard => 32 * 1024,
+            Self::Extended => 1024 * 1024,
+        }
+    }
+
+    pub const fn data_bytes(self) -> usize {
+        match self {
+            Self::Standard => STANDARD_PROVIDER_DATA_BYTES,
+            Self::Extended => 2 * 1024 * 1024,
+        }
+    }
+}
+
+/// Provider data an action may return, and the bound every stored receipt is read with.
+const STANDARD_PROVIDER_DATA_BYTES: usize = 64 * 1024;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "effect", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExecutionOutcome {
@@ -138,10 +169,13 @@ impl ProviderData {
         &self.0
     }
     pub fn from_redacted(value: Value) -> IntegrationResult<Self> {
+        Self::from_redacted_within(value, ResponseBound::Standard)
+    }
+    pub fn from_redacted_within(value: Value, bound: ResponseBound) -> IntegrationResult<Self> {
         if serde_json::to_vec(&value)
             .map_err(|_| IntegrationError::Invalid)?
             .len()
-            > 64 * 1024
+            > bound.data_bytes()
         {
             return Err(IntegrationError::Limit);
         }
@@ -173,5 +207,39 @@ pub trait CredentialDispatchGate: Send + Sync {
 impl<'de> Deserialize<'de> for ProviderData {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::from_redacted(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn data_of(bytes: usize) -> Value {
+        json!({"status": 200, "headers": {}, "body": "x".repeat(bytes)})
+    }
+
+    /// Finding 03 #6: only a context that asks for it may return more than an action's 64 KiB.
+    #[test]
+    fn provider_data_is_bounded_by_the_context() {
+        assert_eq!(ResponseBound::Standard.http_body_bytes(), 32 * 1024);
+        assert_eq!(ResponseBound::Extended.http_body_bytes(), 1024 * 1024);
+
+        let listing = data_of(150 * 1024);
+        assert!(matches!(
+            ProviderData::from_redacted(listing.clone()),
+            Err(IntegrationError::Limit)
+        ));
+        assert!(ProviderData::from_redacted_within(listing, ResponseBound::Extended).is_ok());
+
+        // A full 1 MiB body fits its envelope; twice that does not.
+        assert!(
+            ProviderData::from_redacted_within(data_of(1024 * 1024), ResponseBound::Extended)
+                .is_ok()
+        );
+        assert!(matches!(
+            ProviderData::from_redacted_within(data_of(2 * 1024 * 1024), ResponseBound::Extended),
+            Err(IntegrationError::Limit)
+        ));
     }
 }

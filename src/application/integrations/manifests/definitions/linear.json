@@ -15,16 +15,13 @@
     "token_url": "https://api.linear.app/oauth/token",
     "revoke_url": "https://api.linear.app/oauth/revoke",
     "default_scopes": ["read"],
-    "scope_bundles": {
-      "read_only": ["read"],
-      "issues_write": ["read", "issues:create", "comments:create"]
-    },
     "capability_scopes": {
       "linear.read": ["read"],
       "linear.write": ["issues:create", "comments:create"]
     },
     "pkce_required": true,
-    "refresh_policy": "reusable",
+    "refresh_policy": "strict_rotating",
+    "scope_delimiter": ",",
     "require_refresh_token": true,
     "token_auth_method": "body_params",
     "identity_endpoint": "https://api.linear.app/graphql",
@@ -50,6 +47,10 @@
     "linear.read",
     "linear.write"
   ],
+  "capability_bundles": {
+    "read_only": ["linear.read"],
+    "issues_write": ["linear.read", "linear.write"]
+  },
   "presets": [
     {
       "name": "linear.list_issues",

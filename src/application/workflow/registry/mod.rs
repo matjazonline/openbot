@@ -10,6 +10,7 @@ mod help;
 pub mod jev;
 pub(crate) mod mcp;
 pub(crate) use mcp::tool_result as mcp_tool_result;
+pub(crate) use schemas::http_result_schema;
 mod metadata;
 mod roles;
 mod schemas;

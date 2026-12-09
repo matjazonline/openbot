@@ -1149,6 +1149,10 @@ mod blueprint_plan;
 mod blueprint_portability;
 #[path = "blueprint_samples_tests.rs"]
 mod blueprint_samples;
+#[path = "blueprint_watcher_operation_tests.rs"]
+mod blueprint_watcher_operation;
+#[path = "blueprint_watcher_reseed_tests.rs"]
+mod blueprint_watcher_reseed;
 #[path = "builder_workflow_tests.rs"]
 mod builder_workflow;
 #[path = "delegated_administration_tests.rs"]

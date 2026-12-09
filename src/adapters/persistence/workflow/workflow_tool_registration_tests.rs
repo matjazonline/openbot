@@ -411,7 +411,9 @@ fn http_operation(company: CompanyId, tool: &str) -> HttpOperation {
                 name: name(tool),
                 connection: None,
                 input_schema: json!({"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}},"required":["method","path"],"additionalProperties":false}),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: name("http.request"),

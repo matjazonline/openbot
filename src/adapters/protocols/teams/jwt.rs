@@ -3,7 +3,11 @@
 //! All metadata and JWKS fetches travel exclusively through [`ChatHttpClient`] (`guarded_http`).
 //! Enforces RS256 signature verification, `iss` allowlist, `aud` == Bot App ID, `exp`, and `nbf`.
 
-use std::{collections::BTreeMap, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use serde::Deserialize;
@@ -16,6 +20,10 @@ use crate::{
 };
 
 const CLOCK_SKEW_LEEWAY_SECS: i64 = 60;
+/// How long past its TTL the last good key set keeps verifying tokens while refreshes fail.
+/// Bot Framework publishes new keys well before it signs with them, so a day-old set still
+/// verifies current tokens.
+const STALE_JWKS_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TeamsJwtError {
@@ -29,6 +37,12 @@ pub enum TeamsJwtError {
 }
 
 impl TeamsJwtError {
+    /// The signing keys could not be obtained: a dependency outage, not a bad token. Callers
+    /// answer it with a retryable status so Teams redelivers instead of dropping the activity.
+    pub const fn is_unavailable(&self) -> bool {
+        matches!(self, Self::JwksFetchFailed(_))
+    }
+
     pub const fn reason(&self) -> &'static str {
         match self {
             Self::MissingBearerToken => "missing_bearer_token",
@@ -61,7 +75,10 @@ struct OpenIdMetadata {
 #[derive(Default)]
 struct CachedJwks {
     jwks: Option<JwkSet>,
+    /// When `jwks` was last fetched successfully.
     fetched_at: Option<Instant>,
+    /// When a fetch was last attempted, successful or not; starts the refresh cooldown.
+    attempted_at: Option<Instant>,
 }
 
 /// Verifies inbound Microsoft Bot Framework bearer JWTs using cached OpenID + JWKS keys with
@@ -143,57 +160,89 @@ impl TeamsJwtVerifier {
         Ok(claims)
     }
 
+    /// Resolves the signing key for `kid` from the cached key set, refreshing it at most once per
+    /// cooldown.
+    ///
+    /// A refresh that fails keeps serving the last good key set for [`STALE_JWKS_GRACE`] past its
+    /// TTL, so a short outage of the Bot Framework key host does not reject every activity. Every
+    /// attempt, failed or not, starts the cooldown, so neither concurrent requests nor random
+    /// unknown `kid`s each start a new fetch (finding 01 #8).
     async fn resolve_decoding_key(&self, kid: &str) -> Result<DecodingKey, TeamsJwtError> {
-        let now = Instant::now();
-        {
-            let guard = self.cache.read().await;
-            let fresh = guard
-                .fetched_at
-                .is_some_and(|at| now.saturating_duration_since(at) < self.config.jwks_cache_ttl);
-            if fresh
-                && let Some(jwks) = &guard.jwks
-                && let Some(jwk) = jwks.find(kid)
-            {
-                return DecodingKey::from_jwk(jwk)
-                    .map_err(|err| TeamsJwtError::InvalidSignatureOrClaims(err.to_string()));
-            }
+        if let Some(key) = self.fresh_key(kid).await? {
+            return Ok(key);
         }
 
-        // Single-flight refresh guarded by cooldown on unknown `kid`s.
         let _refresh_guard = self.refresh_lock.lock().await;
-        let now = Instant::now();
+        if let Some(key) = self.fresh_key(kid).await? {
+            return Ok(key);
+        }
         {
             let guard = self.cache.read().await;
-            let fresh = guard
-                .fetched_at
-                .is_some_and(|at| now.saturating_duration_since(at) < self.config.jwks_cache_ttl);
-            if fresh
-                && let Some(jwks) = &guard.jwks
-                && let Some(jwk) = jwks.find(kid)
-            {
-                return DecodingKey::from_jwk(jwk)
-                    .map_err(|err| TeamsJwtError::InvalidSignatureOrClaims(err.to_string()));
-            }
-            // If we just fetched within cooldown and still don't have this `kid`, reject without
-            // re-fetching so attackers sending random `kid` values cannot hammer the OpenID host.
-            if let Some(fetched_at) = guard.fetched_at
-                && now.saturating_duration_since(fetched_at) < self.config.jwks_refresh_cooldown
-            {
-                return Err(TeamsJwtError::UnknownKeyId);
+            if guard.attempted_at.is_some_and(|at| {
+                Instant::now().saturating_duration_since(at) < self.config.jwks_refresh_cooldown
+            }) {
+                // Refreshed (or tried to) moments ago: answer from what is held, without a fetch.
+                return self.held_key(&guard, kid);
             }
         }
 
-        let jwks = self.fetch_jwks().await?;
-        let key_result = match jwks.find(kid) {
+        let fetched = self.fetch_jwks().await;
+        let mut guard = self.cache.write().await;
+        let now = Instant::now();
+        guard.attempted_at = Some(now);
+        match fetched {
+            Ok(jwks) => {
+                guard.jwks = Some(jwks);
+                guard.fetched_at = Some(now);
+                self.held_key(&guard, kid)
+            }
+            Err(error) if self.usable(&guard) => {
+                tracing::warn!(
+                    reason = error.reason(),
+                    "Teams JWKS refresh failed; serving the last good key set"
+                );
+                self.held_key(&guard, kid)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The key for `kid` when the cached key set is within its TTL; `None` asks for a refresh.
+    async fn fresh_key(&self, kid: &str) -> Result<Option<DecodingKey>, TeamsJwtError> {
+        let guard = self.cache.read().await;
+        let fresh = guard.fetched_at.is_some_and(|at| {
+            Instant::now().saturating_duration_since(at) < self.config.jwks_cache_ttl
+        });
+        match (fresh, guard.jwks.as_ref().and_then(|jwks| jwks.find(kid))) {
+            (true, Some(jwk)) => DecodingKey::from_jwk(jwk)
+                .map(Some)
+                .map_err(|err| TeamsJwtError::InvalidSignatureOrClaims(err.to_string())),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the held key set may still be used: fresh, or stale within the grace period.
+    fn usable(&self, cache: &CachedJwks) -> bool {
+        cache.jwks.is_some()
+            && cache.fetched_at.is_some_and(|at| {
+                Instant::now().saturating_duration_since(at)
+                    < self.config.jwks_cache_ttl + STALE_JWKS_GRACE
+            })
+    }
+
+    /// Looks `kid` up in the held key set. Without a usable key set the keys are unavailable,
+    /// which is the provider's outage rather than the caller's fault.
+    fn held_key(&self, cache: &CachedJwks, kid: &str) -> Result<DecodingKey, TeamsJwtError> {
+        if !self.usable(cache) {
+            return Err(TeamsJwtError::JwksFetchFailed(
+                "No usable Bot Framework key set; refresh is cooling down".into(),
+            ));
+        }
+        match cache.jwks.as_ref().and_then(|jwks| jwks.find(kid)) {
             Some(jwk) => DecodingKey::from_jwk(jwk)
                 .map_err(|err| TeamsJwtError::InvalidSignatureOrClaims(err.to_string())),
             None => Err(TeamsJwtError::UnknownKeyId),
-        };
-
-        let mut write_guard = self.cache.write().await;
-        write_guard.jwks = Some(jwks);
-        write_guard.fetched_at = Some(Instant::now());
-        key_result
+        }
     }
 
     async fn fetch_jwks(&self) -> Result<JwkSet, TeamsJwtError> {
@@ -247,4 +296,123 @@ fn extract_bearer_token(header: Option<&str>) -> Option<&str> {
     }
     let token = token.trim();
     if token.is_empty() { None } else { Some(token) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc as StdArc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    use axum::{
+        Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::get,
+    };
+    use serde_json::json;
+
+    use super::*;
+    use crate::adapters::guarded_http::HttpDestinationPolicy;
+
+    const KID: &str = "test-kid";
+
+    #[derive(Clone)]
+    struct KeyHost {
+        base: StdArc<std::sync::Mutex<String>>,
+        failing: StdArc<AtomicBool>,
+        fetches: StdArc<AtomicUsize>,
+    }
+
+    async fn openid(State(host): State<KeyHost>) -> impl IntoResponse {
+        host.fetches.fetch_add(1, Ordering::SeqCst);
+        if host.failing.load(Ordering::SeqCst) {
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+        let base = host.base.lock().unwrap().clone();
+        Json(json!({ "jwks_uri": format!("{base}/keys") })).into_response()
+    }
+
+    async fn keys() -> impl IntoResponse {
+        Json(json!({ "keys": [{
+            "kty": "RSA", "kid": KID, "use": "sig", "alg": "RS256",
+            "n": "sXchDaQebHnPiGvyDOAT4saGEUetSyo9MKLOoWFsueri23bOdgWp4Dy1WlUzewbgBHod5pcM9H95GQRV3JDXboIRROSBigeC5yjU1hGzHHyXss8UDprecbAYxknTcQkhslANGRUZmdTOQ5qTRsLAt6BTYuyvVRdhS8exSZEy_c4gs_7svlJJQ4H9_NxsiIoLwAEk7-Q3UXERGYw_75IDrGA84-lA_-Ct4eTlXHBIY2EaV7t7LjJaynVJCpkv4LKjTTAumiGUIuQhrNhZLuF_RJLqHpM2kgWFLU7-VTdL1VbC2tejvcI2BlMkEpk1BzBZI0KQB0GaDWFLN-aEAw3vRw",
+            "e": "AQAB",
+        }]}))
+    }
+
+    async fn verifier(ttl: Duration, cooldown: Duration) -> (TeamsJwtVerifier, KeyHost) {
+        let host = KeyHost {
+            base: StdArc::new(std::sync::Mutex::new(String::new())),
+            failing: StdArc::new(AtomicBool::new(false)),
+            fetches: StdArc::new(AtomicUsize::new(0)),
+        };
+        let app = Router::new()
+            .route("/openid", get(openid))
+            .route("/keys", get(keys))
+            .with_state(host.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        *host.base.lock().unwrap() = base.clone();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let mut config = TeamsAppConfig::for_test(
+            Some("app".into()),
+            None,
+            format!("{base}/openid"),
+            format!("{base}/token"),
+            vec!["127.0.0.1".into()],
+            vec!["https://api.botframework.com".into()],
+            true,
+        );
+        config.jwks_cache_ttl = ttl;
+        config.jwks_refresh_cooldown = cooldown;
+        let http = ChatHttpClient::new(HttpDestinationPolicy::new([base]).unwrap());
+        (TeamsJwtVerifier::new(http, Arc::new(config)), host)
+    }
+
+    #[tokio::test]
+    async fn teams_jwks_serves_the_last_good_keys_when_a_refresh_fails() {
+        // A zero TTL makes every lookup ask for a refresh.
+        let (verifier, host) = verifier(Duration::ZERO, Duration::ZERO).await;
+        assert!(verifier.resolve_decoding_key(KID).await.is_ok());
+        host.failing.store(true, Ordering::SeqCst);
+
+        let stale = verifier.resolve_decoding_key(KID).await;
+
+        assert!(
+            stale.is_ok(),
+            "stale keys must keep verifying: {:?}",
+            stale.err()
+        );
+        assert_eq!(
+            host.fetches.load(Ordering::SeqCst),
+            2,
+            "the refresh was attempted"
+        );
+        assert_eq!(
+            verifier.resolve_decoding_key("other-kid").await.err(),
+            Some(TeamsJwtError::UnknownKeyId)
+        );
+    }
+
+    #[tokio::test]
+    async fn teams_jwks_failed_refresh_starts_the_cooldown_and_reports_unavailable() {
+        let (verifier, host) = verifier(Duration::from_secs(60), Duration::from_secs(30)).await;
+        host.failing.store(true, Ordering::SeqCst);
+
+        let first = verifier.resolve_decoding_key(KID).await.err().unwrap();
+        let second = verifier
+            .resolve_decoding_key("random-kid")
+            .await
+            .err()
+            .unwrap();
+
+        assert!(first.is_unavailable() && second.is_unavailable());
+        assert_eq!(
+            host.fetches.load(Ordering::SeqCst),
+            1,
+            "a failure inside the cooldown must not start another fetch"
+        );
+        assert!(!TeamsJwtError::UnknownKeyId.is_unavailable());
+    }
 }

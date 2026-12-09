@@ -1,0 +1,126 @@
+{
+ "version": 1,
+ "round": "FC-P02-B2-R1",
+ "artifact": "c255aec3ee02bf1f08eed853d49aca90c247702df7193feb4d2915917ccb3f49",
+ "checks": [
+  {
+   "criteria": [
+    "#6",
+    "#8 / D4",
+    "#9",
+    "#10",
+    "#11",
+    "#1 NoRenewal (S2 carry-over)",
+    "#7 docs untouched by tests"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- spec_import import_tests slug_tests ui_integrations catalog_e2e blueprint mcp_directory catalog_gateway connection_creation renewal:: http_operation connection_levels pages::tests --skip cloudroom",
+   "fixture": "local Postgres database openbot_fc_p02_author (phase-owned; migrated for B1; no schema change in B2)",
+   "status": "PASS",
+   "note": "460 passed, 0 failed",
+   "files": [
+    {
+     "path": "logs/b2-focused.txt",
+     "sha256": "86cc1cdcd4f21692afab5639db3994bf85db2daa9470a88058ef7642d2ded558"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "layout-only clippy fixes (doc comment; test modules moved to the end of spec_import/mod.rs)"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- spec_import",
+   "fixture": "local Postgres database openbot_fc_p02_author (phase-owned; migrated for B1; no schema change in B2)",
+   "status": "PASS",
+   "note": "14 passed",
+   "files": [
+    {
+     "path": "logs/b2-post-clippy.txt",
+     "sha256": "4a2168b820b604b3a4901bf1ee8f64f773adf514f0f8abc9650ac0c05e6fd574"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "new modules registered"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+   "fixture": "no database",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-source-modules.txt",
+     "sha256": "c2a0b82d7131428ad6a4ed5c6c07451997e26b0e43145610dbe65c8f0905bd42"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo fmt --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-fmt.txt",
+     "sha256": "e38302aef01b329ec6de7dbdcd03361300700f9cae380d6b90b871d975b748bf"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-clippy.txt",
+     "sha256": "81c862639f30d70c8cabc12fbf564b38083dd0d35a10d11d456044b7a1814719"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "transport boundary"
+   ],
+   "command": "bash scripts/transport-boundary-check.sh (real ripgrep on PATH)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b2-transport-boundary.txt",
+     "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "#7 plan registered in NO_BACKWARD_COMPATIBILITY_NOTES (serve startup warning)"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "a string added to the startup list; checked by inspection, and serve was not started"
+  },
+  {
+   "criteria": [
+    "#9 against a real blackholed host (DNS plus TCP)"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "the deadline is proven with a scripted fetcher under paused time"
+  },
+  {
+   "criteria": [
+    "cloudroom local-agent e2e tests"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "need prebuilt Node artifacts; unrelated"
+  }
+ ]
+}

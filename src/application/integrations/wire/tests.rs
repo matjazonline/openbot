@@ -350,6 +350,7 @@ fn integration_service_contract_public_metadata_replies_round_trip_without_priva
                 id: g.app,
                 config: a.auth_config_id,
                 capabilities: vec![Capability::parse("gmail.read").unwrap()],
+                requested_scopes: Vec::new(),
             }],
         },
         Reply::ConnectAttempt {

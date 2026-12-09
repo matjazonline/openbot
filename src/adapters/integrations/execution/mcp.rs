@@ -47,7 +47,7 @@ fn preparation_error(
 pub(super) async fn prepare(
     transports: &IntegrationTransports,
     i: &AuthorizedInvocation,
-    _c: &ExecutionContext,
+    c: &ExecutionContext,
     injection: TypedInjection,
     work: crate::application::services::mcp_client::McpPreparation,
 ) -> ResolutionResult<Box<dyn PreparedBusinessCall>> {
@@ -71,6 +71,7 @@ pub(super) async fn prepare(
         opened,
         tool: tool.clone(),
         arguments: i.arguments.value().clone(),
+        bound: c.response_bound,
     }))
 }
 pub(super) async fn discover(
@@ -178,6 +179,7 @@ struct McpCall {
     opened: OpenedCatalog,
     tool: crate::entities::mcp::McpToolName,
     arguments: Value,
+    bound: ResponseBound,
 }
 #[async_trait]
 impl PreparedBusinessCall for McpCall {
@@ -192,7 +194,7 @@ impl PreparedBusinessCall for McpCall {
         if !crate::adapters::redaction::redact_json(&mut data, Some(&self.opened.credential)) {
             return Err(IntegrationError::Invalid);
         }
-        ProviderData::from_redacted(data)
+        ProviderData::from_redacted_within(data, self.bound)
     }
     async fn close(&self) -> IntegrationResult<()> {
         self.opened.close().await

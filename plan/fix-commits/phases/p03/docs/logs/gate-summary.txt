@@ -1,0 +1,9 @@
+migrate rc=0 secs=1
+sqlx-prepare rc=0 secs=39
+fmt rc=0 secs=5
+diff-check rc=0 secs=1
+check rc=0 secs=0
+clippy rc=0 secs=44
+boundaries rc=0 secs=25
+full-suite rc=0 secs=2895
+done

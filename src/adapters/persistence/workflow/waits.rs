@@ -23,6 +23,41 @@ pub(super) struct WaitRow {
 }
 #[async_trait]
 impl WorkflowWaits for PostgresPersistence {
+    async fn event_wait(
+        &self,
+        company: CompanyId,
+        run: RunId,
+        event_name: &str,
+        correlation: &str,
+    ) -> AppResult<Option<ActivationRequest>> {
+        let waiting: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT wait.execution_id, job.id \
+             FROM workflow_waits AS wait \
+             JOIN background_tasks AS job \
+               ON job.company_id = wait.company_id \
+              AND job.workflow_execution_id = wait.execution_id \
+             WHERE wait.company_id = $1 \
+               AND wait.run_id = $2 \
+               AND wait.state = 'waiting' \
+               AND wait.reason = 'event' \
+               AND wait.event_name = $3 \
+               AND wait.correlation = $4 \
+             ORDER BY wait.id \
+             LIMIT 1",
+        )
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .bind(event_name)
+        .bind(correlation)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(waiting.map(|(execution, job)| ActivationRequest {
+            company,
+            run,
+            execution: ExecutionId::new(execution),
+            job: WorkflowJobId(job),
+        }))
+    }
     async fn park_wait(&self, scope: ActivationRequest) -> AppResult<Option<ParkedWorkflow>> {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;

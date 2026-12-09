@@ -1,0 +1,56 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 42s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 30 tests
+test adapters::http::routes::ui_integrations::tests::ui_integrations_catalog_every_write_route_refuses_cross_origin_cookie_post ... ok
+test application::blueprint::document_tests::blueprint_document_classifies_every_write_field ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_nesting_before_the_typed_parse ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_admitted_unit_tree_reaches_the_depth_rule_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_deepest_tree_parses_in_both_encodings ... ok
+test application::blueprint::document_tests::blueprint_document_digest_of_a_fixed_document_is_pinned ... ok
+test application::blueprint::document_tests::blueprint_document_enforces_each_count_and_text_bound ... ok
+test application::blueprint::document_tests::blueprint_document_grants_state_one_kind_and_reserved_aliases_stay_built_in ... ok
+test application::blueprint::document_tests::blueprint_document_digest_is_stable_under_order_and_changes_with_any_stated_value ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_bad_shapes_with_the_path ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_duplicates_and_shared_addresses ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_explicit_null_including_yaml_empty_and_tilde ... ok
+test application::blueprint::document_tests::blueprint_document_refuses_unknown_fields_and_other_versions_with_the_path ... ok
+test application::blueprint::document_tests::blueprint_document_states_clearing_with_values ... ok
+test application::blueprint::document_tests::blueprint_document_trims_text_as_the_write_normalizers_do ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_raw_and_canonical_bytes ... ok
+test application::blueprint::document_tests::blueprint_document_http_operation_origin_and_method_are_canonical ... ok
+test application::integrations::spec_import::graphql_document::tests::graphql_document_must_be_one_operation_of_its_declared_kind ... ok
+test application::integrations::spec_import::slug_tests::preview_slugs_are_names_a_stored_operation_accepts ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_and_json_parse_to_equal_values_and_one_digest ... ok
+test application::blueprint::document_tests::blueprint_document_yaml_refuses_aliases_anchors_tags_and_streams ... ok
+test application::blueprint::document_tests::blueprint_document_caps_distinct_http_connections ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_ssrf_url_fetcher_refuses_private_ips_redirects_and_oversized_payloads ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_parser_openapi_yaml_json_and_graphql_sdl_introspection_and_adversarial_rejection ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::blueprint_spec_operations_export_plan_apply_round_trip_across_companies_without_credentials ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_executes_generated_rest_and_graphql_operations_through_vault_and_approvals ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::connection_creation_tests::refused_import_leaves_no_connection_and_dotted_paths_commit ... ok
+test adapters::http::routes::ui_integrations::tests::ui_integrations_catalog_rbac_tenant_isolation_search_static_connect_spec_import_and_approval_toggle ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::spec_import_tests::spec_import_runtime_agent_repeated_vault_calls_and_bearer_template_approval_invalidation ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::connection_creation_tests::the_last_connection_slot_goes_to_one_of_two_competing_creators ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::connection_creation_tests::the_last_connection_slot_goes_to_one_of_two_competing_creators stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::connection_creation_tests::the_last_connection_slot_goes_to_one_of_two_competing_creators' (102639323) panicked at src/adapters/persistence/workflow/vault_tests/connection_creation_tests.rs:139:9:
+both creators must queue on the per-company cap lock
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::vault_tests::connection_creation_tests::the_last_connection_slot_goes_to_one_of_two_competing_creators
+
+test result: FAILED. 29 passed; 1 failed; 0 ignored; 0 measured; 5928 filtered out; finished in 7.54s
+
+error: test failed, to rerun pass `--lib`

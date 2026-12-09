@@ -561,7 +561,8 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
                     first_key_and_firing = Some((idx, run));
                 }
             }
-            ExternalAdmissionOutcome::Refused(TriggerRefusalReason::RateLimited) => {
+            // Finding 03 #3: a rate limit defers rather than refuses.
+            ExternalAdmissionOutcome::Deferred(TriggerRefusalReason::RateLimited) => {
                 rate_limited += 1;
             }
             other => panic!("unexpected burst outcome: {other:?}"),
@@ -673,7 +674,7 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
         .unwrap();
     assert_eq!(
         concurrency_refused,
-        ExternalAdmissionOutcome::Refused(TriggerRefusalReason::BudgetExceeded)
+        ExternalAdmissionOutcome::Deferred(TriggerRefusalReason::BudgetExceeded)
     );
 
     // 4. Sandbox policy blocks admission and records `sandbox_blocked`.

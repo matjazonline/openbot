@@ -8,6 +8,10 @@ use std::{
     },
 };
 
+use crate::adapters::persistence::test_support::link_chat_account;
+use crate::application::ports::participant::ParticipantIdentityLinker as _;
+use crate::application::transport::chat_kit::identity_link::issue_identity_link_code;
+use crate::use_cases::integration::InstallationPersistence as _;
 use async_trait::async_trait;
 use axum::{
     Json, Router,
@@ -145,6 +149,9 @@ impl FileStorage for InMemoryFileStorage {
     }
 }
 
+/// A business account as Graph knows it: the token that manages it and its phone number IDs.
+type GraphAccount = (String, Vec<String>);
+
 #[derive(Clone)]
 struct MockWhatsAppState {
     base_url: Arc<Mutex<String>>,
@@ -157,9 +164,21 @@ struct MockWhatsAppState {
     omit_file_size_ids: Arc<Mutex<Vec<String>>>,
     override_media_urls: Arc<Mutex<HashMap<String, String>>>,
     override_download_mimes: Arc<Mutex<HashMap<String, String>>>,
+    /// Graph's view of each business account: its phone numbers and the token that manages it.
+    graph_numbers: Arc<Mutex<HashMap<String, GraphAccount>>>,
 }
 
 impl MockWhatsAppState {
+    async fn register_business_number(&self, waba_id: &str, phone_number_id: &str, token: &str) {
+        self.graph_numbers
+            .lock()
+            .await
+            .entry(waba_id.to_string())
+            .or_insert_with(|| (token.to_string(), Vec::new()))
+            .1
+            .push(phone_number_id.to_string());
+    }
+
     fn new() -> Self {
         Self {
             base_url: Arc::new(Mutex::new(String::new())),
@@ -172,6 +191,7 @@ impl MockWhatsAppState {
             omit_file_size_ids: Arc::new(Mutex::new(Vec::new())),
             override_media_urls: Arc::new(Mutex::new(HashMap::new())),
             override_download_mimes: Arc::new(Mutex::new(HashMap::new())),
+            graph_numbers: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -181,6 +201,10 @@ async fn start_mock_whatsapp_server(
 ) -> (String, tokio::task::JoinHandle<()>) {
     let app = Router::new()
         .route("/v21.0/{phone_number_id}/messages", post(mock_send_message))
+        .route(
+            "/v21.0/{phone_number_id}/phone_numbers",
+            get(mock_business_phone_numbers),
+        )
         .route("/v21.0/{media_id}", get(mock_media_metadata))
         .route("/media/{media_id}", get(mock_media_download))
         .with_state(state.clone());
@@ -195,6 +219,34 @@ async fn start_mock_whatsapp_server(
         let _ = axum::serve(listener, app).await;
     });
     (base_url, handle)
+}
+
+/// Graph lists a business account's numbers only to a token that manages it; an unknown
+/// account answers like Graph does for a token without access.
+async fn mock_business_phone_numbers(
+    State(state): State<MockWhatsAppState>,
+    Path(waba_id): Path<String>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let account = state.graph_numbers.lock().await.get(&waba_id).cloned();
+    match account {
+        Some((token, numbers)) if bearer == format!("Bearer {token}") => Json(json!({
+            "data": numbers
+                .iter()
+                .map(|id| json!({ "id": id, "display_phone_number": "+1 415-555-0100" }))
+                .collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        _ => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": { "message": "Unsupported get request", "code": 100 } })),
+        )
+            .into_response(),
+    }
 }
 
 async fn mock_send_message(
@@ -333,11 +385,11 @@ fn test_whatsapp_config(
 fn build_whatsapp_service(
     p: &Arc<PostgresPersistence>,
     config: Arc<WhatsAppAppConfig>,
+    base_url: &str,
 ) -> WhatsAppInstallationService {
     WhatsAppInstallationService::new(
-        config,
-        p.clone(),
-        p.clone(),
+        config.clone(),
+        WhatsAppCloudClient::new(test_chat_http_for(base_url), config),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -431,7 +483,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let verify_token = "wa-verify-token-secret";
     // Cap media downloads at 1024 bytes so 90001 (23 bytes) succeeds and 90002 (4096 bytes) fails.
     let config = test_whatsapp_config(&base_url, Some(app_secret), Some(verify_token), 1024);
-    let service = build_whatsapp_service(&p, config.clone());
+    let service = build_whatsapp_service(&p, config.clone(), &base_url);
 
     let (company_a, admin_a) = setup_company(&p, "wainga").await;
     let (company_b, admin_b) = setup_company(&p, "waingb").await;
@@ -451,6 +503,36 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
 
     let waba_id = "100200300400";
     let phone_number_id = "555666777888";
+    mock.register_business_number(waba_id, phone_number_id, "EAAG-perm-token")
+        .await;
+
+    // Finding 01 #3: connecting proves control through Graph before anything is stored. A token
+    // that does not manage the account, and a number outside it, are refused.
+    for (token, phone) in [
+        ("token-of-someone-else", phone_number_id),
+        ("EAAG-perm-token", "555666777999"),
+    ] {
+        let refused = service
+            .connect_installation(ConnectWhatsAppInstallationRequest {
+                company_id: company_a,
+                waba_id: waba_id.into(),
+                phone_number_id: phone.into(),
+                display_phone_number: None,
+                display_name: "Unproven".into(),
+                access_token: SecretString::from(token.to_string()),
+                app_secret: SecretString::from(app_secret.to_string()),
+                verify_token: SecretString::from(verify_token.to_string()),
+                actor: CreationProvenance::user(admin_a),
+            })
+            .await
+            .expect_err("an unproven business account must be refused");
+        assert!(matches!(refused, AppError::BadRequest(_)), "{refused:?}");
+    }
+    assert!(
+        p.list_installations(company_a).await.unwrap().is_empty(),
+        "nothing is stored for an unproven account"
+    );
+
     let installation = service
         .connect_installation(ConnectWhatsAppInstallationRequest {
             company_id: company_a,
@@ -466,7 +548,8 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
         .await
         .expect("connect WhatsApp installation");
 
-    // Cross-company WABA hijack must fail with Conflict.
+    // Cross-company WABA hijack: company B's token does not manage A's account, so the proof
+    // refuses it before the installation key is even consulted.
     let hijack = service
         .connect_installation(ConnectWhatsAppInstallationRequest {
             company_id: company_b,
@@ -481,13 +564,13 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
         })
         .await
         .expect_err("cross-company WABA hijack must fail");
-    assert!(matches!(hijack, AppError::Conflict(_)));
+    assert!(matches!(hijack, AppError::BadRequest(_)), "{hijack:?}");
 
-    // Non-member from company B cannot link WhatsApp identity on company A.
-    let non_member_err = service
-        .link_member_whatsapp_identity(company_a, installation.id, admin_b, "+14155550199")
-        .await
-        .expect_err("non-member refused");
+    // Non-member from company B cannot start linking a WhatsApp number on company A.
+    let non_member_err =
+        issue_identity_link_code(p.as_ref(), company_a, admin_b, installation.id, Utc::now())
+            .await
+            .expect_err("non-member refused");
     assert!(matches!(non_member_err, AppError::Forbidden(_)));
 
     let binding = service
@@ -610,6 +693,9 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let guard = WebhookAdmissionGuard::new(p.clone(), wakeups.clone(), monitor);
     let verifier = WhatsAppWebhookVerifier::new(config.clone(), p.clone(), p.clone());
     let now = Utc::now();
+    // Meta stamps each message; the customer-care window must run from it (finding 01 #10).
+    let customer_sent_at = now - chrono::Duration::hours(2);
+    let customer_sent_ts = customer_sent_at.timestamp().to_string();
 
     let bad_headers = signed_whatsapp_headers("wrong-secret", b"{malformed-json");
     let bad_resp = guard
@@ -640,12 +726,14 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let msg_text = make_wa_event(json!({
         "id": "wamid.IN_001",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "type": "text",
         "text": { "body": "Hi, can you check order #1234?" }
     }));
     let msg_pdf_ok = make_wa_event(json!({
         "id": "wamid.IN_002",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "context": { "id": "wamid.IN_001" },
         "type": "document",
         "document": {
@@ -658,6 +746,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let msg_pdf_too_big = make_wa_event(json!({
         "id": "wamid.IN_003",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "type": "document",
         "document": {
             "id": "90002",
@@ -668,6 +757,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let msg_html_disallowed = make_wa_event(json!({
         "id": "wamid.IN_004",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "type": "document",
         "document": {
             "id": "90003",
@@ -678,6 +768,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let msg_streamed_oversized = make_wa_event(json!({
         "id": "wamid.IN_005",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "type": "document",
         "document": {
             "id": "90004",
@@ -688,6 +779,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let msg_ssrf_media = make_wa_event(json!({
         "id": "wamid.IN_006",
         "from": customer_wa_id,
+        "timestamp": customer_sent_ts,
         "type": "document",
         "document": {
             "id": "90005",
@@ -735,12 +827,14 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
                             {
                                 "id": "wamid.BATCH_1",
                                 "from": customer_wa_id,
+                                "timestamp": customer_sent_ts,
                                 "type": "text",
                                 "text": { "body": "Batch item one" }
                             },
                             {
                                 "id": "wamid.BATCH_2",
                                 "from": customer_wa_id,
+                                "timestamp": customer_sent_ts,
                                 "type": "text",
                                 "text": { "body": "Batch item two" }
                             }
@@ -761,6 +855,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
                         "messages": [{
                             "id": "wamid.BATCH_3",
                             "from": customer_wa_id,
+                            "timestamp": customer_sent_ts,
                             "type": "text",
                             "text": { "body": "Batch item three" }
                         }]
@@ -783,12 +878,14 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
                         {
                             "id": "wamid.BATCH_2",
                             "from": customer_wa_id,
+                            "timestamp": customer_sent_ts,
                             "type": "text",
                             "text": { "body": "Batch item two" }
                         },
                         {
                             "id": "wamid.BATCH_3",
                             "from": customer_wa_id,
+                            "timestamp": customer_sent_ts,
                             "type": "text",
                             "text": { "body": "Batch item three" }
                         }
@@ -836,6 +933,7 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
     let wa_client = WhatsAppCloudClient::new(test_chat_http_for(&base_url), config.clone());
     let decoder = Arc::new(WhatsAppInboundDecoder::new(
         wa_client,
+        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -895,16 +993,60 @@ async fn whatsapp_ingress_hmac_challenge_dedup_media_cap_and_customer_window_tra
         .last_inbound_customer_message_at(company_a, binding.id, &thread_key)
         .await
         .expect("read customer care window timestamp");
-    assert!(
-        last_inbound.is_some(),
-        "external_threads.last_inbound_customer_message_at must be populated"
+    assert_eq!(
+        last_inbound.map(|at| at.timestamp()),
+        Some(customer_sent_at.timestamp()),
+        "the window must start at the customer's message time, not when it was processed"
     );
+
+    // Finding 01 #2: a member links their WhatsApp number by sending their one-time code from it
+    // to the business number. The code is redeemed before routing and never stored as a message.
+    let issued =
+        issue_identity_link_code(p.as_ref(), company_a, admin_a, installation.id, Utc::now())
+            .await
+            .unwrap();
+    let link_msg = make_wa_event(json!({
+        "id": "wamid.LINK_1",
+        "from": "14155550555",
+        "timestamp": customer_sent_ts,
+        "type": "text",
+        "text": { "body": issued.code.as_str() }
+    }));
+    let link_headers = signed_whatsapp_headers(app_secret, &link_msg);
+    assert_eq!(
+        guard
+            .admit_at(&verifier, &link_headers, Body::from(link_msg), now)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while worker.drain_once(rx.resubscribe()).await.unwrap() > 0 {}
+    let linked: Vec<String> = p
+        .list_verified_identities_for_user(company_a, admin_a)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|identity| identity.transport == TransportKind::WhatsApp)
+        .map(|identity| identity.subject.as_str().to_string())
+        .collect();
+    assert_eq!(linked, vec!["+14155550555".to_string()]);
+    let after_link: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM external_messages WHERE company_id = $1 AND binding_id = $2",
+    )
+    .bind(company_a)
+    .bind(binding.id.as_uuid())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(after_link, 5, "the link code is not stored as a message");
 
     // F2: A `TrustedApplication` commit on a brand-new external thread MUST NOT open or extend
     // the WhatsApp 24-hour customer-care window.
     let internal_thread_key = ExternalThreadKey::parse("+14155550888").unwrap();
     let thread_use_cases = build_thread_use_cases(&p);
     let internal_draft = InboundDraft {
+        sent_at: None,
+        author_display: None,
         direct_parent_message_key: None,
         event_key: None,
         message_key: ExternalMessageKey::parse("wamid.INTERNAL_APP_1").unwrap(),
@@ -1025,11 +1167,13 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
     let (base_url, server) = start_mock_whatsapp_server(mock.clone()).await;
     let app_secret = "wa-app-secret-egress";
     let config = test_whatsapp_config(&base_url, Some(app_secret), Some("vt"), 1024 * 1024);
-    let service = build_whatsapp_service(&p, config.clone());
+    let service = build_whatsapp_service(&p, config.clone(), &base_url);
 
     let waba_id = "200300400500";
     let phone_no_tpl = "600111222333";
     let phone_with_tpl = "600111222444";
+    mock.register_business_number(waba_id, phone_no_tpl, "EAAG-egress-token")
+        .await;
     let installation = service
         .connect_installation(ConnectWhatsAppInstallationRequest {
             company_id,
@@ -1118,15 +1262,15 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
 
     // Link reviewer phone number `+14155550777`.
     let reviewer_phone = "+14155550777";
-    service
-        .link_member_whatsapp_identity(
-            company_id,
-            installation.id,
-            reviewer_user_id,
-            reviewer_phone,
-        )
-        .await
-        .expect("link reviewer phone");
+    link_chat_account(
+        p.as_ref(),
+        company_id,
+        reviewer_user_id,
+        installation.id,
+        reviewer_phone,
+    )
+    .await
+    .expect("link reviewer phone");
 
     // Wire inbound + egress workers.
     let wa_client = WhatsAppCloudClient::new(test_chat_http_for(&base_url), config.clone());
@@ -1157,6 +1301,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
         InboundEventDecoderRegistry::new()
             .register(Arc::new(WhatsAppInboundDecoder::new(
                 wa_client,
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1230,6 +1375,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1280,6 +1426,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1372,6 +1519,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
                 interactive_prompt: Some(prompt),
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1613,6 +1761,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1785,6 +1934,7 @@ async fn whatsapp_egress_window_guard_templates_interactive_approval_and_status_
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await

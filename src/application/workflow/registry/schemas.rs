@@ -102,6 +102,15 @@ pub(super) fn message_result() -> Value {
         &["status", "messages"],
     )
 }
+/// What an HTTP operation call commits: the provider's `{status, headers, body}` result, with
+/// `body` held to the operation's authored body schema (finding 02 #2).
+pub(crate) fn http_result_schema(body: Value) -> Value {
+    object(
+        json!({"status":{"type":"integer","minimum":100,"maximum":599},"headers":headers(),"body":body}),
+        &["status", "headers", "body"],
+    )
+}
+
 pub(super) fn headers() -> Value {
     json!({"type":"object","maxProperties":MAX_HEADERS,"propertyNames":{"type":"string","minLength":1,"maxLength":MAX_IDENTIFIER,"pattern":"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"},"additionalProperties":{"type":"string","maxLength":MAX_TEXT}})
 }

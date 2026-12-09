@@ -1,0 +1,6 @@
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.039s
+
+OK

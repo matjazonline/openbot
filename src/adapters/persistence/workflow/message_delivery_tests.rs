@@ -715,6 +715,7 @@ async fn chat_kit_delivery_reconciler_refuses_workflow_owned_delivery() {
             DeliveryId::new(delivery_uuid),
             part,
             ChatReconcileOutcome::ConfirmedNotApplied,
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
         )
         .await
         .unwrap();

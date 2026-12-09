@@ -78,6 +78,7 @@ mod skeleton;
 mod team_levels;
 mod team_settings;
 mod thread_activity;
+mod trigger_webhook_signing;
 mod triggers;
 mod unit_resources;
 mod workflow_authoring;

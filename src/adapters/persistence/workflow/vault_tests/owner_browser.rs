@@ -16,6 +16,7 @@ async fn owner_page(f: &Journey) -> String {
         id: entry.app.id.clone(),
         config: entry.config.id.clone(),
         capabilities: entry.app.capabilities.clone(),
+        requested_scopes: Vec::new(),
     }];
     let content = pages::vault::vault_content(&accounts, None, &apps);
     let email = EmailAddress::from("workflow@example.test");

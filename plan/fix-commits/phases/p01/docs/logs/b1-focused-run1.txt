@@ -1,0 +1,175 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7m 59s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 149 tests
+test adapters::http::routes::webhooks::resend_api::tests::a_stored_authserv_id_is_one_token ... ok
+test adapters::http::routes::ui_messaging::tests::ui_messaging_every_write_route_refuses_cross_origin_cookie_post ... ok
+test adapters::http::routes::webhooks::resend_api::tests::the_request_bound_is_the_bound_the_inbox_itself_enforces ... ok
+test adapters::http::routes::webhooks::resend_api::tests::a_body_past_the_inbox_bound_is_refused_before_it_is_parsed ... ok
+test adapters::http::routes::webhooks::resend_api::tests::a_switched_off_integration_has_no_endpoint_either ... ok
+test adapters::http::routes::webhooks::resend_api::tests::a_token_no_company_holds_has_no_endpoint ... ok
+test adapters::http::routes::webhooks::resend_api::tests::an_unsigned_or_wrongly_signed_request_stores_nothing ... ok
+test adapters::http::routes::webhooks::sendgrid::tests::the_webhook_is_absent_when_sendgrid_is_disabled ... ok
+test adapters::http::routes::webhooks::resend_api::tests::a_redelivery_of_the_same_mail_is_accepted_and_stored_once ... ok
+test adapters::http::routes::webhooks::resend_api::tests::every_other_event_type_is_acknowledged_and_dropped ... ok
+test adapters::http::routes::webhooks::resend_api::tests::a_signed_received_event_is_stored_under_the_tenant_the_token_names ... ok
+test adapters::http::routes::webhooks::resend_api::tests::the_recipient_in_the_body_does_not_decide_the_tenant ... ok
+test adapters::http::routes::webhooks::resend_api::tests::the_stored_facts_name_the_delivery_and_never_the_signature ... ok
+test adapters::http::routes::webhooks::teams::tests::teams_event_key_is_scoped_to_the_conversation ... ok
+test adapters::http::pages::tests::an_agent_reply_is_drawn_as_its_channel_address_and_an_inbound_message_as_its_sender ... ok
+test adapters::persistence::account_identity::tests::account_email_change_races_inbound_observation ... ok
+test adapters::persistence::inbound_event::tests::tenant_fk_small_inbound_event_dedup_is_per_company ... ok
+test adapters::persistence::integration::tests::a_binding_cannot_disagree_with_its_transport_about_installations ... ok
+test adapters::persistence::integration::tests::a_channel_gets_exactly_one_canonical_email_binding ... ok
+test adapters::persistence::integration::tests::a_credential_opens_only_under_its_own_scope ... ok
+test adapters::persistence::integration::tests::a_revoked_installation_releases_its_key_and_stays_revoked ... ok
+test adapters::http::routes::ui_messaging::tests::ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_linking ... FAILED
+test adapters::persistence::integration::tests::a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company ... ok
+test adapters::persistence::integration::tests::binding_audit_rows_cannot_be_rewritten ... ok
+test adapters::persistence::integration::tests::credential_access_without_a_cipher_fails_rather_than_falling_back ... ok
+test adapters::persistence::integration::tests::competing_installs_of_one_account_leave_one_live_installation ... ok
+test adapters::persistence::integration::tests::every_stored_enum_matches_its_database_constraint ... ok
+test adapters::persistence::integration::tests::disabling_a_binding_removes_it_from_routing_and_leaves_everything_else ... ok
+test adapters::persistence::integration::tests::installation_projections_never_carry_credential_material ... ok
+test adapters::persistence::integration::tests::no_channel_has_an_email_binding_that_disagrees_with_its_primary_slug ... ok
+test adapters::persistence::integration::tests::renaming_a_company_leaves_its_email_bindings_alone_and_resolvable ... ok
+test adapters::persistence::integration::tests::renaming_a_channel_address_moves_its_binding_and_records_the_move ... ok
+test adapters::persistence::integration::tests::rust_and_sql_agree_on_which_transports_require_an_installation ... ok
+test adapters::persistence::integration::tests::revoking_an_installation_silences_its_bindings_without_rewriting_them ... ok
+test adapters::persistence::integration::tests::the_database_rejects_every_cross_tenant_integration_row ... ok
+test adapters::persistence::integration::tests::the_live_status_set_in_rust_matches_the_one_the_indexes_enforce ... ok
+test adapters::persistence::integration::tests::two_channels_cannot_hold_the_same_installed_endpoint ... ok
+test adapters::persistence::participant::tests::a_profile_email_claim_neither_merges_a_principal_nor_grants_access ... ok
+test adapters::persistence::inbound_event::tests::simultaneous_authenticated_stores_create_one_row_and_both_succeed ... ok
+test adapters::persistence::participant::tests::concurrent_observation_of_one_identity_creates_one_principal ... ok
+test adapters::persistence::participant::tests::the_same_subject_in_two_namespaces_does_not_collide ... ok
+test adapters::persistence::integration::tests::unit_archive_refuses_transport_binding_link_and_reactivation ... ok
+test adapters::persistence::participant::tests::the_database_rejects_every_cross_tenant_participant_row ... ok
+test adapters::persistence::thread::inbound_tests::a_commit_that_fails_at_the_intent_leaves_no_thread_message_or_mapping ... ok
+test adapters::persistence::thread::inbound_tests::a_commit_that_fails_at_the_threads_writes_nothing_either ... ok
+test adapters::persistence::thread::inbound_tests::a_message_addressed_to_two_channels_is_stored_once_and_mapped_on_each_binding ... ok
+test adapters::persistence::inbound_event::tests::storing_an_event_announces_it_on_the_channel_the_listener_subscribes_to ... ok
+test adapters::persistence::thread::inbound_tests::a_repeated_key_with_changed_content_is_a_collision_rather_than_a_rewrite ... ok
+test adapters::persistence::thread::inbound_tests::a_redelivery_returns_the_first_delivery_and_enqueues_nothing_further ... ok
+test adapters::persistence::thread::inbound_tests::a_commit_queued_behind_a_settings_edit_is_refused_with_nothing_stored ... ok
+test adapters::persistence::thread::inbound_tests::a_reply_observed_before_its_root_wins_the_provider_thread_mapping ... ok
+test adapters::persistence::thread::inbound_tests::a_stored_event_key_reused_with_a_different_body_is_a_collision ... ok
+test adapters::persistence::thread::inbound_tests::a_settings_edit_queued_behind_a_commit_applies_after_it ... ok
+test adapters::persistence::thread::inbound_tests::an_accepted_message_lands_with_its_mapping_thread_and_intent_at_once ... ok
+test adapters::persistence::thread::inbound_tests::an_association_through_another_channels_binding_names_the_first_bad_pair ... ok
+test adapters::persistence::thread::inbound_tests::authored_identity_cannot_belong_to_a_different_author_principal ... ok
+test adapters::persistence::thread::inbound_tests::concurrent_different_messages_sharing_a_new_thread_key_open_one_thread ... ok
+test adapters::http::routes::webhooks::cross_transport_webhook_tests::cross_provider_webhooks_reject_unauthenticated_and_oversized_bodies_before_parse ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_settings_edit_supersedes_inbound ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_removal_supersedes_inbound ... ok
+test adapters::persistence::inbound_event::tests::simultaneous_claimants_receive_disjoint_events ... ok
+test adapters::persistence::thread::inbound_tests::inconsistent_multi_binding_message_mappings_are_a_typed_collision ... ok
+test adapters::persistence::inbound_event::tests::installed_transports_require_the_matching_company_installation ... ok
+test adapters::persistence::thread::inbound_tests::multi_task_tests::an_intent_records_disposition_policy_origin_and_relay_trace ... ok
+test adapters::persistence::thread::inbound_tests::multi_task_tests::each_association_gets_one_intent_and_redelivery_adds_none ... ok
+test adapters::persistence::thread::inbound_tests::multi_task_tests::intent_rows_cannot_reach_across_tenants ... ok
+test adapters::persistence::inbound_event::tests::every_transition_rejects_a_stale_execution_fence ... ok
+test adapters::persistence::thread::inbound_tests::slack_participant_intents_persist_with_explicit_roles_and_no_email_projection ... ok
+test adapters::persistence::thread::inbound_tests::two_concurrent_deliveries_of_one_message_produce_one_of_everything ... ok
+test adapters::persistence::thread::inbound_tests::unit_archive_competing_archive_queued_behind_a_mail_commit_applies_after_it ... ok
+test adapters::persistence::thread::inbound_tests::unit_archive_competing_mail_commit_queued_behind_an_archive_is_refused ... ok
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_retirement_vs_inbound ... ok
+test adapters::persistence::inbound_event::tests::retry_backoff_prevents_hot_reclaim_and_poison_becomes_a_dead_letter ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_provider_clients_respect_guarded_http_egress_wall ... ok
+test adapters::persistence::thread::inbound_tests::a_crash_at_any_inbox_phase_recovers_without_a_duplicate_canonical_message ... ok
+test adapters::persistence::thread::inbound_tests::application_ingress_keeps_identity_locks_and_cannot_fabricate_system_authorship ... ok
+test adapters::persistence::thread::inbound_tests::canonical_rows_and_inbox_completion_commit_together ... ok
+test adapters::persistence::thread::inbound_tests::direct_company_lifecycle::agent_races::agent_address_delete_competing_ingress_first_keeps_the_agent_and_direct_history ... ok
+test adapters::persistence::thread::inbound_tests::direct_company_lifecycle::agent_races::agent_address_delete_competing_retirement_first_refuses_ingress_atomically ... ok
+test adapters::protocols::email::parser::tests::parse_inbound_email_sanitizes_invisible_unicode_injection_characters ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_interactive_prompt_and_refresh_render_cleanly ... ok
+test adapters::protocols::slack::blocks::tests::slack_blocks_markdown_preserves_fences_and_converts_links_and_bold ... ok
+test adapters::protocols::teams::cards::tests::teams_adaptive_card_renders_v15_execute_actions_and_settled_card_clears_buttons ... ok
+test adapters::protocols::teams::config::tests::teams_service_url_allowlist_accepts_microsoft_subdomains_and_refuses_ssrf_targets ... ok
+test adapters::protocols::teams::ingress::tests::teams_strip_at_mentions_converts_tags_to_canonical_slugs ... ok
+test adapters::protocols::teams::jwt::tests::teams_jwks_failed_refresh_starts_the_cooldown_and_reports_unavailable ... ok
+test adapters::protocols::teams::jwt::tests::teams_jwks_serves_the_last_good_keys_when_a_refresh_fails ... ok
+test adapters::protocols::whatsapp::config::tests::whatsapp_window_config_normalizes_e164_and_enforces_media_allowlist ... ok
+test adapters::protocols::whatsapp::media::tests::whatsapp_media_mime_allowlist_blocks_html_and_scripts ... ok
+test adapters::protocols::whatsapp::window::tests::whatsapp_window_guard_allows_inside_24h_and_requires_template_outside_24h ... ok
+test adapters::resend_api::inbound::tests::a_download_that_exceeds_the_message_bound_is_terminal_rather_than_retried ... ok
+test adapters::resend_api::inbound::tests::a_forged_or_absent_authentication_result_leaves_nothing_to_authenticate_the_mail ... ok
+test adapters::resend_api::inbound::tests::a_mail_resend_api_will_not_hand_over_the_bytes_of_is_terminal ... ok
+test adapters::resend_api::inbound::tests::a_payload_this_build_cannot_read_is_terminal_rather_than_retried_five_times ... ok
+test adapters::resend_api::inbound::tests::a_received_mail_carries_its_event_key_and_correlation_id_into_the_commit ... ok
+test adapters::resend_api::inbound::tests::a_transient_provider_failure_asks_again_and_a_definite_one_does_not ... ok
+test adapters::resend_api::inbound::tests::address_external_ingress_resend_names_a_person_the_way_it_names_a_desk ... ok
+test adapters::resend_api::inbound::tests::only_a_received_event_names_a_mail_to_fetch ... ok
+test adapters::resend_api::inbound::tests::only_the_receiving_companys_authserv_id_is_believed ... ok
+test adapters::resend_api::inbound::tests::security_trace_redaction_provider_refusal_keeps_class_without_signed_url ... ok
+test adapters::resend_api::inbound::tests::the_recipient_is_the_address_the_mail_was_received_for ... ok
+test adapters::resend_api::inbound::tests::the_verdicts_come_from_the_configured_authserv_id_and_nowhere_else ... ok
+test adapters::sendgrid::inbound::tests::address_external_ingress_sendgrid_names_a_person_the_way_it_names_a_desk ... ok
+test adapters::sendgrid::inbound::tests::multipart_decode_preserves_the_raw_mail_and_reads_transport_facts ... ok
+test adapters::sendgrid::inbound::tests::provider_authentication_fields_are_ignored ... ok
+test adapters::sendgrid::inbound::tests::the_envelope_is_the_routing_source_of_truth ... ok
+test adapters::webhooks::verifiers::tests::webhook_trigger_verifier_standard_webhooks_v1_valid_stale_bounds_and_dual_secret ... ok
+test adapters::webhooks::verifiers::tests::webhook_trigger_verifier_stripe_github_linear_and_generic ... ok
+test application::services::inbound_event_worker::tests::a_superseded_commit_retries_and_a_conflict_does_not ... ok
+test application::services::inbound_event_worker::tests::claimed_batches_are_round_robin_by_company_and_installation ... ok
+test application::services::inbound_event_worker::tests::lease_loss_cancels_the_real_decode_commit_future ... ok
+test application::services::inbound_event_worker::tests::shutdown_between_iterations_returns_without_an_orphaned_loop ... ok
+test application::services::inbound_event_worker::tests::shutdown_cancels_and_awaits_active_work ... ok
+test application::services::inbound_event_worker::tests::shutdown_during_active_work_cancels_the_decode_future_before_returning ... ok
+test application::use_cases::channel::tests::process_inbound_email_resolves_company_and_channel ... ok
+test application::use_cases::integration::tests::a_binding_names_an_installation_exactly_when_its_transport_needs_one ... ok
+test application::use_cases::integration::tests::an_email_binding_links_without_consulting_any_installation ... ok
+test application::use_cases::integration::tests::every_status_transition_has_exactly_one_audit_verb ... ok
+test application::use_cases::integration::tests::linking_names_an_installation_that_exists_and_is_active ... ok
+test application::use_cases::integration::tests::linking_through_a_lapsed_installation_is_refused_before_the_write ... ok
+test application::use_cases::integration::tests::only_a_binding_that_stops_carrying_traffic_takes_a_reason ... ok
+test application::use_cases::thread::tests::disabled_channel_bounces_inbound_mail ... ok
+test domain::entities::participant::direct_tests::direct_thread_person_is_private_to_self_and_owner ... ok
+test domain::entities::participant::direct_tests::direct_thread_public_agent_admits_mail_without_granting_reads ... ok
+test domain::entities::participant::direct_tests::direct_thread_retired_person_keeps_only_owner_history_access ... ok
+test domain::entities::participant::tests::claim_payloads_require_the_current_version ... ok
+test domain::entities::participant::tests::every_grant_provenance_round_trips_through_its_stored_string ... ok
+test domain::entities::transport::identity_link::tests::crockford_aliases_parse_to_the_same_code ... ok
+test domain::entities::transport::identity_link::tests::generated_codes_round_trip_and_digest_canonically ... ok
+test domain::entities::transport::identity_link::tests::only_a_message_that_is_just_the_code_is_redeemable ... ok
+test domain::entities::transport::identity_link::tests::scan_finds_codes_inside_markup_and_sentences ... ok
+test domain::entities::transport::inbound::tests::only_processing_holds_a_lease ... ok
+test domain::entities::transport::inbound::tests::terminal_and_retryable_classifications_are_explicit ... ok
+test domain::entities::transport::integration::tests::an_access_snapshot_of_an_unknown_shape_fails_to_decode ... ok
+test domain::entities::transport::integration::tests::an_error_names_the_field_without_inventing_a_variant ... ok
+test domain::entities::transport::integration::tests::chat_transport_domain_transport_kind_and_credential_kinds_round_trip ... ok
+test domain::entities::transport::integration::tests::only_active_and_paused_bindings_claim_their_endpoint ... ok
+test domain::entities::transport::integration::tests::stored_enums_have_one_spelling_across_sql_serde_and_parsing ... ok
+test adapters::persistence::thread::inbound_tests::direct_company_lifecycle::direct_competing_company_delete_waits_for_ingress_then_cascades_every_direct_effect ... ok
+test adapters::persistence::thread::inbound_tests::direct_company_lifecycle::direct_competing_ingress_waits_for_company_delete_then_refuses_without_effects ... ok
+test adapters::persistence::thread::inbound_tests::lease_loss_at_final_commit_rolls_back_every_canonical_effect ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_cross_channel_approval_sync_and_late_click ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_competing_claimants_concurrency_and_rate_pacing ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_two_company_tenant_isolation_and_access_boundaries ... ok
+test adapters::persistence::user::tests::security_email_identity_link_proof_is_atomic_and_idempotent ... ok
+test adapters::persistence::workflow::tests::admission_tests::slack_adapter_tests::slack_binding_identity_linking_and_profile_claim_never_auto_merges ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::workflow_message_thread_inbound_reply_resolves_each_recipients_copy ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::lifecycle::room_archive_competing_inbound_request_and_archive_never_leave_work_on_an_archived_room ... ok
+
+failures:
+
+---- adapters::http::routes::ui_messaging::tests::ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_linking stdout ----
+
+thread 'adapters::http::routes::ui_messaging::tests::ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_linking' (101742948) panicked at src/adapters/http/routes/ui_messaging_tests.rs:584:5:
+assertion failed: member_html.contains("Link Your Chat Identity")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::http::routes::ui_messaging::tests::ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_linking
+
+test result: FAILED. 148 passed; 1 failed; 0 ignored; 0 measured; 5778 filtered out; finished in 18.24s
+
+error: test failed, to rerun pass `--lib`

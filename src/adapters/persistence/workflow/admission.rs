@@ -67,7 +67,7 @@ impl WorkflowAdmission for PostgresPersistence {
             return Ok(result);
         }
         if let Some(ext) = &external_trigger
-            && ext.status != "active"
+            && ext.status != crate::domain::workflow::ExternalTriggerStatus::Active
         {
             tx.rollback().await?;
             return Err(missing());

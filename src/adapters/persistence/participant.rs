@@ -9,6 +9,7 @@ use crate::adapters::protocols::email::EmailIdentity;
 use crate::app_error::AppError;
 use crate::app_error::AppResult;
 use crate::application::ports::participant::IdentityObservation;
+use crate::application::ports::participant::LinkCodeRedemption;
 use crate::application::ports::participant::ParticipantIdentityLinker;
 use crate::application::ports::participant::PrincipalAccessPersistence;
 use crate::entities::company_member::CompanyMembership;
@@ -20,8 +21,10 @@ use crate::entities::participant::PrincipalAccessContext;
 use crate::entities::participant::PrincipalGrantAuthority;
 use crate::entities::participant::PrincipalIdentity;
 use crate::entities::participant::PrincipalKind;
+use crate::entities::transport::IdentityLinkCode;
 use crate::entities::transport::IdentityNamespace;
 use crate::entities::transport::IdentitySubject;
+use crate::entities::transport::InstallationId;
 use crate::entities::transport::ParticipantIdentityId;
 use crate::entities::transport::PrincipalId;
 use crate::entities::transport::QualifiedIdentity;
@@ -31,7 +34,10 @@ use crate::use_cases::channel::person_address_base;
 use crate::use_cases::participant::IdentityDirectory;
 use crate::use_cases::participant::IdentityResolution;
 
+mod link_code;
 mod person;
+
+pub(crate) use link_code::burn_exposed_link_codes_on;
 
 #[derive(sqlx::FromRow)]
 struct PrincipalDb {
@@ -735,105 +741,52 @@ impl PrincipalAccessPersistence for PostgresPersistence {
 
 #[async_trait]
 impl ParticipantIdentityLinker for PostgresPersistence {
-    async fn link_verified_identity(
+    async fn start_identity_link(
         &self,
         company_id: Uuid,
         user_id: Uuid,
-        identity: &QualifiedIdentity,
-        display_label: Option<&str>,
-        claimed_email: Option<&str>,
-    ) -> AppResult<PrincipalIdentity> {
+        installation_id: InstallationId,
+        code_digest: &str,
+        expires_at: DateTime<Utc>,
+    ) -> AppResult<()> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
-
-        let member: Option<Uuid> = sqlx::query_scalar(
-            r#"SELECT p.id
-                 FROM principals AS p
-                 JOIN LATERAL public.membership_of(p.user_id, p.company_id) AS m ON true
-                WHERE p.company_id = $1
-                  AND p.user_id = $2
-                  AND p.kind = 'person'"#,
+        link_code::start_on(
+            &mut tx,
+            company_id,
+            user_id,
+            installation_id,
+            code_digest,
+            expires_at,
         )
-        .bind(company_id)
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(AppError::from)?;
-        let Some(principal_uuid) = member else {
-            return Err(AppError::Forbidden(
-                "Only active members of this company may link an external messaging identity."
-                    .into(),
-            ));
-        };
-        let principal_id = PrincipalId::new(principal_uuid);
+        .await?;
+        tx.commit().await.map_err(AppError::from)
+    }
 
-        lock_identity_key(&mut tx, company_id, identity).await?;
-
-        if let Some(existing) = load_resolution(&mut tx, company_id, identity).await?
-            && existing.identity.status == IdentityStatus::Verified
-            && existing.principal.id != principal_id
-        {
-            return Err(AppError::Conflict(
-                "That external messaging identity is already linked to another account.".into(),
-            ));
-        }
-
-        let label = checked_label(
-            display_label.map(ToOwned::to_owned),
-            identity.subject().as_str(),
-        )?;
-        let claimed_identity = claimed_email
-            .and_then(|raw| EmailIdentity::parse(EmailAddress::from(raw)).ok())
-            .map(EmailIdentity::qualify_default);
-        let claims = match claimed_identity {
-            Some(email) => IdentityClaimMetadata::provider_profile(Some(email)),
-            None => IdentityClaimMetadata::account(),
-        };
-        let claims_json =
-            serde_json::to_value(&claims).map_err(|error| AppError::Internal(error.to_string()))?;
-
-        let row: IdentityDb = sqlx::query_as(
-            r#"WITH linked AS (
-                   INSERT INTO participant_identities
-                       (id, company_id, principal_id, transport, namespace, subject, display_label,
-                        status, claim_metadata, provenance)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, 'verified', $8, 'account')
-                   ON CONFLICT (company_id, transport, namespace, subject) DO UPDATE SET
-                       principal_id = EXCLUDED.principal_id,
-                       display_label = EXCLUDED.display_label,
-                       status = 'verified',
-                       claim_metadata = EXCLUDED.claim_metadata,
-                       provenance = 'account',
-                       updated_at = CURRENT_TIMESTAMP
-                   RETURNING id, company_id, principal_id, transport, namespace, subject,
-                             display_label, status, claim_metadata, provenance,
-                             created_at, updated_at
-               ),
-               reattributed AS (
-                   UPDATE messages AS message
-                      SET author_principal_id = $3
-                     FROM linked
-                    WHERE message.company_id = $2
-                      AND message.authored_identity_id = linked.id
-                      AND message.author_principal_id <> $3
-               )
-               SELECT id, company_id, principal_id, transport, namespace, subject, display_label,
-                      status, claim_metadata, provenance, created_at, updated_at
-                 FROM linked"#,
+    async fn redeem_identity_link_code(
+        &self,
+        company_id: Uuid,
+        installation_id: InstallationId,
+        identity: &QualifiedIdentity,
+        code: &IdentityLinkCode,
+        display_label: Option<&str>,
+    ) -> AppResult<LinkCodeRedemption> {
+        let mut tx = self.pool.begin().await.map_err(AppError::from)?;
+        let outcome = link_code::redeem_on(
+            &mut tx,
+            company_id,
+            installation_id,
+            identity,
+            code,
+            display_label,
         )
-        .bind(ParticipantIdentityId::random().as_uuid())
-        .bind(company_id)
-        .bind(principal_id.as_uuid())
-        .bind(identity.transport().as_str())
-        .bind(identity.namespace().as_str())
-        .bind(identity.subject().as_str())
-        .bind(&label)
-        .bind(&claims_json)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(AppError::from)?;
-
+        .await?;
         tx.commit().await.map_err(AppError::from)?;
-        row.try_into()
+        Ok(outcome)
+    }
+
+    async fn burn_exposed_link_codes(&self, company_id: Uuid, texts: &[&str]) -> AppResult<()> {
+        let mut connection = self.pool.acquire().await.map_err(AppError::from)?;
+        link_code::burn_exposed_link_codes_on(&mut connection, company_id, texts).await
     }
 
     async fn record_provider_profile_claim(

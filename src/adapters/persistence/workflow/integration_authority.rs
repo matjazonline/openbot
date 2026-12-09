@@ -387,6 +387,7 @@ impl PostgresPersistence {
                     crate::application::integrations::dispatch::DeniedBusinessDispatch,
                 ),
                 cancellation: cancel,
+                response_bound: crate::application::integrations::ResponseBound::Standard,
             },
         ))
     }

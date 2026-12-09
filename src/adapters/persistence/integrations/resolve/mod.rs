@@ -95,6 +95,11 @@ async fn under_lock(
     }
     let provider = match &entry.renewal {
         RenewalStrategy::NoRenewal => {
+            // A token that expires but cannot be renewed (GitHub App user tokens) is never
+            // handed out once expired: the account says it needs a reconnect (finding 02 #1).
+            if entry.adapter.expired(&s.payload, Utc::now())? {
+                return write::reconnect(vault, s, work).await;
+            }
             let result = resolved(vault, &s, &s.payload, s.versions.generation, None, i)?;
             s.tx.rollback().await.map_err(db_error)?;
             super::observations::Event::CacheHit.emit();

@@ -9,7 +9,7 @@ use axum::{
     body::Body,
     extract::{Path, Query},
     http::{Request, StatusCode, header},
-    routing::post,
+    routing::{get, post},
 };
 use secrecy::SecretString;
 use tower::ServiceExt as _;
@@ -32,7 +32,7 @@ use crate::{
                 ConnectTeamsInstallationRequest, TeamsAppConfig, TeamsBotConnectorClient,
                 TeamsConsentStateCodec, TeamsInstallationService,
             },
-            whatsapp::{WhatsAppAppConfig, WhatsAppInstallationService},
+            whatsapp::{WhatsAppAppConfig, WhatsAppCloudClient, WhatsAppInstallationService},
         },
     },
     application::ports::channel::{ChannelPersistence, ChannelWrite, RoomCreate},
@@ -48,8 +48,18 @@ fn build_workspace_with_configs(
     slack_config: Arc<SlackAppConfig>,
     teams_config: Arc<TeamsAppConfig>,
 ) -> MessagingWorkspace {
-    let whatsapp_config = Arc::new(WhatsAppAppConfig::from_env());
-    let http = ChatHttpClient::new(HttpDestinationPolicy::default());
+    let provider = provider_mock();
+    let whatsapp_config = Arc::new(WhatsAppAppConfig::for_test(
+        format!("{provider}/graph"),
+        None,
+        None,
+        5 * 1024 * 1024,
+        Vec::new(),
+        true,
+    ));
+    let http = ChatHttpClient::new(
+        HttpDestinationPolicy::new([provider.to_string()]).expect("mock provider origin"),
+    );
 
     let slack_service = Arc::new(SlackInstallationService::new(
         slack_config.clone(),
@@ -59,22 +69,18 @@ fn build_workspace_with_configs(
         persistence.clone(),
         persistence.clone(),
         persistence.clone(),
-        persistence.clone(),
     ));
     let teams_service = Arc::new(TeamsInstallationService::new(
         teams_config.clone(),
-        TeamsBotConnectorClient::new(http, teams_config.clone()),
+        TeamsBotConnectorClient::new(http.clone(), teams_config.clone()),
         TeamsConsentStateCodec::new("test-teams-state-secret-32-bytes!"),
-        persistence.clone(),
-        persistence.clone(),
         persistence.clone(),
         persistence.clone(),
         persistence.clone(),
     ));
     let whatsapp_service = Arc::new(WhatsAppInstallationService::new(
         whatsapp_config.clone(),
-        persistence.clone(),
-        persistence.clone(),
+        WhatsAppCloudClient::new(http.clone(), whatsapp_config.clone()),
         persistence.clone(),
         persistence.clone(),
         persistence.clone(),
@@ -95,8 +101,61 @@ fn build_workspace_with_configs(
         teams_service,
         whatsapp_config,
         whatsapp_service,
+        identities: persistence.clone(),
         user_id,
     }
+}
+
+/// Graph and Entra as the connect proofs see them (finding 01 #3): business account
+/// `1122334455` lists phone number `9988776655`, and every tenant issues a token. One server for
+/// the whole test binary, on its own thread, so it outlives each test's runtime.
+fn provider_mock() -> &'static str {
+    static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BASE.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind provider mock");
+        listener.set_nonblocking(true).expect("non-blocking mock");
+        let base = format!("http://{}", listener.local_addr().expect("mock addr"));
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("mock runtime");
+            runtime.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).expect("mock listener");
+                let app = Router::new()
+                    .route(
+                        "/graph/{waba_id}/phone_numbers",
+                        get(|Path(waba_id): Path<String>| async move {
+                            if waba_id == "1122334455" {
+                                (
+                                    StatusCode::OK,
+                                    axum::Json(serde_json::json!({ "data": [
+                                        { "id": "9988776655", "display_phone_number": "+1 415 555 0111" }
+                                    ]})),
+                                )
+                            } else {
+                                (
+                                    StatusCode::BAD_REQUEST,
+                                    axum::Json(serde_json::json!({ "error": { "code": 100 } })),
+                                )
+                            }
+                        }),
+                    )
+                    .route(
+                        "/{tenant_id}/oauth2/v2.0/token",
+                        post(|| async {
+                            axum::Json(serde_json::json!({
+                                "token_type": "Bearer",
+                                "expires_in": 3600,
+                                "access_token": "mock-entra-token",
+                            }))
+                        }),
+                    );
+                let _ = axum::serve(listener, app).await;
+            });
+        });
+        base
+    })
 }
 
 fn build_workspace(
@@ -297,7 +356,7 @@ async fn ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_
         Some("11111111-2222-3333-4444-555555555555".into()),
         Some("teams-secret".into()),
         "https://login.botframework.com/v1/.well-known/openidconfiguration".into(),
-        "https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token".into(),
+        format!("{}/{{tenant_id}}/oauth2/v2.0/token", provider_mock()),
         vec!["botframework.com".into(), "teams.microsoft.com".into()],
         vec!["https://api.botframework.com".into()],
         false,
@@ -509,7 +568,7 @@ async fn ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_
         "blank service_url input must preserve installation's regional service_url"
     );
 
-    // 8. F1 & F4: Regular company member sees ONLY `Link Your Chat Identity` — NEVER private desk
+    // 8. F1 & F4: Regular company member sees ONLY `Link Your Chat Account` — NEVER private desk
     //    bindings, endpoint IDs, binding labels, `"Unknown desk"`, diagnostics, or `/ui/deliveries`;
     //    and CANNOT call manager POST mutations (`connect_whatsapp`, `create_binding`, `disconnect`).
     let member_ws = build_workspace(&fixture, &persistence, fixture.member.id);
@@ -522,7 +581,7 @@ async fn ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_
     .await
     .expect("member can view messaging page")
     .0;
-    assert!(member_html.contains("Link Your Chat Identity"));
+    assert!(member_html.contains("Link Your Chat Account"));
     assert!(!member_html.contains("/disconnect"));
     assert!(!member_html.contains("/ui/deliveries"));
     assert!(!member_html.contains("messaging-diagnostics"));
@@ -586,30 +645,44 @@ async fn ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_
             Form(LinkIdentityForm {
                 company_id,
                 installation_id: inst_id.as_uuid(),
-                external_subject: "+14155550999".into(),
             }),
         )
         .await,
         Err(AppError::NotFound(_))
     ));
 
-    // Active member CAN link own WhatsApp identity against active installation.
+    // An active member gets a one-time code to send from their phone (finding 01 #2); nothing they
+    // type is trusted as an account. The code is shown once, kept out of htmx history, no-store.
     let member_ws = build_workspace(&fixture, &persistence, fixture.member.id);
-    let (status, html) = response_text(
-        link_identity(
-            member_ws,
-            Form(LinkIdentityForm {
-                company_id,
-                installation_id: inst_id.as_uuid(),
-                external_subject: "+14155550789".into(),
-            }),
-        )
-        .await
-        .expect("member can link own WhatsApp identity"),
+    let response = link_identity(
+        member_ws,
+        Form(LinkIdentityForm {
+            company_id,
+            installation_id: inst_id.as_uuid(),
+        }),
     )
-    .await;
+    .await
+    .expect("member gets a link code");
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let (status, html) = response_text(response).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains("Linked your WhatsApp identity"));
+    let code_at = html.find("LINK-").expect("the page shows the code");
+    let code = &html[code_at..code_at + "LINK-XXXXX-XXXXX".len()];
+    assert!(
+        crate::entities::transport::IdentityLinkCode::parse(code).is_some(),
+        "{code}"
+    );
+    assert!(html.contains(r#"id="messaging-link-code" hx-history="false""#));
+    assert!(
+        html.contains("+14155550111"),
+        "WhatsApp says which number to message"
+    );
 
     // 9. Owner cleanly disconnects installation -> status becomes Revoked, and subsequent identity
     //    link against the revoked installation is cleanly refused with 400!
@@ -639,7 +712,6 @@ async fn ui_messaging_enforces_tenancy_consent_xss_escaping_and_member_identity_
             Form(LinkIdentityForm {
                 company_id,
                 installation_id: inst_id.as_uuid(),
-                external_subject: "+14155550780".into(),
             }),
         )
         .await

@@ -135,6 +135,15 @@ pub trait WorkflowWaits: Send + Sync {
     /// Internal producer port. Never matches a human decision or a protected action
     /// (BRIEF-03.6), and authorizes no public ingress.
     async fn record_event(&self, event: WorkflowEvent) -> AppResult<EventIngress>;
+    /// The open event wait of `run` for `event_name` and `correlation`, as the request that
+    /// resumes it; `None` when nothing waits for that event.
+    async fn event_wait(
+        &self,
+        company: CompanyId,
+        run: RunId,
+        event_name: &str,
+        correlation: &str,
+    ) -> AppResult<Option<ActivationRequest>>;
     /// Ingress's reply producer (p08 D1.5): records the reply only for an open `message.reply`
     /// wait on its correlation whose expected responder sent it, one response per wait.
     async fn deliver_reply(&self, delivery: IngressReply) -> AppResult<ReplyIngress>;

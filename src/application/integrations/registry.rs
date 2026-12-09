@@ -177,6 +177,19 @@ impl CodeOwnedRegistry {
                 id: e.app.id.clone(),
                 config: e.config.id.clone(),
                 capabilities: e.app.capabilities.clone(),
+                requested_scopes: self
+                    .manifests
+                    .get(&e.app.id)
+                    .and_then(|manifest| manifest.oauth.as_ref())
+                    .map(|oauth| {
+                        oauth.requested_scopes(
+                            e.app
+                                .capabilities
+                                .iter()
+                                .map(|capability| capability.as_str()),
+                        )
+                    })
+                    .unwrap_or_default(),
             })
             .collect()
     }

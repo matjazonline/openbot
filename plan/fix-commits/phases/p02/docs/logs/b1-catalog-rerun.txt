@@ -1,0 +1,16 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 55s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 3 tests
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::mcp_directory_install_pins_https_origin_requires_tool_review_and_refuses_unsafe_origins ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::external_gateway_bridge_company_isolation_approval_defaults_execution_and_clean_removal ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 5950 filtered out; finished in 2.04s
+

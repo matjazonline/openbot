@@ -418,6 +418,17 @@ async fn run_on(
             Err(error) => return Err(error),
         }
     }
+    // Finding 03 #10 (D11 r2): watchers the plan starts are checked after its last step, so the
+    // document's own connections and operations count.
+    if let Some((index, error)) =
+        triggers::verify_started_watchers(tx, context, &change.steps).await?
+    {
+        return Ok(Err(ApplyRefusal::Operation {
+            index,
+            op: record::op_name(&change.steps[index].operation)?,
+            error,
+        }));
+    }
     Ok(Ok(()))
 }
 

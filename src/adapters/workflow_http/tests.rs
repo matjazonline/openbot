@@ -36,7 +36,7 @@ async fn exchange(response: Vec<u8>, secret: Option<SecretString>) -> (AppResult
     let policy = HttpDestinationPolicy::new([connection.origin.as_str().to_owned()]).unwrap();
     let client = client(&policy, &connection.origin).await.unwrap();
     let request = HttpRequest::parse(&json!({"method":"GET","path":"/safe?key=value"})).unwrap();
-    let result = send(client, &connection, secret.as_ref(), request).await;
+    let result = send(&client, &connection, secret.as_ref(), request).await;
     let request = task.await.unwrap();
     (result, request)
 }
@@ -54,7 +54,7 @@ async fn integration_gateway_shared_http_injects_fixed_api_key_and_redacts_its_e
     let client = client(&policy, &connection.origin).await.unwrap();
     let request = HttpRequest::parse(&json!({"method":"GET","path":"/safe"})).unwrap();
     let result = crate::adapters::guarded_http::send_authenticated(
-        client,
+        &client,
         &connection.origin,
         crate::adapters::guarded_http::HttpAuthentication::Header("X-API-Key", &secret),
         request,
@@ -253,7 +253,7 @@ async fn workflow_http_pending_actual_request_is_dropped_on_cancellation() {
     let request = HttpRequest::parse(&json!({"method":"POST","path":"/"})).unwrap();
     let result = tokio::time::timeout(
         Duration::from_millis(100),
-        send(client, &connection, None, request),
+        send(&client, &connection, None, request),
     )
     .await;
     assert!(result.is_err());
@@ -286,7 +286,7 @@ async fn workflow_http_stalled_body_hits_read_deadline() {
     let request = HttpRequest::parse(&json!({"method":"GET","path":"/"})).unwrap();
     let result = tokio::time::timeout(
         Duration::from_secs(15),
-        send(client, &connection, None, request),
+        send(&client, &connection, None, request),
     )
     .await
     .unwrap();

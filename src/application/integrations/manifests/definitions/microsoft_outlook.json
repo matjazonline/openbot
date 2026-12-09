@@ -18,18 +18,6 @@
       "offline_access",
       "User.Read"
     ],
-    "scope_bundles": {
-      "read_only": [
-        "Mail.Read",
-        "Calendars.Read"
-      ],
-      "send_and_write": [
-        "Mail.Read",
-        "Mail.Send",
-        "Calendars.Read",
-        "Calendars.ReadWrite"
-      ]
-    },
     "capability_scopes": {
       "outlook.mail.read": ["Mail.Read"],
       "outlook.mail.send": ["Mail.Send"],
@@ -41,6 +29,7 @@
       "response_mode": "query"
     },
     "refresh_policy": "strict_rotating",
+    "granted_scope_prefixes": ["https://graph.microsoft.com/"],
     "require_refresh_token": true,
     "token_auth_method": "body_params",
     "identity_endpoint": "https://graph.microsoft.com/v1.0/me",
@@ -100,6 +89,10 @@
     "outlook.calendar.read",
     "outlook.calendar.write"
   ],
+  "capability_bundles": {
+    "read_only": ["outlook.mail.read", "outlook.calendar.read"],
+    "send_and_write": ["outlook.mail.read", "outlook.mail.send", "outlook.calendar.read", "outlook.calendar.write"]
+  },
   "presets": [
     {
       "name": "microsoft_outlook.list_messages",

@@ -1,0 +1,163 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.65s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+CLAIM PLAN
+Nested Loop (actual rows=8.00 loops=1)
+  Buffers: shared hit=414 dirtied=2 written=1
+  CTE due_companies
+    ->  Recursive Union (actual rows=2.00 loops=1)
+          Storage: Memory  Maximum Storage: 33kB
+          Buffers: shared hit=5
+          ->  Limit (actual rows=1.00 loops=1)
+                Buffers: shared hit=3
+                ->  Index Scan using workflow_webhook_deliveries_unsettled_idx on workflow_webhook_deliveries queued_1 (actual rows=1.00 loops=1)
+                      Filter: (status = ANY ('{pending,retryable}'::text[]))
+                      Index Searches: 1
+                      Buffers: shared hit=3
+          ->  WorkTable Scan on due_companies due (actual rows=0.50 loops=2)
+                Filter: (company_id IS NOT NULL)
+                Rows Removed by Filter: 0
+                Buffers: shared hit=2
+                SubPlan 1
+                  ->  Limit (actual rows=0.00 loops=1)
+                        Buffers: shared hit=2
+                        ->  Index Scan using workflow_webhook_deliveries_unsettled_idx on workflow_webhook_deliveries queued (actual rows=0.00 loops=1)
+                              Index Cond: (company_id > due.company_id)
+                              Filter: (status = ANY ('{pending,retryable}'::text[]))
+                              Index Searches: 1
+                              Buffers: shared hit=2
+  CTE ranked
+    ->  WindowAgg (actual rows=32.00 loops=1)
+          Window: w1 AS (PARTITION BY due_1.company_id ORDER BY delivery.available_at, delivery.id ROWS UNBOUNDED PRECEDING)
+          Storage: Memory  Maximum Storage: 17kB
+          Buffers: shared hit=9
+          ->  Sort (actual rows=32.00 loops=1)
+                Sort Key: due_1.company_id, delivery.available_at, delivery.id
+                Sort Method: quicksort  Memory: 26kB
+                Buffers: shared hit=9
+                ->  Nested Loop (actual rows=32.00 loops=1)
+                      Buffers: shared hit=9
+                      ->  CTE Scan on due_companies due_1 (actual rows=1.00 loops=1)
+                            Filter: (company_id IS NOT NULL)
+                            Rows Removed by Filter: 1
+                            Storage: Memory  Maximum Storage: 17kB
+                            Buffers: shared hit=5
+                      ->  Limit (actual rows=32.00 loops=1)
+                            Buffers: shared hit=4
+                            ->  Index Scan using workflow_webhook_deliveries_claim_idx on workflow_webhook_deliveries delivery (actual rows=32.00 loops=1)
+                                  Index Cond: (company_id = due_1.company_id)
+                                  Filter: ((attempt_count < max_attempts) AND (available_at <= clock_timestamp()))
+                                  Index Searches: 1
+                                  Buffers: shared hit=4
+  CTE locked
+    ->  Limit (actual rows=8.00 loops=1)
+          Buffers: shared hit=103
+          ->  LockRows (actual rows=8.00 loops=1)
+                Buffers: shared hit=103
+                ->  Sort (actual rows=8.00 loops=1)
+                      Sort Key: ranked_row.company_rank, delivery_1.available_at, delivery_1.id
+                      Sort Method: quicksort  Memory: 29kB
+                      Buffers: shared hit=95
+                      ->  Hash Join (actual rows=32.00 loops=1)
+                            Hash Cond: ((ranked_row.company_id = delivery_1.company_id) AND (ranked_row.id = delivery_1.id))
+                            Buffers: shared hit=92
+                            ->  CTE Scan on ranked ranked_row (actual rows=32.00 loops=1)
+                                  Storage: Memory  Maximum Storage: 19kB
+                                  Buffers: shared hit=9
+                            ->  Hash (actual rows=2000.00 loops=1)
+                                  Buckets: 2048 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 169kB
+                                  Buffers: shared hit=83
+                                  ->  Bitmap Heap Scan on workflow_webhook_deliveries delivery_1 (actual rows=2000.00 loops=1)
+                                        Recheck Cond: ((status = ANY ('{pending,retryable,processing}'::text[])) AND (status = ANY ('{pending,retryable}'::text[])))
+                                        Filter: ((attempt_count < max_attempts) AND (available_at <= clock_timestamp()))
+                                        Heap Blocks: exact=53
+                                        Buffers: shared hit=83
+                                        ->  BitmapAnd (actual rows=0.00 loops=1)
+                                              Buffers: shared hit=30
+                                              ->  Bitmap Index Scan on workflow_webhook_deliveries_unsettled_idx (actual rows=2000.00 loops=1)
+                                                    Index Searches: 1
+                                                    Buffers: shared hit=3
+                                              ->  Bitmap Index Scan on workflow_webhook_deliveries_claim_idx (actual rows=2000.00 loops=1)
+                                                    Index Searches: 1
+                                                    Buffers: shared hit=27
+  CTE claimed
+    ->  Update on workflow_webhook_deliveries delivery_2 (actual rows=8.00 loops=1)
+          Buffers: shared hit=398 dirtied=2 written=1
+          ->  Nested Loop (actual rows=8.00 loops=1)
+                Buffers: shared hit=135
+                ->  CTE Scan on locked locked_row (actual rows=8.00 loops=1)
+                      Storage: Memory  Maximum Storage: 18kB
+                      Buffers: shared hit=103
+                ->  Index Scan using workflow_webhook_deliveries_pkey on workflow_webhook_deliveries delivery_2 (actual rows=1.00 loops=8)
+                      Index Cond: ((company_id = locked_row.company_id) AND (id = locked_row.id))
+                      Index Searches: 8
+                      Buffers: shared hit=32
+  ->  CTE Scan on claimed claimed_row (actual rows=8.00 loops=1)
+        Storage: Memory  Maximum Storage: 18kB
+        Buffers: shared hit=398 dirtied=2 written=1
+  ->  Index Scan using workflow_webhook_triggers_binding_idx on workflow_webhook_triggers trigger_row (actual rows=1.00 loops=8)
+        Index Cond: (company_id = claimed_row.company_id)
+        Filter: (claimed_row.trigger_id = id)
+        Index Searches: 8
+        Buffers: shared hit=16
+Planning:
+  Buffers: shared hit=187 read=1
+Planning Time: 0.668 ms
+Execution Time: 1.678 ms
+PRUNE PLAN
+Delete on workflow_webhook_deliveries delivery (actual rows=0.00 loops=1)
+  Buffers: shared hit=7930
+  CTE victims
+    ->  Limit (actual rows=64.00 loops=1)
+          Buffers: shared hit=7610
+          ->  LockRows (actual rows=64.00 loops=1)
+                Buffers: shared hit=7610
+                ->  Nested Loop (actual rows=64.00 loops=1)
+                      Join Filter: (ROW(delivery_1.received_at, delivery_1.id) <= ROW(boundary.received_at, boundary.id))
+                      Buffers: shared hit=7546
+                      ->  Index Scan Backward using workflow_webhook_deliveries_trigger_history_idx on workflow_webhook_deliveries delivery_1 (actual rows=64.00 loops=1)
+                            Index Cond: ((company_id = '84e95c2b-ca26-4d07-80e9-ef35bd9ab0cc'::uuid) AND (trigger_id = '94daefe4-ea42-4a24-bb67-6c1740c44085'::uuid))
+                            Filter: (status = ANY ('{completed,ignored,dead_letter}'::text[]))
+                            Index Searches: 1
+                            Buffers: shared hit=7
+                      ->  Materialize (actual rows=1.00 loops=64)
+                            Storage: Memory  Maximum Storage: 17kB
+                            Buffers: shared hit=7539
+                            ->  Subquery Scan on boundary (actual rows=1.00 loops=1)
+                                  Buffers: shared hit=7539
+                                  ->  Limit (actual rows=1.00 loops=1)
+                                        Buffers: shared hit=7539
+                                        InitPlan 1
+                                          ->  Index Scan using workflow_webhook_triggers_binding_idx on workflow_webhook_triggers (actual rows=1.00 loops=1)
+                                                Index Cond: (company_id = '84e95c2b-ca26-4d07-80e9-ef35bd9ab0cc'::uuid)
+                                                Filter: (id = '94daefe4-ea42-4a24-bb67-6c1740c44085'::uuid)
+                                                Index Searches: 1
+                                                Buffers: shared hit=2
+                                        ->  Index Only Scan using workflow_webhook_deliveries_trigger_history_idx on workflow_webhook_deliveries delivery_2 (actual rows=100001.00 loops=1)
+                                              Index Cond: ((company_id = '84e95c2b-ca26-4d07-80e9-ef35bd9ab0cc'::uuid) AND (trigger_id = '94daefe4-ea42-4a24-bb67-6c1740c44085'::uuid))
+                                              Heap Fetches: 100009
+                                              Index Searches: 1
+                                              Buffers: shared hit=7537
+  ->  Nested Loop (actual rows=64.00 loops=1)
+        Buffers: shared hit=7866
+        ->  CTE Scan on victims victim (actual rows=64.00 loops=1)
+              Storage: Memory  Maximum Storage: 23kB
+              Buffers: shared hit=7610
+        ->  Index Scan using workflow_webhook_deliveries_pkey on workflow_webhook_deliveries delivery (actual rows=1.00 loops=64)
+              Index Cond: ((company_id = '84e95c2b-ca26-4d07-80e9-ef35bd9ab0cc'::uuid) AND (id = victim.id))
+              Index Searches: 64
+              Buffers: shared hit=256
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.136 ms
+Execution Time: 13.031 ms
+test adapters::persistence::workflow::tests::webhook_delivery_queue_tests::webhook_queue_query_plans_over_a_large_history ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6006 filtered out; finished in 3.14s
+

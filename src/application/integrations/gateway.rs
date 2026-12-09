@@ -169,6 +169,8 @@ pub enum ConnectStatus {
     Expired,
     Cancelled,
     MissingPermissions,
+    /// The provider granted more than the app asked for (finding 02 #4).
+    ExcessPermissions,
     MissingRefresh,
     IdentityMismatch,
     Conflict,
@@ -186,6 +188,7 @@ impl ConnectStatus {
             Self::Expired => "expired",
             Self::Cancelled => "cancelled",
             Self::MissingPermissions => "missing_permissions",
+            Self::ExcessPermissions => "excess_permissions",
             Self::MissingRefresh => "missing_refresh",
             Self::IdentityMismatch => "identity_mismatch",
             Self::Conflict => "conflict",
@@ -208,6 +211,8 @@ pub struct ConnectApp {
     pub id: AppId,
     pub config: AuthConfigId,
     pub capabilities: Vec<Capability>,
+    /// The provider scopes a connect to this app asks for (finding 02 #4).
+    pub requested_scopes: Vec<String>,
 }
 pub struct ConnectCallback {
     pub provider: ProviderId,

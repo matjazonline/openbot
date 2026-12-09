@@ -186,3 +186,36 @@ async fn google_connection_lifecycle_owner_controls_keep_consent_revision_after_
         assert!(!html.contains(secret));
     }
 }
+/// Finding 02 #1 (FC-P02-S2): a token that expires but has no renewal (a GitHub App user
+/// token) is never handed out once it has expired. The account says it needs a reconnect, and
+/// no token endpoint is called.
+#[tokio::test]
+async fn integration_renewal_expired_token_without_renewal_requires_reconnect() {
+    let f = Box::pin(RenewalSetup::new(Utc::now() - ChronoDuration::seconds(1))).await;
+    let mut registry = CodeOwnedRegistry::default();
+    for id in ["gmail", "gmail-read"] {
+        let mut entry = f.server.google_entry();
+        entry.app.id = AppId::parse(id).unwrap();
+        entry.app.transport =
+            crate::application::integrations::destinations::AppTransportPolicy::OwnerApproved;
+        entry.app.destinations.clear();
+        entry.renewal = RenewalStrategy::NoRenewal;
+        registry.register(entry).unwrap();
+    }
+    let vault =
+        PostgresVault::with_registry(f.setup.fixture.persistence.clone(), Arc::new(registry));
+    let (i, c) = prepared(&f.setup).await;
+    assert_eq!(
+        vault.resolve(&i, &c).await.unwrap_err(),
+        ResolutionError::ReconnectRequired
+    );
+    assert_eq!(
+        vault
+            .get(&f.account.owner, f.account.id)
+            .await
+            .unwrap()
+            .status,
+        AccountStatus::ReconnectRequired
+    );
+    assert_eq!(f.server.calls(), 0);
+}

@@ -130,7 +130,9 @@ fn http_request_op(company: CompanyId) -> HttpOperation {
                     "required": ["method", "path"],
                     "additionalProperties": false
                 }),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),
@@ -1586,7 +1588,9 @@ async fn setup_http_connection_with_ops(
                     "required": ["id"],
                     "additionalProperties": false
                 }),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),

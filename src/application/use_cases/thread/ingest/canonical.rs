@@ -64,6 +64,8 @@ impl ThreadUseCases {
         let routing =
             super::single_channel_routing(recipient.clone(), selector, ingress.disposition)?;
         let draft = InboundDraft {
+            sent_at: None,
+            author_display: None,
             direct_parent_message_key: headers.direct_parent,
             event_key: None,
             message_key: headers.message,

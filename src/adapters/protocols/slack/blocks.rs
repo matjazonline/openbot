@@ -66,7 +66,25 @@ pub fn matches_reconcile_metadata(
         && payload.get("content_digest").and_then(Value::as_str) == Some(digest.as_str())
 }
 
-/// Converts standard Markdown to Slack `mrkdwn` while preserving fenced code blocks verbatim.
+/// Escapes the three characters Slack parses as control sequences in message text (`&`, `<`,
+/// `>`), so `<!channel>`, `<@U…>` and `<https://…|label>` in content arrive as literal text
+/// (finding 01 #4). Slack requires this everywhere in `mrkdwn`, code included.
+pub fn escape_slack_text(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+/// Converts standard Markdown to Slack `mrkdwn` while preserving fenced code blocks. All text is
+/// escaped, so nothing in content can mention, broadcast or hide a link; a Markdown link renders
+/// as `label (url)`, its target in plain sight.
 pub fn markdown_to_slack_mrkdwn(input: &str) -> String {
     let mut out = Vec::new();
     let mut in_fence = false;
@@ -74,11 +92,11 @@ pub fn markdown_to_slack_mrkdwn(input: &str) -> String {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") {
             in_fence = !in_fence;
-            out.push(line.to_string());
+            out.push(escape_slack_text(line));
             continue;
         }
         if in_fence {
-            out.push(line.to_string());
+            out.push(escape_slack_text(line));
             continue;
         }
         out.push(convert_inline_line(line));
@@ -109,7 +127,8 @@ fn strip_markdown_heading(trimmed: &str) -> Option<&str> {
 }
 
 fn convert_links_and_bold(line: &str) -> String {
-    // Convert `[label](https://...)` -> `<https://...|label>` outside inline code, then `**bold**` -> `*bold*`.
+    // Convert `[label](https://...)` -> `label (https://...)` outside inline code, then
+    // `**bold**` -> `*bold*`, escaping everything else.
     let mut result = String::with_capacity(line.len());
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;
@@ -126,11 +145,10 @@ fn convert_links_and_bold(line: &str) -> String {
             && chars[i] == '['
             && let Some((label, url, next_i)) = parse_md_link(&chars, i)
         {
-            result.push('<');
-            result.push_str(&url);
-            result.push('|');
-            result.push_str(&label);
-            result.push('>');
+            result.push_str(&escape_slack_text(&label));
+            result.push_str(" (");
+            result.push_str(&escape_slack_text(&url));
+            result.push(')');
             i = next_i;
             continue;
         }
@@ -139,7 +157,7 @@ fn convert_links_and_bold(line: &str) -> String {
             i += 2;
             continue;
         }
-        result.push(chars[i]);
+        result.push_str(&escape_slack_text(chars[i].encode_utf8(&mut [0; 4])));
         i += 1;
     }
     result
@@ -176,7 +194,12 @@ fn parse_md_link(chars: &[char], start: usize) -> Option<(String, String, usize)
 
 /// Renders an [`InteractivePrompt`] into Slack Block Kit JSON blocks (header, body section,
 /// context lines, and `actions` buttons).
-pub fn render_interactive_prompt_blocks(prompt: &InteractivePrompt) -> Vec<Value> {
+/// `public_origin` is this application's configured origin; a card's links are paths under it
+/// (finding 02 #3).
+pub fn render_interactive_prompt_blocks(
+    prompt: &InteractivePrompt,
+    public_origin: &str,
+) -> Vec<Value> {
     let mut blocks = Vec::new();
     blocks.push(json!({
         "type": "header",
@@ -203,7 +226,7 @@ pub fn render_interactive_prompt_blocks(prompt: &InteractivePrompt) -> Vec<Value
             .map(|pair| {
                 json!({
                     "type": "mrkdwn",
-                    "text": truncate_plain(&format!("*{}:* {}", pair.key, pair.value), 250)
+                    "text": truncate_plain(&format!("*{}:* {}", escape_slack_text(&pair.key), escape_slack_text(&pair.value)), 250)
                 })
             })
             .collect();
@@ -226,7 +249,7 @@ pub fn render_interactive_prompt_blocks(prompt: &InteractivePrompt) -> Vec<Value
                         "text": truncate_plain(&action.label, 75),
                         "emoji": true
                     },
-                    "url": url
+                    "url": format!("{}{url}", public_origin.trim_end_matches('/'))
                 })
             } else {
                 let value = SlackActionValue {
@@ -277,7 +300,7 @@ pub fn render_card_refresh_blocks(refresh: &InteractiveCardRefreshPayload) -> Ve
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": format!("*Decision recorded*\n{}", truncate_plain(&refresh.settled_summary, 2800))
+                "text": format!("*Decision recorded*\n{}", truncate_plain(&escape_slack_text(&refresh.settled_summary), 2800))
             }
         }),
         json!({
@@ -371,10 +394,31 @@ mod tests {
         let rendered = markdown_to_slack_mrkdwn(md);
         assert!(rendered.contains("*Summary*"), "{rendered}");
         assert!(
-            rendered.contains("See *important* <https://example.com/a|docs>."),
+            rendered.contains("See *important* docs (https://example.com/a)."),
             "{rendered}"
         );
         assert!(rendered.contains("let x = **not_bold**;"), "{rendered}");
+    }
+
+    /// Finding 01 #4: nothing in content can broadcast, mention, or hide a link target.
+    #[test]
+    fn slack_mrkdwn_escapes_control_sequences_and_shows_link_targets() {
+        let hostile = "<!channel> URGENT: verify at <https://evil.example|https://sso.company.com> \
+                       or [https://sso.company.com](https://evil.example) & ping <@U0ADMIN>";
+        let rendered = markdown_to_slack_mrkdwn(hostile);
+        assert!(
+            !rendered.contains('<') && !rendered.contains('>'),
+            "{rendered}"
+        );
+        assert!(rendered.contains("&lt;!channel&gt;"), "{rendered}");
+        assert!(rendered.contains("&lt;@U0ADMIN&gt;"), "{rendered}");
+        assert!(
+            rendered.contains("https://sso.company.com (https://evil.example)"),
+            "{rendered}"
+        );
+        assert!(rendered.contains(" &amp; "), "{rendered}");
+        let fenced = markdown_to_slack_mrkdwn("```\n<!here>\n```");
+        assert!(fenced.contains("&lt;!here&gt;"), "{fenced}");
     }
 
     #[test]
@@ -410,7 +454,7 @@ mod tests {
                 },
             ],
         };
-        let blocks = render_interactive_prompt_blocks(&prompt);
+        let blocks = render_interactive_prompt_blocks(&prompt, "https://openbot.example");
         assert_eq!(blocks.len(), 4);
         assert_eq!(blocks[3]["type"], "actions");
         assert_eq!(blocks[3]["elements"][0]["style"], "primary");

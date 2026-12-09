@@ -37,7 +37,12 @@ impl Shared {
         registry.register(token.google_entry()).unwrap();
         let mut fixture = token.google_entry();
         fixture.app.id = AppId::parse("gmail-mcp-fixture").unwrap();
-        fixture.app.capabilities = vec![Capability::parse("gmail.read").unwrap()];
+        // A second app sharing the account has the account's capabilities: a narrower app may
+        // not use a wider token (finding 02 #4).
+        fixture.app.capabilities = vec![
+            Capability::parse("gmail.read").unwrap(),
+            Capability::parse("gmail.send").unwrap(),
+        ];
         fixture.app.transport = AppTransportPolicy::McpEndpoint;
         fixture.app.destinations =
             vec![ApprovedDestination::parse("https://mcp.example.test/rpc").unwrap()];

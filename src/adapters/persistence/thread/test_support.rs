@@ -170,7 +170,8 @@ impl Fixture {
                     id, company_id, transport, external_tenant_key, display_name, status,
                     installed_by, updated_by
                ) VALUES ($1, $2, 'slack', $3, 'Workspace', 'active', $4, $4)
-               ON CONFLICT (transport, external_tenant_key) DO UPDATE SET status = 'active'
+               ON CONFLICT (transport, external_tenant_key) WHERE status <> 'revoked'
+               DO UPDATE SET status = 'active'
                RETURNING id"#,
         )
         .bind(Uuid::new_v4())

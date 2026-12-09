@@ -1,12 +1,8 @@
 //! Manual, company-authorized HTTP setup; no credentials or discovery are accepted here.
 use super::*;
 use crate::application::{
-    agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy},
-    workflow::{
-        http::{HttpConnectionWrite, HttpOperation, HttpOrigin},
-        publication::ToolSnapshot,
-        registry::ToolContract,
-    },
+    agent::ActionEffect,
+    workflow::http::{HttpConnectionWrite, HttpOperation, HttpOrigin},
 };
 use crate::domain::workflow::TypeName;
 use crate::entities::value_objects::HttpConnectionSlug;
@@ -89,26 +85,18 @@ pub(super) async fn register(
     Json(draft): Json<Register>,
 ) -> AppResult<Json<HttpConnection>> {
     let company = CompanyId::new(company);
-    let operation = HttpOperation {
-        tool: ToolSnapshot {
-            workflow: None,
-            company_id: company,
-            contract: ToolContract {
-                name: TypeName::parse(&draft.name)
-                    .map_err(|_| AppError::BadRequest("Invalid operation name".into()))?,
-                connection: None,
-                input_schema: draft.input_schema,
-                output_schema: draft.output_schema,
-            },
-            policy: ApprovedActionPolicy {
-                capability: TypeName::parse("http.request").expect("native capability"),
-                policy_revision: 1,
-                effect: draft.effect,
-                recovery: ActionRecovery::Reconcile,
-            },
-        },
-        approval_required: draft.approval_required,
-    };
+    // `output_schema` is the response body's schema; the operation stores the result envelope
+    // around it (finding 02 #2).
+    let operation = HttpOperation::new(
+        company,
+        TypeName::parse(&draft.name)
+            .map_err(|_| AppError::BadRequest("Invalid operation name".into()))?,
+        draft.input_schema,
+        draft.output_schema,
+        draft.effect,
+        1,
+        draft.approval_required,
+    )?;
     Ok(Json(
         s.workflow
             .http_connections()

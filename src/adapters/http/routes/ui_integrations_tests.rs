@@ -420,6 +420,14 @@ paths:
       responses:
         "201":
           description: created
+  /v1/remote:
+    get:
+      operationId: remote_lookup
+      parameters:
+        - $ref: "https://evil.example/params.yaml#/q"
+      responses:
+        "200":
+          description: ok
 "#
     );
 
@@ -504,6 +512,10 @@ paths:
     assert!(preview_html.contains("create_customer"));
     assert!(preview_html.contains("Read operations (Auto-allow default)"));
     assert!(preview_html.contains("Mutating operations (Require approval default)"));
+    // Finding 02 #6: an operation the importer refuses is listed with why; the rest import.
+    assert!(preview_html.contains("Skipped (1)"), "{preview_html}");
+    assert!(preview_html.contains("GET /v1/remote"));
+    assert!(preview_html.contains("references another document"));
     assert!(preview_html.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"));
     assert!(!preview_html.contains(hostile_title));
 

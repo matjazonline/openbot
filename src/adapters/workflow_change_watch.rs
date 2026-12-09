@@ -16,7 +16,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::adapters::guarded_http::{self, HttpAuthentication, HttpDestinationPolicy};
+use crate::adapters::guarded_http::{
+    self, GuardedSendError, HttpAuthentication, HttpDestinationPolicy,
+};
 use crate::adapters::persistence::PostgresPersistence;
 use crate::adapters::persistence::workflow::change_watch_fetch::{
     PreparedWatcherFetch, PreparedWatcherHttp, PreparedWatcherIntegration, PreparedWatcherMcp,
@@ -38,6 +40,7 @@ use crate::application::workflow::trigger_admission::{
     CompanyExecutionPolicy, LiveCompanyExecutionPolicy,
 };
 use crate::domain::integrations::{IntegrationError, IntegrationResult};
+use crate::domain::workflow::change_watch::ResolvedWatchQuery;
 use crate::domain::workflow::{ChangeWatcherId, CompanyId};
 
 const WATCHER_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -85,26 +88,20 @@ impl PostgresChangeWatchFetcher {
             })?;
 
         // F3: Re-read enabled/revocation/spec-op/credential state AFTER DNS resolution before send!
-        let fresh = match self
-            .persistence
-            .prepare_watcher_fetch_mode(mode)
-            .await
-            .map_err(map_prepare_error)?
-        {
-            PreparedWatcherFetch::OwnedHttp(fresh) => fresh,
-            _ => {
-                return Err(ChangeWatchFetchError::PermanentConfig(
-                    "HTTP connection configuration changed during fetch".into(),
-                ));
-            }
-        };
+        let fresh = same_connection(
+            &initial,
+            self.persistence
+                .prepare_watcher_fetch_mode(mode)
+                .await
+                .map_err(map_prepare_error)?,
+        )?;
 
         let auth = match fresh.secret.as_ref() {
             Some(secret) => HttpAuthentication::Bearer(secret),
             None => HttpAuthentication::None,
         };
-        let response = guarded_http::send_authenticated_for_watcher(
-            client,
+        let response = guarded_http::send_bounded(
+            &client,
             &fresh.origin,
             auth,
             fresh.request,
@@ -112,8 +109,13 @@ impl PostgresChangeWatchFetcher {
         )
         .await
         .map_err(|err| match err {
-            AppError::BadRequest(msg) => ChangeWatchFetchError::PermanentConfig(msg),
-            other => ChangeWatchFetchError::Transient(other.to_string()),
+            GuardedSendError::TooLarge => ChangeWatchFetchError::PermanentConfig(format!(
+                "Upstream response exceeds the {MAX_INBOUND_EVENT_PAYLOAD_BYTES}-byte watcher limit"
+            )),
+            GuardedSendError::Failed(AppError::BadRequest(msg) | AppError::Forbidden(msg)) => {
+                ChangeWatchFetchError::PermanentConfig(msg)
+            }
+            GuardedSendError::Failed(other) => ChangeWatchFetchError::Transient(other.to_string()),
         })?;
 
         classify_http_status(response.status, response.retry_after_secs, response.body)
@@ -330,7 +332,7 @@ impl PostgresChangeWatchFetcher {
         &self,
         company_id: CompanyId,
         watcher_id: ChangeWatcherId,
-        resolved_query: Value,
+        resolved_query: ResolvedWatchQuery,
         cancel: &CancellationToken,
     ) -> Result<Value, ChangeWatchFetchError> {
         let allowed = self
@@ -427,6 +429,12 @@ fn classify_http_status(
         return Ok(body);
     }
     match status {
+        // Finding 03 #12: GitHub and others answer a rate limit with 403 and a retry hint, which
+        // is not an expired credential and must not count toward auto-pause.
+        403 if retry_after_secs.is_some() => Err(ChangeWatchFetchError::RateLimited {
+            retry_after: retry_after_secs.map(Duration::from_secs),
+            detail: "Upstream returned HTTP 403 with a rate-limit retry hint".into(),
+        }),
         401 | 403 => Err(ChangeWatchFetchError::AuthExpired(format!(
             "Upstream returned HTTP {status} authentication failure"
         ))),
@@ -443,6 +451,23 @@ fn classify_http_status(
     }
 }
 
+/// The post-resolution re-read, accepted only when it is the connection the guarded client was
+/// resolved for (finding 03 #2). Another origin on the same connection is refused again by the
+/// pinned client itself.
+fn same_connection(
+    initial: &PreparedWatcherHttp,
+    refetched: PreparedWatcherFetch,
+) -> Result<PreparedWatcherHttp, ChangeWatchFetchError> {
+    match refetched {
+        PreparedWatcherFetch::OwnedHttp(fresh) if fresh.connection_id == initial.connection_id => {
+            Ok(fresh)
+        }
+        _ => Err(ChangeWatchFetchError::PermanentConfig(
+            "HTTP connection configuration changed during fetch".into(),
+        )),
+    }
+}
+
 fn map_prepare_error(error: AppError) -> ChangeWatchFetchError {
     match error {
         AppError::Conflict(_) => ChangeWatchFetchError::Cancelled,
@@ -456,6 +481,10 @@ fn map_prepare_error(error: AppError) -> ChangeWatchFetchError {
     }
 }
 
+/// `PermanentConfig` text reaches the author: a watcher dry run shows it on the page
+/// (`dry_run_fetch_error`, finding 03 #17). Only refusals whose text the MCP adapter writes itself
+/// may be forwarded; an error that can carry upstream, transport or database text must map to
+/// `Transient`, whose text is only logged.
 fn map_mcp_error(error: AppError) -> ChangeWatchFetchError {
     match error {
         AppError::McpAuthentication | AppError::InvalidCredentials => {
@@ -465,5 +494,63 @@ fn map_mcp_error(error: AppError) -> ChangeWatchFetchError {
             ChangeWatchFetchError::PermanentConfig(msg)
         }
         other => ChangeWatchFetchError::Transient(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::workflow::http::{HttpOrigin, HttpRequest};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    fn prepared(connection_id: Uuid, origin: &str) -> PreparedWatcherHttp {
+        PreparedWatcherHttp {
+            connection_id,
+            origin: HttpOrigin::parse(origin).unwrap(),
+            secret: None,
+            request: HttpRequest::parse(&json!({"method": "GET", "path": "/items"})).unwrap(),
+        }
+    }
+
+    #[test]
+    fn the_re_read_must_be_the_resolved_connection() {
+        let connection = Uuid::new_v4();
+        let initial = prepared(connection, "https://api.example.com");
+        assert!(
+            same_connection(
+                &initial,
+                PreparedWatcherFetch::OwnedHttp(prepared(connection, "https://api.example.com")),
+            )
+            .is_ok()
+        );
+        // A slug now naming another connection is a permanent configuration error.
+        assert!(matches!(
+            same_connection(
+                &initial,
+                PreparedWatcherFetch::OwnedHttp(prepared(
+                    Uuid::new_v4(),
+                    "https://api.example.com"
+                )),
+            ),
+            Err(ChangeWatchFetchError::PermanentConfig(_))
+        ));
+    }
+
+    #[test]
+    fn a_403_with_a_retry_hint_is_a_rate_limit_not_an_expired_credential() {
+        assert!(matches!(
+            classify_http_status(403, Some(120), Value::Null),
+            Err(ChangeWatchFetchError::RateLimited { retry_after: Some(wait), .. })
+                if wait == Duration::from_secs(120)
+        ));
+        assert!(matches!(
+            classify_http_status(403, None, Value::Null),
+            Err(ChangeWatchFetchError::AuthExpired(_))
+        ));
+        assert!(matches!(
+            classify_http_status(401, Some(120), Value::Null),
+            Err(ChangeWatchFetchError::AuthExpired(_))
+        ));
     }
 }

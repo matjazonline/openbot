@@ -15,6 +15,10 @@ use crate::domain::entities::schedule::ScheduleTimezone;
 
 /// Maximum items extracted from one `ItemCollection` poll (fail-closed if exceeded).
 pub const MAX_WATCHER_ITEMS_PER_POLL: usize = 500;
+/// Smallest `max_seen_items`: one poll's page, so pruning never removes items the poll just
+/// recorded (finding 03 #8). The schema CHECK holds the same bound.
+pub const MIN_WATCHER_SEEN_ITEMS: u32 = 500;
+const _: () = assert!(MIN_WATCHER_SEEN_ITEMS as usize == MAX_WATCHER_ITEMS_PER_POLL);
 /// Maximum historical seen items loaded when `track_removals = true`.
 pub const MAX_TRACKED_REMOVAL_ITEMS: usize = 5_000;
 /// Maximum `ignore_paths` entries allowed in `WholeSnapshotHash`.
@@ -440,7 +444,9 @@ fn template_uses_cursor(value: &Value) -> bool {
 pub struct WatchTemplateContext<'a> {
     pub now_utc: DateTime<Utc>,
     pub timezone: ScheduleTimezone,
-    pub last_checked_at: Option<DateTime<Utc>>,
+    /// Fetch start of the last poll whose changes were all recorded, which
+    /// `{{last_checked_iso}}` renders (finding 03 #5).
+    pub source_watermark: Option<DateTime<Utc>>,
     pub cursor: Option<&'a str>,
 }
 
@@ -453,12 +459,49 @@ pub fn resolve_query_template(
     template: &Value,
     ctx: &WatchTemplateContext<'_>,
 ) -> Result<Value, ChangeWatchError> {
-    if !template.is_object() {
+    resolve_template(template, ctx, false)
+}
+
+/// A watcher's query template resolved for both kinds of consumer (finding 03 #13).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedWatchQuery {
+    /// Structured arguments, placeholders substituted as values: spec operations (whose request
+    /// compiler encodes them), MCP tools and integrations.
+    pub values: Value,
+    /// A raw HTTP request (`{method, path, ...}`): every placeholder in the top-level `path`
+    /// string is percent-encoded as a URL component, so a timestamp's `+` or a cursor's `/`,
+    /// `+` and `=` reach the upstream intact. A `path` that is exactly `{{cursor}}` (a next-page
+    /// path) is left as written.
+    pub raw_request: Value,
+}
+
+pub fn resolve_watch_query(
+    template: &Value,
+    ctx: &WatchTemplateContext<'_>,
+) -> Result<ResolvedWatchQuery, ChangeWatchError> {
+    Ok(ResolvedWatchQuery {
+        values: resolve_template(template, ctx, false)?,
+        raw_request: resolve_template(template, ctx, true)?,
+    })
+}
+
+fn resolve_template(
+    template: &Value,
+    ctx: &WatchTemplateContext<'_>,
+    raw_request: bool,
+) -> Result<Value, ChangeWatchError> {
+    let Some(object) = template.as_object() else {
         return Err(ChangeWatchError::InvalidTemplate(
             "query_template_json must be a JSON object".into(),
         ));
+    };
+    let mut resolved = resolve_value(template, ctx, 0)?;
+    if raw_request
+        && let Some(Value::String(path)) = object.get("path")
+        && !is_whole_cursor(path)
+    {
+        resolved["path"] = Value::String(resolve_template_string(path, ctx, true)?);
     }
-    let resolved = resolve_value(template, ctx, 0)?;
     let encoded_len = serde_json::to_vec(&resolved)
         .map_err(|_| ChangeWatchError::InvalidTemplate("failed to serialize template".into()))?
         .len();
@@ -466,6 +509,25 @@ pub fn resolve_query_template(
         return Err(ChangeWatchError::TemplateTooLarge);
     }
     Ok(resolved)
+}
+
+fn is_whole_cursor(path: &str) -> bool {
+    path.strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .is_some_and(|expr| expr.trim() == "cursor")
+}
+
+/// RFC 3986 component encoding: unreserved characters stay, every other byte is `%XX`.
+fn encode_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn resolve_value(
@@ -493,7 +555,7 @@ fn resolve_value(
             }
             Ok(Value::Array(out))
         }
-        Value::String(text) => Ok(Value::String(resolve_template_string(text, ctx)?)),
+        Value::String(text) => Ok(Value::String(resolve_template_string(text, ctx, false)?)),
         other => Ok(other.clone()),
     }
 }
@@ -501,6 +563,7 @@ fn resolve_value(
 fn resolve_template_string(
     input: &str,
     ctx: &WatchTemplateContext<'_>,
+    encode: bool,
 ) -> Result<String, ChangeWatchError> {
     if !input.contains("{{") && !input.contains("}}") {
         return Ok(input.to_owned());
@@ -527,7 +590,12 @@ fn resolve_template_string(
                 "nested '{{' placeholder is not permitted".into(),
             ));
         }
-        out.push_str(&eval_placeholder(expr, ctx)?);
+        let value = eval_placeholder(expr, ctx)?;
+        out.push_str(&if encode {
+            encode_component(&value)
+        } else {
+            value
+        });
         rest = &after_open[end + 2..];
     }
     if rest.contains("}}") {
@@ -564,12 +632,14 @@ fn eval_placeholder(
             .ok_or_else(|| ChangeWatchError::InvalidTemplate("date offset underflow".into()))?;
         return Ok(target.format("%Y-%m-%d").to_string());
     }
+    // Second-precision UTC ending in `Z`: no `+00:00` for form decoding to turn into a space
+    // (finding 03 #13).
     if expr == "now_iso" {
-        return Ok(local_now.to_rfc3339());
+        return Ok(ctx.now_utc.format("%Y-%m-%dT%H:%M:%SZ").to_string());
     }
     if expr == "last_checked_iso" {
-        let dt = ctx.last_checked_at.unwrap_or(ctx.now_utc);
-        return Ok(dt.with_timezone(&tz).to_rfc3339());
+        let dt = ctx.source_watermark.unwrap_or(ctx.now_utc);
+        return Ok(dt.format("%Y-%m-%dT%H:%M:%SZ").to_string());
     }
     if expr == "cursor" {
         return Ok(ctx.cursor.unwrap_or_default().to_owned());
@@ -623,3 +693,7 @@ pub fn watcher_jitter_seconds(
     }
     i64::try_from(acc % (cap as u64)).unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "change_watch_template_tests.rs"]
+mod template_tests;

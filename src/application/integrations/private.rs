@@ -52,4 +52,14 @@ pub(crate) trait CredentialAdapter: Send + Sync {
     /// Token/cache changes are permitted; owner consent changes require reconnect.
     fn validate_cache_update(&self, update: CredentialCacheUpdate<'_>) -> IntegrationResult<()>;
     fn injection(&self, payload: &SecretString) -> IntegrationResult<TypedInjection>;
+    /// Whether the stored credential has passed its own expiry. Only a credential that carries
+    /// an expiry and cannot be renewed needs this answer (finding 02 #1).
+    fn expired(
+        &self,
+        payload: &SecretString,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> IntegrationResult<bool> {
+        let _ = (payload, now);
+        Ok(false)
+    }
 }

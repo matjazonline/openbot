@@ -16,17 +16,14 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
 
 use crate::domain::workflow::WebhookVerifierKind;
+use crate::domain::workflow::webhook_signing::{
+    GenericSignatureEncoding, GenericVerifierConfig, standard_webhooks_key, tolerance_seconds,
+};
 
 /// Maximum byte length allowed for any signature/timestamp/delivery header inspected during auth.
 pub const MAX_SIGNATURE_HEADER_BYTES: usize = 2048;
 /// Maximum candidate signatures permitted in multi-signature headers (`StandardWebhooksV1`, `StripeV1`).
 pub const MAX_SIGNATURE_CANDIDATES: usize = 8;
-/// Default replay-window tolerance in seconds (±5 minutes).
-pub const DEFAULT_TOLERANCE_SECONDS: i64 = 300;
-/// Lower bound for configurable replay-window tolerance.
-pub const MIN_TOLERANCE_SECONDS: i64 = 10;
-/// Upper bound for configurable replay-window tolerance.
-pub const MAX_TOLERANCE_SECONDS: i64 = 3600;
 /// Maximum length of a captured delivery ID header.
 const MAX_DELIVERY_ID_BYTES: usize = 200;
 
@@ -55,9 +52,10 @@ impl SignatureError {
     }
 }
 
-/// Optional timestamp replay check deferred until after HMAC verification, size limit,
-/// ingress rate limit, and JSON parsing (used by `LinearSha256` when `Linear-Timestamp` header is
-/// absent and `webhookTimestamp` lives in the JSON body).
+/// Timestamp replay check deferred until after HMAC verification, the size limit, the ingress
+/// rate limit and JSON parsing. `LinearSha256` signs only the body, so its signed body field
+/// `webhookTimestamp` is the only freshness proof, and a body without it is refused (finding
+/// 03 #1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeferredJsonTimestampCheck {
     pub field_name: &'static str,
@@ -67,7 +65,11 @@ pub struct DeferredJsonTimestampCheck {
 /// Verified signature metadata returned on cryptographic authentication success.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedSignature {
+    /// A delivery id the signature covers (Standard Webhooks `webhook-id`). Unsigned delivery
+    /// headers are display facts only, so nothing an attacker can change without the secret
+    /// changes a delivery's idempotency key (finding 03 #1).
     pub delivery_id: Option<String>,
+    /// A timestamp the signature covers.
     pub timestamp_raw: Option<String>,
     pub safe_header_facts: BTreeMap<String, String>,
     pub deferred_json_timestamp: Option<DeferredJsonTimestampCheck>,
@@ -109,7 +111,7 @@ pub fn validate_deferred_json_timestamp(
     now: DateTime<Utc>,
 ) -> Result<(), SignatureError> {
     let Some(raw) = payload.get(check.field_name) else {
-        return Ok(());
+        return Err(SignatureError::MalformedHeader);
     };
     let Some(ts_num) = raw.as_i64() else {
         return Err(SignatureError::MalformedHeader);
@@ -168,8 +170,8 @@ impl WebhookSignatureVerifier for StandardWebhooksV1Verifier {
         signed.extend_from_slice(raw_body);
 
         let matched = secrets.iter().any(|secret| {
-            let key_bytes = decode_standard_webhook_secret(secret.expose_secret());
-            verify_hmac_sha256_any(&key_bytes, &signed, &candidates)
+            standard_webhooks_key(secret.expose_secret())
+                .is_some_and(|key| verify_hmac_sha256_any(&key, &signed, &candidates))
         });
         if !matched {
             return Err(SignatureError::Mismatch);
@@ -277,16 +279,16 @@ impl WebhookSignatureVerifier for GitHubSha256Verifier {
             return Err(SignatureError::Mismatch);
         }
 
-        let delivery_id = optional_delivery_id(headers, "x-github-delivery");
+        // GitHub signs only the body: its delivery header is shown, never deduplicated on.
         let mut facts = BTreeMap::new();
-        if let Some(ref delivery) = delivery_id {
-            insert_safe_fact(&mut facts, "github_delivery", delivery);
+        if let Some(delivery) = optional_delivery_id(headers, "x-github-delivery") {
+            insert_safe_fact(&mut facts, "github_delivery", &delivery);
         }
         if let Ok(Some(event)) = optional_header(headers, "x-github-event") {
             insert_safe_fact(&mut facts, "github_event", event);
         }
         Ok(VerifiedSignature {
-            delivery_id,
+            delivery_id: None,
             timestamp_raw: None,
             safe_header_facts: facts,
             deferred_json_timestamp: None,
@@ -301,7 +303,7 @@ impl WebhookSignatureVerifier for LinearSha256Verifier {
         raw_body: &[u8],
         secrets: &[&SecretString],
         config: &Value,
-        now: DateTime<Utc>,
+        _now: DateTime<Utc>,
     ) -> Result<VerifiedSignature, SignatureError> {
         let tolerance = extract_tolerance_seconds(config)?;
         // F5: ALWAYS verify Linear-Signature HMAC over raw bytes FIRST before touching JSON!
@@ -316,39 +318,26 @@ impl WebhookSignatureVerifier for LinearSha256Verifier {
             return Err(SignatureError::Mismatch);
         }
 
+        // Linear signs only the body. Its delivery and timestamp headers are shown, never trusted:
+        // freshness comes from the signed body field `webhookTimestamp`, which must be present.
         let mut facts = BTreeMap::new();
-        let delivery_id = optional_delivery_id(headers, "linear-delivery");
-        if let Some(ref delivery) = delivery_id {
-            insert_safe_fact(&mut facts, "linear_delivery", delivery);
+        if let Some(delivery) = optional_delivery_id(headers, "linear-delivery") {
+            insert_safe_fact(&mut facts, "linear_delivery", &delivery);
         }
         if let Ok(Some(event)) = optional_header(headers, "linear-event") {
             insert_safe_fact(&mut facts, "linear_event", event);
         }
-
-        let (timestamp_raw, deferred_json_timestamp) =
-            if let Some(ts_raw) = optional_header(headers, "linear-timestamp")? {
-                let parsed: i64 = ts_raw
-                    .parse()
-                    .map_err(|_| SignatureError::MalformedHeader)?;
-                let ts_secs = normalize_unix_seconds(parsed);
-                check_timestamp_window(ts_secs, now.timestamp(), tolerance)?;
-                insert_safe_fact(&mut facts, "linear_timestamp", ts_raw);
-                (Some(ts_raw.to_owned()), None)
-            } else {
-                (
-                    None,
-                    Some(DeferredJsonTimestampCheck {
-                        field_name: "webhookTimestamp",
-                        tolerance_seconds: tolerance,
-                    }),
-                )
-            };
-
+        if let Ok(Some(timestamp)) = optional_header(headers, "linear-timestamp") {
+            insert_safe_fact(&mut facts, "linear_timestamp", timestamp);
+        }
         Ok(VerifiedSignature {
-            delivery_id,
-            timestamp_raw,
+            delivery_id: None,
+            timestamp_raw: None,
             safe_header_facts: facts,
-            deferred_json_timestamp,
+            deferred_json_timestamp: Some(DeferredJsonTimestampCheck {
+                field_name: "webhookTimestamp",
+                tolerance_seconds: tolerance,
+            }),
         })
     }
 }
@@ -362,42 +351,21 @@ impl WebhookSignatureVerifier for GenericHmacSha256Verifier {
         config: &Value,
         now: DateTime<Utc>,
     ) -> Result<VerifiedSignature, SignatureError> {
-        let obj = config.as_object().ok_or(SignatureError::InvalidConfig)?;
-        let sig_header_name = obj
-            .get("signature_header")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or(SignatureError::InvalidConfig)?;
-        let prefix = obj
-            .get("signature_prefix")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let encoding = obj.get("encoding").and_then(Value::as_str).unwrap_or("hex");
-        let timestamp_header_name = obj
-            .get("timestamp_header")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let delivery_id_header_name = obj
-            .get("delivery_id_header")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let tolerance = extract_tolerance_seconds(config)?;
+        let config =
+            GenericVerifierConfig::parse(config).map_err(|_| SignatureError::InvalidConfig)?;
+        let tolerance = config.tolerance_seconds;
 
-        let sig_raw = required_header(headers, sig_header_name)?;
+        let sig_raw = required_header(headers, &config.signature_header)?;
         let encoded = sig_raw
-            .strip_prefix(prefix)
+            .strip_prefix(config.signature_prefix.as_str())
             .ok_or(SignatureError::MalformedHeader)?;
-        let candidate = match encoding {
-            "hex" => decode_hex_32(encoded)?.to_vec(),
-            "base64" => decode_base64_flex(encoded)?,
-            _ => return Err(SignatureError::InvalidConfig),
+        let candidate = match config.encoding {
+            GenericSignatureEncoding::Hex => decode_hex_32(encoded)?.to_vec(),
+            GenericSignatureEncoding::Base64 => decode_base64_flex(encoded)?,
         };
 
         let mut facts = BTreeMap::new();
-        let (signed_payload, timestamp_raw) = if let Some(ts_name) = timestamp_header_name {
+        let (signed_payload, timestamp_raw) = if let Some(ts_name) = &config.timestamp_header {
             let ts_raw = required_header(headers, ts_name)?;
             let ts_secs: i64 = ts_raw
                 .parse()
@@ -425,13 +393,16 @@ impl WebhookSignatureVerifier for GenericHmacSha256Verifier {
             return Err(SignatureError::Mismatch);
         }
 
-        let delivery_id =
-            delivery_id_header_name.and_then(|name| optional_delivery_id(headers, name));
-        if let Some(ref delivery) = delivery_id {
-            insert_safe_fact(&mut facts, "delivery_id", delivery);
+        // The delivery header is not signed: it is shown, never deduplicated on.
+        if let Some(delivery) = config
+            .delivery_id_header
+            .as_deref()
+            .and_then(|name| optional_delivery_id(headers, name))
+        {
+            insert_safe_fact(&mut facts, "delivery_id", &delivery);
         }
         Ok(VerifiedSignature {
-            delivery_id,
+            delivery_id: None,
             timestamp_raw,
             safe_header_facts: facts,
             deferred_json_timestamp: None,
@@ -444,15 +415,6 @@ fn verify_hmac_sha256_any(key_bytes: &[u8], signed: &[u8], candidates: &[Vec<u8>
     candidates
         .iter()
         .any(|candidate| hmac::verify(&key, signed, candidate).is_ok())
-}
-
-fn decode_standard_webhook_secret(secret: &str) -> Vec<u8> {
-    if let Some(rest) = secret.strip_prefix("whsec_")
-        && let Ok(decoded) = decode_base64_flex(rest)
-    {
-        return decoded;
-    }
-    secret.as_bytes().to_vec()
 }
 
 fn decode_base64_flex(encoded: &str) -> Result<Vec<u8>, SignatureError> {
@@ -510,16 +472,7 @@ fn check_timestamp_window(
 }
 
 fn extract_tolerance_seconds(config: &Value) -> Result<i64, SignatureError> {
-    let Some(raw) = config.get("tolerance_seconds") else {
-        return Ok(DEFAULT_TOLERANCE_SECONDS);
-    };
-    let Some(secs) = raw.as_i64() else {
-        return Err(SignatureError::InvalidConfig);
-    };
-    if !(MIN_TOLERANCE_SECONDS..=MAX_TOLERANCE_SECONDS).contains(&secs) {
-        return Err(SignatureError::InvalidConfig);
-    }
-    Ok(secs)
+    tolerance_seconds(config).map_err(|_| SignatureError::InvalidConfig)
 }
 
 fn required_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, SignatureError> {
@@ -597,7 +550,7 @@ mod tests {
         );
 
         let sig_sec = STANDARD.encode(sign_hmac(
-            &decode_standard_webhook_secret(secondary.expose_secret()),
+            &standard_webhooks_key(secondary.expose_secret()).unwrap(),
             msg.as_bytes(),
         ));
         let mut headers = HeaderMap::new();
@@ -731,7 +684,14 @@ mod tests {
         let res = verifier_for(WebhookVerifierKind::GitHubSha256)
             .verify(&gh, body, &[&secret], &json!({}), now)
             .expect("github valid");
-        assert_eq!(res.delivery_id.as_deref(), Some("gh-deliv-1"));
+        // Finding 03 #1: the unsigned delivery header is a display fact, never a dedup key.
+        assert_eq!(res.delivery_id, None);
+        assert_eq!(
+            res.safe_header_facts
+                .get("github_delivery")
+                .map(String::as_str),
+            Some("gh-deliv-1")
+        );
 
         gh.insert(
             "x-hub-signature-256",
@@ -806,7 +766,15 @@ mod tests {
         let gen_ok = verifier_for(WebhookVerifierKind::GenericHmacSha256)
             .verify(&gen_h, body, &[&secret], &generic_cfg, now)
             .expect("generic valid");
-        assert_eq!(gen_ok.delivery_id.as_deref(), Some("gen-42"));
+        assert_eq!(gen_ok.delivery_id, None);
+        assert_eq!(
+            gen_ok
+                .safe_header_facts
+                .get("delivery_id")
+                .map(String::as_str),
+            Some("gen-42")
+        );
+        assert_eq!(gen_ok.timestamp_raw.as_deref(), Some(ts.as_str()));
         assert_eq!(
             verifier_for(WebhookVerifierKind::GenericHmacSha256).verify(
                 &gen_h,
@@ -816,6 +784,87 @@ mod tests {
                 now + chrono::Duration::seconds(61),
             ),
             Err(SignatureError::TimestampExpired)
+        );
+    }
+
+    /// Finding 03 #1: Linear freshness comes only from the signed body. A fresh unsigned
+    /// `Linear-Timestamp` header does not rescue a stale body, and a body without
+    /// `webhookTimestamp` is refused.
+    #[test]
+    fn linear_freshness_is_the_signed_body_timestamp() {
+        let now = DateTime::from_timestamp(1_765_000_000, 0).unwrap();
+        let secret = SecretString::from("lin_wh_0123456789abcdef");
+        let verify = |body: &[u8], header_ts: Option<i64>| {
+            let mut headers = HeaderMap::new();
+            let sig = encode_hex(&sign_hmac(secret.expose_secret().as_bytes(), body));
+            headers.insert("linear-signature", HeaderValue::from_str(&sig).unwrap());
+            if let Some(ts) = header_ts {
+                headers.insert(
+                    "linear-timestamp",
+                    HeaderValue::from_str(&ts.to_string()).unwrap(),
+                );
+            }
+            let verified = verifier_for(WebhookVerifierKind::LinearSha256)
+                .verify(&headers, body, &[&secret], &json!({}), now)
+                .expect("the body signature verifies");
+            assert_eq!(verified.delivery_id, None);
+            assert_eq!(verified.timestamp_raw, None);
+            let parsed: Value = serde_json::from_slice(body).unwrap();
+            validate_deferred_json_timestamp(
+                &parsed,
+                verified.deferred_json_timestamp.expect("always checked"),
+                now,
+            )
+        };
+        let stale_ms = (now.timestamp() - 3_600) * 1_000;
+        let stale = format!(r#"{{"action":"create","webhookTimestamp":{stale_ms}}}"#);
+        assert_eq!(
+            verify(stale.as_bytes(), Some(now.timestamp() * 1_000)),
+            Err(SignatureError::TimestampExpired)
+        );
+        assert_eq!(
+            verify(br#"{"action":"create"}"#, Some(now.timestamp() * 1_000)),
+            Err(SignatureError::MalformedHeader)
+        );
+        let fresh = format!(
+            r#"{{"action":"create","webhookTimestamp":{}}}"#,
+            now.timestamp() * 1_000
+        );
+        assert_eq!(verify(fresh.as_bytes(), None), Ok(()));
+    }
+
+    /// Finding 03 #4: a Standard Webhooks secret that does not decode to a key verifies nothing,
+    /// even when the sender signed with its raw bytes.
+    #[test]
+    fn undecodable_standard_webhooks_secrets_verify_nothing() {
+        let now = DateTime::from_timestamp(1_765_000_000, 0).unwrap();
+        let secret = SecretString::from("whsec_not*base64*at*all*here");
+        let body = br#"{"event":"x"}"#;
+        let msg = format!(
+            "msg_1.{}.{}",
+            now.timestamp(),
+            std::str::from_utf8(body).unwrap()
+        );
+        let sig = STANDARD.encode(sign_hmac(secret.expose_secret().as_bytes(), msg.as_bytes()));
+        let mut headers = HeaderMap::new();
+        headers.insert("webhook-id", HeaderValue::from_static("msg_1"));
+        headers.insert(
+            "webhook-timestamp",
+            HeaderValue::from_str(&now.timestamp().to_string()).unwrap(),
+        );
+        headers.insert(
+            "webhook-signature",
+            HeaderValue::from_str(&format!("v1,{sig}")).unwrap(),
+        );
+        assert_eq!(
+            verifier_for(WebhookVerifierKind::StandardWebhooksV1).verify(
+                &headers,
+                body,
+                &[&secret],
+                &json!({}),
+                now
+            ),
+            Err(SignatureError::Mismatch)
         );
     }
 }

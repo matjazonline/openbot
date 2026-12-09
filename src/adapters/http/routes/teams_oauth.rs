@@ -1,5 +1,6 @@
-//! Authenticated Microsoft Teams Entra / Bot Framework installation, clean disconnect,
-//! manager-consent conversation binding, and verified AAD Object ID identity-linking routes.
+//! Authenticated Microsoft Teams Entra / Bot Framework installation, clean disconnect, and
+//! manager-consent conversation binding routes. Members link their Teams account with a one-time
+//! code on the messaging page.
 
 use axum::{
     Json, Router,
@@ -49,10 +50,6 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/companies/{company_id}/integrations/teams/{installation_id}/bindings",
             post(link_teams_conversation),
-        )
-        .route(
-            "/ui/profile/identities/teams",
-            post(link_profile_teams_identity),
         )
 }
 
@@ -106,14 +103,6 @@ struct LinkTeamsBindingBody {
     access_policy: BindingAccessPolicy,
     delivery_policy: BindingDeliveryPolicy,
     consent_confirmed: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LinkProfileTeamsIdentityBody {
-    company_id: Uuid,
-    installation_id: Uuid,
-    aad_object_id: String,
 }
 
 async fn require_company_admin(state: &AppState, company_id: Uuid, user_id: Uuid) -> AppResult<()> {
@@ -250,30 +239,4 @@ async fn link_teams_conversation(
         })
         .await?;
     Ok((StatusCode::CREATED, Json(binding)))
-}
-
-async fn link_profile_teams_identity(
-    State(state): State<AppState>,
-    user: AuthenticatedUser,
-    Json(body): Json<LinkProfileTeamsIdentityBody>,
-) -> AppResult<impl IntoResponse> {
-    // Enforce active company membership BEFORE touching installations (03WM-C002).
-    let is_member = state
-        .participant_access
-        .access_context_for_user(body.company_id, user.id)
-        .await?
-        .is_some_and(|ctx| ctx.membership.is_team());
-    if !is_member {
-        return Err(AppError::NotFound("Company not found.".into()));
-    }
-    let linked = state
-        .teams_service
-        .link_member_teams_identity(
-            body.company_id,
-            InstallationId::new(body.installation_id),
-            user.id,
-            &body.aad_object_id,
-        )
-        .await?;
-    Ok((StatusCode::OK, Json(linked)))
 }

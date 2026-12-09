@@ -87,13 +87,15 @@ async fn prepare_origin(
         origin,
         request: Mutex::new(Some(request)),
         injection,
+        bound: c.response_bound,
     }))
 }
 struct HttpCall {
-    client: reqwest::Client,
+    client: guarded_http::PinnedClient,
     origin: HttpOrigin,
     request: Mutex<Option<HttpRequest>>,
     injection: TypedInjection,
+    bound: ResponseBound,
 }
 #[async_trait]
 impl PreparedBusinessCall for HttpCall {
@@ -115,15 +117,19 @@ impl PreparedBusinessCall for HttpCall {
                 guarded_http::HttpAuthentication::Basic(&self.injection.value)
             }
         };
-        let resp = guarded_http::send_authenticated_for_watcher(
-            self.client.clone(),
+        let resp = guarded_http::send_bounded(
+            &self.client,
             &self.origin,
             auth,
             request,
-            crate::application::workflow::http::MAX_HTTP_RESPONSE,
+            self.bound.http_body_bytes(),
         )
         .await
-        .map_err(|_| IntegrationError::Unavailable)?;
+        .map_err(|error| match error {
+            // A reply over the bound is a property of the source, not an outage (finding 03 #6).
+            guarded_http::GuardedSendError::TooLarge => IntegrationError::Limit,
+            guarded_http::GuardedSendError::Failed(_) => IntegrationError::Unavailable,
+        })?;
         if !(200..300).contains(&resp.status) {
             return Err(IntegrationError::UpstreamHttp {
                 status: resp.status,
@@ -135,7 +141,7 @@ impl PreparedBusinessCall for HttpCall {
             "headers": resp.headers,
             "body": resp.body,
         });
-        ProviderData::from_redacted(data)
+        ProviderData::from_redacted_within(data, self.bound)
     }
     async fn close(&self) -> IntegrationResult<()> {
         Ok(())

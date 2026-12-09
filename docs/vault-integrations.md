@@ -9,10 +9,12 @@ and authenticated HTTP/MCP transports run in the application process. Production
   `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
   manifests in `src/application/integrations/manifests/definitions/` with pinned HTTPS origins,
   closed method/path rules, and per-account single-flight token renewal.
-- **Public MCP server directory & OpenAPI 3.x / GraphQL tool generation:** optional public MCP
-  directory indexing (`MCP_DIRECTORY_URL`, disabled by default for air-gapped deployments) and
-  bounded OpenAPI/GraphQL operation generation pinned to one HTTPS origin per company HTTP
-  connection.
+- **Public MCP server directory & OpenAPI 3.x / GraphQL tool generation:**
+  - Optional public MCP directory listing (`MCP_DIRECTORY_URL`, disabled by default for
+    air-gapped deployments). Servers are listed only; installing one is not yet available.
+  - Bounded OpenAPI/GraphQL operation generation, pinned to one HTTPS origin per company HTTP
+    connection. Each operation compiles on its own; one the importer cannot compile is listed
+    in the preview with the reason, and the rest import.
 
 The workspace OAuth, second Google app and custom API-key app in tests are extension fixtures.
 They do not enable unconfigured vendors or Gmail MCP. The registered API-key app permits HTTP
@@ -35,13 +37,29 @@ and `Referrer-Policy: no-referrer`, never reflect secrets back in HTML, and keep
 blank. A company administrator cannot browse another user's private accounts or recover their
 token.
 
-When a workflow or agent needs a user credential, Openbot emits a structured `ConnectAppCard`
-or `RequestSecretCard` rendered natively in `/ui` Mailbox/Rooms and as clean link cards in Slack
-and Microsoft Teams. Clicking the card opens Openbot's authenticated `/ui/profile/vault/connect`
-or `/ui/profile/vault/request-secret` HTTPS page (never collecting secrets inside Slack, Teams,
-chat transcripts, or model context), verifies authoritative company/app/destination binding
-proposals and desk/thread access, saves encrypted credentials directly to the personal vault,
-and resumes the parked workflow with a strictly non-secret event payload.
+Each connector's capability bundles are separate apps (for example `github-read_only` and
+`github-issue_pr_write`). A connect asks for exactly that app's scopes, the consent page shows
+those scopes, and a token that carries fewer or more capability scopes than the app is refused:
+at connect with "Required app permissions were not granted" or "The provider granted more
+access than this app asks for", and again whenever it is used. Connecting the read-only and the
+write app with one provider account creates two accounts, so neither replaces the other's token.
+For a provider whose token response does not list scopes (HubSpot), the app's path rules bound
+what it can call.
+
+A connect or secret card is never rendered from a message's text: an agent's message is shown as
+text even when it looks like a card. Card links are paths on this application, joined in Slack and
+Teams with its public origin (`APP_DOMAIN_NAME`), so no card can point anywhere else.
+
+The `/ui/profile/vault/connect` and `/ui/profile/vault/request-secret` pages connect an account
+or save a secret over authenticated HTTPS. They never collect secrets inside Slack, Teams, chat
+transcripts or model context. They verify the company, app and destination binding proposal and
+desk or thread access, save the credential encrypted to the personal vault, and can resume a
+workflow parked on `integration.connected` with a non-secret event payload.
+
+**Not yet available:** no workflow step sends a connect or secret card yet. Installing a server
+from the MCP directory and external connector gateways are not reachable either; the directory
+lists servers but has no install action. Wiring these up is planned in
+`plan/fix-connections/02-gateway-bridges-mcp-directory-and-connect-cards.md`.
 
 Connecting an account grants no company access. In an HTTP/MCP connection's
 credential-source page (or a verified binding proposal), choose the app, review the company and
@@ -70,13 +88,13 @@ Configure secrets through your deployment's secret store, not checked-in files.
 | Key read by the application | Behavior |
 | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Both nonempty or both absent; a partial pair fails configuration. Reused for Google login and Google integration authorization (`gmail`, `google_calendar`) unless overridden by `INTEGRATION_GOOGLE_*`. Absence leaves Google OAuth connection unavailable. |
-| `INTEGRATION_GOOGLE_CLIENT_ID`, `INTEGRATION_GOOGLE_CLIENT_SECRET` | Optional pair for Google connectors (`gmail`, `google_calendar`). Both nonempty or both absent; a partial pair panics at startup. |
-| `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair panics at startup. |
-| `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair panics at startup. |
-| `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair panics at startup. |
-| `INTEGRATION_NOTION_CLIENT_ID`, `INTEGRATION_NOTION_CLIENT_SECRET` | Optional pair for `notion`. Both nonempty or both absent; a partial pair panics at startup. |
-| `INTEGRATION_GITHUB_CLIENT_ID`, `INTEGRATION_GITHUB_CLIENT_SECRET` | Optional pair for `github`. Both nonempty or both absent; a partial pair panics at startup. |
-| `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index displayed in `/ui/integrations`. Omitted by default (air-gapped deployments perform zero outbound catalog fetches). |
+| `INTEGRATION_GOOGLE_CLIENT_ID`, `INTEGRATION_GOOGLE_CLIENT_SECRET` | Optional pair for Google connectors (`gmail`, `google_calendar`). Both nonempty or both absent; a partial pair stops startup with an error. |
+| `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair stops startup with an error. |
+| `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair stops startup with an error. |
+| `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair stops startup with an error. |
+| `INTEGRATION_NOTION_CLIENT_ID`, `INTEGRATION_NOTION_CLIENT_SECRET` | Optional pair for `notion`. Both nonempty or both absent; a partial pair stops startup with an error. |
+| `INTEGRATION_GITHUB_CLIENT_ID`, `INTEGRATION_GITHUB_CLIENT_SECRET` | Optional pair for `github`. Both nonempty or both absent; a partial pair stops startup with an error. |
+| `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index listed in `/ui/integrations` (listing only; installing is not yet available). Omitted by default, so air-gapped deployments make no outbound catalog fetches. A fetch gives up after 5 seconds, a failure is remembered for 60 seconds, and an invalid entry is skipped. |
 | `APP_DOMAIN_NAME` | Integration callback base. An explicit URL is used as supplied; otherwise local hosts use HTTP and other hosts HTTPS. Startup rejects an unsafe integration callback URL. |
 | `CREDENTIAL_ENCRYPTION_KEYS` | Comma-separated positive `version:base64-key` entries; each key must decode to 32 bytes. Empty entries, duplicate versions and invalid keys fail loading. |
 | `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION` | Positive version present in that key ring; new encryption uses it. |

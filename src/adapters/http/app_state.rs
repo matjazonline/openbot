@@ -107,6 +107,8 @@ pub struct AppState {
     pub events: MailboxEvents,
     /// Shared transport installation persistence & encrypted credential store for chat webhooks/OAuth.
     pub integration_installations: Arc<dyn crate::use_cases::integration::InstallationPersistence>,
+    pub connect_card_sessions:
+        Arc<dyn crate::application::ports::connect_card_sessions::ConnectCardSessions>,
     pub integration_credentials:
         Arc<dyn crate::use_cases::integration::InstallationCredentialStore>,
     pub channel_bindings:

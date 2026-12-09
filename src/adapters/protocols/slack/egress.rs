@@ -12,10 +12,13 @@ use serde_json::Value;
 
 use super::{
     blocks::{
-        markdown_to_slack_mrkdwn, matches_reconcile_metadata, reconcile_metadata,
-        render_card_refresh_blocks, render_interactive_prompt_blocks,
+        escape_slack_text, markdown_to_slack_mrkdwn, matches_reconcile_metadata,
+        reconcile_metadata, render_card_refresh_blocks, render_interactive_prompt_blocks,
     },
-    client::{SlackApiClient, SlackApiError, SlackPostMessageRequest, SlackUpdateMessageRequest},
+    client::{
+        SlackApiClient, SlackApiError, SlackHistoryWindow, SlackPostMessageRequest,
+        SlackUpdateMessageRequest,
+    },
 };
 use crate::{
     app_error::{AppError, AppResult},
@@ -42,7 +45,11 @@ use crate::{
 };
 
 pub const SLACK_WIRE_PAYLOAD_VERSION: u16 = 1;
-const RECONCILE_HISTORY_LIMIT: usize = 25;
+const RECONCILE_HISTORY_LIMIT: usize = 200;
+/// Pages a probe reads before calling the window unexhausted (`StillUnknown`).
+const RECONCILE_MAX_PAGES: usize = 5;
+/// How far before the request's start the probe window opens, for clock skew.
+const RECONCILE_WINDOW_SKEW_SECS: i64 = 60;
 
 /// Versioned frozen Slack wire payload persisted inside `message_delivery_parts.payload`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,11 +108,39 @@ impl SlackWirePayload {
 
 /// Deterministic, I/O-free [`TransportRenderer`] for Slack deliveries.
 #[derive(Debug, Clone, Default)]
-pub struct SlackRenderer;
+/// `public_origin`: where a card's links point (this application's configured origin). Without
+/// one, a card that carries a link is refused rather than rendered pointing nowhere or elsewhere.
+pub struct SlackRenderer {
+    public_origin: Option<String>,
+}
 
 impl SlackRenderer {
-    pub const fn new() -> Self {
-        Self
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_public_origin(mut self, public_origin: impl Into<String>) -> Self {
+        self.public_origin = Some(public_origin.into());
+        self
+    }
+
+    fn card_origin(
+        &self,
+        prompt: &crate::entities::transport::InteractivePrompt,
+    ) -> AppResult<&str> {
+        match self.public_origin.as_deref() {
+            Some(origin) => Ok(origin),
+            None if prompt
+                .actions
+                .iter()
+                .any(|action| action.action_url.is_some()) =>
+            {
+                Err(AppError::BadRequest(
+                    "A card link needs the configured public origin".into(),
+                ))
+            }
+            None => Ok(""),
+        }
     }
 }
 
@@ -154,7 +189,7 @@ impl TransportRenderer for SlackRenderer {
             prompt
                 .validate()
                 .map_err(|error| AppError::BadRequest(error.to_string()))?;
-            let blocks = render_interactive_prompt_blocks(prompt);
+            let blocks = render_interactive_prompt_blocks(prompt, self.card_origin(prompt)?);
             let fallback_text = format!("{}\n{}", prompt.title, prompt.summary_markdown);
             let wire = SlackWirePayload::InteractivePrompt {
                 installation_id: ctx.installation_id,
@@ -168,7 +203,12 @@ impl TransportRenderer for SlackRenderer {
             return Ok(vec![part]);
         }
 
-        let mrkdwn = markdown_to_slack_mrkdwn(&envelope.content.body_text);
+        let body = markdown_to_slack_mrkdwn(&envelope.content.body_text);
+        // A mirrored message is someone else's words: say whose, ahead of them (finding 01 #4).
+        let mrkdwn = match &ctx.author_label {
+            Some(label) => format!("*{}*\n{body}", escape_slack_text(label)),
+            None => body,
+        };
         let chunks = chunk_markdown_message(&mrkdwn, ChatChunkPolicy::SLACK)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         if chunks.len() > MAX_DELIVERY_PARTS {
@@ -367,9 +407,11 @@ impl SlackEgressClient {
                 class: FailureClass::Authentication,
                 detail: safe_detail("Slack installation has no stored bot token"),
             }),
-            Err(error) => Err(ProviderSendOutcome::Terminal {
-                class: FailureClass::Authentication,
-                detail: safe_detail(&format!("Unable to decrypt Slack bot token: {error}")),
+            // A storage or decryption failure says nothing about the credential: retry, bounded
+            // by the delivery's attempts (finding 01 #7).
+            Err(error) => Err(ProviderSendOutcome::Retryable {
+                class: FailureClass::Internal,
+                detail: safe_detail(&format!("Unable to read Slack bot token: {error}")),
             }),
         }
     }
@@ -488,6 +530,7 @@ impl ChatEgressClient for SlackEgressClient {
         &self,
         delivery: &DeliveryRecord,
         part: &RenderedPart,
+        sent_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> ChatReconcileOutcome {
         let Ok(wire) = self.resolve_wire_payload(delivery, part).await else {
             return ChatReconcileOutcome::StillUnknown;
@@ -519,41 +562,68 @@ impl ChatEgressClient for SlackEgressClient {
             return ChatReconcileOutcome::StillUnknown;
         };
 
-        let messages = match thread_ts {
-            Some(ts) => {
-                self.api
-                    .conversations_replies(&bot_token, channel_id, ts, RECONCILE_HISTORY_LIMIT)
-                    .await
-            }
-            None => {
-                self.api
-                    .conversations_history(&bot_token, channel_id, RECONCILE_HISTORY_LIMIT)
-                    .await
-            }
+        // Absence is proven only over a window that covers the send: every message from a minute
+        // before the request started, read to its end (finding 01 #6).
+        let Some(sent_at) = sent_at else {
+            return ChatReconcileOutcome::StillUnknown;
         };
-
-        match messages {
-            Ok(items) => {
-                for message in items {
-                    if matches_reconcile_metadata(
-                        message.metadata.as_ref(),
-                        delivery.id,
-                        part.index,
-                        &part.digest,
-                    ) {
-                        let provider_key = ExternalMessageKey::parse(&message.ts).ok();
-                        return ChatReconcileOutcome::ConfirmedDelivered { provider_key };
+        let opens = sent_at - chrono::Duration::seconds(RECONCILE_WINDOW_SKEW_SECS);
+        let oldest = format!(
+            "{}.{:06}",
+            opens.timestamp(),
+            opens.timestamp_subsec_micros()
+        );
+        let mut cursor: Option<String> = None;
+        for _ in 0..RECONCILE_MAX_PAGES {
+            let window = SlackHistoryWindow {
+                oldest: Some(&oldest),
+                cursor: cursor.as_deref(),
+                limit: RECONCILE_HISTORY_LIMIT,
+            };
+            let page = match thread_ts {
+                Some(ts) => {
+                    self.api
+                        .conversations_replies(&bot_token, channel_id, ts, &window)
+                        .await
+                }
+                None => {
+                    self.api
+                        .conversations_history(&bot_token, channel_id, &window)
+                        .await
+                }
+            };
+            match page {
+                Ok(page) => {
+                    for message in page.messages {
+                        if matches_reconcile_metadata(
+                            message.metadata.as_ref(),
+                            delivery.id,
+                            part.index,
+                            &part.digest,
+                        ) {
+                            let provider_key = ExternalMessageKey::parse(&message.ts).ok();
+                            return ChatReconcileOutcome::ConfirmedDelivered { provider_key };
+                        }
+                    }
+                    match page.next_cursor {
+                        None => return ChatReconcileOutcome::ConfirmedNotApplied,
+                        // More history, but no cursor to read it with: not proven absent.
+                        Some(next) if next.is_empty() => {
+                            return ChatReconcileOutcome::StillUnknown;
+                        }
+                        Some(next) => cursor = Some(next),
                     }
                 }
-                ChatReconcileOutcome::ConfirmedNotApplied
+                Err(SlackApiError::DestinationUnavailable { code, .. })
+                    if code == "thread_not_found" =>
+                {
+                    return ChatReconcileOutcome::ConfirmedNotApplied;
+                }
+                Err(_) => return ChatReconcileOutcome::StillUnknown,
             }
-            Err(SlackApiError::DestinationUnavailable { code, .. })
-                if code == "thread_not_found" =>
-            {
-                ChatReconcileOutcome::ConfirmedNotApplied
-            }
-            Err(_) => ChatReconcileOutcome::StillUnknown,
         }
+        // The window has more pages than a probe reads: not proven absent.
+        ChatReconcileOutcome::StillUnknown
     }
 }
 
@@ -577,4 +647,42 @@ fn safe_detail(raw: &str) -> FailureDetail {
         trimmed
     })
     .unwrap_or_else(|_| FailureDetail::parse("Slack delivery error").expect("static detail"))
+}
+
+#[cfg(test)]
+mod card_origin_tests {
+    use super::*;
+    use crate::entities::transport::{ConnectAppCardSpec, InteractivePrompt, InteractivePromptId};
+
+    /// Finding 02 #3: a card's link is a path joined with the configured public origin; a
+    /// renderer without one refuses the card instead of emitting a relative or foreign link.
+    #[test]
+    fn slack_card_links_join_the_configured_origin_or_are_refused() {
+        let card = InteractivePrompt::connect_app_card(&ConnectAppCardSpec {
+            prompt_id: InteractivePromptId::random(),
+            company_id: uuid::Uuid::new_v4(),
+            company_name: "Acme".into(),
+            app_slug: "github-read_only".into(),
+            app_display_name: "GitHub".into(),
+            destination_origin: "https://api.github.com".into(),
+            scopes: vec![],
+            proposal_id: None,
+            run_id: None,
+            correlation: None,
+        })
+        .unwrap();
+        assert!(SlackRenderer::new().card_origin(&card).is_err());
+        let renderer = SlackRenderer::new().with_public_origin("https://app.example.test");
+        let blocks = render_interactive_prompt_blocks(&card, renderer.card_origin(&card).unwrap());
+        let url = blocks
+            .iter()
+            .find(|block| block["type"] == "actions")
+            .and_then(|block| block["elements"][0]["url"].as_str())
+            .unwrap()
+            .to_string();
+        assert!(
+            url.starts_with("https://app.example.test/ui/profile/vault/connect?"),
+            "{url}"
+        );
+    }
 }

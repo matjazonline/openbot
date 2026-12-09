@@ -170,6 +170,23 @@ pub trait ChannelPersistence: Send + Sync {
     /// The room's roster in the order members joined; empty for a desk or another tenant's room.
     async fn room_members(&self, company_id: Uuid, room_id: Uuid) -> AppResult<Vec<RoomMember>>;
 
+    /// Who receives email copies of this desk's chat messages, in the order an editor listed
+    /// them. Empty for a desk with none, a room, or a desk of another company.
+    async fn chat_mirror_recipients(
+        &self,
+        company_id: Uuid,
+        channel_id: Uuid,
+    ) -> AppResult<Vec<crate::entities::value_objects::EmailAddress>>;
+
+    /// Replaces the desk's email-mirror recipients (already validated). `NotFound` for a room or
+    /// a desk of another company.
+    async fn set_chat_mirror_recipients(
+        &self,
+        company_id: Uuid,
+        channel_id: Uuid,
+        recipients: &[crate::entities::value_objects::EmailAddress],
+    ) -> AppResult<()>;
+
     /// How many members each of these rooms has, in one read (the rooms list); a room with none,
     /// or not in this company, is absent.
     async fn room_member_counts(

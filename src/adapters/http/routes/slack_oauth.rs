@@ -1,5 +1,5 @@
-//! Authenticated Slack OAuth installation, clean disconnect, manager-consent channel binding,
-//! and explicit member Slack identity linking routes.
+//! Authenticated Slack OAuth installation, clean disconnect, and manager-consent channel binding
+//! routes. Members link their Slack account with a one-time code on the messaging page.
 
 use axum::{
     Json, Router,
@@ -43,10 +43,6 @@ pub fn router() -> Router<AppState> {
             "/api/companies/{company_id}/integrations/slack/{installation_id}/bindings",
             post(link_slack_conversation),
         )
-        .route(
-            "/ui/profile/identities/slack",
-            post(link_profile_slack_identity),
-        )
 }
 
 #[derive(Serialize)]
@@ -71,14 +67,6 @@ struct LinkSlackBindingBody {
     consent_confirmed: bool,
     #[serde(default)]
     explicit_public_opt_in: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LinkProfileSlackIdentityBody {
-    company_id: Uuid,
-    installation_id: Uuid,
-    slack_user_id: String,
 }
 
 async fn require_company_admin(state: &AppState, company_id: Uuid, user_id: Uuid) -> AppResult<()> {
@@ -188,31 +176,4 @@ async fn link_slack_conversation(
         })
         .await?;
     Ok((StatusCode::CREATED, Json(binding)))
-}
-
-async fn link_profile_slack_identity(
-    State(state): State<AppState>,
-    user: AuthenticatedUser,
-    Json(body): Json<LinkProfileSlackIdentityBody>,
-) -> AppResult<impl IntoResponse> {
-    // Enforce company membership before touching any installation or credential so non-members
-    // receive an opaque 404 with zero installation-existence oracle (WM-P02-B1-R1-F1).
-    let is_member = state
-        .participant_access
-        .access_context_for_user(body.company_id, user.id)
-        .await?
-        .is_some_and(|ctx| ctx.membership.is_team());
-    if !is_member {
-        return Err(AppError::NotFound("Company not found.".into()));
-    }
-    let linked = state
-        .slack_service
-        .link_member_slack_identity(
-            body.company_id,
-            InstallationId::new(body.installation_id),
-            user.id,
-            &body.slack_user_id,
-        )
-        .await?;
-    Ok((StatusCode::OK, Json(linked)))
 }

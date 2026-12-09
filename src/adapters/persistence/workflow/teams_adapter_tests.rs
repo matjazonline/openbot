@@ -5,6 +5,10 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use crate::adapters::persistence::test_support::link_chat_account;
+use crate::application::ports::participant::ParticipantIdentityLinker as _;
+use crate::application::transport::chat_kit::identity_link::issue_identity_link_code;
+use crate::use_cases::integration::InstallationPersistence as _;
 use axum::{
     Json, Router,
     body::Body,
@@ -140,6 +144,10 @@ struct MockTeamsState {
     base_url: Arc<Mutex<String>>,
     token_calls: Arc<AtomicUsize>,
     token_delay_ms: Arc<AtomicUsize>,
+    /// Tenants whose token endpoint was called, in order.
+    token_tenants: Arc<Mutex<Vec<String>>>,
+    /// Tenants where the app is not present: their token endpoint refuses it.
+    rejected_tenants: Arc<Mutex<Vec<String>>>,
     posted_activities: Arc<Mutex<Vec<Value>>>,
     updated_activities: Arc<Mutex<Vec<Value>>>,
     post_calls: Arc<AtomicUsize>,
@@ -155,6 +163,8 @@ impl MockTeamsState {
             base_url: Arc::new(Mutex::new(String::new())),
             token_calls: Arc::new(AtomicUsize::new(0)),
             token_delay_ms: Arc::new(AtomicUsize::new(0)),
+            token_tenants: Arc::new(Mutex::new(Vec::new())),
+            rejected_tenants: Arc::new(Mutex::new(Vec::new())),
             posted_activities: Arc::new(Mutex::new(Vec::new())),
             updated_activities: Arc::new(Mutex::new(Vec::new())),
             post_calls: Arc::new(AtomicUsize::new(0)),
@@ -170,7 +180,7 @@ async fn start_mock_teams_server(state: MockTeamsState) -> (String, tokio::task:
     let app = Router::new()
         .route("/.well-known/openidconfiguration", get(mock_openid_config))
         .route("/.well-known/jwks.json", get(mock_jwks))
-        .route("/oauth2/v2.0/token", post(mock_oauth_token))
+        .route("/{tenant_id}/oauth2/v2.0/token", post(mock_oauth_token))
         .route(
             "/v3/conversations/{conv_id}/activities",
             post(mock_post_activity).get(mock_list_activities),
@@ -216,7 +226,22 @@ async fn mock_jwks() -> impl IntoResponse {
     }))
 }
 
-async fn mock_oauth_token(State(state): State<MockTeamsState>) -> impl IntoResponse {
+async fn mock_oauth_token(
+    State(state): State<MockTeamsState>,
+    Path(tenant_id): Path<String>,
+    body: String,
+) -> axum::response::Response {
+    state.token_tenants.lock().await.push(tenant_id.clone());
+    // Entra issues a token only for an app present in that tenant, with its real secret.
+    if state.rejected_tenants.lock().await.contains(&tenant_id)
+        || body.contains("client_secret=wrong-secret")
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "invalid_client" })),
+        )
+            .into_response();
+    }
     let delay = state.token_delay_ms.load(Ordering::SeqCst);
     if delay > 0 {
         tokio::time::sleep(std::time::Duration::from_millis(delay as u64)).await;
@@ -227,6 +252,7 @@ async fn mock_oauth_token(State(state): State<MockTeamsState>) -> impl IntoRespo
         "expires_in": 3600,
         "access_token": format!("teams-access-token-{call_num}"),
     }))
+    .into_response()
 }
 
 async fn mock_post_activity(
@@ -302,7 +328,7 @@ fn test_teams_config(base_url: &str) -> Arc<TeamsAppConfig> {
         Some(TEST_APP_ID.to_string()),
         Some("test-bot-secret".to_string()),
         format!("{base_url}/.well-known/openidconfiguration"),
-        format!("{base_url}/oauth2/v2.0/token"),
+        format!("{base_url}/{{tenant_id}}/oauth2/v2.0/token"),
         vec!["127.0.0.1".into()],
         vec![TEST_ISSUER.into()],
         true,
@@ -323,8 +349,6 @@ fn build_teams_service(
         persistence.clone(),
         persistence.clone(),
         persistence.clone(),
-        persistence.clone(),
-        persistence,
     )
 }
 
@@ -389,10 +413,23 @@ async fn teams_installation_tenant_pinning_service_url_allowlist_cross_company_i
     };
     let persistence = test_persistence(db.pool.clone());
     let prod_config = Arc::new(TeamsAppConfig::from_env("app.openbots.test"));
+    // Production allowlists, but Entra is the local mock: connecting proves the credentials
+    // against the claimed tenant's token endpoint (finding 01 #3).
+    let mock = MockTeamsState::new();
+    let (base_url, server) = start_mock_teams_server(mock.clone()).await;
+    let proving_config = Arc::new(TeamsAppConfig::for_test(
+        Some(TEST_APP_ID.into()),
+        None,
+        format!("{base_url}/.well-known/openidconfiguration"),
+        format!("{base_url}/{{tenant_id}}/oauth2/v2.0/token"),
+        vec!["botframework.com".into(), "teams.microsoft.com".into()],
+        vec![TEST_ISSUER.into()],
+        false,
+    ));
     let service = build_teams_service(
         persistence.clone(),
-        prod_config.clone(),
-        ChatHttpClient::new(HttpDestinationPolicy::default()),
+        proving_config,
+        test_chat_http_for(&base_url),
     );
 
     let (company_a, admin_a) = setup_company(&persistence, "teamsa").await;
@@ -533,6 +570,88 @@ async fn teams_installation_tenant_pinning_service_url_allowlist_cross_company_i
         AppError::BadRequest(_)
     ));
 
+    // 1d. Finding 01 #3: nothing is installed without proof. A secret Entra refuses, a tenant
+    //     the app is not present in, and (in shared-app mode) any app but the deployment's are
+    //     all refused before a row or a secret is stored.
+    mock.rejected_tenants
+        .lock()
+        .await
+        .push("cccccccc-1111-2222-3333-dddddddddddd".into());
+    for (tenant, app_id, secret) in [
+        (
+            "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+            TEST_APP_ID,
+            "wrong-secret",
+        ),
+        (
+            "cccccccc-1111-2222-3333-dddddddddddd",
+            TEST_APP_ID,
+            "teams-client-secret-a",
+        ),
+        (
+            "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+            "99999999-8888-7777-6666-555555555555",
+            "teams-client-secret-a",
+        ),
+    ] {
+        let refused = service
+            .connect_installation(ConnectTeamsInstallationRequest {
+                company_id: company_a,
+                tenant_id: tenant.into(),
+                app_id: app_id.into(),
+                client_secret: SecretString::from(secret.to_string()),
+                service_url: "https://smba.botframework.com/amer/".into(),
+                display_name: "Unproven".into(),
+                bot_name: None,
+                granted_scopes: vec![],
+                actor: CreationProvenance::user(admin_a),
+            })
+            .await
+            .expect_err("an unproven tenant claim must be refused");
+        assert!(matches!(refused, AppError::BadRequest(_)), "{refused:?}");
+    }
+    assert!(
+        persistence
+            .list_installations(company_a)
+            .await
+            .unwrap()
+            .is_empty(),
+        "nothing is stored for an unproven claim"
+    );
+    // Entra unreachable: retryable, nothing stored.
+    let unreachable = build_teams_service(
+        persistence.clone(),
+        Arc::new(TeamsAppConfig::for_test(
+            Some(TEST_APP_ID.into()),
+            None,
+            format!("{base_url}/.well-known/openidconfiguration"),
+            "http://127.0.0.1:9/{tenant_id}/oauth2/v2.0/token".into(),
+            vec!["botframework.com".into()],
+            vec![TEST_ISSUER.into()],
+            true,
+        )),
+        ChatHttpClient::new(
+            HttpDestinationPolicy::new(["http://127.0.0.1:9".to_string()]).unwrap(),
+        ),
+    )
+    .connect_installation(ConnectTeamsInstallationRequest {
+        company_id: company_a,
+        tenant_id: "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb".into(),
+        app_id: TEST_APP_ID.into(),
+        client_secret: SecretString::from("teams-client-secret-a".to_string()),
+        service_url: "https://smba.botframework.com/amer/".into(),
+        display_name: "Unreachable".into(),
+        bot_name: None,
+        granted_scopes: vec![],
+        actor: CreationProvenance::user(admin_a),
+    })
+    .await
+    .expect_err("an unreachable Entra must not install anything");
+    assert!(
+        matches!(unreachable, AppError::ServiceUnavailable(_)),
+        "{unreachable:?}"
+    );
+
     // 2. Valid Microsoft 365 tenant installation (uppercase UUID canonicalized to lowercase)
     //    succeeds and seals OauthClientSecret.
     let tenant_id = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb";
@@ -552,6 +671,11 @@ async fn teams_installation_tenant_pinning_service_url_allowlist_cross_company_i
         .expect("connect valid Teams tenant");
     assert_eq!(installation.transport, TransportKind::MicrosoftTeams);
     assert_eq!(installation.external_tenant_key.as_str(), tenant_id);
+    assert_eq!(
+        mock.token_tenants.lock().await.last().map(String::as_str),
+        Some(tenant_id),
+        "the proof asked the claimed tenant's own token endpoint"
+    );
     assert_eq!(
         installation.metadata["service_url"],
         "https://smba.botframework.com/amer"
@@ -632,37 +756,37 @@ async fn teams_installation_tenant_pinning_service_url_allowlist_cross_company_i
         "https://smba.botframework.com/amer"
     );
 
-    // 5. Non-member from company B is refused linking identity on company A FIRST (`Forbidden`);
-    //    company A member cannot link an email/display name (must be UUID AAD Object ID).
-    let non_member_err = service
-        .link_member_teams_identity(
-            company_a,
-            installation.id,
-            admin_b,
-            "cccccccc-1111-2222-3333-dddddddddddd",
-        )
-        .await
-        .expect_err("non-member cannot link Teams identity");
+    // 5. A non-member from company B cannot start linking on company A (`Forbidden`); a member
+    //    links their immutable AAD Object ID only by redeeming a code sent from it.
+    let non_member_err = link_chat_account(
+        persistence.as_ref(),
+        company_a,
+        admin_b,
+        installation.id,
+        "cccccccc-1111-2222-3333-dddddddddddd",
+    )
+    .await
+    .expect_err("non-member cannot link Teams identity");
     assert!(matches!(non_member_err, AppError::Forbidden(_)));
 
-    let email_as_oid_err = service
-        .link_member_teams_identity(company_a, installation.id, admin_a, "alice@contoso.com")
+    link_chat_account(
+        persistence.as_ref(),
+        company_a,
+        admin_a,
+        installation.id,
+        "cccccccc-1111-2222-3333-dddddddddddd",
+    )
+    .await
+    .expect("member links immutable AAD Object ID");
+    let linked = persistence
+        .list_verified_identities_for_user(company_a, admin_a)
         .await
-        .expect_err("email claim must be rejected as aadObjectId");
-    assert!(matches!(email_as_oid_err, AppError::BadRequest(_)));
-
-    let linked = service
-        .link_member_teams_identity(
-            company_a,
-            installation.id,
-            admin_a,
-            "cccccccc-1111-2222-3333-dddddddddddd",
-        )
-        .await
-        .expect("member links immutable AAD Object ID");
-    assert_eq!(linked.transport(), TransportKind::MicrosoftTeams);
+        .unwrap()
+        .into_iter()
+        .find(|identity| identity.transport == TransportKind::MicrosoftTeams)
+        .expect("linked Teams identity");
     assert_eq!(
-        linked.subject().as_str(),
+        linked.subject.as_str(),
         "cccccccc-1111-2222-3333-dddddddddddd"
     );
 
@@ -694,6 +818,7 @@ async fn teams_installation_tenant_pinning_service_url_allowlist_cross_company_i
         .await
         .expect("read deleted credential");
     assert!(secret_after.is_none());
+    server.abort();
 }
 
 #[tokio::test]
@@ -950,7 +1075,7 @@ async fn teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse
         None,
         None,
         format!("{base_url}/.well-known/openidconfiguration"),
-        format!("{base_url}/oauth2/v2.0/token"),
+        format!("{base_url}/{{tenant_id}}/oauth2/v2.0/token"),
         vec!["127.0.0.1".into()],
         vec![TEST_ISSUER.into()],
         true,
@@ -1142,10 +1267,15 @@ async fn teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_
 
     let admin_oid = "aaaaaaaa-1111-4444-8888-000000000001";
     let outsider_oid = "bbbbbbbb-1111-4444-8888-000000000002";
-    service
-        .link_member_teams_identity(company_id, installation.id, admin_id, admin_oid)
-        .await
-        .expect("link admin aadObjectId");
+    link_chat_account(
+        persistence.as_ref(),
+        company_id,
+        admin_id,
+        installation.id,
+        admin_oid,
+    )
+    .await
+    .expect("link admin aadObjectId");
 
     let thread_uc = build_thread_use_cases(persistence.clone());
     let decoders = InboundEventDecoderRegistry::new()
@@ -1286,7 +1416,7 @@ async fn teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_
 
     // Event without `from.aadObjectId` was marked dead/terminal, never ingested.
     let no_oid_status: String = sqlx::query_scalar(
-        "SELECT status FROM inbound_events WHERE external_event_key = 'teams:message:1700000003000'",
+        "SELECT status FROM inbound_events WHERE external_event_key LIKE 'teams:message:%:1700000003000'",
     )
     .fetch_one(&db.pool)
     .await
@@ -1303,6 +1433,55 @@ async fn teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_
     .unwrap();
     assert_eq!(desk_bodies.len(), 1);
     assert!(desk_bodies[0].contains("Linked member"));
+
+    // Finding 01 #2: a member links their Teams account by sending their one-time code in a
+    // personal chat with the bot; it is redeemed before routing and never stored.
+    let issued = issue_identity_link_code(
+        persistence.as_ref(),
+        company_id,
+        admin_id,
+        installation.id,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let new_oid = "dddddddd-1111-4444-8888-000000000009";
+    let link_payload = serde_json::to_vec(&json!({
+        "type": "message",
+        "id": "1700000009000",
+        "serviceUrl": base_url,
+        "conversation": { "id": "a:personal-chat-link", "conversationType": "personal" },
+        "from": { "id": "29:second-account", "name": "Admin Phone", "aadObjectId": new_oid },
+        "channelData": { "tenant": { "id": tenant_id } },
+        "text": format!("<p>{}</p>", issued.code.as_str())
+    }))
+    .unwrap();
+    assert_eq!(
+        guard
+            .admit_at(&verifier, &headers, Body::from(link_payload), now)
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while worker.drain_once(rx.resubscribe()).await.unwrap() > 0 {}
+    let linked = persistence
+        .list_verified_identities_for_user(company_id, admin_id)
+        .await
+        .unwrap();
+    assert!(
+        linked
+            .iter()
+            .any(|identity| identity.subject.as_str() == new_oid),
+        "{linked:?}"
+    );
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE company_id = $1 AND clean_text_body LIKE '%LINK-%'",
+    )
+    .bind(company_id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, 0);
 
     server.abort();
 }
@@ -1381,10 +1560,15 @@ async fn teams_adaptive_card_execute_settles_human_decision_updates_card_and_rej
 
     let reviewer_oid = "dddddddd-1111-4444-8888-000000000001";
     let unlinked_oid = "eeeeeeee-1111-4444-8888-000000000002";
-    service
-        .link_member_teams_identity(company_id, installation.id, reviewer_user_id, reviewer_oid)
-        .await
-        .expect("link reviewer aadObjectId");
+    link_chat_account(
+        persistence.as_ref(),
+        company_id,
+        reviewer_user_id,
+        installation.id,
+        reviewer_oid,
+    )
+    .await
+    .expect("link reviewer aadObjectId");
 
     // Seed a canonical message so the approval notification delivery satisfies composite FKs.
     let author_principal: Uuid =
@@ -1479,6 +1663,7 @@ async fn teams_adaptive_card_execute_settles_human_decision_updates_card_and_rej
                 interactive_prompt: Some(prompt),
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1616,6 +1801,14 @@ async fn teams_adaptive_card_execute_settles_human_decision_updates_card_and_rej
         )
         .await;
     assert_eq!(resp.status(), StatusCode::OK);
+    // Finding 01 #12: Universal Actions read an invoke response, not an empty body.
+    let invoke_body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+    let invoke_ack: Value = serde_json::from_slice(&invoke_body).expect("invoke response JSON");
+    assert_eq!(invoke_ack["statusCode"], 200);
+    assert_eq!(
+        invoke_ack["type"],
+        "application/vnd.microsoft.activity.message"
+    );
     while inbound_worker.drain_once(irx.resubscribe()).await.unwrap() > 0 {}
     while delivery_worker.drain_once(&mut drx).await.unwrap() > 0 {}
 
@@ -1797,6 +1990,8 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
     let shared_client = TeamsBotConnectorClient::new(http, config.clone());
     let barrier = Arc::new(Barrier::new(8));
     let mut handles = Vec::new();
+    // Connecting already proved the credentials with one token request (finding 01 #3).
+    let tokens_before = mock.token_calls.load(Ordering::SeqCst);
     for i in 0..8 {
         let client = shared_client.clone();
         let b = barrier.clone();
@@ -1828,7 +2023,7 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
         handle.await.expect("join concurrent task");
     }
     assert_eq!(
-        mock.token_calls.load(Ordering::SeqCst),
+        mock.token_calls.load(Ordering::SeqCst) - tokens_before,
         1,
         "8 concurrent deliveries must coalesce into exactly 1 OAuth token request"
     );
@@ -1904,6 +2099,7 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -1985,6 +2181,7 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await
@@ -2047,7 +2244,12 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
     };
 
     let settlement = fresh_engine
-        .reconcile_unknown_part(persistence.as_ref(), &delivery_record, &stored_part)
+        .reconcile_unknown_part(
+            persistence.as_ref(),
+            &delivery_record,
+            &stored_part,
+            crate::transport::chat_kit::ReconcileAuthority::ProviderStatement,
+        )
         .await
         .expect("reconcile outcome_unknown");
     assert_eq!(settlement, ChatReconcileSettlement::Delivered);
@@ -2102,6 +2304,7 @@ async fn teams_egress_single_flight_token_refresh_under_concurrency_429_and_outc
                 interactive_prompt: None,
                 card_refresh: None,
                 author_label: None,
+                conversation_kind: None,
             })),
         })
         .await

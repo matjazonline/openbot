@@ -32,6 +32,10 @@ pub(super) async fn ensure_unbound(
     })?;
 
     let parsed_origin = HttpOrigin::parse(origin)?;
+    // The same cap and lock as every other creator, so an apply cannot push the company past
+    // what `list_http` can list (finding 02 #11).
+    crate::adapters::persistence::workflow::http::ensure_http_connection_capacity(tx, company)
+        .await?;
     let id = Uuid::new_v4();
     // Created with `bearer = true` and zero stored credentials (`workflow_http_credentials` empty,
     // `integration_grant_id = NULL`), so the slot stays unbound and refuses execution until a

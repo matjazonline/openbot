@@ -855,7 +855,9 @@ async fn unit_resource_selection_offers_follow_the_agent_reach() {
                 name: crate::domain::workflow::TypeName::parse("unit.lookup").unwrap(),
                 connection: None,
                 input_schema: serde_json::json!({"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}},"required":["method","path"],"additionalProperties":false}),
-                output_schema: serde_json::json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(
+                    serde_json::json!(true),
+                ),
             },
             policy: crate::application::agent::ApprovedActionPolicy {
                 capability: crate::domain::workflow::TypeName::parse("http.request").unwrap(),

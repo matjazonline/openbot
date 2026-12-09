@@ -103,3 +103,104 @@ async fn department_workspace_configure_opens_the_managed_desk_settings() {
         );
     }
 }
+
+/// Finding 01 #4: the desk's unit managers name who receives email copies of its chat messages;
+/// a malformed list is refused with what was typed kept; another unit's lead cannot read or
+/// change it.
+#[tokio::test]
+async fn chat_mirror_recipients_are_set_by_the_desks_managers_only() {
+    use super::super::authorization_test_support::Fixture;
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let delegation = f.delegation().await;
+    let workspace = |user: &crate::entities::user::User| Workspace {
+        company_use_cases: f.companies.clone(),
+        channel_use_cases: f.channels.clone(),
+        department_use_cases: f.departments(),
+        schedule_use_cases: Arc::new(
+            crate::adapters::persistence::workflow::schedule_test_support::schedule_use_cases(
+                &f.persistence,
+            ),
+        ),
+        user_use_cases: f.users.clone(),
+        config: f.config.clone(),
+        user_id: user.id,
+        viewer: Fixture::viewer(user),
+    };
+    let query = || {
+        Query(CompanyQuery {
+            company_id: f.company.id,
+        })
+    };
+
+    let Html(saved) = update_chat_mirror(
+        workspace(&delegation.lead),
+        Path(delegation.desk),
+        query(),
+        Form(ChatMirrorForm {
+            recipients: "Lead@Example.test, ops@example.test".into(),
+        }),
+    )
+    .await
+    .expect("the unit lead saves the list");
+    assert!(saved.contains("Saved."), "{saved}");
+    assert!(
+        saved.contains("lead@example.test, ops@example.test"),
+        "{saved}"
+    );
+
+    let Html(refused) = update_chat_mirror(
+        workspace(&delegation.lead),
+        Path(delegation.desk),
+        query(),
+        Form(ChatMirrorForm {
+            recipients: "Ops <ops@example.test>".into(),
+        }),
+    )
+    .await
+    .expect("a malformed list re-renders the card");
+    assert!(refused.contains("is not an email address"), "{refused}");
+    assert!(
+        refused.contains("Ops &lt;ops@example.test&gt;"),
+        "{refused}"
+    );
+    assert_eq!(
+        crate::application::ports::channel::ChannelPersistence::chat_mirror_recipients(
+            f.persistence.as_ref(),
+            f.company.id,
+            delegation.desk,
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|address| address.as_str())
+        .collect::<Vec<_>>(),
+        vec!["lead@example.test", "ops@example.test"],
+        "the refused list changed nothing"
+    );
+
+    assert!(
+        chat_mirror_card(
+            workspace(&delegation.sibling),
+            Path(delegation.desk),
+            query()
+        )
+        .await
+        .is_err(),
+        "another unit's lead cannot read it"
+    );
+    assert!(
+        update_chat_mirror(
+            workspace(&delegation.sibling),
+            Path(delegation.desk),
+            query(),
+            Form(ChatMirrorForm {
+                recipients: "attacker@example.test".into(),
+            }),
+        )
+        .await
+        .is_err(),
+        "another unit's lead cannot change it"
+    );
+}

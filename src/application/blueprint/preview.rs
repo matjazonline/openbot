@@ -168,6 +168,15 @@ pub fn callouts(
     callouts_for_plan(operation, inputs, archived, &[], &[], false)
 }
 
+/// The callout on a step that starts a change-watcher: the apply checks its operation after its
+/// last step and is refused if the watcher cannot poll it (finding 03 #10, D11 r2).
+fn watcher_check_callout(connection: &str, operation: &str) -> String {
+    format!(
+        "Applying checks that `{connection}`.`{operation}` is a read-only operation this desk can \
+         reach; the apply is refused if it is not"
+    )
+}
+
 /// Call-outs for `operation`, including procedure audit summaries, binding resource slots,
 /// live-desk switch warnings, and agent-origin notices (`builder-workflow` 03A).
 pub fn callouts_for_plan(
@@ -416,10 +425,51 @@ pub fn callouts_for_plan(
         }
         Operation::CreateWebhookTrigger { webhook, .. } => {
             notes.push(format!(
-                "Imported webhook trigger `{}` starts paused without a signing secret; mint a \
-                 signing secret and activate it before sending live events",
+                "Imported webhook trigger `{}` starts paused without a signing secret; set the \
+                 provider's signing secret or generate one, then activate it before sending live \
+                 events",
                 webhook.slug
             ));
+        }
+        Operation::UpdateChangeWatcher { watcher, changes } if changes.redefines_source() => {
+            notes.push(
+                "Redefines the source: the baseline, cursor and seen items are reset, and the \
+                 next poll seeds again"
+                    .into(),
+            );
+            if let Some(live) = inputs.watchers.iter().find(|row| row.id == *watcher)
+                && live.enabled
+            {
+                let connection = changes
+                    .connection_slug
+                    .as_ref()
+                    .map_or(&live.connection_slug, |change| &change.to);
+                let operation = changes
+                    .operation_name
+                    .as_ref()
+                    .map_or(&live.operation_name, |change| &change.to);
+                notes.push(watcher_check_callout(
+                    connection.as_str(),
+                    operation.as_str(),
+                ));
+            }
+        }
+        Operation::CreateChangeWatcher { watcher, .. } if watcher.enabled => {
+            notes.push(watcher_check_callout(
+                watcher.connection_slug.as_str(),
+                watcher.operation_name.as_str(),
+            ));
+        }
+        Operation::SetChangeWatcherEnabled {
+            watcher,
+            enabled: true,
+        } => {
+            if let Some(live) = inputs.watchers.iter().find(|row| row.id == *watcher) {
+                notes.push(watcher_check_callout(
+                    live.connection_slug.as_str(),
+                    live.operation_name.as_str(),
+                ));
+            }
         }
         Operation::UpsertHttpConnectionOperation { spec, .. } => {
             notes.push(format!(
@@ -434,6 +484,19 @@ pub fn callouts_for_plan(
                     "auto"
                 }
             ));
+            // What a GraphQL operation runs is its document, not its method and path, so an
+            // approver sees it (finding 02 #5).
+            if let Some(document) = spec
+                .protocol
+                .get("document")
+                .and_then(serde_json::Value::as_str)
+            {
+                notes.push(format!(
+                    "GraphQL document of `{}`: {}",
+                    spec.operation_slug,
+                    document.split_whitespace().collect::<Vec<_>>().join(" ")
+                ));
+            }
         }
         _ => {}
     }

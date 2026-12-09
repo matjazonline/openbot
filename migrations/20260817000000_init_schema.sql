@@ -934,6 +934,10 @@ CREATE TABLE public.channels (
     -- A desk receives work; a room holds a conversation among an explicit roster (plan 09).
     -- Fixed at creation (`guard_channel_kind`).
     kind text DEFAULT 'desk'::text NOT NULL,
+    -- Who receives email copies of the desk's chat messages (finding 01 #4): only addresses a
+    -- desk editor listed for exactly that purpose. Empty means no email mirror.
+    chat_mirror_emails text[] DEFAULT '{}'::text[] NOT NULL,
+    CONSTRAINT channels_chat_mirror_emails_check CHECK ((cardinality(chat_mirror_emails) <= 10)),
     CONSTRAINT channels_kind_check CHECK ((kind = ANY (ARRAY['desk'::text, 'room'::text]))),
     -- A room admits its roster only: never public intake or third parties pulled in by CC.
     CONSTRAINT channels_room_access CHECK ((kind = 'desk'::text) OR ((access_mode = 'members'::text) AND (NOT add_3rd_party))),
@@ -1857,7 +1861,7 @@ CREATE FUNCTION public.valid_inbound_event_error_class(class text) RETURNS boole
 
 CREATE FUNCTION public.valid_inbound_event_ignore_reason(reason text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text]));
+    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text]));
 
 
 --
@@ -4169,6 +4173,13 @@ CREATE TABLE public.message_delivery_parts (
     delivered_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    -- When the reconcile sweep next looks at an `outcome_unknown` part, and which sweeper holds
+    -- it (finding 01 #6). Maintained by `message_delivery_parts_reconcile_schedule`.
+    next_reconcile_at timestamp with time zone,
+    reconcile_lease_owner uuid,
+    reconcile_lease_until timestamp with time zone,
+    CONSTRAINT message_delivery_parts_reconcile_schedule_check CHECK (((status = 'outcome_unknown'::text) = (next_reconcile_at IS NOT NULL))),
+    CONSTRAINT message_delivery_parts_reconcile_lease_check CHECK ((((reconcile_lease_owner IS NULL) = (reconcile_lease_until IS NULL)) AND ((reconcile_lease_owner IS NULL) OR (status = 'outcome_unknown'::text)))),
     CONSTRAINT message_delivery_parts_attempt_check CHECK ((attempt_count >= 0)),
     CONSTRAINT message_delivery_parts_reconcile_attempts_check CHECK ((reconcile_attempts >= 0)),
     CONSTRAINT message_delivery_parts_delivered_at_check CHECK (((status = 'delivered'::text) = (delivered_at IS NOT NULL))),
@@ -4181,6 +4192,38 @@ CREATE TABLE public.message_delivery_parts (
     CONSTRAINT message_delivery_parts_started_check CHECK (((status <> 'delivered'::text) OR (request_started_at IS NOT NULL))),
     CONSTRAINT message_delivery_parts_status_check CHECK ((status = ANY (ARRAY['prepared'::text, 'sending'::text, 'delivered'::text, 'outcome_unknown'::text, 'retryable'::text, 'dead'::text])))
 );
+
+-- Every writer that moves a part into `outcome_unknown` schedules it for the reconcile sweep and
+-- starts its probe count afresh; every writer that moves it out clears the schedule and any
+-- sweeper's lease (finding 01 #6). One place, so no writer can leave a part unscheduled.
+CREATE FUNCTION public.message_delivery_parts_reconcile_schedule() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.status = 'outcome_unknown' THEN
+        IF TG_OP = 'INSERT' OR OLD.status IS DISTINCT FROM 'outcome_unknown' THEN
+            NEW.next_reconcile_at := clock_timestamp() + interval '30 seconds';
+            NEW.reconcile_attempts := 0;
+            NEW.reconcile_lease_owner := NULL;
+            NEW.reconcile_lease_until := NULL;
+        END IF;
+    ELSE
+        NEW.next_reconcile_at := NULL;
+        NEW.reconcile_lease_owner := NULL;
+        NEW.reconcile_lease_until := NULL;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER message_delivery_parts_reconcile_schedule
+    BEFORE INSERT OR UPDATE ON public.message_delivery_parts
+    FOR EACH ROW EXECUTE FUNCTION public.message_delivery_parts_reconcile_schedule();
+
+-- The sweep's claim: due `outcome_unknown` parts, oldest schedule first.
+CREATE INDEX message_delivery_parts_reconcile_due_idx
+    ON public.message_delivery_parts (next_reconcile_at)
+    WHERE (status = 'outcome_unknown'::text);
 
 
 --
@@ -6176,7 +6219,9 @@ CREATE TABLE public.workflow_versions (
     content_hash text NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     agent_ids uuid[] NOT NULL,
+    max_context_bytes integer NOT NULL,
     CONSTRAINT workflow_versions_agent_ids_check CHECK ((array_position(agent_ids, NULL::uuid) IS NULL)),
+    CONSTRAINT workflow_versions_max_context_bytes_check CHECK (((max_context_bytes >= 1) AND (max_context_bytes <= 1048576))),
     CONSTRAINT workflow_versions_bundle_check CHECK (((octet_length(bundle) >= 1) AND (octet_length(bundle) <= 4194304))),
     CONSTRAINT workflow_versions_command_key_check CHECK (((octet_length(command_key) >= 1) AND (octet_length(command_key) <= 128))),
     CONSTRAINT workflow_versions_content_hash_check CHECK ((content_hash ~ '^[0-9a-f]{64}$'::text)),
@@ -6641,11 +6686,15 @@ ALTER TABLE ONLY public.integration_installations
 
 
 --
--- Name: integration_installations integration_installations_tenant_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: integration_installations_tenant_key; Type: INDEX; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.integration_installations
-    ADD CONSTRAINT integration_installations_tenant_key UNIQUE (transport, external_tenant_key);
+-- At most one live installation per external account. A revoked installation keeps its row (its
+-- bindings and threads refer to it) but releases the key, so another company can install that
+-- account (finding 01 #3).
+CREATE UNIQUE INDEX integration_installations_tenant_key
+    ON public.integration_installations (transport, external_tenant_key)
+    WHERE (status <> 'revoked'::text);
 
 
 --
@@ -14031,10 +14080,12 @@ BEGIN
         RETURN OLD;
     END IF;
     owned:=owned OR public.workflow_delivery_origin(NEW.company_id,NEW.delivery_id) IS NOT NULL;
+    -- The reconcile schedule follows `status` (`message_delivery_parts_reconcile_schedule`); the
+    -- sweep never claims an owned part, so for one it only ever appears and clears.
     IF owned AND ((to_jsonb(NEW)-ARRAY['status','provider_message_key','attempt_count','last_error_class','last_error_detail',
-            'request_started_at','delivered_at','updated_at']) IS DISTINCT FROM
+            'request_started_at','delivered_at','updated_at','next_reconcile_at','reconcile_lease_owner','reconcile_lease_until']) IS DISTINCT FROM
         (to_jsonb(OLD)-ARRAY['status','provider_message_key','attempt_count','last_error_class','last_error_detail',
-            'request_started_at','delivered_at','updated_at']) OR NEW.attempt_count<OLD.attempt_count
+            'request_started_at','delivered_at','updated_at','next_reconcile_at','reconcile_lease_owner','reconcile_lease_until']) OR NEW.attempt_count<OLD.attempt_count
         OR (OLD.status IN ('delivered','dead') AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at')))
     THEN RAISE EXCEPTION 'owned delivery part payload and terminal truth are immutable' USING ERRCODE='23514'; END IF;
     RETURN NEW;
@@ -15989,7 +16040,7 @@ CREATE TABLE integration_connect_attempts (
     owner_namespace TEXT NOT NULL,
     owner_subject TEXT NOT NULL,
     facts TEXT NOT NULL CHECK(octet_length(facts)<=4096 AND jsonb_typeof(facts::jsonb)='object'),
-    status TEXT NOT NULL CHECK(status IN ('pending','processing','connected','denied','expired','cancelled','missing_permissions','missing_refresh','identity_mismatch','conflict','provider_error','configuration','admin_blocked')),
+    status TEXT NOT NULL CHECK(status IN ('pending','processing','connected','denied','expired','cancelled','missing_permissions','excess_permissions','missing_refresh','identity_mismatch','conflict','provider_error','configuration','admin_blocked')),
     envelope TEXT CHECK(octet_length(envelope)<=23000),
     account_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -23189,13 +23240,46 @@ CREATE TRIGGER interactive_callback_audits_append_only
     BEFORE UPDATE OR DELETE ON public.interactive_callback_audits
     FOR EACH ROW EXECUTE FUNCTION public.reject_interactive_callback_audit_rewrite();
 
+-- fix-commits p01 (finding 01 #2): a member proves control of a chat account by sending a one-time
+-- link code from it to the bot in a 1:1 conversation. Only the code's SHA-256 digest is stored. A
+-- challenge ends `linked` (consumed by the identity that redeemed it) or `burned` (refused, or seen
+-- in a stored message), never redeemable twice.
+CREATE TABLE public.chat_identity_link_challenges (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    principal_id uuid NOT NULL,
+    installation_id uuid NOT NULL,
+    code_digest text NOT NULL,
+    state text DEFAULT 'open'::text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    linked_identity_id uuid,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    settled_at timestamp with time zone,
+    CONSTRAINT chat_identity_link_challenges_pkey PRIMARY KEY (id),
+    CONSTRAINT chat_identity_link_challenges_company_id_id_key UNIQUE (company_id, id),
+    CONSTRAINT chat_identity_link_challenges_code_digest_key UNIQUE (code_digest),
+    CONSTRAINT chat_identity_link_challenges_state_check CHECK ((state = ANY (ARRAY['open'::text, 'linked'::text, 'burned'::text]))),
+    CONSTRAINT chat_identity_link_challenges_settled_check CHECK (((state = 'open'::text) = (settled_at IS NULL))),
+    CONSTRAINT chat_identity_link_challenges_linked_check CHECK (((state = 'linked'::text) = (linked_identity_id IS NOT NULL))),
+    CONSTRAINT chat_identity_link_challenges_digest_check CHECK ((code_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT chat_identity_link_challenges_principal_fk FOREIGN KEY (company_id, principal_id) REFERENCES public.principals(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT chat_identity_link_challenges_installation_fk FOREIGN KEY (company_id, installation_id) REFERENCES public.integration_installations(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT chat_identity_link_challenges_identity_fk FOREIGN KEY (company_id, linked_identity_id) REFERENCES public.participant_identities(company_id, id) ON DELETE CASCADE
+);
+
+-- One open challenge per member and installation: a new code replaces the open one.
+CREATE UNIQUE INDEX chat_identity_link_challenges_owner_idx
+    ON public.chat_identity_link_challenges (company_id, principal_id, installation_id)
+    WHERE (state = 'open'::text);
+
 CREATE TABLE public.connect_card_sessions (
     id uuid PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    -- Identifies the consent context, so reopening the page reuses its row (finding 02 #12).
+    session_key text NOT NULL,
     company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
     app_id text NOT NULL,
     destination text NOT NULL,
-    scopes text NOT NULL DEFAULT ''::text,
     proposal_id uuid,
     run_id uuid,
     correlation text,
@@ -23203,13 +23287,16 @@ CREATE TABLE public.connect_card_sessions (
     expires_at timestamp with time zone NOT NULL,
     CONSTRAINT connect_card_sessions_app_check CHECK (((btrim(app_id) <> ''::text) AND (octet_length(app_id) <= 128))),
     CONSTRAINT connect_card_sessions_destination_check CHECK (((btrim(destination) <> ''::text) AND (octet_length(destination) <= 2048))),
-    CONSTRAINT connect_card_sessions_scopes_check CHECK ((octet_length(scopes) <= 2048)),
+    CONSTRAINT connect_card_sessions_key_check CHECK ((session_key ~ '^[0-9a-f]{64}$')),
     CONSTRAINT connect_card_sessions_correlation_check CHECK (((correlation IS NULL) OR (octet_length(correlation) <= 256))),
     CONSTRAINT connect_card_sessions_expiry_check CHECK ((expires_at > created_at))
 );
 
 CREATE INDEX connect_card_sessions_user_expires_idx
     ON public.connect_card_sessions (user_id, expires_at);
+
+CREATE UNIQUE INDEX connect_card_sessions_user_key_idx
+    ON public.connect_card_sessions (user_id, session_key);
 
 --
 -- Plan 07: External Event Triggers (Signed Webhooks & Diff-Gated Change-Watchers)
@@ -23304,6 +23391,7 @@ CREATE TABLE public.workflow_change_watchers (
     max_seen_items integer DEFAULT 10000 NOT NULL,
     next_check_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     last_checked_at timestamp with time zone,
+    source_watermark_at timestamp with time zone,
     last_fired_at timestamp with time zone,
     last_refused_at timestamp with time zone,
     last_refusal_code text,
@@ -23336,7 +23424,7 @@ CREATE TABLE public.workflow_change_watchers (
     CONSTRAINT workflow_change_watchers_lease_shape_check CHECK ((((lease_owner_worker_id IS NULL) AND (lease_generation IS NULL) AND (lease_expires_at IS NULL)) OR ((lease_owner_worker_id IS NOT NULL) AND (lease_generation IS NOT NULL) AND (lease_expires_at IS NOT NULL)))),
     CONSTRAINT workflow_change_watchers_rate_limit_check CHECK (((max_runs_per_minute >= 1) AND (max_runs_per_minute <= 600))),
     CONSTRAINT workflow_change_watchers_retention_days_check CHECK (((retention_days >= 1) AND (retention_days <= 365))),
-    CONSTRAINT workflow_change_watchers_max_seen_items_check CHECK (((max_seen_items >= 100) AND (max_seen_items <= 100000))),
+    CONSTRAINT workflow_change_watchers_max_seen_items_check CHECK (((max_seen_items >= 500) AND (max_seen_items <= 100000))),
     CONSTRAINT workflow_change_watchers_failures_check CHECK (((consecutive_failures >= 0) AND (consecutive_auth_failures >= 0))),
     CONSTRAINT workflow_change_watchers_refusal_code_check CHECK (((last_refusal_code IS NULL) OR ((btrim(last_refusal_code) <> ''::text) AND (octet_length(last_refusal_code) <= 128)))),
     CONSTRAINT workflow_change_watchers_last_error_check CHECK (((last_error IS NULL) OR (octet_length(last_error) <= 512))),
@@ -23398,6 +23486,7 @@ CREATE TABLE public.workflow_webhook_deliveries (
     idempotency_key text NOT NULL,
     correlation_id uuid NOT NULL,
     raw_payload bytea NOT NULL,
+    payload_preview text NOT NULL,
     content_type text,
     content_hash bytea NOT NULL,
     safe_header_facts jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -23417,6 +23506,7 @@ CREATE TABLE public.workflow_webhook_deliveries (
     processed_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_webhook_deliveries_payload_preview_check CHECK ((octet_length(payload_preview) <= 2048)),
     CONSTRAINT workflow_webhook_deliveries_pkey PRIMARY KEY (company_id, id),
     CONSTRAINT workflow_webhook_deliveries_dedup_key UNIQUE (company_id, trigger_id, idempotency_key),
     CONSTRAINT workflow_webhook_deliveries_idempotency_key_check CHECK (
@@ -23457,7 +23547,7 @@ CREATE TABLE public.workflow_webhook_deliveries (
     ),
     CONSTRAINT workflow_webhook_deliveries_error_class_valid_check CHECK (
         (last_error_class IS NULL)
-        OR (last_error_class = ANY (ARRAY['invalid_payload'::text, 'transient'::text, 'lease_expired'::text, 'internal'::text]))
+        OR (last_error_class = ANY (ARRAY['invalid_payload'::text, 'transient'::text, 'lease_expired'::text, 'internal'::text, 'deferred'::text, 'deferral_expired'::text]))
     ),
     CONSTRAINT workflow_webhook_deliveries_error_detail_check CHECK (
         (last_error_detail IS NULL)
@@ -23491,7 +23581,7 @@ CREATE TABLE public.workflow_webhook_deliveries (
 );
 
 CREATE INDEX workflow_webhook_deliveries_claim_idx
-    ON public.workflow_webhook_deliveries (available_at, id)
+    ON public.workflow_webhook_deliveries (company_id, available_at, id)
     WHERE (status = ANY (ARRAY['pending'::text, 'retryable'::text]));
 
 CREATE INDEX workflow_webhook_deliveries_lease_idx
@@ -23500,6 +23590,11 @@ CREATE INDEX workflow_webhook_deliveries_lease_idx
 
 CREATE INDEX workflow_webhook_deliveries_trigger_history_idx
     ON public.workflow_webhook_deliveries (company_id, trigger_id, received_at DESC, id DESC);
+
+-- Ingress counts a trigger's unsettled deliveries against MAX_UNSETTLED_WEBHOOK_DELIVERIES.
+CREATE INDEX workflow_webhook_deliveries_unsettled_idx
+    ON public.workflow_webhook_deliveries (company_id, trigger_id)
+    WHERE (status = ANY (ARRAY['pending'::text, 'retryable'::text, 'processing'::text]));
 
 CREATE TABLE public.watch_seen_items (
     company_id uuid NOT NULL,

@@ -33,7 +33,7 @@ use crate::{
             app_state::AppState,
             auth::{AuthError, AuthenticatedUser},
             pages::{
-                self, MessagingDiagnosticsSummary, MessagingIntegrationsPage,
+                self, LinkCodeView, MessagingDiagnosticsSummary, MessagingIntegrationsPage,
                 messaging_integrations_page,
             },
         },
@@ -47,12 +47,16 @@ use crate::{
         },
     },
     app_error::{AppError, AppResult},
-    application::ports::integration::ChannelBindingPersistence,
+    application::{
+        ports::{integration::ChannelBindingPersistence, participant::ParticipantIdentityLinker},
+        transport::chat_kit::identity_link::issue_identity_link_code,
+    },
     entities::{
         address::AddressTarget,
         channel::{ChannelAccessMode, ChannelKind},
         company::CompanyAccess,
         creation::CreationProvenance,
+        participant::PrincipalIdentity,
         transport::{
             BindingAccessPolicy, BindingDeliveryPolicy, ExternalConversationKind, InstallationId,
             InstallationStatus, TransportKind,
@@ -127,6 +131,7 @@ struct MessagingWorkspace {
     teams_service: Arc<TeamsInstallationService>,
     whatsapp_config: Arc<WhatsAppAppConfig>,
     whatsapp_service: Arc<WhatsAppInstallationService>,
+    identities: Arc<dyn ParticipantIdentityLinker>,
     user_id: Uuid,
 }
 
@@ -153,6 +158,7 @@ impl FromRequestParts<AppState> for MessagingWorkspace {
             teams_service: state.teams_service.clone(),
             whatsapp_config: state.whatsapp_config.clone(),
             whatsapp_service: state.whatsapp_service.clone(),
+            identities: state.participant_identities.clone(),
             user_id: user.id,
         })
     }
@@ -209,7 +215,6 @@ struct CreateBindingForm {
 struct LinkIdentityForm {
     company_id: Uuid,
     installation_id: Uuid,
-    external_subject: String,
 }
 
 #[instrument(skip_all)]
@@ -565,6 +570,9 @@ async fn create_binding(
     }
 }
 
+/// Issues the member a one-time code to send from their chat account to the bot in a 1:1 chat.
+/// The link is made when that message arrives, proving the member controls the account; nothing
+/// typed here is ever trusted as an account ID (finding 01 #2).
 #[instrument(skip_all)]
 async fn link_identity(
     ws: MessagingWorkspace,
@@ -583,36 +591,30 @@ async fn link_identity(
         .await?
         .ok_or_else(|| AppError::NotFound("Installation not found".into()))?;
 
-    let subject = form.external_subject.trim();
-    let res = match installation.transport {
-        TransportKind::Slack => ws
-            .slack_service
-            .link_member_slack_identity(company.id, inst_id, ws.user_id, subject)
-            .await
-            .map(|_| "Slack"),
-        TransportKind::MicrosoftTeams => ws
-            .teams_service
-            .link_member_teams_identity(company.id, inst_id, ws.user_id, subject)
-            .await
-            .map(|_| "Microsoft Teams"),
-        TransportKind::WhatsApp => ws
-            .whatsapp_service
-            .link_member_whatsapp_identity(company.id, inst_id, ws.user_id, subject)
-            .await
-            .map(|_| "WhatsApp"),
-        TransportKind::Email => Err(AppError::BadRequest(
-            "Email identities are linked through your Profile.".into(),
-        )),
-    };
-
-    match res {
-        Ok(provider) => {
-            let notice = format!("Linked your {provider} identity for '{}'.", company.name);
-            Ok(
-                render_company_messaging_page(&ws, Some(company.id), Some(&notice), None)
-                    .await?
-                    .into_response(),
-            )
+    let issued = issue_identity_link_code(
+        ws.identities.as_ref(),
+        company.id,
+        ws.user_id,
+        inst_id,
+        Utc::now(),
+    )
+    .await;
+    match issued {
+        Ok(issued) => {
+            let view = LinkCodeView {
+                code: issued.code.as_str().to_string(),
+                transport: installation.transport,
+                installation_name: installation.display_name.clone(),
+                whatsapp_number: installation
+                    .metadata
+                    .get("display_phone_number")
+                    .and_then(serde_json::Value::as_str)
+                    .map(ToOwned::to_owned),
+            };
+            let page = render_messaging_page(&ws, Some(company.id), None, None, Some(&view))
+                .await?
+                .into_response();
+            Ok(no_store(page))
         }
         Err(error) => {
             let msg = safe_feedback(&error);
@@ -625,11 +627,30 @@ async fn link_identity(
     }
 }
 
+/// The link code is a secret for ten minutes: keep the page out of every cache.
+fn no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
 async fn render_company_messaging_page(
     ws: &MessagingWorkspace,
     company_id: Option<Uuid>,
     notice: Option<&str>,
     error: Option<&str>,
+) -> AppResult<Html<String>> {
+    render_messaging_page(ws, company_id, notice, error, None).await
+}
+
+async fn render_messaging_page(
+    ws: &MessagingWorkspace,
+    company_id: Option<Uuid>,
+    notice: Option<&str>,
+    error: Option<&str>,
+    link_code: Option<&LinkCodeView>,
 ) -> AppResult<Html<String>> {
     let account = load_account(&ws.user_use_cases, ws.user_id).await?;
     let account_email = EmailAddress::from(account.email.as_str());
@@ -663,6 +684,14 @@ async fn render_company_messaging_page(
         (Vec::new(), Vec::new(), None)
     };
 
+    let linked_accounts: Vec<PrincipalIdentity> = ws
+        .identities
+        .list_verified_identities_for_user(company.id, ws.user_id)
+        .await?
+        .into_iter()
+        .filter(|identity| identity.transport != TransportKind::Email)
+        .collect();
+
     Ok(Html(messaging_integrations_page(
         &MessagingIntegrationsPage {
             user: &viewer,
@@ -675,6 +704,8 @@ async fn render_company_messaging_page(
             diagnostics: diagnostics.as_ref(),
             notice,
             error,
+            link_code,
+            linked_accounts: &linked_accounts,
         },
     )))
 }

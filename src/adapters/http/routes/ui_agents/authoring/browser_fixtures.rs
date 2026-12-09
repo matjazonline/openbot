@@ -42,7 +42,7 @@ async fn http_connection(f: &Fixture) -> Uuid {
         tool: ToolSnapshot { company_id: f.scope().company, workflow: None,
             contract: ToolContract { name: TypeName::parse("http.fetch").unwrap(), connection: None,
                 input_schema: serde_json::json!({"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}},"required":["method","path"],"additionalProperties":false}),
-                output_schema: serde_json::json!(true) },
+                output_schema: crate::application::workflow::registry::http_result_schema(serde_json::json!(true)) },
             policy: ApprovedActionPolicy { capability: TypeName::parse("http.request").unwrap(), policy_revision: 1,
                 effect: ActionEffect::Read, recovery: ActionRecovery::Reconcile } }, approval_required: true,
     }).await.unwrap();

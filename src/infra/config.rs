@@ -341,13 +341,13 @@ impl IntegrationOAuthConfig {
     ];
 
     /// Reads `INTEGRATION_<VENDOR>_CLIENT_ID` and `INTEGRATION_<VENDOR>_CLIENT_SECRET` for every
-    /// first-party OAuth vendor. A half-configured vendor panics at startup instead of failing
-    /// after an operator clicks Connect.
-    pub fn from_env() -> Self {
+    /// first-party OAuth vendor. A half-configured vendor stops startup with an error naming both
+    /// keys, instead of failing after an operator clicks Connect.
+    pub fn from_env() -> anyhow::Result<Self> {
         Self::from_lookup(non_empty_var)
     }
 
-    pub(crate) fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
+    pub(crate) fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
         let mut vendors = std::collections::BTreeMap::new();
         for &prefix in Self::VENDOR_PREFIXES {
             let id_key = format!("INTEGRATION_{prefix}_CLIENT_ID");
@@ -363,10 +363,12 @@ impl IntegrationOAuthConfig {
                     );
                 }
                 (None, None) => {}
-                _ => panic!("{id_key} and {secret_key} must either both be set or both be absent"),
+                _ => anyhow::bail!(
+                    "{id_key} and {secret_key} must either both be set or both be absent"
+                ),
             }
         }
-        Self { vendors }
+        Ok(Self { vendors })
     }
 
     pub fn for_prefix(&self, prefix: &str) -> Option<&IntegrationOAuthCredentials> {

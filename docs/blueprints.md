@@ -346,6 +346,10 @@ Webhook triggers carry portable routing/filter configuration only; encrypted sig
 | `retention_days` | Optional receipt/dedup retention window in days (`1..=365`, default `30`). |
 | `max_dedup_rows` | Optional bounded dedup table cap (`100..=100000`, default `10000`). |
 
+Preview refuses a webhook the worker could not run, naming the field's path: a `verifier_config`
+its verifier rejects, a filter rule or `input_mapping` path that does not parse, or a value out of
+range. `/ui/triggers` applies the same rules.
+
 #### Change-watcher (`watchers`) <!-- blueprint-fields: change_watcher -->
 
 | Field | Value |
@@ -364,8 +368,18 @@ Webhook triggers carry portable routing/filter configuration only; encrypted sig
 | `max_runs_per_poll` | Optional per-poll admitted run cap (`1..=100`, default `10`). |
 | `max_runs_per_minute` | Optional per-watcher burst cap (`1..=600`, default `30`). |
 | `retention_days` | Optional poll/item retention window in days (`1..=365`, default `30`). |
-| `max_seen_items` | Optional bounded seen-item memory cap (`100..=100000`, default `10000`). |
+| `max_seen_items` | Optional bounded seen-item memory cap (`500..=100000`, default `10000`; never below one poll's 500-item page). |
 | `enabled` | Optional active flag (`false` pauses; default `true` on create). |
+
+Preview refuses a watcher the worker could not run, naming the field's path: a `query_template`
+with an unknown placeholder, a `diff_config` the worker refuses (such as `track_removals` with
+cursor pagination), or a value out of range. `/ui/triggers` applies the same rules.
+
+A watcher the apply starts (created enabled, enabled, or redefined while enabled) must poll an
+enabled, read-only operation that needs no approval and that its desk reaches. The apply checks
+this after its last step, so an operation the same document creates in `http_operations` counts.
+The preview says so on the step, and if the check fails the apply is refused and nothing is kept.
+Import a watcher with `enabled: false` while its operation is not ready.
 
 #### Carried workflow (`procedures`) <!-- blueprint-fields: procedure -->
 
@@ -404,7 +418,7 @@ upserts the compiled operation definitions cleanly across companies.
 | `path_template` | **Required.** Relative path template under the pinned origin. |
 | `protocol` | **Required.** Compiled wire protocol metadata (`rest` or `graph_ql`). |
 | `input_schema` | **Required.** Sanitized JSON Schema for operation arguments. |
-| `output_schema` | **Required.** Sanitized JSON Schema for operation outputs. |
+| `output_schema` | **Required.** Sanitized JSON Schema for the response **body**. A call's result is `{status, headers, body}`, checked with `body` held to this schema; read fields as `output.body.<field>`. |
 | `read_only` | **Required.** Whether the operation is read-only. |
 | `requires_approval` | **Required.** Whether calls require human approval before execution. |
 

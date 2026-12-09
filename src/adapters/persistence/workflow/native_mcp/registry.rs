@@ -132,10 +132,11 @@ async fn insert_on(
     );
     sqlx::query("INSERT INTO workflow_definitions(company_id,id,revision,title,description,source) VALUES($1,$2,1,$3,'Private native MCP broker',$4)")
         .bind(owner.company.as_uuid()).bind(broker.workflow_id).bind(&title).bind(source).execute(&mut *db).await?;
-    sqlx::query("INSERT INTO workflow_versions(company_id,workflow_id,id,draft_revision,command_key,actor_id,title,description,source,bundle,content_hash,agent_ids)
-        VALUES($1,$2,$3,1,$4,$5,$6,'Private native MCP broker',$7,$8,$9,'{}'::uuid[])")
+    sqlx::query("INSERT INTO workflow_versions(company_id,workflow_id,id,draft_revision,command_key,actor_id,title,description,source,bundle,content_hash,agent_ids,max_context_bytes)
+        VALUES($1,$2,$3,1,$4,$5,$6,'Private native MCP broker',$7,$8,$9,'{}'::uuid[],$10)")
         .bind(owner.company.as_uuid()).bind(broker.workflow_id).bind(broker.version_id).bind(format!("native-mcp:{}",broker.id))
-        .bind(owner.actor.user_id()).bind(title).bind(source).bind(store_bundle(bundle)?).bind(bundle.content_hash().as_str()).execute(&mut *db).await?;
+        .bind(owner.actor.user_id()).bind(title).bind(source).bind(store_bundle(bundle)?).bind(bundle.content_hash().as_str())
+        .bind(crate::application::workflow::publication::version_context_limit(bundle)?).execute(&mut *db).await?;
     sqlx::query("INSERT INTO workflow_bindings(company_id,id,state_revision,configuration_revision,active) VALUES($1,$2,1,1,false)")
         .bind(owner.company.as_uuid()).bind(broker.workflow_binding_id).execute(&mut *db).await?;
     sqlx::query("INSERT INTO workflow_binding_revisions(company_id,binding_id,revision,version_id,params,resources,actor_id,run_as_user_id)

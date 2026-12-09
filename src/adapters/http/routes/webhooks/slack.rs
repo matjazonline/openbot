@@ -37,16 +37,12 @@ use crate::{
     },
     entities::{
         correlation::CorrelationId,
-        transport::{
-            ExternalEventKey, ExternalTenantKey, IntegrationCredentialKind, TransportKind,
-        },
+        transport::{ExternalEventKey, ExternalTenantKey, TransportKind},
     },
     transport::{
         AuthenticatedInboundEvent, InboundContentType, InboundEventPayload, SafeHeaderFacts,
     },
-    use_cases::integration::{
-        CredentialScope, InstallationCredentialStore, InstallationPersistence,
-    },
+    use_cases::integration::InstallationPersistence,
 };
 
 const SIGNATURE_HEADER: &str = "x-slack-signature";
@@ -79,7 +75,6 @@ pub struct SlackWebhookVerifier {
     endpoint: SlackWebhookEndpoint,
     config: Arc<SlackAppConfig>,
     installations: Arc<dyn InstallationPersistence>,
-    credentials: Arc<dyn InstallationCredentialStore>,
 }
 
 impl SlackWebhookVerifier {
@@ -87,13 +82,11 @@ impl SlackWebhookVerifier {
         endpoint: SlackWebhookEndpoint,
         config: Arc<SlackAppConfig>,
         installations: Arc<dyn InstallationPersistence>,
-        credentials: Arc<dyn InstallationCredentialStore>,
     ) -> Self {
         Self {
             endpoint,
             config,
             installations,
-            credentials,
         }
     }
 }
@@ -141,40 +134,26 @@ impl WebhookVerifier for SlackWebhookVerifier {
         basestring.push(b':');
         basestring.extend_from_slice(raw_body);
 
-        // 2. When the deployment-level Slack App signing secret is configured, verify HMAC-SHA256
-        // BEFORE parsing any JSON/form payload or querying Postgres (WM-P02-B1-R1-F2).
-        let app_verified = if let Some(app_secret) = &self.config.signing_secret {
-            if !verify_hmac_sha256_hex(
-                app_secret.expose_secret().as_bytes(),
-                &basestring,
-                expected_hex,
-            ) {
-                return Err(WebhookRejection::unauthorized("invalid_signature"));
-            }
-            true
-        } else {
-            false
+        // 2. Verify the deployment's Slack App signing secret BEFORE parsing anything or querying
+        // Postgres. One Slack app serves every workspace, so there is no per-installation secret
+        // to look up, and a request that fails here costs no parse or lookup (finding 01 #11).
+        let Some(app_secret) = &self.config.signing_secret else {
+            return Err(WebhookRejection::unauthorized("missing_signing_secret"));
         };
+        if !verify_hmac_sha256_hex(
+            app_secret.expose_secret().as_bytes(),
+            &basestring,
+            expected_hex,
+        ) {
+            return Err(WebhookRejection::unauthorized("invalid_signature"));
+        }
 
-        // 3. Parse envelope minimally. When falling back to per-installation signing secrets
-        // (`app_verified == false`), map any pre-HMAC parse/tenant failure to 401 Unauthorized.
+        // 3. Parse the authenticated envelope.
         let parsed: Value = match self.endpoint {
-            SlackWebhookEndpoint::Events => serde_json::from_slice(raw_body).map_err(|_| {
-                if app_verified {
-                    WebhookRejection::bad_request("invalid_json")
-                } else {
-                    WebhookRejection::unauthorized("invalid_signature")
-                }
-            })?,
-            SlackWebhookEndpoint::Interactions => {
-                extract_interaction_json(raw_body).map_err(|_| {
-                    if app_verified {
-                        WebhookRejection::bad_request("invalid_interaction_payload")
-                    } else {
-                        WebhookRejection::unauthorized("invalid_signature")
-                    }
-                })?
-            }
+            SlackWebhookEndpoint::Events => serde_json::from_slice(raw_body)
+                .map_err(|_| WebhookRejection::bad_request("invalid_json"))?,
+            SlackWebhookEndpoint::Interactions => extract_interaction_json(raw_body)
+                .map_err(|_| WebhookRejection::bad_request("invalid_interaction_payload"))?,
         };
 
         let team_id = match self.endpoint {
@@ -190,13 +169,8 @@ impl WebhookVerifier for SlackWebhookVerifier {
 
         let installation = match team_id.as_deref() {
             Some(tid) => {
-                let tenant_key = ExternalTenantKey::parse(tid).map_err(|_| {
-                    if app_verified {
-                        WebhookRejection::bad_request("invalid_team_id")
-                    } else {
-                        WebhookRejection::unauthorized("invalid_signature")
-                    }
-                })?;
+                let tenant_key = ExternalTenantKey::parse(tid)
+                    .map_err(|_| WebhookRejection::bad_request("invalid_team_id"))?;
                 self.installations
                     .find_installation_by_tenant(TransportKind::Slack, &tenant_key)
                     .await
@@ -204,32 +178,6 @@ impl WebhookVerifier for SlackWebhookVerifier {
             }
             None => None,
         };
-
-        // 4. If no app-level secret was configured, verify against the installation's stored
-        // `WebhookSigningSecret` (refusing unknown workspaces as 401 before revealing status).
-        if !app_verified {
-            let Some(inst) = installation.as_ref() else {
-                return Err(WebhookRejection::unauthorized("invalid_signature"));
-            };
-            let per_install = self
-                .credentials
-                .read_credential(&CredentialScope {
-                    company_id: inst.company_id,
-                    installation_id: inst.id,
-                    transport: TransportKind::Slack,
-                    kind: IntegrationCredentialKind::WebhookSigningSecret,
-                })
-                .await
-                .map_err(|_| WebhookRejection::internal("credential_read_error"))?
-                .ok_or_else(|| WebhookRejection::unauthorized("missing_signing_secret"))?;
-            if !verify_hmac_sha256_hex(
-                per_install.expose_secret().as_bytes(),
-                &basestring,
-                expected_hex,
-            ) {
-                return Err(WebhookRejection::unauthorized("invalid_signature"));
-            }
-        }
 
         // 4. Safe `url_verification` handshake without writing `inbound_events` or tenant state.
         if self.endpoint == SlackWebhookEndpoint::Events
@@ -322,7 +270,6 @@ async fn receive_events(State(state): State<AppState>, headers: HeaderMap, body:
         SlackWebhookEndpoint::Events,
         state.slack_config.clone(),
         state.integration_installations.clone(),
-        state.integration_credentials.clone(),
     );
     let guard = WebhookAdmissionGuard::new(
         state.inbound_event_inbox.clone(),
@@ -341,7 +288,6 @@ async fn receive_interactions(
         SlackWebhookEndpoint::Interactions,
         state.slack_config.clone(),
         state.integration_installations.clone(),
-        state.integration_credentials.clone(),
     );
     let guard = WebhookAdmissionGuard::new(
         state.inbound_event_inbox.clone(),

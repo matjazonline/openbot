@@ -16,7 +16,7 @@ use crate::application::transport::WorkerId;
 use crate::application::workflow::WorkflowActor;
 use crate::application::workflow::change_diff::{SeenItemRecord, SeenItemUpsert};
 use crate::domain::entities::schedule::ScheduleTimezone;
-use crate::domain::workflow::change_watch::WatchPollOutcome;
+use crate::domain::workflow::change_watch::{ResolvedWatchQuery, WatchPollOutcome};
 use crate::domain::workflow::{
     ChangeWatchDiffModeKind, ChangeWatchSourceKind, ChangeWatcherId, CompanyId, RunId,
     TriggerConnectionSlug, TriggerOperationName, TriggerSlug, WorkflowBindingId,
@@ -26,8 +26,12 @@ use crate::domain::workflow::{
 pub const CHANGE_WATCH_LEASE: Duration = Duration::from_secs(60);
 /// Lease heartbeat renewal cadence during upstream fetch.
 pub const CHANGE_WATCH_HEARTBEAT: Duration = Duration::from_secs(20);
-/// Default due-watcher batch size claimed per worker tick.
-pub const CHANGE_WATCH_BATCH: i64 = 8;
+/// Watchers claimed per worker tick. One: a worker holds a lease only on the watcher it is
+/// fetching, and that lease is heartbeated, so a slow watcher can never let another watcher's
+/// lease expire behind it (finding 03 #11).
+pub const CHANGE_WATCH_BATCH: i64 = 1;
+/// Expired leases the reaper settles per worker tick.
+pub const CHANGE_WATCH_REAP_BATCH: i64 = 64;
 /// Bounded prune batch size for expired poll records.
 pub const CHANGE_WATCH_PRUNE_BATCH: i64 = 64;
 /// Base exponential backoff duration on transient / 5xx / 429 failures (30s).
@@ -59,6 +63,10 @@ pub struct BatchedWatchPollCommit {
     pub removed_count: i32,
     pub snapshot_digest: Option<[u8; 32]>,
     pub next_cursor: Option<String>,
+    /// The time the poll's fetch started. A batched commit is applied only when the poll was
+    /// recorded (admitted, no change or seeded), so it always advances the source watermark that
+    /// `{{last_checked_iso}}` reads (finding 03 #5).
+    pub source_watermark: DateTime<Utc>,
     pub upsert_items: Vec<SeenItemUpsert>,
     pub remove_keys: Vec<String>,
     pub mark_baseline_seeded: bool,
@@ -82,6 +90,9 @@ pub struct WatchPollSummaryCommit {
     pub touch_items: Vec<SeenItemUpsert>,
     pub remove_skipped_keys: Vec<String>,
     pub next_cursor: Option<String>,
+    /// The fetch start time, set exactly when every change of the poll was recorded (the rule
+    /// that advances the cursor); otherwise the watermark holds (finding 03 #5).
+    pub source_watermark: Option<DateTime<Utc>>,
     pub mark_baseline_seeded: bool,
     pub next_check_after_secs: i64,
 }
@@ -131,6 +142,8 @@ pub struct ClaimedChangeWatcher {
     pub retention_days: i32,
     pub max_seen_items: i32,
     pub last_checked_at: Option<DateTime<Utc>>,
+    /// Fetch start of the last poll whose changes were all recorded (finding 03 #5).
+    pub source_watermark_at: Option<DateTime<Utc>>,
     pub consecutive_failures: i32,
     pub consecutive_auth_failures: i32,
     pub lease: ChangeWatcherLease,
@@ -146,7 +159,7 @@ pub struct ChangeWatchFetchRequest {
     pub source_kind: ChangeWatchSourceKind,
     pub connection_slug: TriggerConnectionSlug,
     pub operation_name: TriggerOperationName,
-    pub resolved_query: Value,
+    pub resolved_query: ResolvedWatchQuery,
     pub lease: ChangeWatcherLease,
 }
 
@@ -417,21 +430,26 @@ impl<T: ChangeWatchQueue + ?Sized> ChangeWatchQueue for Arc<T> {
     }
 }
 
-/// Deterministic capped exponential backoff (`30s * 2^(failures-1)` capped at 3600s), respecting
-/// optional `Retry-After` clamped to `[1, 3600]` seconds.
-pub fn watcher_backoff_seconds(next_failure_count: i32, retry_after: Option<Duration>) -> i64 {
+/// Deterministic backoff after a failed poll: the longest of the capped exponential backoff
+/// (`30s * 2^(failures-1)`, at most 3600s), the upstream's `Retry-After` (clamped to `[1, 3600]`
+/// seconds) and the watcher's own check interval.
+pub fn watcher_backoff_seconds(
+    next_failure_count: i32,
+    retry_after: Option<Duration>,
+    check_interval_seconds: i32,
+) -> i64 {
     let shift = u32::try_from(next_failure_count.saturating_sub(1))
         .unwrap_or(0)
         .min(10);
     let exp_secs = CHANGE_WATCH_BACKOFF_BASE_SECONDS
         .saturating_mul(1u64 << shift)
         .min(CHANGE_WATCH_BACKOFF_CAP_SECONDS);
-    let chosen = retry_after
-        .map(|d| d.as_secs().clamp(1, CHANGE_WATCH_BACKOFF_CAP_SECONDS))
-        .map_or(exp_secs, |ra| {
-            ra.max(exp_secs).min(CHANGE_WATCH_BACKOFF_CAP_SECONDS)
-        });
-    i64::try_from(chosen).unwrap_or(CHANGE_WATCH_BACKOFF_CAP_SECONDS as i64)
+    let retry_after_secs = retry_after.map_or(0, |d| {
+        d.as_secs().clamp(1, CHANGE_WATCH_BACKOFF_CAP_SECONDS)
+    });
+    // Finding 03 #12: a failing source is never polled faster than its own cadence.
+    let interval = u64::try_from(check_interval_seconds).unwrap_or(0);
+    i64::try_from(exp_secs.max(retry_after_secs).max(interval)).unwrap_or(i64::MAX)
 }
 
 /// Sanitize and truncate an error detail to valid UTF-8 within [`MAX_WATCHER_ERROR_DETAIL_BYTES`].
@@ -448,4 +466,27 @@ pub fn truncate_watcher_error(detail: &str) -> String {
         end -= 1;
     }
     sanitized[..end].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failing_watcher_is_never_polled_faster_than_its_interval() {
+        // Finding 03 #12: the first backoff (30 s) is raised to a 600 s interval.
+        assert_eq!(watcher_backoff_seconds(1, None, 600), 600);
+        // The exponential term wins once it is longer.
+        assert_eq!(watcher_backoff_seconds(6, None, 600), 960);
+        assert_eq!(watcher_backoff_seconds(20, None, 600), 3_600);
+        // A longer upstream hint wins too, capped at an hour.
+        assert_eq!(
+            watcher_backoff_seconds(1, Some(Duration::from_secs(1_200)), 600),
+            1_200
+        );
+        assert_eq!(
+            watcher_backoff_seconds(1, Some(Duration::from_secs(90_000)), 60),
+            3_600
+        );
+    }
 }

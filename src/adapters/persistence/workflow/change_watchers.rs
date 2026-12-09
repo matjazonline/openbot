@@ -51,6 +51,7 @@ struct ClaimedWatcherRow {
     retention_days: i32,
     max_seen_items: i32,
     last_checked_at: Option<DateTime<Utc>>,
+    source_watermark_at: Option<DateTime<Utc>>,
     consecutive_failures: i32,
     consecutive_auth_failures: i32,
     lease_owner_worker_id: Uuid,
@@ -255,6 +256,7 @@ pub(super) async fn settle_admitted_on(
                  SET baseline_seeded_at = COALESCE(baseline_seeded_at, CASE WHEN $5 THEN clock_timestamp() ELSE NULL END), \
                      last_snapshot_digest = COALESCE($6, last_snapshot_digest), \
                      cursor_value = COALESCE($7, cursor_value), \
+                     source_watermark_at = $9, \
                      last_checked_at = clock_timestamp(), \
                      next_check_at = clock_timestamp() + make_interval(secs => $8), \
                      consecutive_failures = 0, \
@@ -278,6 +280,7 @@ pub(super) async fn settle_admitted_on(
             .bind(commit.snapshot_digest.map(|d| d.to_vec()))
             .bind(commit.next_cursor.as_deref())
             .bind(next_secs)
+            .bind(commit.source_watermark)
             .execute(&mut **tx)
             .await?
             .rows_affected();
@@ -449,11 +452,13 @@ impl ChangeWatchQueue for PostgresPersistence {
                     consecutive_failures = watcher.consecutive_failures + 1, \
                     backoff_until = CASE WHEN watcher.status = 'paused' THEN NULL \
                                          ELSE clock_timestamp() + make_interval( \
-                                             secs => LEAST(3600, 30 * POWER(2, LEAST(GREATEST(watcher.consecutive_failures, 0), 10))) \
+                                             secs => GREATEST(watcher.check_interval_seconds, \
+                                                 LEAST(3600, 30 * POWER(2, LEAST(GREATEST(watcher.consecutive_failures, 0), 10)))) \
                                          ) END, \
                     next_check_at = CASE WHEN watcher.status = 'paused' THEN watcher.next_check_at \
                                          ELSE clock_timestamp() + make_interval( \
-                                             secs => LEAST(3600, 30 * POWER(2, LEAST(GREATEST(watcher.consecutive_failures, 0), 10))) \
+                                             secs => GREATEST(watcher.check_interval_seconds, \
+                                                 LEAST(3600, 30 * POWER(2, LEAST(GREATEST(watcher.consecutive_failures, 0), 10)))) \
                                          ) END, \
                     last_error = 'lease_expired', \
                     lease_owner_worker_id = NULL, \
@@ -565,6 +570,7 @@ impl ChangeWatchQueue for PostgresPersistence {
                        watcher.baseline_seeded_at, watcher.last_snapshot_digest, \
                        watcher.cursor_value, watcher.max_runs_per_poll, \
                        watcher.retention_days, watcher.max_seen_items, watcher.last_checked_at, \
+                       watcher.source_watermark_at, \
                        watcher.consecutive_failures, watcher.consecutive_auth_failures, \
                        watcher.lease_owner_worker_id, watcher.lease_generation, \
                        watcher.lease_expires_at",
@@ -627,6 +633,7 @@ impl ChangeWatchQueue for PostgresPersistence {
                     retention_days: row.retention_days,
                     max_seen_items: row.max_seen_items,
                     last_checked_at: row.last_checked_at,
+                    source_watermark_at: row.source_watermark_at,
                     consecutive_failures: row.consecutive_failures,
                     consecutive_auth_failures: row.consecutive_auth_failures,
                     lease: ChangeWatcherLease {
@@ -767,6 +774,7 @@ impl ChangeWatchQueue for PostgresPersistence {
              SET baseline_seeded_at = COALESCE(baseline_seeded_at, CASE WHEN $5 THEN clock_timestamp() ELSE NULL END), \
                  last_snapshot_digest = COALESCE($6, last_snapshot_digest), \
                  cursor_value = COALESCE($7, cursor_value), \
+                 source_watermark_at = $9, \
                  last_checked_at = clock_timestamp(), \
                  next_check_at = clock_timestamp() + make_interval(secs => $8), \
                  consecutive_failures = 0, \
@@ -790,6 +798,7 @@ impl ChangeWatchQueue for PostgresPersistence {
         .bind(commit.snapshot_digest.map(|d| d.to_vec()))
         .bind(commit.next_cursor.as_deref())
         .bind(next_secs)
+        .bind(commit.source_watermark)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -846,6 +855,7 @@ impl ChangeWatchQueue for PostgresPersistence {
             "UPDATE workflow_change_watchers \
              SET baseline_seeded_at = COALESCE(baseline_seeded_at, CASE WHEN $5 THEN clock_timestamp() ELSE NULL END), \
                  cursor_value = COALESCE($6, cursor_value), \
+                 source_watermark_at = COALESCE($9, source_watermark_at), \
                  last_checked_at = clock_timestamp(), \
                  next_check_at = clock_timestamp() + make_interval(secs => $7), \
                  last_refused_at = CASE WHEN $8::text IS NOT NULL THEN clock_timestamp() ELSE last_refused_at END, \
@@ -871,6 +881,7 @@ impl ChangeWatchQueue for PostgresPersistence {
         .bind(summary.next_cursor.as_deref())
         .bind(next_secs)
         .bind(summary.refusal_code)
+        .bind(summary.source_watermark)
         .execute(&mut *tx)
         .await?
         .rows_affected();

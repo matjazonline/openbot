@@ -1597,7 +1597,9 @@ async fn blueprint_available_http_catalog_reach_bounds_and_zero_secrets() {
                     "required": ["invoice_id"],
                     "additionalProperties": false
                 }),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),
@@ -1981,7 +1983,9 @@ async fn builder_authored_procedure_runtime_reads_grammar_fixes_compile_and_exec
                         "required": ["method", "path"],
                         "additionalProperties": false
                     }),
-                    output_schema: json!(true),
+                    output_schema: crate::application::workflow::registry::http_result_schema(
+                        json!(true),
+                    ),
                 },
                 policy: ApprovedActionPolicy {
                     capability: TypeName::parse("http.request").unwrap(),
@@ -2735,7 +2739,9 @@ async fn builder_procedure_e2e_full_lifecycle_from_default_off_through_update_re
                         "required": ["method", "path"],
                         "additionalProperties": false
                     }),
-                    output_schema: json!(true),
+                    output_schema: crate::application::workflow::registry::http_result_schema(
+                        json!(true),
+                    ),
                 },
                 policy: ApprovedActionPolicy {
                     capability: TypeName::parse("http.request").unwrap(),

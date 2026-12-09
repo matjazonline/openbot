@@ -22,10 +22,10 @@ use crate::application::workflow::change_diff::{
 };
 use crate::application::workflow::change_watch::{
     BatchedWatchPollCommit, CHANGE_WATCH_BATCH, CHANGE_WATCH_HEARTBEAT, CHANGE_WATCH_LEASE,
-    CHANGE_WATCH_PRUNE_BATCH, ChangeWatchFetchError, ChangeWatchFetchRequest, ChangeWatchQueue,
-    ChangeWatchSourceFetcher, ChangeWatcherFence, ChangeWatcherSettlement, ClaimedChangeWatcher,
-    WatchPollFailureCommit, WatchPollSummaryCommit, truncate_watcher_error,
-    watcher_backoff_seconds,
+    CHANGE_WATCH_PRUNE_BATCH, CHANGE_WATCH_REAP_BATCH, ChangeWatchFetchError,
+    ChangeWatchFetchRequest, ChangeWatchQueue, ChangeWatchSourceFetcher, ChangeWatcherFence,
+    ChangeWatcherSettlement, ClaimedChangeWatcher, WatchPollFailureCommit, WatchPollSummaryCommit,
+    truncate_watcher_error, watcher_backoff_seconds,
 };
 use crate::application::workflow::message_admission::WorkflowAdmitter;
 use crate::application::workflow::trigger_admission::{
@@ -39,7 +39,7 @@ use crate::domain::monitoring::MonitoringService;
 use crate::domain::workflow::change_watch::{
     ChangeEmitMode, MAX_CONSECUTIVE_AUTH_FAILURES, MAX_TRACKED_REMOVAL_ITEMS, WatchDiffConfig,
     WatchPollOutcome, WatchSeenItemStatus, WatchTemplateContext, parse_watch_diff_config,
-    resolve_query_template, watcher_jitter_seconds,
+    resolve_watch_query, watcher_jitter_seconds,
 };
 use crate::domain::workflow::{TriggerRefusalReason, WorkflowTriggerKind};
 
@@ -202,7 +202,7 @@ where
     pub async fn run_once(&self, shutdown: &CancellationToken) -> AppResult<ChangeWatchTick> {
         let _ = self
             .queue
-            .reap_expired_leases_and_recover_backoff(self.batch_limit)
+            .reap_expired_leases_and_recover_backoff(CHANGE_WATCH_REAP_BATCH)
             .await?;
 
         let claimed = self
@@ -322,12 +322,12 @@ where
             }
         };
 
-        let resolved_query = match resolve_query_template(
+        let resolved_query = match resolve_watch_query(
             &watcher.query_template_json,
             &WatchTemplateContext {
                 now_utc: now,
                 timezone: watcher.timezone,
-                last_checked_at: watcher.last_checked_at,
+                source_watermark: watcher.source_watermark_at,
                 cursor: watcher.cursor_value.as_deref(),
             },
         ) {
@@ -390,7 +390,11 @@ where
             Err(ChangeWatchFetchError::AuthExpired(detail)) => {
                 let next_auth = watcher.consecutive_auth_failures + 1;
                 let auto_pause = next_auth >= MAX_CONSECUTIVE_AUTH_FAILURES;
-                let backoff_secs = watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+                let backoff_secs = watcher_backoff_seconds(
+                    watcher.consecutive_failures + 1,
+                    None,
+                    watcher.check_interval_seconds,
+                );
                 let outcome = if auto_pause {
                     WatchPollOutcome::AutoPaused
                 } else {
@@ -426,8 +430,11 @@ where
                 retry_after,
                 detail,
             }) => {
-                let backoff_secs =
-                    watcher_backoff_seconds(watcher.consecutive_failures + 1, retry_after);
+                let backoff_secs = watcher_backoff_seconds(
+                    watcher.consecutive_failures + 1,
+                    retry_after,
+                    watcher.check_interval_seconds,
+                );
                 let _ = self
                     .queue
                     .commit_poll_failure(
@@ -451,7 +458,11 @@ where
                 return Ok(WatcherOutcome::DeferredOrLost);
             }
             Err(ChangeWatchFetchError::Transient(detail)) => {
-                let backoff_secs = watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+                let backoff_secs = watcher_backoff_seconds(
+                    watcher.consecutive_failures + 1,
+                    None,
+                    watcher.check_interval_seconds,
+                );
                 let _ = self
                     .queue
                     .commit_poll_failure(
@@ -557,6 +568,7 @@ where
                             removed_count: 0,
                             snapshot_digest: Some(digest),
                             next_cursor,
+                            source_watermark: now,
                             upsert_items: Vec::new(),
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: true,
@@ -593,6 +605,7 @@ where
                             removed_count: 0,
                             snapshot_digest: Some(digest),
                             next_cursor,
+                            source_watermark: now,
                             upsert_items: Vec::new(),
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: false,
@@ -628,6 +641,7 @@ where
                     removed_count: 0,
                     snapshot_digest: Some(digest),
                     next_cursor,
+                    source_watermark: now,
                     upsert_items: Vec::new(),
                     remove_keys: Vec::new(),
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
@@ -657,6 +671,7 @@ where
                     removed_count: 0,
                     snapshot_digest: Some(digest),
                     next_cursor,
+                    source_watermark: now,
                     upsert_items: Vec::new(),
                     remove_keys: Vec::new(),
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
@@ -747,6 +762,7 @@ where
                             removed_count: 0,
                             snapshot_digest: None,
                             next_cursor,
+                            source_watermark: now,
                             upsert_items,
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: true,
@@ -785,6 +801,7 @@ where
                             removed_count: 0,
                             snapshot_digest: None,
                             next_cursor,
+                            source_watermark: now,
                             upsert_items: touch_items,
                             remove_keys,
                             mark_baseline_seeded: false,
@@ -822,6 +839,7 @@ where
                     removed_count: 0,
                     snapshot_digest: None,
                     next_cursor,
+                    source_watermark: now,
                     upsert_items: touch_items,
                     remove_keys,
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
@@ -871,6 +889,7 @@ where
                         removed_count: i32::try_from(removed.len()).unwrap_or(i32::MAX),
                         snapshot_digest: None,
                         next_cursor,
+                        source_watermark: now,
                         upsert_items,
                         remove_keys,
                         mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
@@ -1000,7 +1019,10 @@ where
                                 last_refusal_code = Some(refusal.kind.code());
                                 break;
                             }
-                            Ok(ExternalAdmissionOutcome::Refused(reason)) => {
+                            Ok(
+                                ExternalAdmissionOutcome::Refused(reason)
+                                | ExternalAdmissionOutcome::Deferred(reason),
+                            ) => {
                                 last_refusal_code = Some(reason.code());
                                 break;
                             }
@@ -1015,8 +1037,11 @@ where
                     }
 
                     if runs_admitted == 0 && had_transient {
-                        let backoff_secs =
-                            watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+                        let backoff_secs = watcher_backoff_seconds(
+                            watcher.consecutive_failures + 1,
+                            None,
+                            watcher.check_interval_seconds,
+                        );
                         let _ = self
                             .queue
                             .commit_poll_failure(
@@ -1041,12 +1066,15 @@ where
                     } else {
                         WatchPollOutcome::Refused
                     };
-                    let advance_cursor =
-                        if !overflow && last_refusal_code.is_none() && !had_transient {
-                            next_cursor
-                        } else {
-                            None
-                        };
+                    // The cursor and the source watermark advance only when every change of
+                    // this poll was recorded (finding 03 #5).
+                    let records_everything =
+                        !overflow && last_refusal_code.is_none() && !had_transient;
+                    let advance_cursor = if records_everything {
+                        next_cursor
+                    } else {
+                        None
+                    };
                     let committed = self
                         .queue
                         .commit_poll_summary(
@@ -1065,6 +1093,7 @@ where
                                 touch_items,
                                 remove_skipped_keys,
                                 next_cursor: advance_cursor,
+                                source_watermark: records_everything.then_some(now),
                                 mark_baseline_seeded: runs_admitted > 0
                                     && watcher.baseline_seeded_at.is_none(),
                                 next_check_after_secs,
@@ -1129,7 +1158,10 @@ where
                 self.inc_counter("change_watch_polls_total", 1, &[("outcome", "refused")]);
                 Ok(WatcherOutcome::Progressed)
             }
-            Ok(ExternalAdmissionOutcome::Refused(reason)) => {
+            Ok(
+                ExternalAdmissionOutcome::Refused(reason)
+                | ExternalAdmissionOutcome::Deferred(reason),
+            ) => {
                 let committed = self
                     .queue
                     .commit_poll_refusal(
@@ -1149,7 +1181,11 @@ where
             }
             Ok(ExternalAdmissionOutcome::LeaseLost) => Ok(WatcherOutcome::DeferredOrLost),
             Ok(ExternalAdmissionOutcome::Transient) => {
-                let backoff_secs = watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+                let backoff_secs = watcher_backoff_seconds(
+                    watcher.consecutive_failures + 1,
+                    None,
+                    watcher.check_interval_seconds,
+                );
                 let _ = self
                     .queue
                     .commit_poll_failure(
@@ -1168,7 +1204,11 @@ where
                 Ok(WatcherOutcome::DeferredOrLost)
             }
             Err(error) => {
-                let backoff_secs = watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+                let backoff_secs = watcher_backoff_seconds(
+                    watcher.consecutive_failures + 1,
+                    None,
+                    watcher.check_interval_seconds,
+                );
                 let _ = self
                     .queue
                     .commit_poll_failure(
@@ -1197,7 +1237,11 @@ where
         poll_id: Uuid,
         detail: &str,
     ) -> AppResult<WatcherOutcome> {
-        let backoff_secs = watcher_backoff_seconds(watcher.consecutive_failures + 1, None);
+        let backoff_secs = watcher_backoff_seconds(
+            watcher.consecutive_failures + 1,
+            None,
+            watcher.check_interval_seconds,
+        );
         let committed = self
             .queue
             .commit_poll_failure(
@@ -1473,6 +1517,7 @@ mod tests {
                 retention_days: 30,
                 max_seen_items: 10_000,
                 last_checked_at: None,
+                source_watermark_at: None,
                 consecutive_failures: 0,
                 consecutive_auth_failures: 0,
                 lease: ChangeWatcherLease {

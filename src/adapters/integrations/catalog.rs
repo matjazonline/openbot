@@ -71,6 +71,7 @@ impl McpDirectoryFetcher for GuardedMcpDirectoryFetcher {
             .map_err(|_| IntegrationError::Unavailable)?;
         let mut response = client
             .get(index_url)
+            .map_err(|_| IntegrationError::Denied)?
             .header(reqwest::header::ACCEPT, "application/json")
             .header(reqwest::header::USER_AGENT, "OpenBots/1.0")
             .send()

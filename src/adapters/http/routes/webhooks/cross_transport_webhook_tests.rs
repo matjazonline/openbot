@@ -53,12 +53,8 @@ async fn cross_provider_webhooks_reject_unauthenticated_and_oversized_bodies_bef
         signing_secret: Some(SecretString::from("slack-secret-boundary".to_string())),
         ..Default::default()
     };
-    let slack_verifier = SlackWebhookVerifier::new(
-        SlackWebhookEndpoint::Events,
-        Arc::new(slack_cfg),
-        p.clone(),
-        p.clone(),
-    );
+    let slack_verifier =
+        SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, Arc::new(slack_cfg), p.clone());
 
     let teams_cfg = Arc::new(TeamsAppConfig::for_test(
         Some("11111111-2222-3333-4444-555555555555".into()),

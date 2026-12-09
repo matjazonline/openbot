@@ -308,13 +308,27 @@ pub(super) async fn update_watcher(
         .as_ref()
         .map_or(live.max_seen_items, |change| change.to);
 
+    // Finding 03 #9: a watcher reading another source, or comparing it differently, starts again
+    // as if new. The update takes the row lock first and clears the lease, so a poll in flight
+    // fails its fenced commit; the seen items are deleted after, which also removes any that a
+    // commit holding the row ahead of this update wrote.
+    let reseed = changes.redefines_source();
     let updated = sqlx::query(
         "UPDATE workflow_change_watchers \
          SET source_kind = $3, connection_slug = $4, operation_name = $5, \
              query_template_json = $6, timezone = $7, check_interval_seconds = $8, \
              diff_mode = $9, diff_config = $10, seed_without_firing = $11, \
              emit_on_no_change = $12, max_runs_per_poll = $13, max_runs_per_minute = $14, \
-             retention_days = $15, max_seen_items = $16, updated_at = clock_timestamp() \
+             retention_days = $15, max_seen_items = $16, \
+             baseline_seeded_at = CASE WHEN $17 THEN NULL ELSE baseline_seeded_at END, \
+             last_snapshot_digest = CASE WHEN $17 THEN NULL ELSE last_snapshot_digest END, \
+             cursor_value = CASE WHEN $17 THEN NULL ELSE cursor_value END, \
+             source_watermark_at = CASE WHEN $17 THEN NULL ELSE source_watermark_at END, \
+             lease_owner_worker_id = CASE WHEN $17 THEN NULL ELSE lease_owner_worker_id END, \
+             lease_generation = CASE WHEN $17 THEN NULL ELSE lease_generation END, \
+             lease_expires_at = CASE WHEN $17 THEN NULL ELSE lease_expires_at END, \
+             next_check_at = CASE WHEN $17 THEN clock_timestamp() ELSE next_check_at END, \
+             updated_at = clock_timestamp() \
          WHERE company_id = $1 AND id = $2",
     )
     .bind(context.company().as_uuid())
@@ -333,10 +347,18 @@ pub(super) async fn update_watcher(
     .bind(i32::try_from(max_runs_per_minute).map_err(|_| unbound())?)
     .bind(i32::try_from(retention_days).map_err(|_| unbound())?)
     .bind(i32::try_from(max_seen_items).map_err(|_| unbound())?)
+    .bind(reseed)
     .execute(&mut **tx)
     .await?;
     if updated.rows_affected() != 1 {
         return Err(unbound());
+    }
+    if reseed {
+        sqlx::query("DELETE FROM watch_seen_items WHERE company_id = $1 AND watcher_id = $2")
+            .bind(context.company().as_uuid())
+            .bind(watcher_id)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }
@@ -370,4 +392,75 @@ pub(super) async fn set_watcher_enabled(
         return Err(unbound());
     }
     Ok(())
+}
+
+/// The first watcher the plan starts whose operation is not one it may poll, with the index of
+/// the step that started it (finding 03 #10, D11 r2).
+///
+/// A watcher is started by the plan when it is created enabled, enabled, or redefined
+/// (`redefines_source`). Each is read back after every step has run and checked only if it is
+/// active then, so the check sees the connections and operations the same document created.
+pub(super) async fn verify_started_watchers(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    steps: &[crate::application::blueprint::operation::Step],
+) -> AppResult<Option<(usize, AppError)>> {
+    use crate::application::blueprint::operation::Operation;
+    for (index, step) in steps.iter().enumerate() {
+        let (id, slug) = match &step.operation {
+            Operation::CreateChangeWatcher { watcher, .. } if watcher.enabled => {
+                (None, Some(watcher.slug.as_str()))
+            }
+            Operation::SetChangeWatcherEnabled {
+                watcher,
+                enabled: true,
+            } => (Some(*watcher), None),
+            Operation::UpdateChangeWatcher { watcher, changes } if changes.redefines_source() => {
+                (Some(*watcher), None)
+            }
+            _ => continue,
+        };
+        let row: Option<(Option<Uuid>, String, String, String, String, String)> = sqlx::query_as(
+            "SELECT channel_id, slug, status, source_kind, connection_slug, operation_name \
+             FROM workflow_change_watchers \
+             WHERE company_id = $1 AND (id = $2 OR slug = $3)",
+        )
+        .bind(context.company().as_uuid())
+        .bind(id)
+        .bind(slug)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some((channel, slug, status, source_kind, connection, operation)) = row else {
+            continue;
+        };
+        let status: crate::domain::workflow::ExternalTriggerStatus = status
+            .parse()
+            .map_err(|_| AppError::Database("Invalid watcher status".into()))?;
+        if status != crate::domain::workflow::ExternalTriggerStatus::Active {
+            continue;
+        }
+        let source_kind = source_kind
+            .parse()
+            .map_err(|_| AppError::Database("Invalid watcher source_kind".into()))?;
+        match crate::adapters::persistence::PostgresPersistence::verify_read_only_operation_on(
+            tx,
+            context.company(),
+            channel,
+            source_kind,
+            &connection,
+            &operation,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(AppError::BadRequest(reason) | AppError::Forbidden(reason)) => {
+                return Ok(Some((
+                    index,
+                    AppError::BadRequest(format!("Change-watcher `{slug}` cannot start: {reason}")),
+                )));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
 }

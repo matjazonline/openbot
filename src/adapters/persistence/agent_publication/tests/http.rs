@@ -12,7 +12,9 @@ fn operation(company: CompanyId) -> HttpOperation {
                 name: TypeName::parse("http.fetch").unwrap(),
                 connection: None,
                 input_schema: json!({"type":"object","properties":{"method":{"type":"string"},"path":{"type":"string"}},"required":["method","path"],"additionalProperties":false}),
-                output_schema: json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(json!(
+                    true
+                )),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),

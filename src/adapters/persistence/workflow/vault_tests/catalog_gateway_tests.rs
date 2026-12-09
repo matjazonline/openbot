@@ -118,14 +118,16 @@ impl CatalogSource for StaticLargeMcpSource {
 #[tokio::test]
 async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source()
  {
-    // 1. Offline mode: no MCP_DIRECTORY_URL configured -> zero network calls, all 8 first-party apps available.
+    // 1. Offline mode: no MCP_DIRECTORY_URL configured -> zero network calls, all 14 first-party
+    //    apps available: six connectors with a read-only and a write app each (finding 02 #4),
+    //    plus Notion and Stripe.
     let offline_mcp = Arc::new(McpDirectorySource::offline(Arc::new(PanicFetcher)));
     let service = CatalogService::new(vec![
         Arc::new(FirstPartyManifestSource::builtin()),
         offline_mcp,
     ]);
     let all = service.search(&CatalogQuery::default()).await.unwrap();
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 14);
     assert!(
         all.iter()
             .all(|e| e.source_kind == CatalogSourceKind::FirstPartyManifest)
@@ -151,10 +153,10 @@ async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_
     );
 
     let got = service
-        .get(CatalogSourceKind::FirstPartyManifest, "hubspot")
+        .get(CatalogSourceKind::FirstPartyManifest, "hubspot-read_only")
         .await
         .unwrap();
-    assert_eq!(got.display_name, "HubSpot CRM");
+    assert_eq!(got.display_name, "HubSpot CRM (read only)");
 
     // 2. Partial degradation & source_kind anti-spoofing (F3).
     let resilient = CatalogService::new(vec![
@@ -165,7 +167,7 @@ async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_
     let resilient_entries = resilient.search(&CatalogQuery::default()).await.unwrap();
     assert_eq!(
         resilient_entries.len(),
-        8,
+        14,
         "failing or spoofing remote sources must not break first-party catalog or inject spoofed entries"
     );
     assert!(
@@ -265,7 +267,8 @@ async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_
     ]);
 
     let first_all = combined.search(&CatalogQuery::default()).await.unwrap();
-    assert_eq!(first_all.len(), 10);
+    // 14 first-party apps (one per capability bundle) and 2 directory servers.
+    assert_eq!(first_all.len(), 16);
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     let mcp_only = combined
@@ -338,9 +341,12 @@ async fn mcp_directory_install_pins_https_origin_requires_tool_review_and_refuse
             }]
         })
         .to_string();
+        // Finding 02 #9: the unsafe entry is skipped rather than failing the whole index.
         assert!(
-            parse_mcp_directory_index(payload.as_bytes()).is_err(),
-            "directory index containing {unsafe_url} must be rejected"
+            parse_mcp_directory_index(payload.as_bytes())
+                .unwrap()
+                .is_empty(),
+            "an entry pointing at {unsafe_url} is never listed"
         );
     }
 
@@ -787,7 +793,7 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
             .await
             .unwrap()
             .len(),
-        8
+        14
     );
     assert_eq!(mock_state.calls.load(Ordering::SeqCst), 0);
 

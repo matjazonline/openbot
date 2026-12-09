@@ -19,8 +19,8 @@ pub mod ingress;
 pub mod oauth;
 
 pub use blocks::{
-    SLACK_RECONCILE_EVENT_TYPE, markdown_to_slack_mrkdwn, render_card_refresh_blocks,
-    render_interactive_prompt_blocks, render_request_changes_modal,
+    SLACK_RECONCILE_EVENT_TYPE, escape_slack_text, markdown_to_slack_mrkdwn,
+    render_card_refresh_blocks, render_interactive_prompt_blocks, render_request_changes_modal,
 };
 pub use client::{
     SlackApiClient, SlackApiError, SlackConversationInfo, SlackHistoryMessage,

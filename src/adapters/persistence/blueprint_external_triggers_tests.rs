@@ -7,6 +7,7 @@ use super::blueprint_apply::{blueprints, planned_apply, ready_model, team};
 use super::blueprint_carried::{indented, schedulable};
 use super::blueprint_export::address_of;
 use super::*;
+use crate::adapters::persistence::blueprint_test_support::http_operations_yaml;
 use crate::application::blueprint::Encoding;
 use crate::application::blueprint::operation::RefusalCode;
 use crate::use_cases::agent::SpamScanning;
@@ -32,8 +33,9 @@ async fn blueprint_external_triggers_export_import_round_trip_omits_secrets_and_
     };
     let (_, team_a) = team(&first).await;
     let proc_id = Uuid::new_v4();
+    // The watcher starts enabled, so its operation is part of the document (finding 03 #10).
     let source = format!(
-        "format_version: 1\nunit:\n  slug: team\n  procedures:\n    - id: {proc_id}\n      \
+        "format_version: 1\nunit:\n  slug: team\n{ops}  procedures:\n    - id: {proc_id}\n      \
          title: ExternalTriggerProc\n      source: |\n{proc}  desks:\n    - slug: team-help\n      \
          name: Team help\n      bindings:\n        - procedure: {{id: {proc_id}}}\n          \
          webhooks:\n            - slug: stripe-invoices\n              verifier: stripe_v1\n              \
@@ -45,6 +47,7 @@ async fn blueprint_external_triggers_export_import_round_trip_omits_secrets_and_
          check_interval_seconds: 600\n              diff_mode: item_collection\n              \
          diff_config:\n                items_path: $.results\n                item_id_path: $.id\n              \
          seed_without_firing: true\n              max_runs_per_poll: 5\n",
+        ops = http_operations_yaml("hubspot", &[("list_deals", "GET")]),
         proc = indented(&schedulable(proc_id, "Handled."), 8),
     );
     planned_apply(&first, first.owner, team_a, &source, "create-triggers")

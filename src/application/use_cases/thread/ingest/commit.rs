@@ -273,6 +273,8 @@ mod tests {
 
     fn draft(disposition: MessageDisposition) -> InboundDraft {
         InboundDraft {
+            sent_at: None,
+            author_display: None,
             direct_parent_message_key: None,
             event_key: None,
             message_key: ExternalMessageKey::parse("<hold@example.com>").unwrap(),

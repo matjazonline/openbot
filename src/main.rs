@@ -441,6 +441,13 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/08-meeting-bots/03-transcript-ingestion-and-workflow-handoff.md",
     "plan/08-meeting-bots/04-ui-governance-and-deletion-lifecycle.md",
     "plan/08-meeting-bots/05-integration-verification-and-operations.md",
+    "plan/fix-commits/01-56f108ab-workplace-messaging.md",
+    "plan/fix-commits/02-4db92462-saas-integration-catalog.md",
+    "plan/fix-commits/03-8e73f7f0-external-event-triggers.md",
+    "plan/fix-commits/COORDINATION.md",
+    "plan/fix-connections/01-chat-approval-cards-and-agent-replies.md",
+    "plan/fix-connections/02-gateway-bridges-mcp-directory-and-connect-cards.md",
+    "plan/fix-connections/03-change-watcher-skip-items.md",
     "plan/.archive/fix-app/README.md",
     "plan/.archive/fix-app/01-identity-and-ownership.md",
     "plan/.archive/fix-app/02-silent-stalls.md",
@@ -502,6 +509,7 @@ async fn serve() -> anyhow::Result<()> {
     let notification_worker: Arc<NotificationWorker> = workers.notifications;
     let workflow = workers.workflow;
     let delivery_worker = workers.deliveries;
+    let reconcile_worker = workers.reconcile;
     let smtp_server = workers.smtp;
 
     // Create broadcast channel for background worker graceful shutdown
@@ -559,6 +567,7 @@ async fn serve() -> anyhow::Result<()> {
     // it, plenty of deliveries have no run behind them at all, and a long agent run must not hold
     // up a queued reply.
     let mut delivery_worker_handle = tokio::spawn(delivery_worker.run(shutdown_rx.resubscribe()));
+    let mut reconcile_worker_handle = tokio::spawn(reconcile_worker.run(shutdown_rx.resubscribe()));
 
     let smtp_handle = tokio::spawn(smtp_server.start_server_loop(shutdown_rx.resubscribe()));
 
@@ -626,6 +635,7 @@ async fn serve() -> anyhow::Result<()> {
         join_background("inbound event worker", &mut inbound_event_worker_handle),
         join_background("notification projector", &mut notification_worker_handle),
         join_background("delivery worker", &mut delivery_worker_handle),
+        join_background("chat reconcile sweep", &mut reconcile_worker_handle),
         join_background("SMTP listener", &mut smtp_handle),
         join_background("mailbox listener", &mut mailbox_listener_handle),
         join_background("workflow shutdown bridge", &mut workflow_bridge_handle),

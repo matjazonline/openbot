@@ -662,7 +662,9 @@ async fn blueprint_http_grant_export_plan_apply_round_trip_and_enforcement() {
                     "required": ["id"],
                     "additionalProperties": false
                 }),
-                output_schema: serde_json::json!(true),
+                output_schema: crate::application::workflow::registry::http_result_schema(
+                    serde_json::json!(true),
+                ),
             },
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("http.request").unwrap(),

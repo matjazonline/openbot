@@ -15,6 +15,9 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::{cards::TeamsActionData, config::canonical_teams_tenant_id};
+use crate::application::transport::chat_kit::identity_link::{
+    ChatConversation, burn_seen_link_codes, screen_link_codes,
+};
 use crate::{
     application::ports::{
         integration::{ChannelBindingPersistence, InboundEndpoint},
@@ -203,6 +206,34 @@ impl TeamsInboundDecoder {
             return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::EmptyContent);
         }
 
+        // Link codes are screened before any routing, so a code is redeemed only from a personal
+        // chat and never stored anywhere others can read it (finding 01 #2).
+        let conversation = if activity
+            .pointer("/conversation/conversationType")
+            .and_then(Value::as_str)
+            == Some("personal")
+        {
+            ChatConversation::OneToOne
+        } else {
+            ChatConversation::Shared
+        };
+        let sender_name = activity.pointer("/from/name").and_then(Value::as_str);
+        match screen_link_codes(
+            self.identities.as_ref(),
+            event.company_id,
+            installation_id,
+            &author,
+            conversation,
+            raw_text,
+            sender_name,
+        )
+        .await
+        {
+            Ok(Some(reason)) => return InboundEventDecodeOutcome::Ignore(reason),
+            Ok(None) => {}
+            Err(error) => return retry_storage(&error.to_string()),
+        }
+
         let (endpoint_conv_id, thread_key, message_key, direct_parent_message_key) =
             match extract_teams_keys(activity) {
                 Ok(keys) => keys,
@@ -245,6 +276,11 @@ impl TeamsInboundDecoder {
 
         if let Some(binding) = active_binding {
             let draft = InboundDraft {
+                sent_at: None,
+                author_display: activity
+                    .pointer("/from/name")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned),
                 direct_parent_message_key,
                 event_key: Some(event.external_event_key.clone()),
                 message_key,
@@ -293,6 +329,10 @@ impl TeamsInboundDecoder {
                     direct_parent_message_key,
                     &normalized_text,
                     content,
+                    activity
+                        .pointer("/from/name")
+                        .and_then(Value::as_str)
+                        .map(ToOwned::to_owned),
                 )
                 .await;
         }
@@ -310,6 +350,7 @@ impl TeamsInboundDecoder {
         direct_parent_message_key: Option<ExternalMessageKey>,
         normalized_text: &str,
         content: CanonicalContent,
+        author_display: Option<String>,
     ) -> InboundEventDecodeOutcome {
         let verified_sender = match self
             .identities
@@ -367,6 +408,8 @@ impl TeamsInboundDecoder {
         };
 
         let draft = InboundDraft {
+            sent_at: None,
+            author_display,
             direct_parent_message_key,
             event_key: Some(event.external_event_key.clone()),
             message_key,
@@ -467,6 +510,21 @@ impl InboundEventDecoder for TeamsInboundDecoder {
                     &activity,
                 )
                 .await
+            }
+            "messageUpdate" => {
+                // An edit is not stored, but everyone in the chat sees it: a link code edited in
+                // is burned all the same (finding 01 #2).
+                let edited = activity
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                match burn_seen_link_codes(self.identities.as_ref(), event.company_id, edited).await
+                {
+                    Ok(()) => {
+                        InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::NotMessage)
+                    }
+                    Err(error) => retry_storage(&error.to_string()),
+                }
             }
             _ => InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::NotMessage),
         }
@@ -612,6 +670,23 @@ fn extract_endpoint_conversation_id(activity: &Value) -> Option<String> {
     Some(base.to_string())
 }
 
+/// The key a Teams message has in this deployment, for ingress and egress alike, so a stored
+/// mapping for a posted message is exactly the key a reply quoting it carries (finding 01 #4).
+/// Activity IDs are millisecond timestamps, unique only within one conversation: in a personal
+/// chat, where members' chats can share a target, the key carries the conversation, as Slack's
+/// `slack-im:` keys do (finding 01 #9). Channel activity IDs stay bare.
+pub(crate) fn teams_message_key(
+    conversation_id: &str,
+    personal: bool,
+    activity_id: &str,
+) -> Result<ExternalMessageKey, crate::entities::transport::TransportValueError> {
+    if personal {
+        ExternalMessageKey::parse(format!("teams-personal:{conversation_id}:{activity_id}"))
+    } else {
+        ExternalMessageKey::parse(activity_id)
+    }
+}
+
 fn extract_teams_keys(
     activity: &Value,
 ) -> Result<
@@ -652,10 +727,11 @@ fn extract_teams_keys(
         .map(|(_, right)| right.trim())
         .filter(|s| !s.is_empty());
 
-    let (thread_key_str, parent_key) = if conv_type == Some("personal") {
+    let personal = conv_type == Some("personal");
+    let (thread_key_str, parent_key) = if personal {
         let parent = reply_to_id
             .filter(|p| *p != activity_id)
-            .and_then(|p| ExternalMessageKey::parse(p).ok());
+            .and_then(|p| teams_message_key(&endpoint_conv_id, true, p).ok());
         (endpoint_conv_id.clone(), parent)
     } else {
         let root_id = messageid_from_conv.or(reply_to_id).unwrap_or(activity_id);
@@ -669,8 +745,8 @@ fn extract_teams_keys(
 
     let thread_key =
         ExternalThreadKey::parse(&thread_key_str).map_err(|_| "Invalid Teams ExternalThreadKey")?;
-    let message_key =
-        ExternalMessageKey::parse(activity_id).map_err(|_| "Invalid Teams ExternalMessageKey")?;
+    let message_key = teams_message_key(&endpoint_conv_id, personal, activity_id)
+        .map_err(|_| "Invalid Teams ExternalMessageKey")?;
     Ok((endpoint_conv_id, thread_key, message_key, parent_key))
 }
 
@@ -741,6 +817,35 @@ fn retry_storage(detail: &str) -> InboundEventDecodeOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Finding 01 #9 / FC-P01-B1-F2: two personal chats that send the same activity ID keep
+    /// distinct message keys; a channel message keeps the bare activity ID.
+    #[test]
+    fn teams_personal_chat_message_keys_carry_the_conversation() {
+        let personal = |conversation: &str, id: &str, reply_to: Option<&str>| {
+            let mut activity = serde_json::json!({
+                "id": id,
+                "conversation": { "id": conversation, "conversationType": "personal" },
+            });
+            if let Some(parent) = reply_to {
+                activity["replyToId"] = parent.into();
+            }
+            extract_teams_keys(&activity).unwrap()
+        };
+        let (_, _, first, _) = personal("a:member-one", "1700000001000", None);
+        let (_, _, second, _) = personal("a:member-two", "1700000001000", None);
+        assert_ne!(first, second);
+        assert_eq!(first.as_str(), "teams-personal:a:member-one:1700000001000");
+        let (_, _, _, parent) = personal("a:member-one", "1700000002000", Some("1700000001000"));
+        assert_eq!(parent, Some(first));
+
+        let channel = serde_json::json!({
+            "id": "1700000001000",
+            "conversation": { "id": "19:room@thread.tacv2;messageid=1700000001000" },
+        });
+        let (_, _, key, _) = extract_teams_keys(&channel).unwrap();
+        assert_eq!(key.as_str(), "1700000001000");
+    }
 
     #[test]
     fn teams_strip_at_mentions_converts_tags_to_canonical_slugs() {

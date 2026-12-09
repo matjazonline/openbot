@@ -18,19 +18,6 @@
       "openid",
       "email"
     ],
-    "scope_bundles": {
-      "read_only": [
-        "https://www.googleapis.com/auth/gmail.readonly"
-      ],
-      "draft_only": [
-        "https://www.googleapis.com/auth/gmail.readonly",
-        "https://www.googleapis.com/auth/gmail.compose"
-      ],
-      "send_and_write": [
-        "https://www.googleapis.com/auth/gmail.readonly",
-        "https://www.googleapis.com/auth/gmail.send"
-      ]
-    },
     "capability_scopes": {
       "gmail.read": [
         "https://www.googleapis.com/auth/gmail.readonly"
@@ -45,7 +32,6 @@
     "pkce_required": true,
     "extra_auth_params": {
       "access_type": "offline",
-      "include_granted_scopes": "true",
       "prompt": "consent"
     },
     "refresh_policy": "reusable",
@@ -75,6 +61,10 @@
     "gmail.read",
     "gmail.send"
   ],
+  "capability_bundles": {
+    "read_only": ["gmail.read"],
+    "send_and_write": ["gmail.read", "gmail.send"]
+  },
   "presets": [
     {
       "name": "gmail.list_messages",

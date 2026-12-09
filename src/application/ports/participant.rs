@@ -6,11 +6,15 @@ use crate::{
             IdentityClaimMetadata, IdentityProvenance, Principal, PrincipalAccessContext,
             PrincipalIdentity,
         },
-        transport::{IdentityNamespace, IdentitySubject, QualifiedIdentity, TransportKind},
+        transport::{
+            IdentityLinkCode, IdentityNamespace, IdentitySubject, InstallationId,
+            QualifiedIdentity, TransportKind,
+        },
         value_objects::ChannelSlug,
     },
 };
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -77,24 +81,55 @@ pub trait PrincipalAccessPersistence:
     ) -> AppResult<Option<PrincipalAccessContext>>;
 }
 
-/// Explicit member identity linking and provider-profile-claim recording for installed chat
-/// transports (Slack, Microsoft Teams, WhatsApp).
+/// What redeeming a chat identity link code did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkCodeRedemption {
+    /// The sender is now (or, for a retried event, already was) linked by this code.
+    Linked,
+    /// A challenge matched but may not link this sender; it is burned and the message must not
+    /// be stored.
+    Refused,
+    /// No open, unexpired challenge has this code: handle the message as any other.
+    NoOpenChallenge,
+}
+
+/// Member identity linking and provider-profile-claim recording for installed chat transports
+/// (Slack, Microsoft Teams, WhatsApp).
 ///
-/// Provider profile emails are recorded strictly as `provider_profile_claim` metadata and NEVER
-/// auto-merge into a `person` principal or confer authorization.
+/// A chat identity becomes `verified` only by redeeming a one-time code sent from it, never from
+/// a typed account ID. Provider profile emails are recorded strictly as `provider_profile_claim`
+/// metadata and NEVER auto-merge into a `person` principal or confer authorization.
 #[async_trait]
 pub trait ParticipantIdentityLinker: Send + Sync {
-    /// Explicitly links `identity` to the active company member `user_id`'s `person` principal as
-    /// `status = 'verified'`, `provenance = 'account'`. Refuses hijacking an identity already
-    /// verified to another person principal (`Conflict`).
-    async fn link_verified_identity(
+    /// Opens a chat identity link challenge for active company member `user_id` on
+    /// `installation_id`, keyed by the SHA-256 digest of the one-time code shown to them. Every
+    /// other challenge of that member on that installation is removed. Refuses a non-member
+    /// (`Forbidden`) and an installation that is missing, unusable or not a chat transport.
+    async fn start_identity_link(
         &self,
         company_id: Uuid,
         user_id: Uuid,
+        installation_id: InstallationId,
+        code_digest: &str,
+        expires_at: DateTime<Utc>,
+    ) -> AppResult<()>;
+
+    /// Redeems `code`, received from `identity` in a 1:1 conversation on `installation_id`: the
+    /// provider authenticated the sender, so a matching open challenge proves the member controls
+    /// `identity`, which is then linked to them as `verified` (finding 01 #2). A refused
+    /// redemption burns the challenge. See [`LinkCodeRedemption`].
+    async fn redeem_identity_link_code(
+        &self,
+        company_id: Uuid,
+        installation_id: InstallationId,
         identity: &QualifiedIdentity,
+        code: &IdentityLinkCode,
         display_label: Option<&str>,
-        claimed_email: Option<&str>,
-    ) -> AppResult<PrincipalIdentity>;
+    ) -> AppResult<LinkCodeRedemption>;
+
+    /// Burns every open challenge of `company_id` whose code appears in `texts`: the message was
+    /// posted where others can read it, so the code no longer proves anything.
+    async fn burn_exposed_link_codes(&self, company_id: Uuid, texts: &[&str]) -> AppResult<()>;
 
     /// Records an observed external identity with `provenance = 'provider_profile_claim'` and
     /// diagnostic email claim metadata without merging into any `person` principal.

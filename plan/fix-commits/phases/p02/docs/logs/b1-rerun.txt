@@ -1,0 +1,60 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 28s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 18 tests
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::bundle_apps_take_exactly_their_scopes_and_are_separate_accounts ... ok
+test adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed ... FAILED
+test application::integrations::manifests::bundle_tests::capability_bundles_become_least_privilege_apps ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source ... FAILED
+test infra::integrations::tests::connector_registry_activates_only_configured_oauth_vendors ... ok
+test infra::integrations::tests::integration_portability_production_composition_registers_no_test_provider_or_app ... ok
+test application::workflow::provisioning::tests::http_operations_cannot_take_a_built_in_name ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::external_gateway_bridge_company_isolation_approval_defaults_execution_and_clean_removal ... FAILED
+test adapters::persistence::integrations::connect_tests::lifecycle::google_vault_broader_consent_is_a_separate_account_and_never_widens_one_in_place ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::shared_runtime::vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without_sharing_a_session ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::google::google_refresh_race_http_and_mcp_apps_share_the_same_account_lock ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::google::google_refresh_race_http_requests_with_distinct_dispatches_share_one_refresh ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::isolation::google_refresh_race_same_owner_different_accounts_reach_provider_independently ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::renewal::isolation::google_refresh_race_an_independent_user_is_not_blocked_by_another_account ... ok
+test adapters::http::routes::ui_integrations::tests::ui_integrations_catalog_rbac_tenant_isolation_search_static_connect_spec_import_and_approval_toggle ... ok
+test adapters::http::routes::ui_vault_cards::tests::connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui_pane_and_oauth_session ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::connector_registry_path_policy_rejects_disallowed_method_path_and_read_only_write_before_refresh ... ok
+
+failures:
+
+---- adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed stdout ----
+
+thread 'adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed' (102425039) panicked at src/adapters/http/pages/tests.rs:331:13:
+/Users/mac02/dev/openbot/src/adapters/http/pages/channel_settings.rs still uses `label-text`, which daisyUI 5 does not define
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source' (102425043) panicked at src/adapters/persistence/workflow/vault_tests/catalog_gateway_tests.rs:128:5:
+assertion `left == right` failed
+  left: 14
+ right: 8
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::external_gateway_bridge_company_isolation_approval_defaults_execution_and_clean_removal stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::external_gateway_bridge_company_isolation_approval_defaults_execution_and_clean_removal' (102425044) panicked at src/adapters/persistence/workflow/vault_tests/catalog_gateway_tests.rs:784:5:
+assertion `left == right` failed
+  left: 14
+ right: 8
+
+
+failures:
+    adapters::http::pages::tests::no_page_reaches_for_a_class_daisyui_5_removed
+    adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source
+    adapters::persistence::workflow::tests::http_tests::vault_tests::catalog_gateway_tests::external_gateway_bridge_company_isolation_approval_defaults_execution_and_clean_removal
+
+test result: FAILED. 15 passed; 3 failed; 0 ignored; 0 measured; 5935 filtered out; finished in 9.74s
+
+error: test failed, to rerun pass `--lib`

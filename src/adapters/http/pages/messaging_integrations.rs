@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use uuid::Uuid;
 
 use super::{MailboxUser, UiSection, UiShell, escape_html_text, ui_shell};
+use crate::entities::participant::PrincipalIdentity;
 use crate::entities::{
     address::AddressTarget,
     channel::Channel,
@@ -43,6 +44,20 @@ pub struct MessagingIntegrationsPage<'a> {
     pub diagnostics: Option<&'a MessagingDiagnosticsSummary>,
     pub notice: Option<&'a str>,
     pub error: Option<&'a str>,
+    /// A link code just issued to the viewer, shown once.
+    pub link_code: Option<&'a LinkCodeView>,
+    /// The viewer's linked chat accounts in this company.
+    pub linked_accounts: &'a [PrincipalIdentity],
+}
+
+/// A chat identity link code just issued to the viewer (finding 01 #2).
+#[derive(Debug, Clone)]
+pub struct LinkCodeView {
+    pub code: String,
+    pub transport: TransportKind,
+    pub installation_name: String,
+    /// The business number to message, for WhatsApp.
+    pub whatsapp_number: Option<String>,
 }
 
 pub fn messaging_integrations_page(page: &MessagingIntegrationsPage<'_>) -> String {
@@ -159,7 +174,7 @@ pub fn messaging_integrations_content(page: &MessagingIntegrationsPage<'_>) -> S
             page.channels,
         );
     }
-    render_identity_linking_section(&mut out, company_id, page.installations);
+    render_identity_linking_section(&mut out, company_id, page);
 
     out.push_str("</div></main>");
     out
@@ -484,29 +499,34 @@ fn render_bindings_section(
 fn render_identity_linking_section(
     out: &mut String,
     company_id: Uuid,
-    installations: &[IntegrationInstallation],
+    page: &MessagingIntegrationsPage<'_>,
 ) {
-    let active_installs: Vec<&IntegrationInstallation> = installations
+    let active_installs: Vec<&IntegrationInstallation> = page
+        .installations
         .iter()
         .filter(|inst| inst.status == InstallationStatus::Active)
         .collect();
 
     out.push_str(
         r##"<section id="messaging-identity-linking" class="rounded-box border border-base-300 p-5 space-y-4">
-  <h2 class="text-lg font-semibold">Link Your Chat Identity</h2>
-  <p class="text-sm opacity-70">Explicitly link your Slack User ID, Microsoft Entra AAD Object ID, or E.164 WhatsApp phone number to your verified company account so you can settle interactive workflow approvals from chat. Unlinked chat users can never settle workflow decisions.</p>"##,
+  <h2 class="text-lg font-semibold">Link Your Chat Account</h2>
+  <p class="text-sm opacity-70">Link your Slack, Microsoft Teams or WhatsApp account to your company account so you can settle workflow approvals from chat. You get a one-time code to send, on its own, from that account to the bot in a direct message; the message proves the account is yours. Unlinked chat users can never settle workflow decisions.</p>"##,
     );
+
+    if let Some(issued) = page.link_code {
+        render_link_code(out, issued);
+    }
 
     if active_installs.is_empty() {
         out.push_str(
-            r##"<p class="text-sm opacity-70">An active Slack, Microsoft Teams, or WhatsApp installation is required before linking a chat identity.</p>"##,
+            r##"<p class="text-sm opacity-70">An active Slack, Microsoft Teams, or WhatsApp installation is required before linking a chat account.</p>"##,
         );
     } else {
         let _ = write!(
             out,
             r##"<form method="post" action="/ui/integrations/messaging/identities/link" hx-disabled-elt="find button" class="grid grid-cols-1 gap-3 md:grid-cols-3 items-end">
     <input type="hidden" name="company_id" value="{company_id}">
-    <label class="block text-sm">Installation<select class="select w-full mt-1" name="installation_id" required>"##
+    <label class="block text-sm md:col-span-2">Installation<select class="select w-full mt-1" name="installation_id" required>"##
         );
         for inst in &active_installs {
             let _ = write!(
@@ -519,14 +539,58 @@ fn render_identity_linking_section(
         }
         out.push_str(
             r##"</select></label>
-    <label class="block text-sm">Provider user ID / AAD Object ID / E.164 phone<input class="input w-full mt-1 font-mono" name="external_subject" maxlength="256" required placeholder="U0123456789, aad-oid-uuid, or +14155550100"></label>
-    <div><button type="submit" class="btn btn-sm btn-primary w-full">Link my identity</button></div>
+    <div><button type="submit" class="btn btn-sm btn-primary w-full">Get a link code</button></div>
   </form>"##,
         );
+    }
+
+    if !page.linked_accounts.is_empty() {
+        out.push_str(
+            r##"<div><h3 class="text-sm font-semibold">Your linked chat accounts</h3><ul class="text-sm list-disc ml-5">"##,
+        );
+        for account in page.linked_accounts {
+            let _ = write!(
+                out,
+                r##"<li>{} — {} <span class="font-mono opacity-70">{}</span></li>"##,
+                escape_html_text(account.transport.as_str()),
+                escape_html_text(account.display_label.as_deref().unwrap_or_default()),
+                escape_html_text(account.subject.as_str()),
+            );
+        }
+        out.push_str("</ul></div>");
     }
 
     let _ = write!(
         out,
         r##"<p class="text-xs opacity-70">Account security and email confirmation live on your <a class="link" href="/ui/profile?company_id={company_id}">Profile</a>.</p></section>"##,
+    );
+}
+
+/// The code, once. `hx-history="false"` keeps it out of htmx's history snapshot in localStorage.
+fn render_link_code(out: &mut String, issued: &LinkCodeView) {
+    let destination = match issued.transport {
+        TransportKind::Slack => {
+            "a direct message to the OpenBots app in Slack (Apps → the app → Messages)".to_string()
+        }
+        TransportKind::MicrosoftTeams => {
+            "a personal chat with the OpenBots bot in Teams".to_string()
+        }
+        TransportKind::WhatsApp => match issued.whatsapp_number.as_deref() {
+            Some(number) => format!(
+                "a WhatsApp message from your phone to {}",
+                escape_html_text(number)
+            ),
+            None => "a WhatsApp message from your phone to the business number".to_string(),
+        },
+        TransportKind::Email => "the bot".to_string(),
+    };
+    let _ = write!(
+        out,
+        r##"<div id="messaging-link-code" hx-history="false" class="alert alert-info flex-col items-start">
+    <p class="text-sm">Send this code, and nothing else, in {destination} for <strong>{installation}</strong>. It works once and expires in 10 minutes. Do not share it: if it shows up in any chat message, email or comment, it stops working.</p>
+    <code class="text-lg font-mono select-all">{code}</code>
+  </div>"##,
+        installation = escape_html_text(&issued.installation_name),
+        code = escape_html_text(&issued.code),
     );
 }

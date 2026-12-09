@@ -238,7 +238,14 @@ impl CatalogSource for FirstPartyManifestSource {
             Some(list) => list.as_slice(),
             None => builtin_manifests()?,
         };
-        slice.iter().map(Self::entry_from_manifest).collect()
+        // Each capability bundle is its own connectable app (finding 02 #4).
+        let mut entries = Vec::new();
+        for manifest in slice {
+            for app in manifest.apps()? {
+                entries.push(Self::entry_from_manifest(&app)?);
+            }
+        }
+        Ok(entries)
     }
 }
 

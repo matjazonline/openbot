@@ -6,7 +6,7 @@ use super::*;
 pub(super) struct LockedExternalTrigger {
     pub(super) kind: WorkflowTriggerKind,
     pub(super) trigger_row_id: Uuid,
-    pub(super) status: String,
+    pub(super) status: crate::domain::workflow::ExternalTriggerStatus,
     pub(super) max_runs_per_minute: i32,
 }
 
@@ -258,7 +258,10 @@ async fn external_trigger(
     Ok(LockedExternalTrigger {
         kind,
         trigger_row_id,
-        status: row.status,
+        status: row
+            .status
+            .parse()
+            .map_err(|_| AppError::Database("Invalid external trigger status".into()))?,
         max_runs_per_minute: row.max_runs_per_minute,
     })
 }

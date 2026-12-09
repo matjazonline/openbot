@@ -18,7 +18,7 @@ use crate::application::workflow::trigger_admission::{
 };
 use crate::application::workflow::webhook_trigger::{
     ClaimedWebhookDelivery, WEBHOOK_DELIVERY_BATCH, WEBHOOK_DELIVERY_LEASE,
-    WEBHOOK_IGNORE_FILTER_NOT_MATCHED, WEBHOOK_PRUNE_BATCH_LIMIT, WebhookDeliveryErrorClass,
+    WEBHOOK_PRUNE_BATCH_LIMIT, WebhookDeliveryErrorClass, WebhookDeliveryIgnoreReason,
     WebhookDeliveryQueue, truncate_error_detail, webhook_retry_backoff,
 };
 use crate::application::workflow::{DeliveryPolicy, IdempotencyKey};
@@ -181,163 +181,33 @@ where
         &self,
         delivery: ClaimedWebhookDelivery,
     ) -> AppResult<DeliveryOutcome> {
-        let payload: serde_json::Value = match serde_json::from_slice(&delivery.raw_payload) {
-            Ok(value) => value,
-            Err(error) => {
-                let detail =
-                    truncate_error_detail(&format!("Invalid webhook JSON payload: {error}"));
-                let updated = self
-                    .queue
-                    .mark_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::InvalidPayload,
-                        &detail,
-                    )
-                    .await?;
-                return Ok(if updated {
-                    DeliveryOutcome::Progressed
-                } else {
-                    DeliveryOutcome::DeferredOrLost
-                });
+        let input = match projected_input(&delivery) {
+            Ok(input) => input,
+            Err(Unadmittable::DeadLetter(class, detail)) => {
+                return self.dead_letter(&delivery, class, &detail).await;
             }
+            Err(Unadmittable::Ignore(reason)) => return self.ignore(&delivery, reason).await,
         };
+        let outcome = self
+            .admission
+            .admit_external(admission_request(&delivery, input))
+            .await;
+        self.settle_admission(&delivery, outcome).await
+    }
 
-        let rules = match parse_filter_rules(&delivery.filter_rules) {
-            Ok(rules) => rules,
-            Err(error) => {
-                let detail =
-                    truncate_error_detail(&format!("Invalid trigger filter_rules: {error}"));
-                let updated = self
-                    .queue
-                    .mark_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::Internal,
-                        &detail,
-                    )
-                    .await?;
-                return Ok(if updated {
-                    DeliveryOutcome::Progressed
-                } else {
-                    DeliveryOutcome::DeferredOrLost
-                });
-            }
-        };
-
-        let matched = match evaluate_filter_rules(&rules, &payload) {
-            Ok(matched) => matched,
-            Err(error) => {
-                let detail = truncate_error_detail(&format!("Filter evaluation failed: {error}"));
-                let updated = self
-                    .queue
-                    .mark_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::Internal,
-                        &detail,
-                    )
-                    .await?;
-                return Ok(if updated {
-                    DeliveryOutcome::Progressed
-                } else {
-                    DeliveryOutcome::DeferredOrLost
-                });
-            }
-        };
-
-        if !matched {
-            let settled = self
-                .queue
-                .mark_ignored(
-                    delivery.company_id,
-                    delivery.delivery_id,
-                    delivery.lease,
-                    WEBHOOK_IGNORE_FILTER_NOT_MATCHED,
-                )
-                .await?;
-            if settled {
-                self.inc_counter(
-                    "webhook_triggers_filtered_total",
-                    1,
-                    &[("reason", WEBHOOK_IGNORE_FILTER_NOT_MATCHED)],
-                );
-                return Ok(DeliveryOutcome::Progressed);
-            }
-            return Ok(DeliveryOutcome::DeferredOrLost);
-        }
-
-        let meta = WebhookDeliveryMeta {
-            trigger_slug: delivery.trigger_slug.as_str().to_owned(),
-            received_at: delivery.received_at.to_rfc3339(),
-            delivery_id: delivery.delivery_id.as_uuid().to_string(),
-            idempotency_key: delivery.idempotency_key.clone(),
-        };
-        let input = match project_webhook_input(&delivery.input_mapping, &payload, &meta) {
-            Ok(projected) => projected,
-            Err(error) => {
-                let detail =
-                    truncate_error_detail(&format!("Webhook input projection failed: {error}"));
-                let updated = self
-                    .queue
-                    .mark_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::InvalidPayload,
-                        &detail,
-                    )
-                    .await?;
-                return Ok(if updated {
-                    DeliveryOutcome::Progressed
-                } else {
-                    DeliveryOutcome::DeferredOrLost
-                });
-            }
-        };
-
-        // Per-trigger deduplication already lives on `workflow_webhook_deliveries(company_id,
-        // trigger_id, idempotency_key)` (supporting up to 256 bytes and arbitrary provider
-        // tokens). Deriving the workflow admission command key from `delivery_id` guarantees a
-        // valid 35-byte token, prevents cross-trigger key collisions on shared provider event IDs,
-        // and stays stable across worker retries of the same delivery.
-        let idempotency_key =
-            IdempotencyKey::parse(format!("wh:{}", delivery.delivery_id.as_uuid().simple()))
-                .expect("wh:<simple_uuid> is always a valid workflow IdempotencyKey");
-
-        let fence = WebhookDeliveryFence {
-            delivery_id: delivery.delivery_id.as_uuid(),
-            execution_id: delivery.lease.execution.as_uuid(),
-            owner_worker_id: delivery.lease.owner.as_uuid(),
-        };
-
-        let request = ExternalTriggerAdmissionRequest {
-            company_id: delivery.company_id,
-            trigger_kind: WorkflowTriggerKind::Webhook,
-            trigger_row_id: delivery.trigger_id.as_uuid(),
-            firing_id: delivery.delivery_id.as_uuid(),
-            idempotency_key,
-            correlation_id: delivery.correlation_id,
-            input,
-            delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
-            delivery_lease: Some(fence),
-            watcher_lease: None,
-        };
-
-        match self.admission.admit_external(request).await {
+    /// Settles what admission decided. An admitted run and a role refusal were already settled
+    /// inside the admission transaction.
+    async fn settle_admission(
+        &self,
+        delivery: &ClaimedWebhookDelivery,
+        outcome: AppResult<ExternalAdmissionOutcome>,
+    ) -> AppResult<DeliveryOutcome> {
+        match outcome {
             Ok(ExternalAdmissionOutcome::Admitted(_run_id)) => {
-                // `PostgresPersistence::admit` atomically settled the delivery row to `completed`
-                // with `admitted_run_id` inside the admission transaction.
                 self.inc_counter("webhook_triggers_admitted_total", 1, &[]);
                 Ok(DeliveryOutcome::Progressed)
             }
             Ok(ExternalAdmissionOutcome::RoleRefused(_)) => {
-                // `admission_refusal_claims::settle_on` atomically settled the delivery row to
-                // `ignored(role_refused)` inside the admission transaction.
                 self.inc_counter(
                     "webhook_triggers_filtered_total",
                     1,
@@ -346,25 +216,29 @@ where
                 Ok(DeliveryOutcome::Progressed)
             }
             Ok(ExternalAdmissionOutcome::Refused(reason)) => {
+                self.ignore(delivery, WebhookDeliveryIgnoreReason::Refused(reason))
+                    .await
+            }
+            Ok(ExternalAdmissionOutcome::Deferred(reason)) => {
+                // Finding 03 #3: the delivery was acknowledged with 202, so a rate or capacity
+                // limit puts it back without spending an attempt instead of dropping it.
                 let settled = self
                     .queue
-                    .mark_ignored(
+                    .defer(
                         delivery.company_id,
                         delivery.delivery_id,
                         delivery.lease,
-                        reason.code(),
+                        reason,
                     )
                     .await?;
                 if settled {
                     self.inc_counter(
-                        "webhook_triggers_filtered_total",
+                        "webhook_triggers_deferred_total",
                         1,
                         &[("reason", reason.code())],
                     );
-                    Ok(DeliveryOutcome::Progressed)
-                } else {
-                    Ok(DeliveryOutcome::DeferredOrLost)
                 }
+                Ok(DeliveryOutcome::DeferredOrLost)
             }
             Ok(ExternalAdmissionOutcome::LeaseLost) => {
                 tracing::warn!(
@@ -375,44 +249,170 @@ where
                 Ok(DeliveryOutcome::DeferredOrLost)
             }
             Ok(ExternalAdmissionOutcome::Transient) => {
-                let retry_after = webhook_retry_backoff(delivery.attempt_count);
-                let _ = self
-                    .queue
-                    .mark_retryable_or_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::Transient,
-                        "Transient admission failure; scheduled for retry",
-                        retry_after,
-                    )
-                    .await?;
-                Ok(DeliveryOutcome::DeferredOrLost)
+                self.retry(delivery, "Transient admission failure; scheduled for retry")
+                    .await
             }
             Err(error) => {
                 let detail =
                     truncate_error_detail(&format!("Admission infrastructure error: {error}"));
-                let retry_after = webhook_retry_backoff(delivery.attempt_count);
-                let _ = self
-                    .queue
-                    .mark_retryable_or_dead_letter(
-                        delivery.company_id,
-                        delivery.delivery_id,
-                        delivery.lease,
-                        WebhookDeliveryErrorClass::Transient,
-                        &detail,
-                        retry_after,
-                    )
-                    .await?;
-                Ok(DeliveryOutcome::DeferredOrLost)
+                self.retry(delivery, &detail).await
             }
         }
+    }
+
+    /// Settles a delivery that can never be admitted as `dead_letter`.
+    async fn dead_letter(
+        &self,
+        delivery: &ClaimedWebhookDelivery,
+        class: WebhookDeliveryErrorClass,
+        detail: &str,
+    ) -> AppResult<DeliveryOutcome> {
+        let settled = self
+            .queue
+            .mark_dead_letter(
+                delivery.company_id,
+                delivery.delivery_id,
+                delivery.lease,
+                class,
+                &truncate_error_detail(detail),
+            )
+            .await?;
+        Ok(if settled {
+            DeliveryOutcome::Progressed
+        } else {
+            DeliveryOutcome::DeferredOrLost
+        })
+    }
+
+    /// Settles a delivery as `ignored` and counts it.
+    async fn ignore(
+        &self,
+        delivery: &ClaimedWebhookDelivery,
+        reason: WebhookDeliveryIgnoreReason,
+    ) -> AppResult<DeliveryOutcome> {
+        let settled = self
+            .queue
+            .mark_ignored(
+                delivery.company_id,
+                delivery.delivery_id,
+                delivery.lease,
+                reason,
+            )
+            .await?;
+        if !settled {
+            return Ok(DeliveryOutcome::DeferredOrLost);
+        }
+        self.inc_counter(
+            "webhook_triggers_filtered_total",
+            1,
+            &[("reason", reason.as_str())],
+        );
+        Ok(DeliveryOutcome::Progressed)
+    }
+
+    /// Schedules another attempt after a transient failure, or dead-letters the last one.
+    async fn retry(
+        &self,
+        delivery: &ClaimedWebhookDelivery,
+        detail: &str,
+    ) -> AppResult<DeliveryOutcome> {
+        let _ = self
+            .queue
+            .mark_retryable_or_dead_letter(
+                delivery.company_id,
+                delivery.delivery_id,
+                delivery.lease,
+                WebhookDeliveryErrorClass::Transient,
+                detail,
+                webhook_retry_backoff(delivery.attempt_count),
+            )
+            .await?;
+        Ok(DeliveryOutcome::DeferredOrLost)
     }
 
     fn inc_counter(&self, name: &str, value: u64, labels: &[(&str, &str)]) {
         if let Some(monitoring) = &self.monitoring {
             monitoring.increment_counter(name, value, labels);
         }
+    }
+}
+
+/// Why a claimed delivery cannot be offered to admission.
+enum Unadmittable {
+    DeadLetter(WebhookDeliveryErrorClass, String),
+    Ignore(WebhookDeliveryIgnoreReason),
+}
+
+/// The run input a delivery projects to, if its payload parses and its filter keeps it.
+fn projected_input(delivery: &ClaimedWebhookDelivery) -> Result<serde_json::Value, Unadmittable> {
+    let dead = |class, detail: String| Unadmittable::DeadLetter(class, detail);
+    let payload: serde_json::Value =
+        serde_json::from_slice(&delivery.raw_payload).map_err(|e| {
+            dead(
+                WebhookDeliveryErrorClass::InvalidPayload,
+                format!("Invalid webhook JSON payload: {e}"),
+            )
+        })?;
+    let rules = parse_filter_rules(&delivery.filter_rules).map_err(|e| {
+        dead(
+            WebhookDeliveryErrorClass::Internal,
+            format!("Invalid trigger filter_rules: {e}"),
+        )
+    })?;
+    let matched = evaluate_filter_rules(&rules, &payload).map_err(|e| {
+        dead(
+            WebhookDeliveryErrorClass::Internal,
+            format!("Filter evaluation failed: {e}"),
+        )
+    })?;
+    if !matched {
+        return Err(Unadmittable::Ignore(
+            WebhookDeliveryIgnoreReason::FilterNotMatched,
+        ));
+    }
+    let meta = WebhookDeliveryMeta {
+        trigger_slug: delivery.trigger_slug.as_str().to_owned(),
+        received_at: delivery.received_at.to_rfc3339(),
+        delivery_id: delivery.delivery_id.as_uuid().to_string(),
+        idempotency_key: delivery.idempotency_key.clone(),
+    };
+    project_webhook_input(&delivery.input_mapping, &payload, &meta).map_err(|e| {
+        dead(
+            WebhookDeliveryErrorClass::InvalidPayload,
+            format!("Webhook input projection failed: {e}"),
+        )
+    })
+}
+
+/// The admission request for a delivery, fenced on its lease.
+fn admission_request(
+    delivery: &ClaimedWebhookDelivery,
+    input: serde_json::Value,
+) -> ExternalTriggerAdmissionRequest {
+    // Per-trigger deduplication already lives on `workflow_webhook_deliveries(company_id,
+    // trigger_id, idempotency_key)` (supporting up to 256 bytes and arbitrary provider
+    // tokens). Deriving the workflow admission command key from `delivery_id` guarantees a
+    // valid 35-byte token, prevents cross-trigger key collisions on shared provider event IDs,
+    // and stays stable across worker retries of the same delivery.
+    let idempotency_key =
+        IdempotencyKey::parse(format!("wh:{}", delivery.delivery_id.as_uuid().simple()))
+            .expect("wh:<simple_uuid> is always a valid workflow IdempotencyKey");
+    ExternalTriggerAdmissionRequest {
+        company_id: delivery.company_id,
+        trigger_kind: WorkflowTriggerKind::Webhook,
+        trigger_row_id: delivery.trigger_id.as_uuid(),
+        firing_id: delivery.delivery_id.as_uuid(),
+        idempotency_key,
+        correlation_id: delivery.correlation_id,
+        input,
+        delivery_policy: DeliveryPolicy::Deliver,
+        company_concurrency_limit: None,
+        delivery_lease: Some(WebhookDeliveryFence {
+            delivery_id: delivery.delivery_id.as_uuid(),
+            execution_id: delivery.lease.execution.as_uuid(),
+            owner_worker_id: delivery.lease.owner.as_uuid(),
+        }),
+        watcher_lease: None,
     }
 }
 
@@ -429,8 +429,8 @@ mod tests {
     };
     use crate::domain::entities::correlation::CorrelationId;
     use crate::domain::workflow::{
-        BindingRevision, CompanyId, TriggerSlug, WebhookDeliveryId, WebhookTriggerId,
-        WorkflowBindingId,
+        BindingRevision, CompanyId, TriggerRefusalReason, TriggerSlug, WebhookDeliveryId,
+        WebhookTriggerId, WorkflowBindingId,
     };
     use async_trait::async_trait;
     use chrono::Utc;
@@ -438,9 +438,12 @@ mod tests {
     use std::sync::Mutex;
     use uuid::Uuid;
 
+    #[derive(Default)]
     struct PoisonQueue {
         batch: Vec<ClaimedWebhookDelivery>,
         retried: Mutex<Vec<(WebhookDeliveryId, WebhookDeliveryErrorClass)>>,
+        ignored: Mutex<Vec<WebhookDeliveryId>>,
+        deferred: Mutex<Vec<(WebhookDeliveryId, TriggerRefusalReason)>>,
     }
 
     #[async_trait]
@@ -461,10 +464,11 @@ mod tests {
         async fn mark_ignored(
             &self,
             _company_id: CompanyId,
-            _delivery_id: WebhookDeliveryId,
+            delivery_id: WebhookDeliveryId,
             _lease: ExecutionLease<WebhookDeliveryId>,
-            _ignore_reason: &'static str,
+            _ignore_reason: WebhookDeliveryIgnoreReason,
         ) -> AppResult<bool> {
+            self.ignored.lock().unwrap().push(delivery_id);
             Ok(true)
         }
 
@@ -495,17 +499,29 @@ mod tests {
             Ok(true)
         }
 
+        async fn defer(
+            &self,
+            _company_id: CompanyId,
+            delivery_id: WebhookDeliveryId,
+            _lease: ExecutionLease<WebhookDeliveryId>,
+            reason: TriggerRefusalReason,
+        ) -> AppResult<bool> {
+            self.deferred.lock().unwrap().push((delivery_id, reason));
+            Ok(true)
+        }
+
         async fn prune_expired_deliveries(&self, _batch_limit: i64) -> AppResult<u64> {
             Ok(0)
         }
     }
 
-    struct AlwaysTransientAdmitter;
+    /// Refuses every admission with the error it makes.
+    struct FailingAdmitter(fn() -> AppError);
 
     #[async_trait]
-    impl WorkflowAdmitter for AlwaysTransientAdmitter {
+    impl WorkflowAdmitter for FailingAdmitter {
         async fn admit(&self, _request: AdmitWorkflowRequest) -> AppResult<AdmissionResult> {
-            Err(AppError::Database("db temporarily unavailable".into()))
+            Err((self.0)())
         }
     }
 
@@ -558,12 +574,10 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn webhook_trigger_worker_poison_full_batch_does_not_hot_spin() {
-        let worker_id = WorkerId::random();
+    fn claimed(worker_id: WorkerId) -> impl Fn(usize) -> ClaimedWebhookDelivery {
         let company_id = CompanyId::new(Uuid::new_v4());
         let trigger_id = WebhookTriggerId::new(Uuid::new_v4());
-        let make_delivery = |idx: usize| {
+        move |idx: usize| {
             let delivery_id = WebhookDeliveryId::new(Uuid::new_v4());
             ClaimedWebhookDelivery {
                 delivery_id,
@@ -584,14 +598,23 @@ mod tests {
                     Utc::now() + chrono::Duration::seconds(60),
                 ),
             }
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn webhook_trigger_worker_poison_full_batch_does_not_hot_spin() {
+        let worker_id = WorkerId::random();
+        let make_delivery = claimed(worker_id);
         let queue = Arc::new(PoisonQueue {
             batch: vec![make_delivery(1), make_delivery(2)],
-            retried: Mutex::new(Vec::new()),
+            ..PoisonQueue::default()
         });
         let worker = WebhookTriggerWorker::new(
             queue.clone(),
-            TriggerAdmissionService::new(AlwaysTransientAdmitter, ReadyStore),
+            TriggerAdmissionService::new(
+                FailingAdmitter(|| AppError::Database("db temporarily unavailable".into())),
+                ReadyStore,
+            ),
             worker_id,
             Duration::from_secs(1),
         )
@@ -601,5 +624,40 @@ mod tests {
         let tick = worker.run_once().await.expect("run_once");
         assert_eq!(tick, WebhookWorkerTick::Drained);
         assert_eq!(queue.retried.lock().unwrap().len(), 2);
+    }
+
+    /// Finding 03 #3: a rate or capacity refusal defers the delivery; it is never settled
+    /// `ignored`, and the batch does not count as more work waiting.
+    #[tokio::test]
+    async fn rate_and_capacity_refusals_defer_and_never_ignore() {
+        for (error, reason) in [
+            (
+                (|| AppError::TriggerRateLimited) as fn() -> AppError,
+                TriggerRefusalReason::RateLimited,
+            ),
+            (
+                || AppError::TriggerConcurrencyLimit,
+                TriggerRefusalReason::BudgetExceeded,
+            ),
+        ] {
+            let worker_id = WorkerId::random();
+            let delivery = claimed(worker_id)(1);
+            let delivery_id = delivery.delivery_id;
+            let queue = Arc::new(PoisonQueue {
+                batch: vec![delivery],
+                ..PoisonQueue::default()
+            });
+            let worker = WebhookTriggerWorker::new(
+                queue.clone(),
+                TriggerAdmissionService::new(FailingAdmitter(error), ReadyStore),
+                worker_id,
+                Duration::from_secs(1),
+            )
+            .with_batch_limit(1);
+            assert_eq!(worker.run_once().await.unwrap(), WebhookWorkerTick::Drained);
+            assert_eq!(*queue.deferred.lock().unwrap(), [(delivery_id, reason)]);
+            assert!(queue.ignored.lock().unwrap().is_empty());
+            assert!(queue.retried.lock().unwrap().is_empty());
+        }
     }
 }

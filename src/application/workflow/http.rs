@@ -79,8 +79,60 @@ pub struct HttpOperation {
     pub approval_required: bool,
 }
 impl HttpOperation {
+    /// The one way to build an HTTP operation (finding 02 #2). Its author writes the schema of
+    /// the response *body*; a call commits the provider's whole `{status, headers, body}`
+    /// result, so the stored contract is that envelope around the body schema.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        company: CompanyId,
+        name: TypeName,
+        input_schema: Value,
+        body_schema: Value,
+        effect: crate::application::agent::ActionEffect,
+        policy_revision: u64,
+        approval_required: bool,
+    ) -> AppResult<Self> {
+        let operation = Self {
+            tool: ToolSnapshot {
+                workflow: None,
+                company_id: company,
+                contract: crate::application::workflow::registry::ToolContract {
+                    name,
+                    connection: None,
+                    input_schema,
+                    output_schema: super::registry::http_result_schema(body_schema),
+                },
+                policy: crate::application::agent::ApprovedActionPolicy {
+                    capability: TypeName::parse("http.request").map_err(|_| invalid())?,
+                    policy_revision,
+                    effect,
+                    recovery: ActionRecovery::Reconcile,
+                },
+            },
+            approval_required,
+        };
+        operation.validate(company)?;
+        Ok(operation)
+    }
+
+    /// The authored body schema inside the stored envelope.
+    pub fn body_schema(&self) -> Option<&Value> {
+        self.tool.contract.output_schema.pointer("/properties/body")
+    }
+
     pub fn validate(&self, company: CompanyId) -> AppResult<()> {
         use super::compiler::{Schema, SourceSpan};
+        // Every stored operation's result contract is the envelope of its own body schema, so
+        // no producer can store a body schema where the whole result is checked.
+        if self
+            .body_schema()
+            .cloned()
+            .map(super::registry::http_result_schema)
+            .as_ref()
+            != Some(&self.tool.contract.output_schema)
+        {
+            return Err(invalid());
+        }
         if self.tool.company_id != company
             || self.tool.workflow.is_some()
             || self.tool.contract.connection.is_some()
@@ -182,6 +234,27 @@ pub trait HttpConnections: Send + Sync {
     ) -> AppResult<HttpConnection>;
 }
 
+/// Compiles a specification for import onto a connection. An operation whose name a built-in
+/// reserves is skipped as refused, so the preview offers only what the commit stores (finding
+/// 02 #8). The integration module cannot see the built-ins, so the host applies them here.
+pub fn parse_spec_for_connection(
+    raw: &[u8],
+    format_hint: Option<crate::application::integrations::spec_import::SpecFormat>,
+    approved_origin: &str,
+    default_graphql_path: Option<&str>,
+) -> crate::domain::integrations::IntegrationResult<
+    crate::application::integrations::spec_import::ParsedSpecPreview,
+> {
+    let mut preview = crate::application::integrations::spec_import::parse_spec(
+        raw,
+        format_hint,
+        approved_origin,
+        default_graphql_path,
+    )?;
+    preview.refuse_names(super::provisioning::is_reserved_tool_name);
+    Ok(preview)
+}
+
 /// Converts a validated OpenAPI/GraphQL `GeneratedConnectionOperation` into its synchronized
 /// `HttpOperation` snapshot so agents, workflows, and approvals share one policy contract.
 ///
@@ -193,8 +266,7 @@ pub fn generated_operation_to_http_operation(
     company: CompanyId,
     op: &crate::application::integrations::spec_import::GeneratedConnectionOperation,
 ) -> AppResult<HttpOperation> {
-    use crate::application::agent::{ActionEffect, ApprovedActionPolicy};
-    use crate::application::workflow::registry::ToolContract;
+    use crate::application::agent::ActionEffect;
     use sha2::{Digest, Sha256};
     op.validate()?;
     let name = TypeName::parse(op.operation_slug.as_str()).map_err(|_| invalid())?;
@@ -209,31 +281,19 @@ pub fn generated_operation_to_http_operation(
     let canonical_bytes = serde_json::to_vec(&wire_payload).map_err(|_| invalid())?;
     let digest = Sha256::digest(&canonical_bytes);
     let policy_revision = u64::from_be_bytes(digest[..8].try_into().expect("8-byte prefix")) | 1;
-    let operation = HttpOperation {
-        tool: ToolSnapshot {
-            workflow: None,
-            company_id: company,
-            contract: ToolContract {
-                name,
-                connection: None,
-                input_schema: op.input_schema.clone(),
-                output_schema: op.output_schema.clone(),
-            },
-            policy: ApprovedActionPolicy {
-                capability: TypeName::parse("http.request").map_err(|_| invalid())?,
-                policy_revision,
-                effect: if op.read_only {
-                    ActionEffect::Read
-                } else {
-                    ActionEffect::Write
-                },
-                recovery: ActionRecovery::Reconcile,
-            },
+    HttpOperation::new(
+        company,
+        name,
+        op.input_schema.clone(),
+        op.output_schema.clone(),
+        if op.read_only {
+            ActionEffect::Read
+        } else {
+            ActionEffect::Write
         },
-        approval_required: op.requires_approval,
-    };
-    operation.validate(company)?;
-    Ok(operation)
+        policy_revision,
+        op.requires_approval,
+    )
 }
 
 /// Persistence port for compiled OpenAPI 3.x / GraphQL operations attached to company HTTP
@@ -254,6 +314,16 @@ pub trait HttpConnectionOperations: Send + Sync {
         actor: WorkflowActor,
         connection_id: Uuid,
         revision: i64,
+        operations: &[crate::application::integrations::spec_import::GeneratedConnectionOperation],
+    ) -> AppResult<HttpConnection>;
+
+    /// Creates a connection in the actor's default unit and imports `operations` onto it in one
+    /// transaction, so a refused import leaves no connection behind (finding 02 #8).
+    async fn create_http_with_operations(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        write: HttpConnectionWrite,
         operations: &[crate::application::integrations::spec_import::GeneratedConnectionOperation],
     ) -> AppResult<HttpConnection>;
 
@@ -417,6 +487,102 @@ impl PreparedAuthentication {
             Self::Integration(_) => Err(AppError::ServiceUnavailable(
                 "Integration execution is not available yet".into(),
             )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod operation_contract_tests {
+    use super::*;
+
+    /// Finding 02 #8: a slug the preview accepts is a name the commit stores. The integration
+    /// module's own rule implies `TypeName`, and every reserved built-in is refused before the
+    /// preview is shown.
+    #[test]
+    fn preview_slugs_are_names_a_stored_operation_accepts() {
+        use crate::application::integrations::spec_import::{
+            SkipReason, normalize_operation_slug, validate_operation_slug,
+        };
+        for raw in [
+            "get_/v1.0/users",
+            "GET /2.0/3.1/items",
+            "1.2.3",
+            "crm.getContact",
+            "_private.x",
+            "a-b.c-d",
+        ] {
+            let slug = normalize_operation_slug(raw).unwrap();
+            validate_operation_slug(&slug).unwrap();
+            assert!(TypeName::parse(&slug).is_ok(), "{slug}");
+        }
+
+        let spec = serde_json::json!({
+            "openapi": "3.0.3",
+            "info": {"title": "T", "version": "1"},
+            "paths": {
+                "/search": {"get": {"operationId": "search_knowledge", "responses": {}}},
+                "/goal": {"get": {"operationId": "goal.status", "responses": {}}},
+                "/desk": {"post": {"operationId": "channel.call", "responses": {}}},
+                "/users": {"get": {"operationId": "users.list", "responses": {}}}
+            }
+        });
+        let preview = parse_spec_for_connection(
+            spec.to_string().as_bytes(),
+            None,
+            "https://api.example.com",
+            None,
+        )
+        .unwrap();
+        let offered: Vec<&str> = preview
+            .operations
+            .iter()
+            .map(|op| op.operation_slug.as_str())
+            .collect();
+        assert_eq!(offered, ["users.list"]);
+        assert!(
+            preview
+                .skipped
+                .iter()
+                .all(|skip| skip.reason == SkipReason::Refused
+                    && super::super::provisioning::is_reserved_tool_name(&skip.operation)),
+            "{:?}",
+            preview.skipped
+        );
+        assert_eq!(preview.skipped.len(), 3);
+    }
+    use crate::application::agent::ActionEffect;
+    use serde_json::json;
+
+    /// Finding 02 #2: an operation is authored with its response body's schema and stored with
+    /// the result envelope around it, which is what a call commits. A snapshot whose result
+    /// contract is anything else, such as the bare body schema or `true`, is refused, so no
+    /// producer can store one that checks the envelope against the body.
+    #[test]
+    fn http_operation_contract_is_the_envelope_of_its_body_schema() {
+        let company = CompanyId::new(Uuid::new_v4());
+        let body = json!({"type": "array", "items": {"type": "object", "required": ["id"]}});
+        let operation = HttpOperation::new(
+            company,
+            TypeName::parse("crm.list_contacts").unwrap(),
+            json!({"type": "object"}),
+            body.clone(),
+            ActionEffect::Read,
+            1,
+            false,
+        )
+        .unwrap();
+        assert_eq!(operation.body_schema(), Some(&body));
+        let output = &operation.tool.contract.output_schema;
+        assert_eq!(output["required"], json!(["status", "headers", "body"]));
+        assert_eq!(output["properties"]["body"], body);
+
+        for wrong in [body.clone(), json!(true)] {
+            let mut bare = operation.clone();
+            bare.tool.contract.output_schema = wrong;
+            assert!(
+                bare.validate(company).is_err(),
+                "a bare result contract is refused"
+            );
         }
     }
 }

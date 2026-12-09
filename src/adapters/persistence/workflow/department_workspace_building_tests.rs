@@ -38,9 +38,10 @@ async fn clone_version_with_agents(org: &Org, key: &str, agents: &[Uuid]) -> Ver
     sqlx::query(
         "INSERT INTO workflow_versions \
              (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
-              description, source, template_origin, bundle, content_hash, agent_ids) \
+              description, source, template_origin, bundle, content_hash, agent_ids, \
+              max_context_bytes) \
          SELECT company_id, workflow_id, $1, draft_revision, $2, actor_id, title, \
-                description, source, template_origin, bundle, content_hash, $3 \
+                description, source, template_origin, bundle, content_hash, $3, max_context_bytes \
          FROM workflow_versions WHERE company_id = $4 AND id = $5",
     )
     .bind(version)

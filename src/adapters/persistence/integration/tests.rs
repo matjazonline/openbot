@@ -600,6 +600,148 @@ async fn a_workspace_can_be_reinstalled_but_never_adopted_by_a_second_company() 
     );
 }
 
+fn reinstall_write(
+    company: &TestCompany,
+    key: &ExternalTenantKey,
+    name: &str,
+) -> InstallationWrite {
+    InstallationWrite {
+        company_id: company.id,
+        transport: TransportKind::Slack,
+        external_tenant_key: key.clone(),
+        display_name: name.into(),
+        granted_scopes: Vec::new(),
+        metadata: serde_json::json!({}),
+        actor: CreationProvenance::user(company.owner_id),
+    }
+}
+
+async fn revoke(persistence: &PostgresPersistence, company: &TestCompany, id: InstallationId) {
+    persistence
+        .set_installation_status(InstallationStatusChange {
+            company_id: company.id,
+            installation_id: id,
+            status: InstallationStatus::Revoked,
+            actor: CreationProvenance::user(company.owner_id),
+        })
+        .await
+        .unwrap();
+}
+
+/// A revoked installation releases its external account: another company can install it, the
+/// revoked row stays as history and never answers inbound lookups, and it can never be brought
+/// back over the new owner (finding 01 #3).
+#[tokio::test]
+async fn a_revoked_installation_releases_its_key_and_stays_revoked() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let persistence = PostgresPersistence::new(pool.clone());
+    let acme = company(&persistence, "releasea").await;
+    let globex = company(&persistence, "releaseb").await;
+    let first = slack_installation(&persistence, &acme).await;
+    let key = first.external_tenant_key.clone();
+    revoke(&persistence, &acme, first.id).await;
+
+    let adopted = persistence
+        .install(reinstall_write(&globex, &key, "Globex Workspace"))
+        .await
+        .expect("a revoked row must not block another company");
+    assert_ne!(adopted.id, first.id);
+    assert_eq!(adopted.status, InstallationStatus::Active);
+    assert_eq!(
+        persistence
+            .find_installation_by_tenant(TransportKind::Slack, &key)
+            .await
+            .unwrap()
+            .map(|found| found.id),
+        Some(adopted.id),
+        "inbound lookups resolve the live row, never the revoked one"
+    );
+    let reopened = persistence
+        .set_installation_status(InstallationStatusChange {
+            company_id: acme.id,
+            installation_id: first.id,
+            status: InstallationStatus::Active,
+            actor: CreationProvenance::user(acme.owner_id),
+        })
+        .await;
+    assert!(
+        matches!(reopened, Err(AppError::Conflict(_))),
+        "{reopened:?}"
+    );
+    assert!(matches!(
+        persistence
+            .install(reinstall_write(&acme, &key, "Acme again"))
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+
+    // The same company re-installing after its own revocation gets a new live row.
+    let own = slack_installation(&persistence, &acme).await;
+    revoke(&persistence, &acme, own.id).await;
+    let again = persistence
+        .install(reinstall_write(
+            &acme,
+            &own.external_tenant_key,
+            "Acme back",
+        ))
+        .await
+        .unwrap();
+    assert_ne!(again.id, own.id);
+    assert_eq!(
+        persistence
+            .get_installation(acme.id, own.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        InstallationStatus::Revoked
+    );
+}
+
+/// Competing claimants: two companies installing one account at once leave exactly one live
+/// installation; the other is refused.
+#[tokio::test]
+async fn competing_installs_of_one_account_leave_one_live_installation() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let persistence = Arc::new(PostgresPersistence::new(pool.clone()));
+    let acme = company(&persistence, "racea").await;
+    let globex = company(&persistence, "raceb").await;
+    for _ in 0..8 {
+        let key = ExternalTenantKey::parse(format!("T{}", Uuid::new_v4().simple())).unwrap();
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let claim = |claimant: &TestCompany| {
+            let persistence = persistence.clone();
+            let barrier = barrier.clone();
+            let write = reinstall_write(claimant, &key, "Racing");
+            tokio::spawn(async move {
+                barrier.wait().await;
+                persistence.install(write).await
+            })
+        };
+        let (left, right) = tokio::join!(claim(&acme), claim(&globex));
+        let outcomes = [left.unwrap(), right.unwrap()];
+        assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1);
+        assert!(
+            outcomes
+                .iter()
+                .any(|outcome| matches!(outcome, Err(AppError::Conflict(_))))
+        );
+        let live: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM integration_installations \
+             WHERE transport = 'slack' AND external_tenant_key = $1 AND status <> 'revoked'",
+        )
+        .bind(key.as_str())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(live, 1);
+    }
+}
+
 /// The whole point of the separate table: nothing a manager-facing projection can reach carries
 /// the ciphertext, let alone the token.
 #[tokio::test]

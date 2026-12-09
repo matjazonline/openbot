@@ -1,0 +1,147 @@
+{
+ "version": 1,
+ "round": "FC-P03-B1-R1",
+ "artifact": "4ff49c534158c29c3a0f1f3e07c760981336e083fb38bf6786f6680426291422",
+ "checks": [
+  {
+   "criteria": [
+    "schema migrates on a fresh database"
+   ],
+   "command": "DATABASE_URL=\u2026/openbot_fc_p03_author SQLX_OFFLINE=false cargo sqlx migrate run",
+   "fixture": "local Postgres database openbot_fc_p03_author, reset and migrated for B1 (delivery error classes, unsettled index)",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-migrate.txt",
+     "sha256": "1f42813cf8bda0e52048efc60e16316436ea1ee4960284b458aa08d1e92c0199"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "#1 dedup only on signed values",
+    "#1 Linear body timestamp",
+    "#3 ceiling scope",
+    "#3 deferral",
+    "#3 competing claimants",
+    "FC-P03-F1 backlog bound",
+    "#4 secret format",
+    "#4 Stripe set not minted",
+    "#4 Generic config",
+    "#7 projection cap",
+    "#14 hx-history"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- webhook verifiers ingress trigger_admission external_trigger ui_triggers triggers_admin pages:: change_watch webhook_filter webhook_signing --skip cloudroom",
+   "fixture": "local Postgres database openbot_fc_p03_author, reset and migrated for B1 (delivery error classes, unsettled index)",
+   "status": "PASS",
+   "note": "541 passed, 0 failed. The first run (b1-first.txt) had 7 failures, all from tests asserting the old contracts; they were updated as recorded in TASK.",
+   "files": [
+    {
+     "path": "logs/b1-focused.txt",
+     "sha256": "2792c7ce9aa5ca36616b51e74b193f7ee61fbcde15d4b585f522782e3259d206"
+    },
+    {
+     "path": "logs/b1-first.txt",
+     "sha256": "22411d5389346364ba2af8a5ec95d8f55fb8a6ee27bdf7b80e5b1071bc958b06"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo fmt --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-fmt.txt",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "lint"
+   ],
+   "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-clippy.txt",
+     "sha256": "4b9c5aa189a65e119a6c0ff9606b999ca3119f377e8dd4ccaa13df17bbce01dc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "integration custody boundary"
+   ],
+   "command": "python3 scripts/integration-boundary.py . && python3 scripts/tests/integration-boundary.py",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-integration-boundary.txt",
+     "sha256": "95eb1a31651d54bb10cc29961ee13da9f3cb275e166677097b5f876cb2073429"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "modules registered"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+   "fixture": "no database",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-source-modules.txt",
+     "sha256": "ada190479e87db818f5b18da666dcdfee71583ab9ac8693ad7e6c295b4cea9d4"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "transport boundary"
+   ],
+   "command": "bash scripts/transport-boundary-check.sh (real ripgrep on PATH)",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b1-transport-boundary.txt",
+     "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "#14 browser history snapshot"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "no browser run; markup attribute asserted"
+  },
+  {
+   "criteria": [
+    "real Stripe/GitHub/Linear senders"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "signatures produced by tests"
+  },
+  {
+   "criteria": [
+    "cloudroom local-agent e2e tests"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "need prebuilt Node artifacts; unrelated"
+  }
+ ]
+}

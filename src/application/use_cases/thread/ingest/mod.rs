@@ -381,6 +381,39 @@ impl ThreadUseCases {
         })))
     }
 
+    /// How a mirrored message names its sender (finding 01 #4). A member whose identity is
+    /// verified shows their name; anyone else shows the identity the provider authenticated,
+    /// with any name they chose for themselves quoted after it, so an outsider cannot look like
+    /// a member by choosing a member's name.
+    async fn mirror_author_label(
+        &self,
+        company_id: Uuid,
+        draft: &InboundDraft,
+    ) -> AppResult<String> {
+        let via = mirror_transport_name(draft.author.transport());
+        let access = self
+            .participant_persistence
+            .access_context_for_identity(company_id, &draft.author)
+            .await?;
+        if access.membership.is_team()
+            && let Some(principal_id) = access.principal_id
+            && let Some(principal) = self
+                .participant_persistence
+                .principal_by_id(company_id, principal_id)
+                .await?
+        {
+            let name = mirror_label_text(&principal.display_label);
+            if !name.is_empty() {
+                return Ok(format!("{name} (member, via {via})"));
+            }
+        }
+        Ok(outsider_mirror_label(
+            draft.author.subject().as_str(),
+            draft.author_display.as_deref(),
+            via,
+        ))
+    }
+
     /// Plans durable mirror deliveries to every other active binding on the same desk, strictly
     /// excluding `source_binding.id` (binding-ID source exclusion per `docs/transport_architecture.md`).
     async fn plan_binding_mirrors(
@@ -429,6 +462,7 @@ impl ThreadUseCases {
             .candidates
             .first()
             .and_then(|target| target.inbox.desk());
+        let author_label = self.mirror_author_label(resolved.company.id, draft).await?;
 
         let mut deliveries = Vec::new();
         for mut intent in planned {
@@ -457,7 +491,11 @@ impl ThreadUseCases {
                             reply_to_message_key: None,
                             interactive_prompt: None,
                             card_refresh: None,
-                            author_label: Some(draft.author.subject().as_str().to_string()),
+                            author_label: Some(author_label.clone()),
+                            conversation_kind: dest_binding
+                                .access_grant
+                                .as_ref()
+                                .map(|grant| grant.external_conversation_kind),
                         })),
                         None,
                     )
@@ -471,15 +509,15 @@ impl ThreadUseCases {
                     let Some(channel) = desk else {
                         continue;
                     };
-                    let mirror_recipient = channel
-                        .participant_emails
-                        .as_deref()
-                        .unwrap_or(&[])
-                        .iter()
-                        .map(|raw| raw.trim())
-                        .find(|entry| !entry.is_empty() && !entry.eq_ignore_ascii_case("@public"))
-                        .map(EmailAddress::from);
-                    let Some(recipient_to) = mirror_recipient else {
+                    // Only addresses a desk editor listed for exactly this purpose receive an
+                    // email copy of a chat message; none listed means no email mirror
+                    // (finding 01 #4, user decision FC-I6).
+                    let mut recipients = self
+                        .channel_persistence
+                        .chat_mirror_recipients(resolved.company.id, channel.id)
+                        .await?
+                        .into_iter();
+                    let Some(recipient_to) = recipients.next() else {
                         continue;
                     };
                     let from = EmailAddress::from(format!(
@@ -491,9 +529,9 @@ impl ThreadUseCases {
                     (
                         DeliveryContext::Email(EmailDeliveryContext {
                             from,
-                            from_name: Some(channel.name.clone()),
+                            from_name: Some(format!("{author_label} — {}", channel.name)),
                             recipient_to: recipient_to.clone(),
-                            recipients_cc: Vec::new(),
+                            recipients_cc: recipients.collect(),
                             threading: EmailThreading::Standalone,
                             relay: None,
                         }),
@@ -528,13 +566,26 @@ impl ThreadUseCases {
                 intent.destination = DeliveryDestination::External(ext);
             }
 
+            // Chat renderers put the attribution ahead of the body themselves; mail has no such
+            // slot, so the email copy carries it in its text.
+            let attributed;
+            let content = if dest_binding.transport == TransportKind::Email {
+                attributed = crate::transport::CanonicalContent::parse(
+                    canonical_content.subject().to_string(),
+                    format!("{author_label} wrote:\n\n{}", canonical_content.body_text()),
+                )
+                .map_err(|error| AppError::Internal(error.to_string()))?;
+                &attributed
+            } else {
+                canonical_content
+            };
             let id = DeliveryId::random();
             let envelope = DeliveryEnvelope::new(
                 id,
                 intent,
                 dest_binding.transport,
                 draft.correlation_id,
-                canonical_content,
+                content,
                 context,
             )
             .map_err(|error| AppError::Internal(error.to_string()))?;
@@ -775,4 +826,79 @@ fn single_channel_routing(
         target: AddressedTarget::Platform(vec![selector]),
         disposition,
     }])?)
+}
+
+/// The source transport as a mirrored message names it.
+fn mirror_transport_name(transport: crate::entities::transport::TransportKind) -> &'static str {
+    use crate::entities::transport::TransportKind;
+    match transport {
+        TransportKind::Email => "email",
+        TransportKind::Slack => "Slack",
+        TransportKind::MicrosoftTeams => "Microsoft Teams",
+        TransportKind::WhatsApp => "WhatsApp",
+    }
+}
+
+/// How a mirror names a sender who is not a verified member: the identity the provider
+/// authenticated first, then any name they chose, quoted, so a chosen name cannot pass as a
+/// member's label.
+fn outsider_mirror_label(subject: &str, display: Option<&str>, via: &str) -> String {
+    let subject = mirror_label_text(subject);
+    match display
+        .map(mirror_label_text)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => format!("{subject} “{name}” (via {via})"),
+        None => format!("{subject} (via {via})"),
+    }
+}
+
+/// A label fragment safe to show inside an attribution: no control characters or quotes, one
+/// line, at most 60 characters.
+fn mirror_label_text(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’' | '`'))
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    cleaned.chars().take(60).collect()
+}
+
+#[cfg(test)]
+mod mirror_label_tests {
+    use super::*;
+
+    /// Finding 01 #4: an outsider's chosen name is quoted after the identity the provider
+    /// authenticated, stripped of quotes and control characters so it cannot close the quote,
+    /// break the line or pose as a member's label, and bounded.
+    #[test]
+    fn outsider_mirror_labels_quote_a_chosen_name_after_the_authenticated_identity() {
+        assert_eq!(
+            outsider_mirror_label("+14155550123", Some("Maya"), "WhatsApp"),
+            "+14155550123 “Maya” (via WhatsApp)"
+        );
+        assert_eq!(
+            outsider_mirror_label("+14155550123", None, "WhatsApp"),
+            "+14155550123 (via WhatsApp)"
+        );
+        assert_eq!(
+            outsider_mirror_label(
+                "+14155550123",
+                Some("Dana” (member, via Slack)\n*urgent*"),
+                "WhatsApp"
+            ),
+            "+14155550123 “Dana (member, via Slack) *urgent*” (via WhatsApp)"
+        );
+        assert_eq!(
+            outsider_mirror_label("U1", Some(" \u{7}\"\" "), "Slack"),
+            "U1 (via Slack)",
+            "a name with nothing printable left is dropped"
+        );
+        let long = "x".repeat(200);
+        assert_eq!(
+            outsider_mirror_label("U1", Some(&long), "Slack"),
+            format!("U1 “{}” (via Slack)", "x".repeat(60))
+        );
+    }
 }

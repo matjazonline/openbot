@@ -1,0 +1,145 @@
+{
+ "version": 1,
+ "round": "FC-P03-B4-R1",
+ "artifact": "d846567a06a6a55f32c8d2c9f5ba3c84418f6550fe96862b307b3b80ffcd36de",
+ "checks": [
+  {
+   "criteria": [
+    "#10 D11 validator",
+    "D11 r2 final pass and callout",
+    "#19 refactors, splits, pause/resume",
+    "S4 reaper wait",
+    "callers of moved and split code"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- blueprint trigger webhook watch ingress external_trigger redaction guarded_http --skip cloudroom --skip admission_tests",
+   "fixture": "local Postgres database openbot_fc_p03_author (no B4 schema change, not reset); queue and e2e tests use own per-test databases",
+   "status": "PASS",
+   "note": "553 passed, 0 failed, 5 ignored; final code",
+   "files": [
+    {
+     "path": "logs/b4-focused-final.txt",
+     "sha256": "d3515ad92dde1ee0dc701336bb0c56cb1bd17cbdc1fe280332b9258924f04e89"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "first focused run before the e2e fixture fix (history)"
+   ],
+   "command": "same filters",
+   "fixture": "local Postgres database openbot_fc_p03_author (no B4 schema change, not reset); queue and e2e tests use own per-test databases",
+   "status": "FAIL",
+   "note": "552 passed, 1 failed: e2e portability fixture applied an enabled watcher on a missing operation; fixed (fixture seeds the operation before each apply)",
+   "files": [
+    {
+     "path": "logs/b4-focused.txt",
+     "sha256": "f60635bee29a00a0305c323c7dc2cc33281ca50d62ed1dc591176f68a1764d78"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "changed tests after the fixture fixes"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- external_triggers_e2e blueprint_watcher blueprint_external_triggers change_watchers_tests --skip cloudroom",
+   "fixture": "local Postgres database openbot_fc_p03_author (no B4 schema change, not reset); queue and e2e tests use own per-test databases",
+   "status": "PASS",
+   "note": "18 passed",
+   "files": [
+    {
+     "path": "logs/b4-focused-rerun.txt",
+     "sha256": "572c2273271e1fe85946a9f1270199fbc2dcced373440a8b116acb9a9d1a0a2f"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "formatting"
+   ],
+   "command": "cargo fmt --check",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-fmt.txt",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "clippy -D warnings, all targets"
+   ],
+   "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-clippy.txt",
+     "sha256": "2640d8ef29d431cae1b4182fcb28b27326e52543c27580a16996751f589a9786"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "module layout of the new directory modules"
+   ],
+   "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+   "fixture": "none",
+   "status": "PASS",
+   "note": "8 passed",
+   "files": [
+    {
+     "path": "logs/b4-source-modules.txt",
+     "sha256": "bcc9722a117cc6bfe35f308e1b900684e77269f1705e36875219169891ae735c"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "integration boundary"
+   ],
+   "command": "python3 scripts/integration-boundary.py . && python3 scripts/tests/integration-boundary.py",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-integration-boundary.txt",
+     "sha256": "c91dd10c1d24e3b5da4dc9847bc61928f99047b4ad0b4e8c9f3153219f2725ed"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "transport boundary"
+   ],
+   "command": "bash scripts/transport-boundary-check.sh",
+   "fixture": "none",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/b4-transport-boundary.txt",
+     "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "workflow admission suite (admission_tests)"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "thousands of slow tests outside B4; the only admission change (status parse on the external-trigger path) is exercised by the webhook/watcher e2e and queue tests above; the full DB suite runs at the final gate"
+  },
+  {
+   "criteria": [
+    "cloudroom local-agent e2e tests"
+   ],
+   "command": "none",
+   "fixture": "none",
+   "status": "NOT EXERCISED",
+   "reason": "need prebuilt Node artifacts; unrelated"
+  }
+ ]
+}

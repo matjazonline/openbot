@@ -114,7 +114,9 @@ pub struct WebhookTriggerView {
 /// One-time return payload on webhook creation (must be served with `Cache-Control: no-store`).
 pub struct CreatedWebhookTrigger {
     pub trigger: WebhookTriggerView,
-    pub plaintext_secret: SecretString,
+    /// The minted secret, or `None` for a scheme whose provider issues the secret: that trigger
+    /// is created paused until the operator sets the provider's secret.
+    pub plaintext_secret: Option<SecretString>,
 }
 
 /// One-time return payload on webhook secret rotation (must be served with `Cache-Control: no-store`).
@@ -293,11 +295,28 @@ pub trait ExternalTriggersAdminStore: Send + Sync {
         grace_window: Duration,
     ) -> AppResult<RotatedWebhookSecret>;
 
-    async fn toggle_webhook(
+    /// Sets a signing secret the provider issued (finding 03 #4), checked against the trigger's
+    /// scheme; `grace_window` keeps the previous secret valid as in a rotation.
+    async fn import_webhook_secret(
         &self,
         scope: &TriggerAuthoringScope,
         trigger_id: WebhookTriggerId,
-        activate: bool,
+        secret: SecretString,
+        grace_window: Duration,
+    ) -> AppResult<WebhookTriggerView>;
+
+    /// Stops a webhook trigger accepting deliveries.
+    async fn pause_webhook(
+        &self,
+        scope: &TriggerAuthoringScope,
+        trigger_id: WebhookTriggerId,
+    ) -> AppResult<WebhookTriggerView>;
+
+    /// Starts a webhook trigger accepting deliveries; refused until it has a signing secret.
+    async fn resume_webhook(
+        &self,
+        scope: &TriggerAuthoringScope,
+        trigger_id: WebhookTriggerId,
     ) -> AppResult<WebhookTriggerView>;
 
     async fn delete_webhook(
@@ -338,11 +357,19 @@ pub trait ExternalTriggersAdminStore: Send + Sync {
         input: CreateChangeWatcherInput,
     ) -> AppResult<ChangeWatcherView>;
 
-    async fn toggle_watcher(
+    /// Stops a change-watcher polling.
+    async fn pause_watcher(
         &self,
         scope: &TriggerAuthoringScope,
         watcher_id: ChangeWatcherId,
-        activate: bool,
+    ) -> AppResult<ChangeWatcherView>;
+
+    /// Starts a change-watcher polling now; refused unless its operation is an enabled,
+    /// reachable, read-only operation that needs no approval (finding 03 #10).
+    async fn resume_watcher(
+        &self,
+        scope: &TriggerAuthoringScope,
+        watcher_id: ChangeWatcherId,
     ) -> AppResult<ChangeWatcherView>;
 
     async fn delete_watcher(

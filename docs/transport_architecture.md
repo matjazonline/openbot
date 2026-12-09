@@ -267,6 +267,20 @@ may additionally mirror to other policy-eligible active bindings. Quiet/context-
 system notes, approvals, schedules, outreach, replies, and mirrors each have an explicit policy
 entry; role or direction heuristics do not silently make a new category deliverable.
 
+A mirror is someone else's words, so it always says whose (finding 01 #4). A verified member shows
+as `Name (member, via Slack)`; anyone else shows the identity the provider authenticated, with any
+name they chose quoted after it (`+14155550123 “Maya” (via WhatsApp)`), so an outsider cannot pass
+as a member by choosing a member's name. Slack text from content is escaped (`&`, `<`, `>`), so
+nothing in a message can broadcast, mention, or hide a link target, and a Markdown link renders as
+`label (url)`. Teams mirrors are sent as plain text. An email copy of a chat message goes only to
+the desk's email-mirror recipients, a list of up to ten addresses the desk's managers set on the
+desk settings page; with none listed there is no email mirror. When a mirror is delivered, its
+provider key is mapped to the canonical message in the destination binding, so a reply posted under
+the mirrored copy joins the original thread. Anyone the bound conversation admits to the desk may
+answer there, even if they were not yet on the thread: a colleague can reply in Slack under a
+customer's mirrored WhatsApp message. Email keeps the stricter rule that only the thread's existing
+parties may reply into it, because a Message-ID can be forwarded or guessed.
+
 A room adds one rule: membership never fans a message out to its members' email. An agent's answer
 is a room entry, and it is also emailed (`RouteTarget::RoomReplyEmail`) only when it answers the
 run's own turn that a person's received email opened: one delivery, to that person alone, from the
@@ -292,6 +306,22 @@ history lookup using only registered non-secret metadata: installation, binding,
 and content digest. A match commits the normal success mapping. Bounded exhaustion dead-letters the
 part for operator action; it never automatically reposts. A manual retry despite duplicate risk
 requires company-manager confirmation and an audited reason.
+
+The lookup runs in the chat reconcile sweep (`ChatReconcileWorker`, every 30 seconds). Every part
+that enters `outcome_unknown` is scheduled by the `message_delivery_parts_reconcile_schedule`
+trigger. The sweep leases due parts of non-workflow chat deliveries (`FOR UPDATE SKIP LOCKED`, five
+minutes) and probes them, and a probe's answer settles the part only under that live lease. A
+provider's own receipt (WhatsApp `statuses[]`) settles it regardless of any lease. Absence is
+claimed only over a history window that covers the send: Slack pages history from a minute before
+the request started, and a window with more pages than a probe reads stays unknown; Teams counts a
+listing only if it reaches back past the send. An inconclusive probe backs off (30s, 60s, 120s,
+...) until the probes are exhausted. WhatsApp has no history API, so it is never probed: its part
+waits for a receipt and is dead-lettered only if none arrives within 24 hours of the send.
+
+Failures before anything reached the provider are retried, never `outcome_unknown`: a refused or
+failed connection, a host that does not resolve, an Entra token request that fails for any reason
+but rejected credentials, a Slack `ok:false` other than `internal_error`, `fatal_error` and
+`service_unavailable`, and a credential that cannot be read from storage.
 
 ## Application ports
 
@@ -811,6 +841,9 @@ provider wire schemas, auth verification, and card layouts strictly inside `src/
   Entra OAuth token, and Meta Graph Cloud API / media request traverses `ChatHttpClient`, which
   builds HTTP clients exclusively through `src/adapters/guarded_http.rs` (`HttpDestinationPolicy`),
   enforcing SSRF/host allowlists, bounded streaming downloads, and sandbox-company zero-egress walls.
+  A guarded client is a `PinnedClient`: it builds requests only for the origin whose addresses it
+  resolved and checked, and refuses any other URL, so a destination re-read after resolution
+  cannot redirect it.
 - **Interactive approvals & cross-channel sync:** A `decision.human` step can publish one
   `InteractivePrompt` (rendered as Slack Block Kit, Teams Adaptive Card v1.4, or WhatsApp
   Interactive Reply Buttons) across multiple bindings simultaneously, tracked in
@@ -832,3 +865,15 @@ provider wire schemas, auth verification, and card layouts strictly inside `src/
 - **Unified management UI:** `/ui/integrations/messaging` provides company-scoped installation
   management, desk binding creation with explicit manager access-grant confirmation, active-member
   chat identity linking, and live transport health / rate-limit diagnostics.
+- **Proof before trust:** a chat identity becomes `verified` only when the member sends a one-time
+  link code (shown once on the messaging page, 10-minute TTL, stored as a digest) from that
+  account to the bot in a 1:1 conversation; the provider-authenticated message is the proof. The
+  decoders redeem the code before any routing, and a code seen anywhere else (a shared channel, a
+  sentence, an email) is burned before it is stored. A Teams installation is created only after
+  Entra issues a token for the submitted app and secret from the claimed tenant's own authority
+  (and, when `TEAMS_APP_ID` is set, only for that app); a WhatsApp installation only after Graph
+  lists the phone number among the business account's numbers for the submitted token. A revoked
+  installation releases its external account key; reconnecting creates a new installation.
+  Slack and Teams identities are namespaced by workspace and tenant, so links carry over a
+  reconnect; WhatsApp identities are namespaced by installation, so after a WhatsApp disconnect
+  members link their numbers again and customers start new conversations.

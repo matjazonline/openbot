@@ -34,9 +34,6 @@ fn google_registry(server: &TokenServer) -> Arc<CodeOwnedRegistry> {
         entry.app.transport =
             crate::application::integrations::destinations::AppTransportPolicy::OwnerApproved;
         entry.app.destinations.clear();
-        if id == "gmail-read" {
-            entry.app.capabilities = vec![Capability::parse("gmail.read").unwrap()];
-        }
         registry.register(entry).unwrap();
     }
     Arc::new(registry)

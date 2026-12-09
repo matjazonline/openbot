@@ -570,11 +570,11 @@ zero existence or state disclosure.
 
 | Verifier preset (`verifier_kind`) | Required / recognized headers and payload fields |
 | --- | --- |
-| `StandardWebhooksV1` | `webhook-id`, `webhook-timestamp`, `webhook-signature` (`v1,<base64>` space-separated list; optional `whsec_` prefix on secret) |
-| `StripeV1` | `stripe-signature` (`t=<unix>,v1=<hex>`); deduplicate by JSON event ID via `idempotency_key_path` (e.g., `$.id`) |
-| `GitHubSha256` | `x-hub-signature-256` (`sha256=<hex>`), optional `x-github-delivery` and `x-github-event` |
-| `LinearSha256` | `linear-signature` (`<hex>`), `linear-timestamp` header or fallback JSON `webhookTimestamp` field, optional `linear-delivery` and `linear-event` |
-| `GenericHmacSha256` | Required `signature_header` (no default; omitting fails closed `401`), optional `timestamp_header`, optional `delivery_id_header`, `encoding` (`hex` default, or `base64`), optional `signature_prefix`, optional `tolerance_seconds` |
+| `StandardWebhooksV1` | `webhook-id`, `webhook-timestamp`, `webhook-signature` (`v1,<base64>` space-separated list). The secret is `whsec_` followed by base64 of 24–64 bytes; any other secret verifies nothing |
+| `StripeV1` | `stripe-signature` (`t=<unix>,v1=<hex>`); deduplicate by JSON event ID via `idempotency_key_path` (e.g., `$.id`). Stripe issues the secret: see the runbook below |
+| `GitHubSha256` | `x-hub-signature-256` (`sha256=<hex>`); `x-github-delivery` and `x-github-event` are shown in the inspector only |
+| `LinearSha256` | `linear-signature` (`<hex>`) and the signed JSON body field `webhookTimestamp`, which must be present and fresh. The `linear-timestamp`, `linear-delivery` and `linear-event` headers are shown in the inspector only |
+| `GenericHmacSha256` | Set in the create form: `signature_header` (required), optional `signature_prefix`, `encoding` (`hex` default, or `base64`), optional signed `timestamp_header`, optional `delivery_id_header` (shown only), `tolerance_seconds`. A configuration the verifier would refuse is refused at create |
 
 Code-owned webhook ingress bounds (not separate environment variables):
 
@@ -587,10 +587,29 @@ Code-owned webhook ingress bounds (not separate environment variables):
   `8` signature candidates. Replay `tolerance_seconds` defaults to `300` seconds; configured values
   outside `10..=3600` seconds fail closed (`401`) rather than clamping.
 - **Deduplication & filter/projection:** deliveries deduplicate per
-  `(company_id, trigger_id, idempotency_key)` and return `202` idempotently. Filter rules and input
+  `(company_id, trigger_id, idempotency_key)` and return `202` idempotently. The key is only ever
+  something the signature covers: the value at `idempotency_key_path` in the body, the signed
+  Standard Webhooks `webhook-id`, or a hash of the signed timestamp and body. A provider's
+  unsigned delivery header (GitHub, Linear, Generic `delivery_id_header`) never makes a replay a
+  new delivery. As a consequence, GitHub's **Redeliver** of a delivery that is still retained is a
+  duplicate. Filter rules and input
   projection run inside `WebhookTriggerWorker` on the queued delivery with bounded JSON-path
   evaluation; unmatched deliveries settle cleanly as `ignored` (`filter_not_matched`) with zero
-  workflow runs admitted.
+  workflow runs admitted. The projected input may be up to `2 MiB`, above the largest accepted
+  payload. Before storing a delivery its filter keeps, ingress builds the input the worker will
+  build and checks it against the bound workflow version's `max_context_bytes` (bytes, nodes and
+  depth, as admission does). An input the workflow cannot take is answered `413 Payload Too
+  Large` and stored nowhere, so the sender sees the failure. A delivery whose binding is
+  reconfigured to a smaller limit after it was accepted, or whose input fails the workflow's own
+  `input_schema`, still settles `ignored` (`schema_mismatch`); **Test trigger** shows both.
+- **Backlog bound:** a trigger holding `1,000` unsettled deliveries (`pending`, `retryable` or
+  `processing`) answers a new delivery `429 Too Many Requests` and stores nothing, so the provider
+  retries it later. A duplicate of a stored delivery still gets `202`.
+- **History bound:** each stored delivery removes up to `64` of the trigger's settled deliveries
+  (`completed`, `ignored`, `dead_letter`) beyond its newest `max_dedup_rows` (default `10,000`), so
+  deduplication covers that many recent deliveries. Deliveries older than `retention_days` are
+  removed by the worker's periodic sweep. Unsettled deliveries are never pruned. Workers claim
+  each company's oldest due deliveries first, so one company's backlog never holds back another's.
 
 ### Webhook secret custody and rotation runbook
 
@@ -599,17 +618,24 @@ Code-owned webhook ingress bounds (not separate environment variables):
   `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION`, and are included in the standard credential KEK rotation
   command inventory.
 - Creating a webhook or clicking **Rotate secret** in `/ui/triggers` returns the plaintext secret
-  once with `Cache-Control: no-store`. Subsequent `GET` views never re-display persisted secrets or
-  envelopes.
+  once with `Cache-Control: no-store`, in a container htmx keeps out of its history cache.
+  Subsequent `GET` views never re-display persisted secrets or envelopes.
+- **Provider-issued secrets:** **Set signing secret** stores a secret the provider shows, sealed
+  like a generated one and with the same grace window. Surrounding whitespace is trimmed; a secret
+  is `16..=256` visible ASCII characters, and Stripe and Standard Webhooks secrets start with
+  `whsec_`. Stripe always issues its secret, so a Stripe trigger is created `paused` with no
+  secret, offers no **Rotate secret**, and activates only after its secret is set. Every other
+  scheme can also take a provider's secret this way.
 - **Zero-downtime rotation:** choose a dual-secret grace window (`0h`, `1h`, `24h`, or `72h` in the
   UI; server enforces `0..=168` hours). During the grace window, the previous primary secret stays
   valid as the secondary slot while you update the external provider; `0h` revokes the prior secret
   immediately.
 - **Blueprint imports:** Blueprint exports never contain signing secrets. Imported webhooks start
-  `paused` with no primary secret and refuse activation until an authorized manager generates a
-  secret via **Rotate secret** and explicitly resumes the trigger.
+  `paused` with no primary secret and refuse activation until an authorized manager sets or
+  generates a secret and explicitly resumes the trigger.
 - **Inspector & dry run:** `/ui/triggers` shows the last `50` deliveries with sensitive-key
-  scrubbing, fail-closed `redact_json`, and `<= 512`-byte UTF-8 truncation. **Test trigger**
+  scrubbing, fail-closed `redact_json`, and `<= 512`-byte UTF-8 truncation. The preview is computed
+  once, when the delivery is stored, so rendering the inspector never reads the payloads. **Test trigger**
   validates filter rules, projected input, and the binding's compiled workflow `input_schema`
   without writing deliveries, firings, or runs (sample payload capped at `64 KiB`, headers at
   `8 KiB`).
@@ -617,8 +643,12 @@ Code-owned webhook ingress bounds (not separate environment variables):
 ### Webhook rate-limit tuning
 
 - **Per-trigger transactional admission limit:** configure `max_runs_per_minute` (`1..=600`) per
-  webhook trigger. Deliveries exceeding the admission budget settle as `ignored` (`rate_limited`)
-  and surface on `/ui/work` under binding refusals.
+  webhook trigger. A delivery over the admission budget, or over the company ceiling of `32`
+  queued or running runs admitted by external triggers (other runs do not count), is deferred
+  rather than dropped: it returns to `retryable` with last error class `deferred`, its attempt
+  given back, and is offered again after a quarter of its age (`15` seconds to `5` minutes).
+  A delivery still deferred `24` hours after it was received is dead-lettered as
+  `deferral_expired`. Refusals and deferrals surface on `/ui/work` under binding refusals.
 - **Per-process ingress limiter:** each app instance also enforces an in-memory ingress ceiling of
   `max(60, 4 * max_runs_per_minute)` requests per minute per trigger (tracking up to `4096`
   triggers per process). Requests above that ceiling receive `429 Too Many Requests` JSON without
@@ -637,17 +667,48 @@ LLM cost, and admit workflow runs only on detected change (or when `emit_on_no_c
   such as timestamps or request IDs) for single-document snapshots, and `ItemCollection`
   (`items_path`, `item_id_path`, optional `cursor_path` or `track_removals`) for lists of records.
   `track_removals` and `cursor_path` are mutually exclusive.
-- **Code-owned watcher bounds:** upstream responses are capped at `1 MiB`; `ItemCollection` polls
-  fail closed above `500` items per poll (`MAX_WATCHER_ITEMS_PER_POLL`); `watch_seen_items` retains
-  at most `max_seen_items` per watcher (default `10,000`, configurable `100..=100,000`, `30`-day
-  default retention, pruned in `1,024`-row batches; `5,000`-item cap `MAX_TRACKED_REMOVAL_ITEMS`
-  when `track_removals = true`); emitted diff payloads are strictly bounded to `<= 64 KiB`.
-- **Auth failures, backoff, and recovery:** transient `5xx`/`429` errors apply exponential backoff
-  (honoring upstream `Retry-After`). Three consecutive authentication failures (`401`/`403`/revoked
-  grant) auto-pause the watcher (`status = 'paused'`, `consecutive_auth_failures >= 3`) and surface
-  a high-priority **Watcher paused** item in `/ui/work` with a manager-only link to `/ui/triggers`.
-  After reconnecting credentials, use **Poll now (dry run)** on the paused watcher to verify live
-  upstream connectivity and diff output with zero database mutations before clicking **Resume**.
+- **Code-owned watcher bounds:** upstream responses are capped at `1 MiB`, for owned connections
+  and connected apps alike (an action step's reply stays at `32 KiB`); a larger response is a
+  configuration error (`config_error`), not a transient one. `ItemCollection` polls fail closed
+  above `500` items per poll (`MAX_WATCHER_ITEMS_PER_POLL`); `watch_seen_items` retains at most
+  `max_seen_items` per watcher (default `10,000`, configurable `500..=100,000`, never below one
+  poll's `500`-item page; `30`-day default retention, pruned in `1,024`-row batches; `5,000`-item
+  cap `MAX_TRACKED_REMOVAL_ITEMS` when `track_removals = true`); emitted diff payloads are strictly
+  bounded to `<= 64 KiB`.
+- **Query template placeholders:** `{{now_iso}}` and `{{last_checked_iso}}` render as UTC to the
+  second with `Z` (`2026-12-09T09:00:00Z`); `{{today}}` and its offsets use the watcher's timezone.
+  `{{last_checked_iso}}` is the start of the last poll whose changes were all recorded (the
+  watermark): a failed poll, a refused one, or one with more changes than `max_runs_per_poll` keeps
+  it, so the next poll asks for the same window again. Before the first recorded poll it is the
+  current time. In a raw HTTP operation's `path`, placeholders are percent-encoded as URL
+  components; a `path` that is exactly `{{cursor}}` (a next-page path) is used as written. Spec
+  operations, MCP tools and connected apps receive the values as is.
+- **Redefining a watcher:** a Blueprint update that changes its source kind, connection, operation,
+  query template, diff mode or diff configuration starts it again as if new. The preview says so;
+  the apply clears the baseline, digest, cursor, watermark and seen items, ends any poll in flight
+  (its commit is refused), and the next poll seeds again under `seed_without_firing`.
+- **Workers:** a worker claims one due watcher at a time and keeps its lease alive while fetching,
+  so a slow source never delays another watcher's poll past its lease.
+- **Checked before it runs:** `/ui/triggers` and Blueprint apply the same rules to a watcher's
+  query template, diff configuration and ranges, so neither stores one the worker would refuse as
+  configuration. Creating or resuming a watcher on `/ui/triggers`, and a Blueprint apply that
+  starts one, require an enabled, reachable, read-only operation that needs no approval.
+- **Origin edits during a poll:** a poll sends its request only to the origin it resolved when it
+  started. If the connection's origin is edited while it fetches, that poll ends as `config_error`
+  and the next poll uses the new origin; no resume is needed.
+- **Auth failures, backoff, and recovery:** transient `5xx`/`429` errors back off exponentially
+  (`30s` doubling to `1h`), honouring upstream `Retry-After`, and never poll sooner than the
+  watcher's own interval. A `403` with a retry hint (`Retry-After`, or `x-ratelimit-remaining: 0`
+  with `x-ratelimit-reset`, as GitHub sends) is a rate limit, not an authentication failure. Three
+  consecutive authentication failures (`401`/`403`/revoked grant) auto-pause the watcher
+  (`status = 'paused'`, `consecutive_auth_failures >= 3`) and surface a high-priority **Watcher
+  paused** item in `/ui/work` with a manager-only link to `/ui/triggers`. After reconnecting
+  credentials, use **Poll now (dry run)** on the paused watcher to verify live upstream
+  connectivity and diff output with zero database mutations before clicking **Resume**.
+- **Dry runs:** each makes a live request, so a watcher may be dry-run once every `10` seconds and
+  a company may have two in flight (per process). A refused source shows why; a transient failure
+  shows only "The upstream could not be reached", with the detail in the server log under the
+  watcher id. Other errors are answered as server errors.
 
 ### External trigger telemetry
 
@@ -656,7 +717,8 @@ In-process counters emitted on `monitoring::counter=info` (preserve `monitoring:
 
 - `webhook_triggers_received_total` (labeled by `scheme` and `result`: `stored`, `duplicate`)
 - `webhook_signature_failed_total` (labeled by `reason`, plus `scheme` on signature/timestamp errors)
-- `webhook_triggers_rate_limited_total` (labeled by `stage`: `ingress`)
+- `webhook_triggers_rate_limited_total` (labeled by `stage`: `ingress`, `backlog`)
+- `webhook_triggers_deferred_total` (labeled by `reason`: `rate_limited`, `budget_exceeded`)
 - `change_watch_polls_total` (labeled by `outcome`: `baseline_seeded`, `no_change`, `changed`,
   `heartbeat`, `refused`, `config_error`, `transient_error`, `auth_error`, `auto_paused`)
 

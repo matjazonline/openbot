@@ -165,6 +165,15 @@ impl WorkflowWaits for Script {
     async fn record_event(&self, _: WorkflowEvent) -> AppResult<EventIngress> {
         unscripted()
     }
+    async fn event_wait(
+        &self,
+        _: crate::application::workflow::CompanyId,
+        _: crate::domain::workflow::RunId,
+        _: &str,
+        _: &str,
+    ) -> AppResult<Option<ActivationRequest>> {
+        unscripted()
+    }
     async fn deliver_reply(&self, _: IngressReply) -> AppResult<ReplyIngress> {
         unscripted()
     }

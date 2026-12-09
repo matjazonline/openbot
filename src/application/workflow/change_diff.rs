@@ -685,7 +685,7 @@ mod tests {
             &WatchTemplateContext {
                 now_utc: spring_eve,
                 timezone: ny,
-                last_checked_at: Some(last),
+                source_watermark: Some(last),
                 cursor: Some("cur_42"),
             },
         )
@@ -695,12 +695,8 @@ mod tests {
         assert_eq!(resolved["since"], "2026-02-28");
         assert_eq!(resolved["cursor"], "cur_42");
         assert_eq!(resolved["path"], "/events?from=2026-03-07&to=2026-03-09");
-        assert!(
-            resolved["updated_after"]
-                .as_str()
-                .unwrap()
-                .starts_with("2026-03-07T10:00:00-05:00")
-        );
+        // Finding 03 #13: timestamps are second-precision UTC with `Z`, whatever the timezone.
+        assert_eq!(resolved["updated_after"], "2026-03-07T15:00:00Z");
 
         // Fall-back day: 2026-11-01 05:30 UTC is 2026-11-01 01:30 EDT -> today+1d = 2026-11-02.
         let fall_back = Utc.with_ymd_and_hms(2026, 11, 1, 5, 30, 0).unwrap();
@@ -709,7 +705,7 @@ mod tests {
             &WatchTemplateContext {
                 now_utc: fall_back,
                 timezone: ny,
-                last_checked_at: None,
+                source_watermark: None,
                 cursor: None,
             },
         )
@@ -731,7 +727,7 @@ mod tests {
                     &WatchTemplateContext {
                         now_utc: spring_eve,
                         timezone: ny,
-                        last_checked_at: None,
+                        source_watermark: None,
                         cursor: None,
                     },
                 )

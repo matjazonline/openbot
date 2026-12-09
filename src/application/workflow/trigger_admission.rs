@@ -112,6 +112,10 @@ pub enum ExternalAdmissionOutcome {
     Admitted(RunId),
     /// Deterministic refusal recorded on the trigger; callers must not retry.
     Refused(TriggerRefusalReason),
+    /// A rate or capacity limit refused admission for now (`RateLimited` or `BudgetExceeded`),
+    /// recorded on the trigger like a refusal. The caller retries later without spending an
+    /// attempt: a delivery acknowledged with 202 is never dropped for capacity (finding 03 #3).
+    Deferred(TriggerRefusalReason),
     /// Typed role-admission refusal recorded on the trigger; callers must not retry.
     RoleRefused(crate::entities::department::RoleAdmissionRefusal),
     /// The caller's delivery lease expired or was reclaimed before commit; caller must stop.
@@ -452,6 +456,10 @@ where
                 ExternalClassified::Refused(reason) => {
                     return self.record_refusal(&request, reason).await;
                 }
+                ExternalClassified::Deferred(reason) => {
+                    self.note_refusal(&request, reason).await?;
+                    return Ok(ExternalAdmissionOutcome::Deferred(reason));
+                }
                 ExternalClassified::RoleRefused(refusal) => {
                     self.record_metric(request.trigger_kind, refusal.kind.code());
                     if request.watcher_lease.is_none() {
@@ -477,6 +485,16 @@ where
         request: &ExternalTriggerAdmissionRequest,
         reason: TriggerRefusalReason,
     ) -> AppResult<ExternalAdmissionOutcome> {
+        self.note_refusal(request, reason).await?;
+        Ok(ExternalAdmissionOutcome::Refused(reason))
+    }
+
+    /// Logs, counts and records on the trigger a refusal or deferral.
+    async fn note_refusal(
+        &self,
+        request: &ExternalTriggerAdmissionRequest,
+        reason: TriggerRefusalReason,
+    ) -> AppResult<()> {
         tracing::warn!(
             company_id = %request.company_id.as_uuid(),
             trigger_kind = request.trigger_kind.as_str(),
@@ -495,7 +513,7 @@ where
                 )
                 .await?;
         }
-        Ok(ExternalAdmissionOutcome::Refused(reason))
+        Ok(())
     }
 
     fn record_metric(&self, kind: WorkflowTriggerKind, reason: &'static str) {
@@ -514,6 +532,7 @@ enum ExternalClassified {
     Stale,
     NotFound,
     Refused(TriggerRefusalReason),
+    Deferred(TriggerRefusalReason),
     RoleRefused(crate::entities::department::RoleAdmissionRefusal),
     Transient,
 }
@@ -529,10 +548,10 @@ fn classify_external_result(result: AppResult<AdmissionResult>) -> ExternalClass
             ExternalClassified::Refused(TriggerRefusalReason::KeyConflict)
         }
         Err(AppError::TriggerRateLimited) => {
-            ExternalClassified::Refused(TriggerRefusalReason::RateLimited)
+            ExternalClassified::Deferred(TriggerRefusalReason::RateLimited)
         }
         Err(AppError::TriggerConcurrencyLimit | AppError::BudgetExhausted(_)) => {
-            ExternalClassified::Refused(TriggerRefusalReason::BudgetExceeded)
+            ExternalClassified::Deferred(TriggerRefusalReason::BudgetExceeded)
         }
         Err(AppError::BadRequest(_)) => {
             ExternalClassified::Refused(TriggerRefusalReason::SchemaMismatch)
@@ -812,7 +831,14 @@ mod tests {
             let req = sample_request(WorkflowTriggerKind::Webhook);
             let row_id = req.trigger_row_id;
             let outcome = service.admit_external(req).await.unwrap();
-            assert_eq!(outcome, ExternalAdmissionOutcome::Refused(expected_reason));
+            // Finding 03 #3: rate and capacity limits defer; everything else refuses.
+            let expected = match expected_reason {
+                TriggerRefusalReason::RateLimited | TriggerRefusalReason::BudgetExceeded => {
+                    ExternalAdmissionOutcome::Deferred(expected_reason)
+                }
+                _ => ExternalAdmissionOutcome::Refused(expected_reason),
+            };
+            assert_eq!(outcome, expected);
             assert_eq!(
                 store.refusals.lock().unwrap().as_slice(),
                 &[(WorkflowTriggerKind::Webhook, row_id, expected_code)]
