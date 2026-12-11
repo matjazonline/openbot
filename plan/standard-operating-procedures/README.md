@@ -10,6 +10,15 @@
 > The owner/coordinator policy names the department `lead`. Flow measures and capacity in 05 group
 > by department using the run scope snapshot from [05-scopes](../.archive/departments/05-scopes/README.md).
 
+> **Partly replaced by [feedback-learning](../feedback-learning/README.md), 2026-12-11.**
+> - 02's job guidance is written as step skills, with their own revisions, instead of inside the
+>   workflow version. Completion criteria and evidence checks stay in the workflow.
+> - 06 (debriefs and improvement backlog) is replaced by that plan's signals, analysis pass and
+>   review decision. A debrief would be one more signal kind.
+> - 07 applies only to structural workflow changes.
+>
+> Implement those parts from feedback-learning, not from the files here.
+
 ## Outcome and status
 
 Make a company procedure understandable, executable, observable, and improvable by humans and
