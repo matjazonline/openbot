@@ -55,6 +55,13 @@ provider errors as an agent reply, and do not detect retry state by matching a m
 Classify errors explicitly as retryable, terminal, suspended, or successfully replied; only the
 last category enters the outbound response path.
 
+A failure, refusal or timeout does not count as progress. Watermarks, last-checked times, cursors
+and baselines advance only when the work they summarize succeeded. Classify a send failure by
+whether anything can have reached the provider: before the request left it is retryable; after,
+the outcome is unknown and needs a reconciler. Work already acknowledged to a sender (a 202) is not
+dropped by a later limit; defer it or move it to a recorded terminal state. Redefining a source (a
+new URL, query or target) resets the state derived from the old one.
+
 Any parked state such as approval, quorum, or scheduled materialization needs a deadline, a
 sweeper, and a terminal transition. Pending queries must claim with a lease/backoff or exclude
 failed rows so a fixed set of poison records cannot monopolize a batch and hot-spin the poll loop.

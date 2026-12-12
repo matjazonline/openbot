@@ -30,11 +30,27 @@ CI must exercise formatting, offline compilation, migrations, and the database-b
 When adding or changing a concurrency protocol, include a test with competing claimants rather
 than relying only on sequential mocks.
 
+# Docs and UI copy state what is enforced
+
+Documentation, deploy guides and UI text describe behaviour that ships and is enforced. A feature
+that production never reaches is not described as available, and a sentence that promises a
+guarantee ("posting it anywhere else cancels it") must match the invariant the code actually
+enforces. When a change alters behaviour, update the copy that describes it in the same change.
+
 # Keep verification focused during implementation
 
 - During implementation, run the smallest meaningful set of tests covering each changed behavior
   and its affected interfaces. Use focused unit tests and relevant database-backed tests for
   individual plan steps or batches; do not rerun the full suite after every batch.
+- Focused checks include the repository gates for the paths you touched, which CI runs on every
+  push: `scripts/transport-boundary-check.sh` for transport code, `scripts/integration-boundary.py`
+  and `scripts/check-integration-docs.py` for integrations and their docs,
+  `scripts/workflow-sample-boundary.py` for workflow samples, and
+  `cargo test --locked --offline --test source_modules` when adding or moving Rust files.
+  `scripts/check.sh` lists every gate.
+- A defect fix is proven by replaying the reported scenario through the production entry point,
+  not by a narrower case that happens to pass. Cover each part of the fix direction; a part left
+  out is recorded with its reason, not silently dropped.
 - Run the full verification suite once the entire task is implemented, before declaring
   completion, including formatting, offline compilation, migrations, and database-backed tests.
   Documentation-only changes do not require the Rust or database-backed suites.

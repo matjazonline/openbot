@@ -118,6 +118,32 @@ Inline memoization specifically: `if let Some(cached) = cache.get(&k) { .. } els
 self, slug) -> Option<Company>` methods. That also stops the "which of my five `HashMap`s does
 this key belong to" class of bug.
 
+The same holds across entry points. When the UI, an HTTP API, Blueprint import and a preview can
+each create or change the same thing, they call one application-layer validator and enforce the
+same caps. Validation that lives inside the persistence adapter one surface happens to call is
+skipped by the others: Blueprint trigger import bypassed the UI's checks that way, and Blueprint
+apply bypassed the connection cap. A preview runs the checks its commit will run, so a plan that
+previews cleanly does not fail at apply.
+
+# Prove "every" by searching, not by following one path
+
+A change that relies on something holding everywhere needs the whole list. Examples: every writer
+of a column sets it, every caller passes the pinned client, the protected value is stored only
+under this key. Build the list with an exhaustive search (`trail grep` for the symbol and literal,
+the column name in SQL text, enum literals, sibling constructors), not by following the call
+chain you started from. Following one chain is how "six construction sites" turned out to be
+eight. A key written by one side and read by another is built by one constructor that both sides
+call.
+
+# Code that only tests reach is not shipped
+
+A new worker, route, producer, reconciler or state is done when production reaches it: startup
+spawns it, the router mounts it, a production caller sets the state. At least one test enters
+through that production path rather than a test-only constructor. `trail callers <symbol> --depth
+all` should reach `main`, the router or a worker registry. Wire a status or enum variant that
+nothing in production writes, or remove it. Approval cards for chat transports, the gateway bridges
+and the `skipped` watcher item state all shipped built but unreachable from production.
+
 # Name your tuples
 
 `Vec<(Company, Channel, RecipientRole, usize, usize)>` and `Vec<(&ChannelMatch, String,
@@ -198,6 +224,42 @@ Make overload produce a controlled rejection, backoff, or terminal state. Do not
 failure mode be unbounded allocation, an immortal task, a hot retry loop, or one tenant consuming
 the entire worker pool. Defaults exposed on public listeners must be safe for production rather
 than relying on every deployment to override them.
+
+Check a new bound against the other bounds on the same path:
+- A downstream cap smaller than the upstream one turns accepted input into a later failure. A
+  64 KiB input projection behind a 256 KiB payload cap dead-lettered events after a 202.
+- A retained set smaller than one page re-reports the same items on every poll.
+- A backoff shorter than the poll interval, or a lease shorter than the batch it covers, defeats
+  itself.
+
+An admission bound also states what can hold its slots and for how long: a permit held across an
+untimed body read lets slow clients hold every slot. Hot paths do not scan whole tables, and list
+views do not load full payloads.
+
+# Claims need proof; labels need enforcement
+
+- Accept a claim of control over an external identity, tenant, account or installation only with
+  proof that the claimant controls it. An unproven first claim must not lock out the real owner.
+- Check a declared classification against the thing it describes: read-only, capability tier,
+  scope bundle or operation kind against the GraphQL document, the granted scopes or the path
+  rule. A label that nothing verifies looks like a control and is not one.
+- A check made on a value holds only for that value. Re-reading it afterwards needs the check
+  again; otherwise use the checked copy. The change-watcher re-read its connection after DNS
+  pinning and never checked the new origin.
+- Content written by an agent, user or provider never renders with the affordances reserved for
+  system output: trusted cards, verified badges, action buttons that point at arbitrary hosts.
+- For a new secret or bearer code, list every place it can be stored or shown, including after
+  each failure path: chat history, logs, error pages and the browser's htmx history cache.
+
+# Provider behaviour comes from the provider's documentation
+
+Code that depends on how a vendor's API behaves is written from the vendor's current
+documentation, not inferred from a sibling provider. That covers token and error response shapes,
+hostnames, secret formats, pagination, what a timestamp means, and the response a callback must
+return. Cite the page next to the code or in the manifest. Test with a payload shaped like the
+documented one, including a second page and an error response where the API has them. HubSpot's
+token response, Microsoft's Teams service host and provider-issued Stripe signing secrets each
+broke on an unchecked assumption.
 
 # Own background work through shutdown
 

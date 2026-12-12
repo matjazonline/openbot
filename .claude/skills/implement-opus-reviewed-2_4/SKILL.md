@@ -59,7 +59,9 @@ applicable `AGENTS.md`/`CLAUDE.md` files, scope, acceptance criteria, and resolv
 record paths. Include the authoritative plan coordination path and applicable
 notice revisions in every assignment; workers must read them before affected work.
 Never copy conversation history or A's summaries into B. Use
-[reviewer-assignment](references/reviewer-assignment.md) as B's prompt template.
+[reviewer-assignment](references/reviewer-assignment.md) as B's prompt template. A
+separate A's assignment names [author decisions](references/author-decisions.md) and
+[verification contracts](references/verification-contracts.md) as required reading.
 Resolve the installed skill directory once (Claude Code states it as the skill's
 base directory on load) and pass its absolute path to workers; resolve scripts and
 references relative to it, not to the project being changed. Workers start in
@@ -136,8 +138,11 @@ criterion-to-assertion mapping and contract impact in TASK. Follow producers,
 consumers, wrappers and equivalent surfaces, including meanings carried by data
 that call edges cannot show. Use the existing plan when clear; otherwise A
 records only the necessary decisions, affected contracts, failure behavior, and
-verification approach. Clarify blocking product requirements with the user;
-resolve routine implementation choices from the system.
+verification approach. Before writing decisions, A reads
+[author decisions](references/author-decisions.md). Universal claims carry an
+exhaustive-search inventory, and each batch answers its risk prompts in TASK. Clarify
+blocking product requirements with the user; resolve routine implementation choices
+from the system.
 
 ## Large batches and review cadence
 
@@ -154,14 +159,16 @@ Review is expensive; spend it on fewer, larger artifacts that remain reviewable.
   transaction boundaries, concurrency protocols, authorization models, or contracts
   spanning subsystems. Present all such decisions for the batch together in
   `TASK.md` (decision, invariants, failure modes, affected contracts, verification
-  plan). Everything else, including routine use of established patterns, is
+  plan, and the inventories and risk answers from author decisions). Everything
+  else, including routine use of established patterns, is
   reviewed only in the batch review. This is an internal gate, not a user approval.
   Resolve actionable findings and obtain B's explicit pass for the current
   decision revision before dependent edits. Reopen it if that decision changes.
 - **No intermediate reviews.** A advances all dependent steps in the batch, then
   requests one batch review. A pauses for B mid-batch only when a gated decision
   must change or an assumption it relied on is contradicted; record the evidence
-  and proposed change, and continue independent work meanwhile.
+  and proposed change, and continue independent work meanwhile. A gated or mapped
+  test that cannot be kept as planned is such a contradiction.
 - **Corrections in one round.** A fixes every actionable finding from a review
   before requesting a single recheck. Optional suggestions alone do not require
   a recheck; implementing one changes the artifact and needs affected review.
@@ -192,7 +199,8 @@ verified affected scope or justify claiming the whole suite passes.
    Update the verification mapping with actual test names, decisive assertions and
    evidence; name what stand-ins leave unproved. When moving or deleting tests,
    compare the runner's discovered test names before/after and account for each removed
-   name as a discoverable replacement or intentionally removed behavior.
+   name as a discoverable replacement or intentionally removed behavior. Complete the
+   pre-freeze pass in author decisions before step 2.
 2. Freeze the artifact: run [scripts/snapshot.sh](scripts/snapshot.sh) from the
    repository root with this phase's record directory as exclude, e.g.
    `cd "<worktree>" && bash "<skill-dir>/scripts/snapshot.sh" plans/<topic>/phases/p07/docs`

@@ -9,6 +9,11 @@ Scale detail to changed behavior; do not duplicate original requirements or logs
 | Criterion/source revision | Production path and case | Decisive assertion | Actual check/evidence | Status |
 | --- | --- | --- | --- | --- |
 
+Give each part of a criterion, finding or fix direction its own row. For a defect,
+add a row that replays the reported scenario through the production entry point. A
+part deliberately left out keeps its row with a disposition. Replacing, narrowing or
+dropping a gated or mapped case needs B's agreement before freeze.
+
 Before implementation, identify the observable outcome and how the assertion
 distinguishes it from the demonstrated failure. After implementation, record actual
 test names and results. An architecture-gate pass accepts the verification plan,
