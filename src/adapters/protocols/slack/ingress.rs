@@ -479,7 +479,7 @@ impl SlackInboundDecoder {
 
         // Direct message (`channel_type == "im"`) without an explicit channel binding:
         // resolve to an explicitly addressed `@agent_slug` principal or the linked team member's
-        // personal address (honoring the organization-plan rule in `plan/slack-integration/README.md`).
+        // personal address (honoring the organization-plan rule in `plan/.archive/slack-integration/README.md`).
         if body.channel_type.as_deref() == Some("im") {
             return self
                 .decode_direct_message(

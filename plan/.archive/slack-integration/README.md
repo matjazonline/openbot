@@ -5,10 +5,10 @@
 > or staged rollouts for existing data.
 
 > **Organization plans, 2026-11-09.** Department desks are channels and need nothing new here.
-> Once [03-principal-addresses](../.archive/departments/03-principal-addresses/README.md) lands, a Slack direct message
+> Once [03-principal-addresses](../departments/03-principal-addresses/README.md) lands, a Slack direct message
 > to an agent resolves to that agent's principal address and a direct thread, not to a desk, and a
 > linked Slack identity is the person principal. Members-only desks from
-> [01-departments](../.archive/departments/01-departments/README.md) derive their grants from department membership,
+> [01-departments](../departments/01-departments/README.md) derive their grants from department membership,
 > which the conversation-membership access policy must not override.
 
 This directory turns `plan/slack-peer-transport-architecture-review.md` into an implementation
@@ -89,7 +89,7 @@ The numbered steps remove these seams rather than placing Slack branches beside 
 8. [Replace readers and non-ingress message producers](08-canonical-readers-and-producers.md).
 9. [Replace the email outbox with generic deliveries](09-generic-delivery-outbox-and-email-egress.md).
 10. [Add the generic durable inbound inbox](10-generic-inbound-inbox.md).
-11. [Delete the email-shaped spine and enforce the abstraction gate](11-email-spine-contract-and-gate.md).
+11. [Delete the email-shaped spine and enforce the abstraction gate](11__complete__email-spine-contract-and-gate.md).
 
 ### Phase B — add Slack as a peer transport
 

@@ -7,7 +7,7 @@
 ## Outcome and dependency
 
 Deliver production Slack workspace integration built on the Step 01 Chat Transport Kit (fulfilling
-and extending steps 12–18 of [plan/slack-integration](../../slack-integration/README.md)), including
+and extending steps 12–18 of [plan/.archive/slack-integration](../slack-integration/README.md)), including
 private channel and DM bindings, room `@mention` routing, and interactive Block Kit approval cards.
 
 Depends on [01 — Chat transport kit and interactive cards](01-chat-transport-kit-and-interactive-cards.md).
@@ -27,7 +27,7 @@ Implement `src/adapters/protocols/slack/{config,client,oauth}.rs` and
     count and disclosure notice.
   - Direct messages to the Slack app resolve to a linked team member's direct assistant channel or
     explicitly addressed agent principal (honoring the organization-plan rule in
-    `plan/slack-integration/README.md`).
+    `plan/.archive/slack-integration/README.md`).
   - Public and Slack Connect (`is_ext_shared`) channels stay rejected in v1 unless a company
     admin explicitly opts a `@public` desk into them with spam/ACL controls.
 - **Identity linking:** Company members explicitly link their Slack user ID from `/ui/profile` (or

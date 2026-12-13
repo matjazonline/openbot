@@ -7,7 +7,7 @@
 ## Outcome and status
 
 Status: proposed implementation plan, 2026-12-06. Nothing in this plan is implemented beyond the
-transport-neutral email spine completed in [plan/slack-integration](../../slack-integration/README.md)
+transport-neutral email spine completed in [plan/.archive/slack-integration](../slack-integration/README.md)
 (steps 01–11).
 
 Turn OpenBots' existing transport-neutral messaging core (`docs/transport_architecture.md`) into a
@@ -42,7 +42,7 @@ Canonical Message / HumanDecisionPrompt
   -> thin provider adapter (Slack Block Kit / Teams Adaptive Cards / WhatsApp Cloud API)
 ```
 
-### Relationship to existing code and `plan/slack-integration/`
+### Relationship to existing code and `plan/.archive/slack-integration/`
 
 - **Builds directly on** the completed transport-neutral spine:
   - `src/domain/entities/transport/` (`TransportKind`, `ChannelBinding`, `ChannelSelector`,
@@ -51,7 +51,7 @@ Canonical Message / HumanDecisionPrompt
   - `src/application/services/{inbound_event_worker,delivery_worker}.rs`
   - `src/domain/entities/room_addressing.rs` (`@mention` resolution for rooms)
   - `src/application/workflow/` (`decision.human` and action-approval settlement)
-- **Supersedes and broadens** steps 12–18 of [plan/slack-integration](../../slack-integration/README.md):
+- **Supersedes and broadens** steps 12–18 of [plan/.archive/slack-integration](../slack-integration/README.md):
   steps 12–18 remain a valuable Slack protocol reference, while this plan factors out the shared
   chat-adapter primitives first so Slack, Microsoft Teams, and WhatsApp share one delivery,
   interactivity, and security contract.

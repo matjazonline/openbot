@@ -44,7 +44,7 @@ its "Deliberately excluded" list holds architectural boundaries, not work items)
 - Parallel branches, joins and dynamic fan-out (join, cancellation, budget and data-merge
   semantics). Graphs are sequential today.
 - Visual drag-and-drop workflow editor that round-trips through the same YAML compiler.
-- Slack and other transport adapters on the provider-neutral contracts; see `slack-integration/`.
+- Slack and other transport adapters on the provider-neutral contracts; see `.archive/slack-integration/`.
 - Workflow package installer/marketplace: dependencies, setup provisioning, ratings, billing,
   public submissions. Today: basic templates and company copies.
 - Template upgrades and merge proposals for customized company workflows.

@@ -477,7 +477,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/.archive/memory-service/05-openbot-integration.md",
     "plan/.archive/memory-service/06-operations-and-verification.md",
     "plan/.archive/memory-service/implementation-decisions.md",
-    "plan/slack-integration/README.md",
+    "plan/.archive/slack-integration/README.md",
     "plan/standard-operating-procedures/README.md",
     "plan/standard-operating-procedures/01-shared-contracts-and-workflow-integration.md",
     "plan/standard-operating-procedures/02-guidance-and-authoring.md",
