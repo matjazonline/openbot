@@ -92,49 +92,109 @@ pub fn provisioned_binding(
     ])
 }
 
-/// A room member binding (gate 09R-P03-D1 D1.1/D1.3): `provisioned_binding` on the room for
-/// `member`, admitted only when addressed (`Mentioned`) and running as the room's automation actor
-/// `run_as`, which persistence checks is the room's agreed actor or the requester itself.
+/// A room member binding (gate 09R-P03-D1 D1.1/D1.3): configured and activated on the room for
+/// `member` from its direct binding's `bundle`, `params` (e.g. `approvers` for approving agents)
+/// and `resources`, admitted only when addressed (`Mentioned`) and running as the room's
+/// automation actor `run_as`, which persistence checks is the room's agreed actor or the requester
+/// itself.
 pub fn provisioned_room_binding(
     target: BindingTarget,
     run_as: WorkflowActor,
     room: crate::application::workflow::RelatedChannelId,
     member: crate::entities::transport::PrincipalId,
-    bundle: Arc<PublishedBundle>,
+    direct: &ConfiguredBinding,
 ) -> LifecycleResult<[PreparedBinding; 2]> {
-    let [mut configured, mut activated] = provisioned_binding(
-        target,
-        RelatedAssociation::Channel(room),
-        serde_json::json!({}),
-        crate::domain::workflow::MessageTrigger::Mentioned,
-        bundle,
-    )?;
-    for change in [&mut configured, &mut activated] {
-        change.state.configuration = running_as(&change.state.configuration, run_as)?;
-        change.room_member = Some(RoomMemberBinding {
-            member,
-            actor_chosen: false,
-        });
-    }
-    Ok([configured, activated])
+    let association = RelatedAssociation::Channel(room);
+    let configuration = Arc::new(ConfiguredBinding::new(
+        BindingConfiguration {
+            escalation: None,
+            id: target.binding,
+            revision: BindingRevision::new(1).expect("first configuration"),
+            company_id: target.company,
+            params: direct.params().clone(),
+            resources: direct.resources().clone(),
+            run_as,
+            message_trigger: Some(crate::domain::workflow::MessageTrigger::Mentioned),
+        },
+        direct.bundle().clone(),
+    )?);
+    configuration.check_message_trigger(association)?;
+    let configured = BindingState {
+        configuration,
+        association,
+        revision: BindingStateRevision::new(1).expect("first state"),
+        active: false,
+    };
+    let activated = BindingState {
+        revision: BindingStateRevision::new(2).expect("second state"),
+        active: true,
+        ..configured.clone()
+    };
+    let room_member = Some(RoomMemberBinding {
+        member,
+        actor_chosen: false,
+    });
+    Ok([
+        PreparedBinding {
+            actor: target.actor,
+            expected: None,
+            state: configured,
+            room_member,
+        },
+        PreparedBinding {
+            actor: target.actor,
+            expected: Some(BindingStateRevision::new(1).expect("first state")),
+            state: activated,
+            room_member,
+        },
+    ])
 }
 
 /// An existing room member binding re-selected for a re-added member: reconfigured onto the
-/// agent's current `bundle` as `run_as`, then activated (gate 09R-P03-D1 D1.3, r2 F7).
+/// agent's current direct binding (`bundle`, `params`, `resources`) as `run_as`, then activated
+/// (gate 09R-P03-D1 D1.3, r2 F7).
 pub fn provisioned_room_readdition(
     actor: WorkflowActor,
     run_as: WorkflowActor,
     member: crate::entities::transport::PrincipalId,
     current: &BindingState,
-    bundle: Arc<PublishedBundle>,
+    direct: &ConfiguredBinding,
 ) -> LifecycleResult<[PreparedBinding; 2]> {
-    let mut reconfigured = provisioned_reconfiguration(actor, current, bundle)?;
-    reconfigured.state.configuration = running_as(&reconfigured.state.configuration, run_as)?;
+    let old = &current.configuration;
+    let configuration = Arc::new(ConfiguredBinding::new(
+        BindingConfiguration {
+            id: old.id(),
+            revision: old
+                .revision()
+                .get()
+                .checked_add(1)
+                .and_then(BindingRevision::new)
+                .ok_or_else(missing)?,
+            company_id: old.company_id(),
+            params: direct.params().clone(),
+            resources: direct.resources().clone(),
+            run_as,
+            message_trigger: old.message_trigger(),
+            escalation: old.escalation(),
+        },
+        direct.bundle().clone(),
+    )?);
+    configuration.check_message_trigger(current.association)?;
     let room = RoomMemberBinding {
         member,
         actor_chosen: false,
     };
-    reconfigured.room_member = Some(room);
+    let reconfigured = PreparedBinding {
+        actor,
+        expected: Some(current.revision),
+        state: BindingState {
+            configuration,
+            association: current.association,
+            revision: next_state(current.revision)?,
+            active: current.active,
+        },
+        room_member: Some(room),
+    };
     let mut activated = provisioned_activation(actor, &reconfigured.state, true)?;
     activated.room_member = Some(room);
     Ok([reconfigured, activated])

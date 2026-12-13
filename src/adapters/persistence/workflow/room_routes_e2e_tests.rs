@@ -900,3 +900,143 @@ async fn room_routes_another_companys_room_and_thread_are_not_found_and_unchange
         "no administration event"
     );
 }
+
+/// Creating a room with an approving agent (such as Agent Builder, whose direct workflow requires
+/// `approvers` in its parameter schema) copies its direct binding's parameters onto the room
+/// member binding on initial creation and on re-addition rather than failing with 500.
+#[tokio::test]
+async fn room_routes_approving_agent_joins_creates_and_rejoins_with_direct_params() {
+    use crate::application::use_cases::builtin_agent_library::{
+        BuiltinAgentLibraryPersistence, agent_builder_definition,
+    };
+    use crate::application::workflow::templates::APPROVERS;
+
+    let d = Box::pin(Deployment::new(Vec::new())).await;
+    let site = Site::on(&d).await;
+    let p = d.p();
+    let company = d.fixture.target.company;
+    BuiltinAgentLibraryPersistence::ensure_library_agent(p, agent_builder_definition())
+        .await
+        .unwrap();
+    let library: Uuid = sqlx::query_scalar(
+        "SELECT id FROM agents WHERE company_id IS NULL AND slug = 'agent-builder'",
+    )
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let root = root_unit(&d).await;
+    let mut copied = agent_builder_definition().write;
+    copied.tool_bindings = None;
+    copied.provider = Some(SCRIPTED_PROVIDER.into());
+    copied.model = Some(SCRIPTED_MODEL.into());
+    let agent = Box::pin(
+        crate::adapters::persistence::test_support::company_agents(p).copy_from_library(
+            d.fixture.target.actor,
+            company,
+            library,
+            copied,
+            Some(crate::application::use_cases::agent::AgentPlacement {
+                department: crate::entities::department::DepartmentId::new(root),
+                role: None,
+            }),
+        ),
+    )
+    .await
+    .unwrap()
+    .agent;
+    let (builder_principal, direct_params): (Uuid, Value) = sqlx::query_as(
+        "SELECT principal.id, revision.params FROM workflow_bindings AS binding \
+         JOIN principals AS principal ON principal.company_id = binding.company_id \
+           AND principal.id = binding.principal_id \
+         JOIN workflow_binding_revisions AS revision ON revision.company_id = binding.company_id \
+           AND revision.binding_id = binding.id AND revision.revision = binding.configuration_revision \
+         WHERE principal.agent_id = $1",
+    )
+    .bind(agent.id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert!(
+        direct_params.get(APPROVERS).is_some(),
+        "direct binding requires approvers: {direct_params}"
+    );
+    let owner = site.principal(&d, site.owner).await;
+
+    // Create the room via POST /ui/rooms?company_id=... with the approving agent selected.
+    let room = create_through_form(&site, &d, "builder-room", &[owner, builder_principal]).await;
+
+    // Settings, list, and mailbox conversation pages all open cleanly and show the agent ready.
+    let settings = format!("/ui/rooms/{room}?company_id={}", site.company);
+    let body = page(site.get(site.owner, &settings, false).await).await;
+    let main = between(&body, r#"data-room-settings=""#, "</main>");
+    assert!(main.contains(&format!(r#"data-member="{builder_principal}""#)));
+    assert!(main.contains(r#"data-readiness="ready""#));
+
+    let list_body = page(
+        site.get(
+            site.owner,
+            &format!("/ui/rooms?company_id={}", site.company),
+            false,
+        )
+        .await,
+    )
+    .await;
+    assert!(list_body.contains(&format!(r#"data-room="{room}""#)));
+
+    let conversation = site
+        .get(
+            site.owner,
+            &format!("/ui?company_id={}&channel_id={room}", site.company),
+            false,
+        )
+        .await;
+    assert_eq!(conversation.status(), StatusCode::OK);
+
+    let room_params = || async {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT revision.params FROM workflow_bindings AS binding \
+             JOIN workflow_binding_revisions AS revision \
+               ON revision.company_id = binding.company_id \
+              AND revision.binding_id = binding.id \
+              AND revision.revision = binding.configuration_revision \
+             WHERE binding.company_id = $1 AND binding.channel_id = $2 \
+               AND binding.member_principal_id = $3 AND binding.active",
+        )
+        .bind(site.company)
+        .bind(room)
+        .bind(builder_principal)
+        .fetch_one(p.pool())
+        .await
+        .unwrap()
+    };
+    assert_eq!(room_params().await, direct_params);
+
+    // Removing and re-adding the agent re-provisions its room binding with its direct params.
+    let remove = format!(
+        "/ui/rooms/{room}/members/remove?company_id={}",
+        site.company
+    );
+    let (code, loc) = html_with_location(
+        site.post(
+            site.owner,
+            &remove,
+            &[("principal_id", builder_principal.to_string())],
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(code, StatusCode::SEE_OTHER, "{loc}");
+
+    let add = format!("/ui/rooms/{room}/members?company_id={}", site.company);
+    let (code, loc) = html_with_location(
+        site.post(
+            site.owner,
+            &add,
+            &[("principal_id", builder_principal.to_string())],
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(code, StatusCode::SEE_OTHER, "{loc}");
+    assert_eq!(room_params().await, direct_params);
+}

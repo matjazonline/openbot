@@ -49,7 +49,7 @@ pub(crate) async fn provision_room_member_on(
     let direct = binding_rows::read_binding(tx, company, WorkflowBindingId::new(direct))
         .await?
         .ok_or_else(missing)?;
-    let bundle = direct.configuration.bundle().clone();
+    let bundle = direct.configuration.bundle();
     // A workflow whose response cannot carry the room's `mentions` cannot answer in a room: the
     // agent joins without a member binding and its turns are refused `room.unavailable`, never
     // failing the roster write for everybody (09R-P03-B1-R1-F5).
@@ -83,9 +83,11 @@ pub(crate) async fn provision_room_member_on(
             run_as,
             channel,
             member,
-            bundle,
+            &direct.configuration,
         ),
-        Some(current) => provisioned_room_readdition(requester, run_as, member, &current, bundle),
+        Some(current) => {
+            provisioned_room_readdition(requester, run_as, member, &current, &direct.configuration)
+        }
     }
     .map_err(lifecycle_error)?;
     for change in &changes {
