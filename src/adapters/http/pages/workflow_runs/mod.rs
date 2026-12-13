@@ -15,7 +15,10 @@ mod provenance;
 mod responses;
 mod step;
 pub use history::*;
-pub use responses::{channel_response_panel, thread_response_outcomes};
+pub use responses::{
+    channel_response_panel, message_response_outcomes, message_response_panels_html,
+    message_response_toggle_button, thread_response_outcome_updates, thread_response_outcomes,
+};
 
 pub use board::*;
 pub use calls::CallAccess;

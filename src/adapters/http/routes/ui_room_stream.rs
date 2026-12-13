@@ -27,7 +27,7 @@ pub(super) fn access_lost(inbox: &ReadableInbox) -> Event {
         None => "conversation",
     };
     Event::default().event("access").data(format!(
-        r#"<div id="thread-composer-form" hx-swap-oob="outerHTML" class="alert alert-warning mx-4 my-3 text-sm sm:mx-6" role="status" data-access-lost>You no longer have access to this {what}.</div><div id="internal-note-form" hx-swap-oob="delete"></div><div id="room-pause" hx-swap-oob="delete"></div>"#
+        r#"<div id="thread-composer-form" hx-swap-oob="outerHTML" class="alert alert-warning mx-4 my-3 text-sm sm:mx-6" role="status" data-access-lost>You no longer have access to this {what}.</div><div id="room-pause" hx-swap-oob="delete"></div>"#
     ))
 }
 

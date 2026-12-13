@@ -22,6 +22,7 @@ const frame = (event, data) => `event: ${event}\n${data.split('\n').map(line => 
 
 test('the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly', async () => {
   const sent = [];
+  const sentNotes = [];
   const directoryQueries = [];
   const sends = [
     { status: 200, body: fixture('accepted.html') },
@@ -89,6 +90,13 @@ test('the room composer picks members, keeps spans honest, sends what the server
       const answer = sends.shift();
       if (answer.status === 200) html(200, answer.body);
       else response.writeHead(answer.status, { 'content-type': 'text/plain' }).end(answer.body);
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/ui/internal-notes') {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      sentNotes.push(Buffer.concat(chunks).toString('utf8'));
+      html(200, fixture('accepted.html'));
       return;
     }
     if (url.pathname === '/ui') { html(200, fixture('page.html')); return; }
@@ -325,10 +333,41 @@ test('the room composer picks members, keeps spans honest, sends what the server
     assert.deepEqual(JSON.parse(new URLSearchParams(sent[3]).get('mentions')), []);
     await expect.poll(() => streams.length).toBe(4);
 
+    // Internal note mode lives in the same composer: toggling it on shows the privacy notice,
+    // changes the Send label, hides room addressing, and submits to `/ui/internal-notes`.
+    const noteToggle = page.locator('#thread-composer-form [data-action="composer-internal-note"]');
+    const noteNotice = page.locator('#thread-composer-form [data-internal-note-notice]');
+    const submitLabel = page.locator('#thread-composer-form [data-composer-submit-label]');
+    await expect(page.locator('#internal-note-form')).toHaveCount(0);
+    await expect(noteNotice).toBeHidden();
+    await expect(submitLabel).toHaveText('Send');
+    await noteToggle.check();
+    await expect(noteNotice).toBeVisible();
+    await expect(noteNotice).toHaveText('Private context only. This does not start a run or send anything.');
+    await expect(submitLabel).toHaveText('Add note');
+    await expect(recipients).toBeHidden();
+    await composer.focus();
+    await composer.pressSequentially('Private @hel context');
+    await page.waitForTimeout(200);
+    await expect(members).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sentNotes.length).toBe(1);
+    const noteParams = new URLSearchParams(sentNotes[0]);
+    assert.equal(noteParams.get('text_body'), 'Private @hel context');
+    assert.ok(noteParams.get('command_id'), 'internal note carries an idempotency command_id');
+    assert.equal(noteParams.get('mentions'), null);
+    assert.equal(noteParams.get('deliver'), null);
+    assert.equal(noteParams.get('reply_to_message_id'), null);
+    assert.equal(sent.length, 4, 'internal note did not post to /ui/reply');
+    await expect.poll(() => streams.length).toBe(5);
+    await expect(noteToggle).not.toBeChecked();
+    await expect(noteNotice).toBeHidden();
+    await expect(submitLabel).toHaveText('Send');
+
     // The stream's final `access` event: the composer is replaced, the pause control goes, and the
     // closed stream is not reopened.
     await page.goto(`${base}${expected.thread_path}`);
-    await expect.poll(() => streams.length).toBe(5);
+    await expect.poll(() => streams.length).toBe(6);
     await expect(page.locator('#thread-composer-form')).toHaveAttribute('data-room-form', '');
     const stream = streams.at(-1);
     stream.end(frame('access', fixture('access.txt')));
@@ -337,7 +376,7 @@ test('the room composer picks members, keeps spans honest, sends what the server
     await expect(page.locator('#room-pause')).toHaveCount(0);
     await expect(page.locator('#internal-note-form')).toHaveCount(0);
     await page.waitForTimeout(1500);
-    assert.equal(streams.length, 5, 'the closed stream was not reopened');
+    assert.equal(streams.length, 6, 'the closed stream was not reopened');
     assert.deepEqual(errors, []);
   } finally {
     for (const response of held) response.destroy();

@@ -572,6 +572,87 @@ pub(crate) const MAILBOX_SCRIPT: &str = r##"        // The `theme-controller` ch
             el.style.height = Math.min(el.scrollHeight, 160) + 'px';
         }
 
+        // Switching the open thread's composer into internal-note mode keeps one box under the
+        // messages while routing the send to `/ui/internal-notes` with its own idempotency key.
+        function toggleComposerInternalNote(control) {
+            var form = control && control.form;
+            if (!form) return;
+            var enabled = Boolean(control.checked);
+            form.dataset.composerMode = enabled ? 'internal-note' : 'reply';
+            form.classList.toggle('border-base-300', !enabled);
+            form.classList.toggle('border-info/40', enabled);
+            form.classList.toggle('bg-info/5', enabled);
+            var action = enabled ? form.dataset.noteAction : form.dataset.replyAction;
+            if (action) form.setAttribute('hx-post', action);
+
+            var command = form.querySelector('[data-note-command]');
+            if (command) command.disabled = !enabled;
+
+            var deliver = form.querySelector('input[name="deliver"]');
+            if (deliver) {
+                deliver.disabled = enabled;
+                var deliverLabel = deliver.closest('[data-delivery-toggle]');
+                if (deliverLabel) deliverLabel.classList.toggle('opacity-40', enabled);
+            }
+
+            var mentions = form.querySelector('input[name="mentions"]');
+            if (mentions) mentions.disabled = enabled;
+
+            var recipients = form.querySelector('[data-room-recipients]');
+            if (recipients) recipients.hidden = enabled;
+
+            var replyInput = form.querySelector('input[name="reply_to_message_id"]');
+            var replyTarget = form.querySelector('[data-room-reply-target]');
+            if (replyInput) {
+                if (enabled) {
+                    replyInput.disabled = true;
+                    if (replyTarget) replyTarget.hidden = true;
+                } else {
+                    var hasReply = Boolean(replyInput.value);
+                    replyInput.disabled = !hasReply;
+                    if (replyTarget) replyTarget.hidden = !hasReply;
+                }
+            }
+
+            var area = form.querySelector('textarea[name="text_body"]');
+            if (area) {
+                var placeholder = enabled ? area.dataset.notePlaceholder : area.dataset.replyPlaceholder;
+                if (placeholder) area.placeholder = placeholder;
+                if (enabled) area.setAttribute('maxlength', '65536');
+                else area.removeAttribute('maxlength');
+            }
+
+            var notice = form.querySelector('[data-internal-note-notice]');
+            if (notice) notice.classList.toggle('hidden', !enabled);
+
+            var button = form.querySelector('[data-composer-submit]');
+            var label = form.querySelector('[data-composer-submit-label]');
+            var text = label ? (enabled ? label.dataset.noteLabel : label.dataset.replyLabel) : '';
+            if (label && text) label.textContent = text;
+            if (button) {
+                if (text) button.title = text;
+                button.classList.toggle('btn-primary', !enabled);
+                button.classList.toggle('btn-info', enabled);
+            }
+        }
+
+        document.addEventListener('htmx:configRequest', function (event) {
+            var form = event.detail.elt;
+            if (!form || form.id !== 'thread-composer-form') return;
+            var enabled = form.dataset.composerMode === 'internal-note';
+            var targetAction = enabled ? form.dataset.noteAction : form.dataset.replyAction;
+            if (targetAction) {
+                event.detail.path = targetAction;
+            }
+            if (enabled) {
+                delete event.detail.parameters.deliver;
+                delete event.detail.parameters.mentions;
+                delete event.detail.parameters.reply_to_message_id;
+            } else {
+                delete event.detail.parameters.command_id;
+            }
+        });
+
         // Tailwind's browser build styles the page after it is parsed, so on a direct /ui load the
         // pane has nothing to scroll until everything has been applied.
         window.addEventListener('load', scrollToNewestMessageStart);
@@ -959,7 +1040,12 @@ document.addEventListener('click', function (event) {
         }
         case 'toggle-element': {
             var toggled = document.getElementById(control.dataset.target);
-            if (toggled) toggled.classList.toggle('hidden');
+            if (toggled) {
+                var hidden = toggled.classList.toggle('hidden');
+                if (control.hasAttribute('aria-expanded')) {
+                    control.setAttribute('aria-expanded', String(!hidden));
+                }
+            }
             break;
         }
         case 'toggle-next': {
@@ -992,6 +1078,7 @@ document.addEventListener('change', function (event) {
     if (!control) return;
     switch (control.dataset.action) {
         case 'theme-toggle': applyTheme(control.checked ? 'light' : 'dark'); break;
+        case 'composer-internal-note': toggleComposerInternalNote(control); break;
         case 'toggle-schedule-type': toggleScheduleType(control); break;
         case 'submit-form': control.form.requestSubmit(); break;
         case 'simulation-mode': {
@@ -2360,6 +2447,7 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
         escape_html_text(&participant_addresses.join(", "))
     };
 
+    let outcomes_by_message = message_response_outcomes(&pane.activity.response_outcomes);
     let messages_html = if pane.messages.is_empty() {
         // `id` so the first streamed message can clear it -- see `removeEmptyMessagePlaceholder`.
         r##"<p id="no-messages" class="p-6 text-center text-sm opacity-60">This thread has no messages yet.</p>"##
@@ -2368,7 +2456,11 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
         pane.messages
             .iter()
             .map(|message| {
-                message_bubble_chat(
+                let outcomes = outcomes_by_message
+                    .get(&message.canonical_id.as_uuid())
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                message_bubble_with_outcomes(
                     message,
                     Some(pane.viewer_email),
                     MessageScope {
@@ -2376,6 +2468,8 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
                         target: pane.inbox.target(),
                     },
                     RunLinkAccess::Authorized(&pane.activity.inspectable),
+                    MessageActions::Mailbox,
+                    outcomes,
                 )
             })
             .collect()
@@ -2418,7 +2512,6 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
             </div>
             <div id="thread-activity" sse-swap="activity" hx-target="this" hx-swap="innerHTML">{activity_strip}</div>
             {room_parts}
-            {note_composer}
             {composer}
             {diagnostics_dialog}
         </section>
@@ -2457,7 +2550,6 @@ pub fn message_pane(pane: &MessagePane<'_>) -> String {
             RunLinkAccess::Authorized(&pane.activity.inspectable)
         ),
         room_parts = room_pane_parts(pane),
-        note_composer = internal_note_composer(pane),
         composer = thread_composer(pane),
         diagnostics_dialog = DIAGNOSTICS_DIALOG,
     )
@@ -2510,37 +2602,49 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
     let composer = room_composer(pane.company_id, pane.inbox, "thread", None, true);
     format!(
         r##"
-            <form id="thread-composer-form" class="border-t border-base-300 px-4 py-3 sm:px-6" hx-post="/ui/reply"
+            <form id="thread-composer-form" class="border-t border-base-300 px-4 py-3 sm:px-6"
+                hx-post="/ui/reply" data-reply-action="/ui/reply" data-note-action="/ui/internal-notes"
                 hx-target="#detail-pane" hx-swap="outerHTML"{room_form}>
                 <input type="hidden" name="company_id" value="{company_id}">
                 {target_input}
                 <input type="hidden" name="thread_id" value="{thread_id}">
+                <input type="hidden" name="command_id" value="{command_id}" disabled data-note-command>
                 <div class="flex items-end gap-2">
                     <div class="aura aura-holo flex-1 [--aura-radius:var(--radius-field)]">
                         <textarea id="thread-composer" name="text_body" rows="1" required
                             placeholder="Write a message... (Enter to send, Shift+Enter for a new line)"
+                            data-reply-placeholder="Write a message... (Enter to send, Shift+Enter for a new line)"
+                            data-note-placeholder="Add private context for teammates… (Enter to add note, Shift+Enter for a new line)"
                             class="textarea block max-h-40 min-h-12 w-full resize-none text-sm"
                             data-keydown="composer" data-input="auto-grow-composer"{textarea_attributes}></textarea>
                         {composer_extras}
                     </div>
-                    <button type="submit" class="btn btn-primary" title="Send">
+                    <button type="submit" class="btn btn-primary" title="Send" data-composer-submit>
                         <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
-                        <span class="[.htmx-request_&]:hidden">Send</span>
+                        <span class="[.htmx-request_&]:hidden" data-composer-submit-label data-reply-label="Send" data-note-label="Add note">Send</span>
                     </button>
                 </div>
-                {delivery_toggle}
+                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {delivery_toggle}
+                    <label class="label cursor-pointer justify-start gap-2 p-0">
+                        <input type="checkbox" class="toggle toggle-primary toggle-xs" data-action="composer-internal-note">
+                        <span class="text-xs opacity-60">Internal note</span>
+                    </label>
+                </div>
+                <p class="mt-1 hidden text-xs text-info" data-internal-note-notice role="status">Private context only. This does not start a run or send anything.</p>
             </form>
         "##,
         company_id = pane.company_id,
         target_input = inbox_target_input(pane.inbox.target()),
         thread_id = pane.thread.id,
+        command_id = Uuid::new_v4(),
         room_form = composer.as_ref().map_or("", |_| " data-room-form"),
         // A room post is answered in the room; only received email is answered by email
         // (09R-P05-D2 D2.3), so its composer offers no delivery choice.
         delivery_toggle = if composer.is_some() {
             ""
         } else {
-            r#"<label class="label mt-1 cursor-pointer justify-start gap-2 p-0">
+            r#"<label class="label cursor-pointer justify-start gap-2 p-0" data-delivery-toggle>
                     <input type="checkbox" name="deliver" value="true" class="toggle toggle-primary toggle-xs">
                     <span class="text-xs opacity-60">Deliver the agent reply by email (off keeps it in-app)</span>
                 </label>"#
@@ -2570,36 +2674,6 @@ fn room_composer<'a>(
         state,
         replies,
     })
-}
-
-fn internal_note_composer(pane: &MessagePane<'_>) -> String {
-    if pane.inbox.slug().is_none() {
-        return String::new();
-    }
-    format!(
-        r##"<form id="internal-note-form" class="border-t border-info/40 bg-info/5 px-4 py-3 sm:px-6"
-                hx-post="/ui/internal-notes" hx-target="#detail-pane" hx-swap="outerHTML">
-            <input type="hidden" name="company_id" value="{company_id}">
-            {target_input}
-            <input type="hidden" name="thread_id" value="{thread_id}">
-            <input type="hidden" name="command_id" value="{command_id}">
-            <div class="mb-2"><p class="font-semibold text-info">Internal note</p>
-                <p class="text-xs opacity-70">Private context only. This does not start a run or send anything.</p></div>
-            <div class="flex items-end gap-2">
-                <textarea name="text_body" rows="2" required maxlength="65536"
-                    class="textarea min-h-16 flex-1 text-sm" placeholder="Add private context for teammates…"></textarea>
-                <button type="submit" class="btn btn-info btn-sm">
-                    <span class="loading loading-spinner loading-xs hidden [.htmx-request_&]:inline-block"></span>
-                    <span class="[.htmx-request_&]:hidden">Add note</span>
-                    <span class="hidden [.htmx-request_&]:inline">Adding…</span>
-                </button>
-            </div>
-        </form>"##,
-        company_id = pane.company_id,
-        target_input = inbox_target_input(pane.inbox.target()),
-        thread_id = pane.thread.id,
-        command_id = Uuid::new_v4(),
-    )
 }
 
 /// One message as a daisyUI chat row: the writer's face, then their name and the time, the bubble,
@@ -2655,10 +2729,28 @@ fn message_bubble(
     run_access: RunLinkAccess<'_>,
     actions: MessageActions,
 ) -> String {
+    message_bubble_with_outcomes(message, viewer_email, scope, run_access, actions, &[])
+}
+
+fn message_bubble_with_outcomes(
+    message: &ThreadMessageView,
+    viewer_email: Option<&EmailAddress>,
+    scope: MessageScope,
+    run_access: RunLinkAccess<'_>,
+    actions: MessageActions,
+    response_outcomes: &[&crate::application::workflow::channel_reply::ChannelResponseOutcome],
+) -> String {
     if message.restricted {
         return super::message_visibility::restricted_message(message);
     }
-    unrestricted_message_bubble(message, viewer_email, scope, run_access, actions)
+    unrestricted_message_bubble(
+        message,
+        viewer_email,
+        scope,
+        run_access,
+        actions,
+        response_outcomes,
+    )
 }
 
 fn unrestricted_message_bubble(
@@ -2667,6 +2759,7 @@ fn unrestricted_message_bubble(
     scope: MessageScope,
     run_access: RunLinkAccess<'_>,
     actions: MessageActions,
+    response_outcomes: &[&crate::application::workflow::channel_reply::ChannelResponseOutcome],
 ) -> String {
     let is_agent = message.is_agent();
     // Written by an agent in *another* channel: an inbound message only carries the agent role
@@ -2704,6 +2797,22 @@ fn unrestricted_message_bubble(
 
     let (writer, avatar_url): (&str, Option<&AvatarUrl>) = (message.author.display(), None);
 
+    let (response_toggle, response_panel) = match actions {
+        MessageActions::Mailbox => {
+            let id = message.canonical_id.as_uuid();
+            let toggle = format!(
+                r#"<span id="message-response-toggle-{id}">{}</span>"#,
+                message_response_toggle_button(id, !response_outcomes.is_empty()),
+            );
+            let panel = format!(
+                r#"<div id="message-response-panel-{id}" class="hidden mt-1 w-full max-w-2xl space-y-2 text-left text-xs">{}</div>"#,
+                message_response_panels_html(response_outcomes, scope.company_id, run_access),
+            );
+            (toggle, panel)
+        }
+        MessageActions::ReadOnly => (String::new(), String::new()),
+    };
+
     format!(
         r##"
                 <div class="chat {side}" data-message-id="{message_id}" data-role="{role}" data-audience="{audience}" data-entry-kind="{entry_kind}">
@@ -2714,13 +2823,21 @@ fn unrestricted_message_bubble(
                     </div>
                     <div class="chat-bubble {bubble_class} max-w-2xl text-sm">{internal_label}{body}{attachments}</div>
                     <div class="flex flex-wrap items-center gap-2">{note_controls}</div>
-                    <div class="chat-footer font-mono text-[11px] opacity-50">{boundary} · {subject}{diagnostics}</div>{run_attribution}{room}
+                    <div class="chat-footer flex-col {footer_align} gap-1">
+                        <div class="flex flex-wrap items-center gap-1 font-mono text-[11px] opacity-50">{boundary} · {subject}{diagnostics}{response_toggle}</div>
+                        {response_panel}
+                    </div>{run_attribution}{room}
                 </div>
         "##,
         message_id = message.canonical_id.as_uuid(),
         run_attribution = message_run_attribution(message, scope.company_id, run_access),
         room = super::room_entry(message, actions == MessageActions::Mailbox),
         side = if is_viewer { "chat-end" } else { "chat-start" },
+        footer_align = if is_viewer {
+            "items-end"
+        } else {
+            "items-start"
+        },
         // Read by the column when a bubble streams in: only the agent's own reply answers the
         // question its row's activity mark was asking.
         role = if is_agent { "agent" } else { "human" },

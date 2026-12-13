@@ -752,7 +752,20 @@ async fn thread_message_stream(
                             return;
                         }
                         let run_access = pages::RunLinkAccess::Authorized(&activity.inspectable);
-                        let html = format!("{}{}{room_html}", pages::thread_activity_strip(&activity, query.company_id, run_access), pages::thread_run_attribution_updates(&activity, query.company_id, run_access));
+                        let html = format!(
+                            "{}{}{}{room_html}",
+                            pages::thread_activity_strip(&activity, query.company_id, run_access),
+                            pages::thread_run_attribution_updates(
+                                &activity,
+                                query.company_id,
+                                run_access
+                            ),
+                            pages::thread_response_outcome_updates(
+                                &activity,
+                                query.company_id,
+                                run_access
+                            ),
+                        );
                         yield Ok(Event::default()
                             .event("activity")
                             .data(html));

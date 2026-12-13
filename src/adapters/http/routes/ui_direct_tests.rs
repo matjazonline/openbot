@@ -289,7 +289,7 @@ async fn direct_thread_ui_private_reads_and_retirement_do_not_expose_a_target_to
     let archive = pane(&h, h.owner.clone(), inbox, thread.id).await.unwrap();
     assert!(archive.contains("Private direct body"));
     assert!(!archive.contains("hx-post=\"/ui/reply\"") && !archive.contains("New Message"));
-    assert!(!archive.contains("hx-post=\"/ui/internal-notes\""));
+    assert!(!archive.contains("/ui/internal-notes"));
     let archived = h
         .threads
         .direct_inboxes(&h.owner, h.company_id)

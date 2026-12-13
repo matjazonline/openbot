@@ -372,6 +372,7 @@ pub const ROOM_COMPOSER_SCRIPT: &str = r##"
     document.addEventListener('input', function (event) {
         var area = event.target;
         if (!(area instanceof HTMLTextAreaElement) || !area.hasAttribute('data-room-composer')) return;
+        if (area.form && area.form.dataset.composerMode === 'internal-note') return;
         revalidate(area);
         lookup(area);
         recipients(area);
@@ -442,6 +443,11 @@ pub const ROOM_COMPOSER_SCRIPT: &str = r##"
         var area = form.querySelector('textarea[data-room-composer]');
         if (!input || !target || !area) return;
         if (reply) {
+            var noteToggle = form.querySelector('[data-action="composer-internal-note"]');
+            if (noteToggle && noteToggle.checked) {
+                noteToggle.checked = false;
+                noteToggle.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             input.value = reply.dataset.messageId;
             input.dataset.author = reply.dataset.author;
             input.disabled = false;
@@ -455,11 +461,24 @@ pub const ROOM_COMPOSER_SCRIPT: &str = r##"
         }
         recipients(area);
     });
+    document.addEventListener('change', function (event) {
+        var toggle = event.target.closest('[data-action="composer-internal-note"]');
+        if (!toggle || !toggle.form) return;
+        var area = toggle.form.querySelector('textarea[data-room-composer]');
+        if (!area) return;
+        if (toggle.checked) {
+            cancelLookup(area);
+            closeList(area);
+        } else {
+            revalidate(area);
+            recipients(area);
+        }
+    });
     // The pair htmx sends always agrees: the spans are encoded against the very `text_body`
     // about to be posted, after htmx has gathered the parameters.
     document.addEventListener('htmx:configRequest', function (event) {
         var form = event.detail.elt && event.detail.elt.closest ? event.detail.elt.closest('form[data-room-form]') : null;
-        if (!form) return;
+        if (!form || form.dataset.composerMode === 'internal-note') return;
         var area = form.querySelector('textarea[data-room-composer]');
         if (!area) return;
         revalidate(area);

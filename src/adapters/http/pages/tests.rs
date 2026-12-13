@@ -2954,8 +2954,14 @@ fn a_streamed_bubble_is_identical_to_one_rendered_with_the_page() {
         )
     );
     assert!(!pane.contains("name=\"quiet\""));
-    assert!(pane.contains("hx-post=\"/ui/internal-notes\""));
-    assert!(pane.contains("Private context only. This does not start a run or send anything."));
+    assert!(!pane.contains("id=\"internal-note-form\""));
+    assert!(pane.contains("data-note-action=\"/ui/internal-notes\""));
+    assert!(pane.contains("data-action=\"composer-internal-note\""));
+    assert!(pane.contains("data-note-command"));
+    assert!(pane.contains("data-reply-label=\"Send\" data-note-label=\"Add note\""));
+    assert!(pane.contains(
+        "class=\"mt-1 hidden text-xs text-info\" data-internal-note-notice role=\"status\">Private context only. This does not start a run or send anything.</p>"
+    ));
 }
 
 #[test]

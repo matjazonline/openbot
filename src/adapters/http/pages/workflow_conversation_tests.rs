@@ -93,3 +93,106 @@ fn a_visible_reply_does_not_offer_a_link_to_an_inaccessible_producer() {
     assert!(html.contains(&run.to_string()));
     assert!(!html.contains("href="));
 }
+
+#[test]
+fn response_outcomes_render_under_each_message_toggle_instead_of_the_bottom_strip() {
+    use crate::application::workflow::channel_reply::{
+        ChannelResponseOutcome, FinalPublicationState, FinalResponseOutcome,
+    };
+    use crate::application::workflow::reads::RunStateName;
+    use crate::domain::workflow::RunId;
+    use crate::entities::address::AddressTarget;
+    use crate::entities::message::CanonicalMessageId;
+
+    let company = mailbox_company();
+    let channel = mailbox_channel(company.id);
+    let thread = mailbox_thread(channel.id);
+    let run = Uuid::new_v4();
+
+    let inbound = mailbox_message(thread.id, "Question");
+    let mut reply = mailbox_message(thread.id, "Answer");
+    reply.canonical_id = CanonicalMessageId::new(Uuid::new_v4());
+    reply.direction = MessageDirection::Outbound;
+    reply.role = MessageRole::Agent;
+    let mut unrelated = mailbox_message(thread.id, "Side note");
+    unrelated.canonical_id = CanonicalMessageId::new(Uuid::new_v4());
+
+    let outcome = ChannelResponseOutcome {
+        run: RunId::new(run),
+        source: inbound.canonical_id,
+        target: AddressTarget::Desk(channel.id),
+        thread: thread.id,
+        execution: RunStateName::Succeeded,
+        waiting_for_review: false,
+        final_response: Some(FinalResponseOutcome {
+            publication: FinalPublicationState::Published,
+            message: Some(reply.canonical_id),
+            delivery: None,
+        }),
+        prompt: None,
+    };
+    let runs = ThreadRuns {
+        inspectable: [run].into_iter().collect(),
+        items: vec![],
+        has_more: false,
+        message_runs: vec![],
+        response_outcomes: vec![outcome],
+        responses_truncated: false,
+    };
+
+    // With no active/failed runs, the bottom strip stays empty — no bottom response stack.
+    assert!(
+        thread_activity_strip(
+            &runs,
+            company.id,
+            RunLinkAccess::Authorized(&runs.inspectable)
+        )
+        .is_empty()
+    );
+
+    let messages = [inbound.clone(), reply.clone(), unrelated.clone()];
+    let html = message_pane(&MessagePane {
+        company_id: company.id,
+        inbox: &crate::use_cases::thread::ReadableInbox::from(channel),
+        thread: &thread,
+        messages: &messages,
+        viewer_email: &mailbox_account_email(),
+        activity: &runs,
+        error: None,
+        viewer_membership: CompanyMembership::Owner,
+        room: None,
+    });
+
+    assert!(!html.contains(r#"aria-label="Conversation responses""#));
+    for id in [inbound.canonical_id.as_uuid(), reply.canonical_id.as_uuid()] {
+        assert!(html.contains(&format!(
+            r#"data-action="toggle-element" data-target="message-response-panel-{id}""#
+        )));
+        assert!(html.contains(&format!(
+            r#"id="message-response-panel-{id}" class="hidden "#
+        )));
+    }
+    assert!(html.contains("Completed; reply posted"));
+    assert!(html.contains(&format!(r#"data-response-run="{run}""#)));
+    // An unrelated message has an empty toggle slot (no button) until an outcome arrives.
+    assert!(html.contains(&format!(
+        r#"<span id="message-response-toggle-{}"></span>"#,
+        unrelated.canonical_id.as_uuid()
+    )));
+
+    // SSE OOB updates target the same per-message toggle and detail panel slots.
+    let oob = thread_response_outcome_updates(
+        &runs,
+        company.id,
+        RunLinkAccess::Authorized(&runs.inspectable),
+    );
+    for id in [inbound.canonical_id.as_uuid(), reply.canonical_id.as_uuid()] {
+        assert!(oob.contains(&format!(
+            r#"<span id="message-response-toggle-{id}" hx-swap-oob="innerHTML">"#
+        )));
+        assert!(oob.contains(&format!(
+            r#"<div id="message-response-panel-{id}" hx-swap-oob="innerHTML">"#
+        )));
+    }
+    assert!(oob.contains("Completed; reply posted"));
+}

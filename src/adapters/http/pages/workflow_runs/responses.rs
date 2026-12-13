@@ -145,3 +145,75 @@ pub fn thread_response_outcomes(
         r#"<div class="space-y-2 px-6 py-2" aria-label="Conversation responses">{rows}{more}</div>"#
     )
 }
+
+/// Group response outcomes by every message canonical id they belong to (the originating message,
+/// the published final reply, and any human-input prompt), in deterministic key order.
+pub fn message_response_outcomes<'a>(
+    outcomes: &'a [ChannelResponseOutcome],
+) -> std::collections::BTreeMap<Uuid, Vec<&'a ChannelResponseOutcome>> {
+    let mut by_message: std::collections::BTreeMap<Uuid, Vec<&'a ChannelResponseOutcome>> =
+        std::collections::BTreeMap::new();
+    for outcome in outcomes {
+        let source = outcome.source.as_uuid();
+        by_message.entry(source).or_default().push(outcome);
+        let final_message = outcome
+            .final_response
+            .as_ref()
+            .and_then(|response| response.message)
+            .map(|id| id.as_uuid());
+        if let Some(id) = final_message
+            && id != source
+        {
+            by_message.entry(id).or_default().push(outcome);
+        }
+        if let Some(prompt) = outcome.prompt.as_ref() {
+            let prompt_id = prompt.message.as_uuid();
+            if prompt_id != source && Some(prompt_id) != final_message {
+                by_message.entry(prompt_id).or_default().push(outcome);
+            }
+        }
+    }
+    by_message
+}
+
+/// The icon button below a message that toggles its response-outcome detail panel.
+pub fn message_response_toggle_button(canonical_id: Uuid, has_outcomes: bool) -> String {
+    if !has_outcomes {
+        return String::new();
+    }
+    format!(
+        r##"<button type="button" class="btn btn-ghost btn-xs btn-square" title="Response details" aria-label="Response details" aria-expanded="false" aria-controls="message-response-panel-{canonical_id}" data-action="toggle-element" data-target="message-response-panel-{canonical_id}">{glyph}</button>"##,
+        glyph = icon(Icon::Info, "h-3.5 w-3.5"),
+    )
+}
+
+/// The rendered response-outcome cards belonging to one message.
+pub fn message_response_panels_html(
+    outcomes: &[&ChannelResponseOutcome],
+    company: Uuid,
+    access: RunLinkAccess<'_>,
+) -> String {
+    outcomes
+        .iter()
+        .map(|outcome| channel_response_panel(outcome, company, access))
+        .collect()
+}
+
+/// Out-of-band SSE updates for every message's response-detail toggle and panel. Replacing only
+/// `innerHTML` on the panel keeps an already-opened panel open across live activity wakeups.
+pub fn thread_response_outcome_updates(
+    runs: &crate::application::thread_activity::ThreadRuns,
+    company: Uuid,
+    access: RunLinkAccess<'_>,
+) -> String {
+    message_response_outcomes(&runs.response_outcomes)
+        .into_iter()
+        .map(|(canonical_id, outcomes)| {
+            format!(
+                r#"<span id="message-response-toggle-{canonical_id}" hx-swap-oob="innerHTML">{toggle}</span><div id="message-response-panel-{canonical_id}" hx-swap-oob="innerHTML">{panels}</div>"#,
+                toggle = message_response_toggle_button(canonical_id, !outcomes.is_empty()),
+                panels = message_response_panels_html(&outcomes, company, access),
+            )
+        })
+        .collect()
+}
