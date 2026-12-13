@@ -9,7 +9,7 @@ File anchors are on `main` at `a1cdb2d5`. Re-trace every anchor with Trail befor
 
 All work is inside the independent attribution service, [services/attribution](../../services/attribution/README.md),
 and follows its [AGENTS.md](../../services/attribution/AGENTS.md). Openbot's source, schema and
-routes are not changed. The companion plan [flexible-tracking-crm](../flexible-tracking-crm/README.md)
+routes are not changed. The companion plan [flexible-tracking-crm](../.archive/flexible-tracking-crm/README.md)
 is independent; neither needs the other. Both edit the service's one migration and its README, so
 implement them one after the other.
 
@@ -114,7 +114,7 @@ need a data-processing agreement, and the shop answers its visitors' privacy req
 - **The redirect never gets worse.** Any failure in visitor handling degrades to today's
   behavior: the click is stored without a visitor and the redirect succeeds.
 - **Prospect links stay out.** If the prospect links of
-  [flexible-tracking-crm](../flexible-tracking-crm/README.md) exist, their redirects neither read
+  [flexible-tracking-crm](../.archive/flexible-tracking-crm/README.md) exist, their redirects neither read
   nor set `ob_visitor`, and their clicks never get a visitor. A visitor cookie never connects a
   browser to a profile.
 - **No new personal data.** No IP address, user agent, email or name is stored. The visitor id

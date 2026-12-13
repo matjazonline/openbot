@@ -37,7 +37,7 @@ needed. Clicks carry the visitor, and withdrawal removes it.
    only in a response whose transaction committed the visitor row.
 7. Set cookies with the attributes in the README. Responses that set or clear a cookie keep
    `Cache-Control: no-store`.
-8. If the prospect links of [flexible-tracking-crm](../flexible-tracking-crm/README.md) exist, a
+8. If the prospect links of [flexible-tracking-crm](../.archive/flexible-tracking-crm/README.md) exist, a
    prospect link's redirect neither reads nor sets `ob_visitor`, and its click never gets a
    visitor.
 
