@@ -1,0 +1,17 @@
+.crm-store { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-block: .5rem; }
+.crm-attributes { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: .3rem 1rem; }
+.crm-attributes dd { margin: 0; overflow-wrap: anywhere; }
+.crm-timeline li, .crm-props { overflow-wrap: anywhere; }
+.crm-flows { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr)); }
+.crm-stages { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.crm-stage { border: 1px solid #888; border-radius: .4rem; padding: .5rem .8rem; min-width: 9rem; }
+.crm-stage h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.crm-stage p { margin: .3rem 0; }
+.crm-stage a { display: inline-block; margin-inline-end: .5rem; }
+.crm-final { border-style: double; border-width: 3px; }
+.crm-arrow { display: flex; flex-direction: column; align-items: center; font-size: .8rem; }
+@media (max-width: 600px) {
+  .crm-stages { flex-direction: column; align-items: stretch; }
+  .crm-arrow svg { transform: rotate(90deg); }
+  .crm-attributes { grid-template-columns: 1fr; }
+}

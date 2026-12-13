@@ -1,0 +1,90 @@
+{
+  "format": "attribution.profile-export.v1",
+  "exported_at": "2026-12-09T09:30:00Z",
+  "profile": {
+    "id": "6f1c1a4e-3b8e-4f6c-9a51-2d1f0e7c8b90",
+    "store_id": "0b6e2f3c-8a4d-4c1e-9f7a-5d2c1b0a9e81",
+    "kind": "organization",
+    "display_name": "Bistro Ana",
+    "organization_id": null,
+    "attributes": {
+      "city": "Ljubljana",
+      "website_score": 42,
+      "langs": [
+        "sl",
+        "en"
+      ]
+    },
+    "revision": 2,
+    "created_at": "2026-12-08T09:00:00Z",
+    "updated_at": "2026-12-08T09:05:00Z",
+    "identifiers": [
+      {
+        "kind": "domain",
+        "value": "bistro-ana.si"
+      },
+      {
+        "kind": "external",
+        "value": "google_place:ChIJ1"
+      }
+    ],
+    "tags": [
+      "no-booking"
+    ],
+    "contact_status": "allowed"
+  },
+  "suppressions": [],
+  "enrollments": [
+    {
+      "id": "3c9d2b1a-7e6f-4a5b-8c9d-0e1f2a3b4c5d",
+      "campaign_id": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      "campaign_name": "Booking pages, Ljubljana",
+      "ad_id": "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+      "stage": "contacted",
+      "stage_changed_at": "2026-12-09T09:15:00Z",
+      "entered_at": "2026-12-09T09:10:00Z",
+      "history": [
+        {
+          "from_stage": null,
+          "to_stage": "new",
+          "changed_at": "2026-12-09T09:10:00Z",
+          "cause": "enrollment",
+          "activity_id": null
+        },
+        {
+          "from_stage": "new",
+          "to_stage": "contacted",
+          "changed_at": "2026-12-09T09:15:00Z",
+          "cause": "activity",
+          "activity_id": "7b6a5f4e-3d2c-4b1a-9f8e-7d6c5b4a3f2e"
+        }
+      ]
+    }
+  ],
+  "activities": [
+    {
+      "id": "7b6a5f4e-3d2c-4b1a-9f8e-7d6c5b4a3f2e",
+      "type": "email.sent",
+      "channel": "email",
+      "direction": "outbound",
+      "occurred_at": "2026-12-09T09:15:00Z",
+      "received_at": "2026-12-09T09:15:02Z",
+      "campaign_id": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d",
+      "campaign_name": "Booking pages, Ljubljana",
+      "ad_id": "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+      "ad_name": "Intro v2",
+      "properties": {
+        "subject": "A booking page for Bistro Ana",
+        "template": "intro-v2"
+      },
+      "suppressed_at_write": false
+    }
+  ],
+  "prospect_links": [
+    {
+      "id": "2e1d0c9b-8a7f-4e6d-9c5b-4a3f2e1d0c9b",
+      "ad_id": "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a",
+      "created_at": "2026-12-09T09:14:00Z"
+    }
+  ]
+}

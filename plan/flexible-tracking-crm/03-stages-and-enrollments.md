@@ -90,3 +90,49 @@ stage, including after the competing cases above.
 Completion: campaign funnels can be declared, and each profile's place in them is consistent
 under competing writers, with a complete history of how it got there. Record commands, counts and results here; regenerate SQLx metadata;
 update the contract. Full-suite gate: [06](06-retention-erasure-and-final-verification.md).
+
+## Query plans (F3), captured 2026-12-09
+
+No pilot data exists in this environment, so the plans were captured on a generated volume in a throwaway database:
+
+- 1 store with 50 campaigns, each with stages `s1…s5, gone` and `s5` final.
+- 100,000 profiles, each with one email address spread over 100 domains (1,000 addresses per domain).
+- 300,000 enrollments: 3 per profile, 6,000 per campaign, with stages spread evenly and `gone` held by none.
+- 900,000 stage-history rows (3 per enrollment).
+
+The `EXPLAIN (ANALYZE, BUFFERS)` output is kept in `phases/p03/docs/logs/p03-plans*.txt`. Every read takes the tenant lock, so a slow read delays the company's writes.
+
+| Path | Index used | Execution |
+| --- | --- | --- |
+| Store list | `attribution_enrollments_store_time` | 0.39 ms |
+| Campaign list | `attribution_enrollments_campaign_time` | 0.58 ms |
+| Campaign + stage, with stage-only index `(campaign, stage)` | campaign-time scan, then filter (whole campaign for a rare stage) | 1.7 ms |
+| Campaign + stage, index widened to `(campaign, stage, entered_at DESC, id DESC)`, first page / deep cursor | `attribution_enrollments_campaign_stage` | 0.14 ms / 0.12 ms |
+| `stage_in_use` check, held / not held | `attribution_enrollments_campaign_stage` (index only) | 0.07 ms / 0.03 ms |
+| Campaign + `entered_stage` via `EXISTS` over history, stage entered by every enrollment | reads all 6,000 matches, then sorts | 67 ms |
+| Campaign + `entered_stage` via `attribution_enrollment_stages_entered`, same stage / deep cursor / no match | entered-stages index, one page | 4.1 ms / 3.7 ms / 0.04 ms |
+| Profile filter | `attribution_enrollments_profile` | 0.30 ms |
+| Domain pass: identifier range (100 after a resume position) | `attribution_profile_identifiers_email_domain` (widened with `value`) | 1.2 ms |
+| Domain pass: stop 215 enrollments of 100 profiles, with history (executed, rolled back) | enrollment profile index | 34 ms |
+| History chain | `attribution_stage_changes_enrollment` | 0.15 ms |
+
+Decisions under the gate's rule (any path that reads more than one page beyond its limit, or scans a whole campaign or store, gets an index or a documented reason):
+
+1. The campaign-stage index is widened with the list order, so campaign+stage reads one page. The same index serves the `stage_in_use` check, so no index was added.
+2. `stage` and `entered_stage` require `campaign_id` (400 `campaign_required`). Without a campaign, a rare stage would walk the whole store, and stage tokens only mean something within one campaign.
+3. `entered_stage` is served by `attribution_enrollment_stages_entered`: each stage an enrollment has ever entered, once, carrying the enrollment's entry time. Every stage change writes it in the same transaction as the history row. It replaces the history index on `(campaign, to_stage, enrollment)`.
+
+   Combined with another filter, the read is bounded by that filter's selectivity among the entries. Measured with `stage=s3` on a stage everyone entered: 179 entries, 15 ms.
+
+Sizes at this volume:
+
+| Index or table | Size |
+| --- | --- |
+| Enrollment store-time | 29 MB |
+| Enrollment campaign-time | 33 MB |
+| Enrollment campaign-stage | 30 MB |
+| Enrollment profile | 12 MB |
+| History campaign-time | 119 MB |
+| History enrollment | 87 MB |
+| Entered stages (table) | 54 MB |
+| Entered stages (index) | 67 MB |

@@ -139,6 +139,14 @@ jobs:
         env:
           CARGO_TARGET_DIR: /tmp/as-attribution-target
         run: cargo test --locked --offline --lib attribution_dashboard_browser_ -- --ignored --nocapture
+      - name: Customer-record pages browser journey
+        working-directory: services/attribution
+        env:
+          CARGO_TARGET_DIR: /tmp/as-attribution-target
+        run: |
+          node --check assets/crm.js
+          node --check browser/profiles.mjs
+          cargo test --locked --offline --lib attribution_profiles_browser_ -- --ignored --nocapture
 
   deployment-boundaries:
     runs-on: ubuntu-latest

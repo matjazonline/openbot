@@ -1,0 +1,27 @@
+    Finished `test` profile [unoptimized] target(s) in 1.26s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 20 tests
+test adapters::crm::reports::tests::attribution_activity_analytics_fragments_that_read_tables_are_guard_visible ... ok
+test adapters::crm::segments::tests::attribution_segments_fragments_that_read_tables_are_guard_visible ... ok
+test adapters::crm::segments::tests::attribution_segments_compiled_sql_carries_no_caller_text ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_reconcile_with_the_ledger ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_campaign_flow_reconciles_stays_moves_and_filters_by_hand ... ok
+test application::crm::reports::tests::attribution_activity_analytics_queries_follow_the_report_conventions ... ok
+test application::crm::reports::tests::attribution_activity_analytics_refuse_ambiguous_rates_and_funnels ... ok
+test application::crm::reports::tests::attribution_campaign_flow_orders_listed_final_stopped_then_unlisted ... ok
+test application::crm::segments::tests::attribution_segments_names_are_bounded ... ok
+test application::crm::segments::tests::attribution_segments_rules_parse_every_node_and_leaf ... ok
+test application::crm::segments::tests::attribution_segments_rules_refuse_bad_shapes_and_bounds ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_lifecycle_deleted_company_refused_and_purged ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_each_leaf_and_node_matches_by_hand ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_access_store_scope_and_cursor_binding ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_refusals_access_paging_and_export ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_rates_and_funnels_by_variant ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_competing_creations_store_one_segment ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_export_refuses_more_than_ten_thousand_rows ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_writes_refuse_foreign_references_and_retry_naturally ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_deadline_refuses_whole_and_releases_the_lock ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 3.00s
+

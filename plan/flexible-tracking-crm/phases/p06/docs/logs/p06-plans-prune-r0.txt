@@ -1,0 +1,77 @@
+Timing is on.
+SET
+Time: 1.235 ms
+=== A1 activities older than 30 days, 100 rows (existing indexes)
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=2.321..4.193 rows=100.00 loops=1)
+   Buffers: shared read=7
+   ->  Seq Scan on attribution_activities t (actual time=2.320..4.176 rows=100.00 loops=1)
+         Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (occurred_at < (transaction_timestamp() - '30 days'::interval)))
+         Rows Removed by Filter: 53
+         Buffers: shared read=7
+ Planning:
+   Buffers: shared hit=170 read=32
+ Planning Time: 16.090 ms
+ Execution Time: 5.071 ms
+(10 rows)
+
+Time: 53.221 ms
+=== A2 activities older than 89 days (few eligible)
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=1.867..38.715 rows=100.00 loops=1)
+   Buffers: shared hit=9 read=106
+   ->  Index Scan using attribution_activities_store_time on attribution_activities t (actual time=1.866..38.690 rows=100.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (occurred_at < (transaction_timestamp() - '89 days'::interval)))
+         Index Searches: 2
+         Buffers: shared hit=9 read=106
+ Planning Time: 0.095 ms
+ Execution Time: 38.748 ms
+(8 rows)
+
+Time: 39.149 ms
+=== A3 activities older than 400 days (none eligible)
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=1.539..1.539 rows=0.00 loops=1)
+   Buffers: shared hit=7 read=5
+   ->  Index Scan using attribution_activities_store_time on attribution_activities t (actual time=1.538..1.538 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (occurred_at < (transaction_timestamp() - '400 days'::interval)))
+         Index Searches: 3
+         Buffers: shared hit=7 read=5
+ Planning Time: 0.112 ms
+ Execution Time: 1.552 ms
+(8 rows)
+
+Time: 1.933 ms
+=== H1 history older than 30 days
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=2.130..3.387 rows=100.00 loops=1)
+   Buffers: shared read=7
+   ->  Seq Scan on attribution_enrollment_stage_changes t (actual time=2.129..3.375 rows=100.00 loops=1)
+         Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (changed_at < (transaction_timestamp() - '30 days'::interval)))
+         Rows Removed by Filter: 36
+         Buffers: shared read=7
+ Planning:
+   Buffers: shared hit=123 read=14
+ Planning Time: 7.323 ms
+ Execution Time: 4.282 ms
+(10 rows)
+
+Time: 12.688 ms
+=== H3 history older than 400 days (none eligible)
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=96.789..96.792 rows=0.00 loops=1)
+   Buffers: shared hit=158 read=281
+   ->  Index Scan using attribution_stage_changes_campaign_time on attribution_enrollment_stage_changes t (actual time=96.788..96.790 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (changed_at < (transaction_timestamp() - '400 days'::interval)))
+         Index Searches: 101
+         Buffers: shared hit=158 read=281
+ Planning Time: 0.109 ms
+ Execution Time: 96.828 ms
+(8 rows)
+
+Time: 97.449 ms

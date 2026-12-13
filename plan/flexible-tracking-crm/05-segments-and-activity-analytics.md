@@ -63,6 +63,33 @@ representative three-leaf rule on the pilot volume.
    clicks.
 6. Aggregate before joining, so a profile with many activities cannot multiply another measure.
    Start with indexed queries and inspect plans; add pre-aggregation only on measured need.
+
+   **Measured (p05, gate B1 r3).** Volume per store: 100,000 profiles, 1,000,000 activities over
+   90 days, 50 campaigns of 6,000 enrollments, plus a second store of the same size. The query
+   plans are in `phases/p05/docs/logs/p05-plans-*`. The first statement read a whole store by
+   day in 2.1 s. The statement now inlines the interval, counts in two levels in parallel, and
+   reads the funnel per page row. The flow now uses covering, campaign-led indexes. A segment's
+   activity leaf now selects its matching profiles once, rather than probing each profile.
+   Times are first run / repeat, with two parallel workers and a cache that is partly warm:
+
+   | Read | ms |
+   | --- | --- |
+   | Whole store by day | 962 / 958 |
+   | Same, with a rate | 1,029 / 1,111 |
+   | By campaign, with a rate | 605 / 581 |
+   | Segment count with a 50% attribute, an activity leaf over 30 days, and a tag | 946 / 9 |
+   | Every other worst shape | under 500 |
+
+   Each of the four reads above is projected to reach the 2 s deadline at a stated size:
+   - **Whole-store analytics:** about 1.8 million activities in one store's 93-day interval,
+     about 19,000 a day.
+   - **A segment activity leaf:** about 70,000 activities of its type in its window, on a
+     first run.
+
+   No pre-aggregation was added. Distinct-profile counts, rates and funnels do not sum across
+   days, so a rollup would need rows per day, key and profile, close to the activity volume.
+   No new activity index was added either. Including `profile_id` in the type-and-time index was
+   measured and gives no index-only scan, because the scanner check reads the row.
 7. `GET /v1/activity-analytics/export` returns the same rows as CSV, with the existing 10,000-row
    refusal and spreadsheet-formula protection.
 8. Add `GET /v1/campaigns/{id}/flow`, with the same permissions and query conventions. It is a
@@ -114,3 +141,25 @@ stage drill-down, and an automation link on another origin refused.
 Completion: a person can find a group of profiles, read what happened with each, compare
 variants, and see how a campaign flows from stage to stage. Record commands, counts, results and query plans here; update the contract and
 REPORTING.md. Full-suite gate: [06](06-retention-erasure-and-final-verification.md).
+
+Recorded (p05, batch B2). Pages at `/crm/profiles`, `/crm/profiles/{id}`, `/crm/activity-types`,
+`/crm/segments`, `/crm/segments/{id}`, `/crm/campaigns/{id}`, `/crm/campaigns/{id}/flow` and
+`/crm/campaigns/{id}/flow/members`; two page-only reads (stage counts, and a stage's enrollments
+now or ever). Measured on the G7 volume (one campaign of 6,000 enrollments; first run / repeat,
+`EXPLAIN (ANALYZE, BUFFERS)`, plans in `phases/p05/docs/logs/p05-plans-shape7-8.txt`):
+
+| Shape | Read | ms |
+| --- | --- | --- |
+| 7 | current enrollments by stage | 17 cold (r1 run) / 2.2 / 1.3 |
+| 8a | a stage now, 93-day entry period, first page (51 rows) | 0.09 / 0.03 (index-only scan) |
+| 8b | a stage ever entered, first page (51 rows) | 2.0 / 1.9 |
+| 8c | a stage now, one variant | 0.04 / 0.05 |
+| 8d | a stage ever entered, deep cursor | 4.7 / 4.3 |
+| 8e | a stage no enrollment is in (whole range scanned) | 0.6 / 0.5 |
+
+The first run (`p05-plans-shape7-8-r1.txt`) found the ever-entered list reading the store's
+whole entered-stages index (60,000 rows, 179 ms cold) because its `EXISTS` had no campaign
+predicate; `x.campaign_id=$3` was added and the shapes remeasured (`p05-plans-shape7-8.txt`).
+
+Checks: `attribution_crm_pages_` (4 tests), `attribution_campaigns_automation_link_` (unit and
+route), `attribution_profiles_browser_` (Chromium), and the full service suite.

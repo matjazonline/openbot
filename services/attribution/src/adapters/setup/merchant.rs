@@ -47,6 +47,18 @@ impl SetupPostgres {
         headers: &HeaderMap,
         scope: KeyScope,
     ) -> Result<Merchant> {
+        self.merchant_any(identity, admission, headers, &[scope])
+            .await
+    }
+    /// Accepts a key holding any of `scopes`. The first listed scope the key holds
+    /// becomes the one `begin_merchant` re-checks under the tenant lock.
+    pub async fn merchant_any(
+        &self,
+        identity: &IdentityService,
+        admission: &Admission,
+        headers: &HeaderMap,
+        scopes: &[KeyScope],
+    ) -> Result<Merchant> {
         if headers.contains_key(header::COOKIE)
             || headers.get_all(header::AUTHORIZATION).iter().count() != 1
         {
@@ -67,14 +79,11 @@ impl SetupPostgres {
         let verifier = crypto::verifier(secret);
         let row=sqlx::query("SELECT id,company_id,store_id,scopes FROM attribution_credentials WHERE verifier=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp())")
             .bind(&verifier).fetch_optional(&self.pool).await.map_err(db)?.ok_or(Failure::Unauthorized)?;
-        if !row
-            .try_get::<Vec<String>, _>("scopes")
-            .map_err(db)?
+        let held = row.try_get::<Vec<String>, _>("scopes").map_err(db)?;
+        let scope = *scopes
             .iter()
-            .any(|s| s == scope.as_str())
-        {
-            return Err(Failure::Forbidden);
-        }
+            .find(|scope| held.iter().any(|s| s == scope.as_str()))
+            .ok_or(Failure::Forbidden)?;
         let company = CompanyId(row.try_get("company_id").map_err(db)?);
         if headers.get_all("x-company-id").iter().count() > 1 {
             return Err(Failure::Invalid);

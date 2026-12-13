@@ -1,0 +1,117 @@
+### 3 campaign + stage (widened index)
+Limit (actual time=0.079..0.112 rows=26.00 loops=1)
+  Buffers: shared hit=10
+  ->  Nested Loop (actual time=0.078..0.110 rows=26.00 loops=1)
+        Buffers: shared hit=10
+        ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments e (actual time=0.054..0.060 rows=26.00 loops=1)
+              Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid) AND (stage = 's3'::text))
+              Heap Fetches: 4
+              Index Searches: 1
+              Buffers: shared hit=8
+        ->  Materialize (actual time=0.000..0.001 rows=1.00 loops=26)
+              Storage: Memory  Maximum Storage: 17kB
+              Buffers: shared hit=2
+              ->  Seq Scan on attribution_campaigns c (actual time=0.006..0.010 rows=1.00 loops=1)
+                    Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (id = '00000000-0000-0000-0001-000000000007'::uuid))
+                    Rows Removed by Filter: 49
+                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=305
+Planning Time: 0.930 ms
+Execution Time: 0.137 ms
+
+### 3c campaign + stage, deep cursor
+Limit (actual time=0.065..0.084 rows=12.00 loops=1)
+  Buffers: shared hit=7
+  ->  Nested Loop (actual time=0.065..0.082 rows=12.00 loops=1)
+        Buffers: shared hit=7
+        ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments e (actual time=0.040..0.043 rows=12.00 loops=1)
+              Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid) AND (stage = 's3'::text) AND (ROW(entered_at, id) < ROW('2026-12-05 19:45:10.256237+01'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)))
+              Heap Fetches: 1
+              Index Searches: 1
+              Buffers: shared hit=5
+        ->  Materialize (actual time=0.001..0.001 rows=1.00 loops=12)
+              Storage: Memory  Maximum Storage: 17kB
+              Buffers: shared hit=2
+              ->  Seq Scan on attribution_campaigns c (actual time=0.006..0.010 rows=1.00 loops=1)
+                    Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (id = '00000000-0000-0000-0001-000000000007'::uuid))
+                    Rows Removed by Filter: 49
+                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=304
+Planning Time: 0.635 ms
+Execution Time: 0.121 ms
+
+### 6 stage_in_use held (widened index)
+Result (actual time=0.046..0.046 rows=1.00 loops=1)
+  Buffers: shared hit=5
+  InitPlan 1
+    ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments (actual time=0.045..0.045 rows=1.00 loops=1)
+          Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid) AND (stage = 's3'::text))
+          Heap Fetches: 1
+          Index Searches: 1
+          Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=219
+Planning Time: 0.376 ms
+Execution Time: 0.070 ms
+
+### 6b stage_in_use not held (widened index)
+Result (actual time=0.011..0.011 rows=1.00 loops=1)
+  Buffers: shared hit=3
+  InitPlan 1
+    ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments (actual time=0.010..0.010 rows=0.00 loops=1)
+          Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid) AND (stage = 'gone'::text))
+          Heap Fetches: 0
+          Index Searches: 1
+          Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=219
+Planning Time: 0.350 ms
+Execution Time: 0.032 ms
+
+### 4c campaign + entered_stage=s1 (every enrollment entered it)
+Limit (actual time=67.324..67.327 rows=26.00 loops=1)
+  Buffers: shared hit=20386 read=3722
+  ->  Sort (actual time=67.323..67.325 rows=26.00 loops=1)
+        Sort Key: e.entered_at DESC, e.id DESC
+        Sort Method: top-N heapsort  Memory: 31kB
+        Buffers: shared hit=20386 read=3722
+        ->  Nested Loop (actual time=1.372..66.842 rows=6000.00 loops=1)
+              Buffers: shared hit=20380 read=3722
+              ->  Nested Loop (actual time=1.325..2.454 rows=6000.00 loops=1)
+                    Buffers: shared hit=102
+                    ->  Seq Scan on attribution_campaigns c (actual time=0.004..0.008 rows=1.00 loops=1)
+                          Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (id = '00000000-0000-0000-0001-000000000007'::uuid))
+                          Rows Removed by Filter: 49
+                          Buffers: shared hit=2
+                    ->  HashAggregate (actual time=1.320..2.110 rows=6000.00 loops=1)
+                          Group Key: h.enrollment_id
+                          Batches: 1  Memory Usage: 665kB
+                          Buffers: shared hit=100
+                          ->  Index Only Scan Backward using attribution_stage_changes_entered on attribution_enrollment_stage_changes h (actual time=0.035..0.502 rows=6858.00 loops=1)
+                                Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid) AND (to_stage = 's1'::text))
+                                Heap Fetches: 1
+                                Index Searches: 1
+                                Buffers: shared hit=100
+              ->  Index Scan using attribution_enrollments_pkey on attribution_enrollments e (actual time=0.010..0.010 rows=1.00 loops=6000)
+                    Index Cond: (id = h.enrollment_id)
+                    Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (campaign_id = '00000000-0000-0000-0001-000000000007'::uuid))
+                    Index Searches: 6000
+                    Buffers: shared hit=20278 read=3722
+Planning:
+  Buffers: shared hit=470
+Planning Time: 1.346 ms
+Execution Time: 67.366 ms
+
+attribution_enrollments_pkey|12 MB
+attribution_enrollments_company_id_store_id_campaign_id_pro_key|33 MB
+attribution_enrollments_company_id_store_id_id_key|26 MB
+attribution_enrollments_store_time|29 MB
+attribution_enrollments_profile|12 MB
+attribution_enrollments_campaign_time|33 MB
+attribution_enrollment_stage_changes_pkey|19 MB
+attribution_stage_changes_campaign_time|119 MB
+attribution_stage_changes_enrollment|87 MB
+attribution_stage_changes_entered|99 MB
+attribution_enrollments_campaign_stage|30 MB

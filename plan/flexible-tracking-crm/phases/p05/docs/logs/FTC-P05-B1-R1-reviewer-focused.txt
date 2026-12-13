@@ -1,0 +1,67 @@
+    Finished `test` profile [unoptimized] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 20 tests
+test adapters::crm::segments::tests::attribution_segments_fragments_that_read_tables_are_guard_visible ... ok
+test adapters::crm::reports::tests::attribution_activity_analytics_fragments_that_read_tables_are_guard_visible ... ok
+test adapters::crm::segments::tests::attribution_segments_compiled_sql_carries_no_caller_text ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_lifecycle_deleted_company_refused_and_purged ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_access_store_scope_and_cursor_binding ... ok
+test application::crm::reports::tests::attribution_activity_analytics_queries_follow_the_report_conventions ... ok
+test application::crm::reports::tests::attribution_activity_analytics_refuse_ambiguous_rates_and_funnels ... ok
+test application::crm::reports::tests::attribution_campaign_flow_orders_listed_final_stopped_then_unlisted ... ok
+test application::crm::segments::tests::attribution_segments_names_are_bounded ... ok
+test application::crm::segments::tests::attribution_segments_rules_parse_every_node_and_leaf ... ok
+test application::crm::segments::tests::attribution_segments_rules_refuse_bad_shapes_and_bounds ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_reconcile_with_the_ledger ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_competing_creations_store_one_segment ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_campaign_flow_reconciles_stays_moves_and_filters_by_hand ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_refusals_access_paging_and_export ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_each_leaf_and_node_matches_by_hand ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_rates_and_funnels_by_variant ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_writes_refuse_foreign_references_and_retry_naturally ... ok
+test adapters::identity::http_tests::catalog_tests::reports_tests::attribution_activity_analytics_export_refuses_more_than_ten_thousand_rows ... ok
+test adapters::identity::http_tests::catalog_tests::segments_tests::attribution_segments_deadline_refuses_whole_and_releases_the_lock ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 191 filtered out; finished in 3.40s
+
+    Finished `test` profile [unoptimized] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 33 tests
+test adapters::identity::http_tests::catalog_tests::crm_tests::attribution_profiles_list_pages_filters_and_binds_cursors ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_competing_enrollments_of_one_profile_end_with_one ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_competing_activities_end_at_latest_position ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_creation_variants_idempotency_and_scope ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_entry_racing_an_activity ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_read_filters_cursor_and_scope ... ok
+test adapters::identity::http_tests::catalog_tests::crm_tests::attribution_profiles_lifecycle_deleted_company_refused_and_purged ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_history_every_path_writes_exactly_one_row ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_lifecycle_deleted_company_refused_and_purged ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_lists_validation_revision_and_removal ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_moves_forward_by_activity_only ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::attribution_analytics_clocks_half_open_dst_and_refund_only_negative_net ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::attribution_analytics_bounds_unicode_keysets_filters_and_invalid_queries ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::attribution_analytics_ledger_independent_counts_money_and_product_bases ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_identifier_attached_after_the_entry_stops ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_manual_override_revision_and_suppression ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_exact_entry_stops_in_its_transaction ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_stage_domain_entry_stopped_by_maintenance ... ok
+test adapters::identity::http_tests::catalog_tests::enrollments_tests::attribution_enrollments_variant_assignment_is_uniform_and_skips_disabled ... ok
+test adapters::identity::http_tests::commerce_tests::retention_tests::attribution_retention_deleted_tenant_chunks_keep_terminal_fence ... ok
+test adapters::identity::http_tests::commerce_tests::retention_tests::attribution_retention_raw_prune_preserves_frozen_money_and_rejects_old_delivery ... ok
+test application::crm::enrollments::tests::attribution_enrollments_stage_moves_forward_only ... ok
+test application::crm::enrollments::tests::attribution_enrollments_stage_lists_are_validated ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::bounds_tests::attribution_analytics_ledger_reasons_observations_full_refund_and_frozen_dimensions ... ok
+test infra::config::tests::attribution_retention_config_requires_explicit_protocol_safe_horizons ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::bounds_tests::attribution_analytics_export_parsed_currency_and_product_semantics ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::attribution_analytics_scope_roles_keys_and_foreign_filters ... ok
+test application::crm::enrollments::tests::attribution_enrollments_variant_pick_is_uniform_with_fixed_seed ... ok
+test adapters::identity::http_tests::commerce_tests::retention_tests::attribution_retention_pending_unresolved_leased_evidence_survives_competing_settlement ... ok
+test adapters::retention::cutoff_tests::attribution_retention_exact_cutoffs_and_protected_delivery_evidence ... ok
+test adapters::identity::http_tests::commerce_tests::retention_tests::attribution_retention_retirement_hides_all_financial_surfaces_before_chunks ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::bounds_tests::attribution_analytics_bounds_export_limit_formula_and_numeric_overflow ... ok
+test adapters::identity::http_tests::commerce_tests::analytics_tests::bounds_tests::attribution_analytics_bounds_representative_plan_and_timeout ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 178 filtered out; finished in 4.87s
+

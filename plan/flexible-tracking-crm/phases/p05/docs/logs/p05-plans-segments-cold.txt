@@ -1,0 +1,74 @@
+PREPARE
+                                                                                                                                                                QUERY PLAN                                                                                                                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=32190.08..32190.09 rows=1 width=8) (actual time=42.614..42.615 rows=1.00 loops=1)
+   Buffers: shared hit=10626 read=4626
+   ->  Nested Loop  (cost=0.84..32189.27 rows=326 width=0) (actual time=42.612..42.612 rows=0.00 loops=1)
+         Buffers: shared hit=10626 read=4626
+         ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t  (cost=0.42..144.41 rows=1955 width=16) (actual time=0.719..5.628 rows=2000.00 loops=1)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared read=28
+         ->  Index Scan using attribution_profiles_pkey on attribution_profiles p  (cost=0.42..16.39 rows=1 width=16) (actual time=0.018..0.018 rows=0.00 loops=2000)
+               Index Cond: (id = t.profile_id)
+               Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false) AND ((SubPlan 1) >= 3))
+               Rows Removed by Filter: 1
+               Index Searches: 2000
+               Buffers: shared hit=10626 read=4598
+               SubPlan 1
+                 ->  Aggregate  (cost=10.39..10.40 rows=1 width=8) (actual time=0.020..0.020 rows=1.00 loops=1000)
+                       Buffers: shared hit=4344 read=2880
+                       ->  Limit  (cost=0.56..10.38 rows=1 width=4) (actual time=0.020..0.020 rows=0.00 loops=1000)
+                             Buffers: shared hit=4344 read=2880
+                             ->  Index Scan using attribution_activities_timeline on attribution_activities a  (cost=0.56..10.38 rows=1 width=4) (actual time=0.019..0.019 rows=0.00 loops=1000)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (profile_id = p.id) AND (occurred_at >= (now() - '30 days'::interval)))
+                                   Filter: ((type_name = 'email.sent'::text) AND ((type_name <> 'link.clicked'::text) OR ((properties ->> 'scanner_suspected'::text) = 'false'::text)))
+                                   Rows Removed by Filter: 3
+                                   Index Searches: 1000
+                                   Buffers: shared hit=4344 read=2880
+ Planning:
+   Buffers: shared hit=461 read=29 dirtied=5
+ Planning Time: 4.016 ms
+ Execution Time: 42.717 ms
+(30 rows)
+
+PREPARE
+                                                                                                                     QUERY PLAN                                                                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..182.81 rows=26 width=48) (actual time=1.530..14.497 rows=8.00 loops=1)
+   Buffers: shared hit=3520 read=2755
+   ->  Index Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p  (cost=0.42..22876.21 rows=3261 width=48) (actual time=1.530..14.495 rows=8.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id > 'f0000000-0000-0000-0000-000000000000'::uuid))
+         Filter: COALESCE(CASE jsonb_typeof((attributes -> 'n1'::text)) WHEN 'number'::text THEN (((attributes -> 'n1'::text))::numeric >= '999'::numeric) ELSE false END, false)
+         Rows Removed by Filter: 6166
+         Index Searches: 1
+         Buffers: shared hit=3520 read=2755
+         SubPlan 1
+           ->  Aggregate  (cost=0.02..0.03 rows=1 width=32) (actual time=0.007..0.007 rows=1.00 loops=8)
+                 Buffers: shared hit=3
+                 ->  Sort  (cost=0.01..0.02 rows=1 width=64) (actual time=0.006..0.006 rows=0.00 loops=8)
+                       Sort Key: i.kind, i.value
+                       Sort Method: quicksort  Memory: 25kB
+                       Buffers: shared hit=3
+                       ->  Seq Scan on attribution_profile_identifiers i  (cost=0.00..0.00 rows=1 width=64) (actual time=0.001..0.001 rows=0.00 loops=8)
+                             Filter: ((company_id = p.company_id) AND (store_id = p.store_id) AND (profile_id = p.id))
+         SubPlan 2
+           ->  Aggregate  (cost=4.45..4.46 rows=1 width=32) (actual time=0.236..0.236 rows=1.00 loops=8)
+                 Buffers: shared hit=13 read=12
+                 ->  Index Only Scan using attribution_profile_tags_pkey on attribution_profile_tags t  (cost=0.42..4.45 rows=1 width=3) (actual time=0.231..0.232 rows=3.00 loops=8)
+                       Index Cond: ((company_id = p.company_id) AND (store_id = p.store_id) AND (profile_id = p.id))
+                       Heap Fetches: 0
+                       Index Searches: 8
+                       Buffers: shared hit=13 read=12
+         SubPlan 4
+           ->  Nested Loop  (cost=0.00..0.03 rows=1 width=48) (actual time=0.002..0.002 rows=0.00 loops=1)
+                 Join Filter: ((ss.company_id = si.company_id) AND (ss.store_id = si.store_id) AND (((ss.kind = si.kind) AND (ss.value = si.value)) OR ((ss.kind = 'domain'::text) AND (si.kind = 'email'::text) AND (ss.value = si.email_domain))))
+                 ->  Seq Scan on attribution_profile_identifiers si  (cost=0.00..0.00 rows=1 width=144) (actual time=0.002..0.002 rows=0.00 loops=1)
+                 ->  Seq Scan on attribution_suppressions ss  (cost=0.00..0.00 rows=1 width=96) (never executed)
+ Planning:
+   Buffers: shared hit=237 read=8 dirtied=1
+ Planning Time: 0.760 ms
+ Execution Time: 14.560 ms
+(34 rows)
+

@@ -22,7 +22,17 @@ pub enum KeyScope {
     LinksWrite,
     #[serde(rename = "analytics:read")]
     AnalyticsRead,
+    #[serde(rename = "profiles:read")]
+    ProfilesRead,
+    #[serde(rename = "profiles:write")]
+    ProfilesWrite,
+    #[serde(rename = "activities:write")]
+    ActivitiesWrite,
+    #[serde(rename = "definitions:write")]
+    DefinitionsWrite,
 }
+/// Every scope a key can hold; the credential CHECK and its cardinality bound match.
+pub const KEY_SCOPES: usize = 9;
 impl KeyScope {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -31,6 +41,10 @@ impl KeyScope {
             Self::LinksRead => "links:read",
             Self::LinksWrite => "links:write",
             Self::AnalyticsRead => "analytics:read",
+            Self::ProfilesRead => "profiles:read",
+            Self::ProfilesWrite => "profiles:write",
+            Self::ActivitiesWrite => "activities:write",
+            Self::DefinitionsWrite => "definitions:write",
         }
     }
 }
@@ -187,7 +201,7 @@ impl Mutation {
             Self::CreateInstallation(w) => name(&mut w.name, 120)?,
             Self::CreateCredential(w) => {
                 name(&mut w.label, 80)?;
-                if w.scopes.is_empty() || w.scopes.len() > 5 {
+                if w.scopes.is_empty() || w.scopes.len() > KEY_SCOPES {
                     return Err(Failure::Invalid);
                 }
                 w.scopes.sort();

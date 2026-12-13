@@ -59,6 +59,13 @@ CREATE TABLE attribution_stores (
     name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
     timezone text NOT NULL CHECK (length(timezone) BETWEEN 1 AND 64),
     enabled boolean NOT NULL DEFAULT true,
+    -- Per-recipient prospect-link tracking (decision D6): off by default. Each enable
+    -- records the signed-in user who acknowledged the legal basis, kept after a disable.
+    prospect_links boolean NOT NULL DEFAULT false,
+    prospect_links_acknowledged_by uuid,
+    prospect_links_acknowledged_at timestamptz,
+    CHECK ((prospect_links_acknowledged_by IS NULL) = (prospect_links_acknowledged_at IS NULL)),
+    CHECK (NOT prospect_links OR prospect_links_acknowledged_at IS NOT NULL),
     UNIQUE(company_id, id)
 );
 CREATE TABLE attribution_domains (
@@ -90,8 +97,8 @@ CREATE TABLE attribution_credentials (
     store_id uuid NOT NULL,
     label text NOT NULL CHECK (length(label) BETWEEN 1 AND 80),
     verifier bytea NOT NULL UNIQUE CHECK (octet_length(verifier) = 32),
-    scopes text[] NOT NULL CHECK (cardinality(scopes) BETWEEN 1 AND 5 AND
-        scopes <@ ARRAY['conversions:write','checkouts:write','links:read','links:write','analytics:read']::text[]),
+    scopes text[] NOT NULL CHECK (cardinality(scopes) BETWEEN 1 AND 9 AND
+        scopes <@ ARRAY['conversions:write','checkouts:write','links:read','links:write','analytics:read','profiles:read','profiles:write','activities:write','definitions:write']::text[]),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz,
     revoked_at timestamptz,
@@ -117,7 +124,7 @@ CREATE INDEX attribution_receipt_retention ON attribution_management_receipts(cr
 CREATE TABLE attribution_audit (
     id uuid PRIMARY KEY,
     company_id uuid NOT NULL REFERENCES attribution_tenants(company_id),
-    actor_kind text NOT NULL CHECK (actor_kind IN ('user', 'merchant')),
+    actor_kind text NOT NULL CHECK (actor_kind IN ('user', 'merchant', 'recipient', 'service')),
     actor_id uuid NOT NULL,
     action text NOT NULL CHECK (length(action) BETWEEN 1 AND 64),
     resource_id uuid NOT NULL,
@@ -132,6 +139,13 @@ CREATE TABLE attribution_campaigns (
     store_id uuid NOT NULL,
     name text NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
     enabled boolean NOT NULL DEFAULT true,
+    -- Ordered funnel (plan 03). `stopped` is the implicit final stage of every campaign.
+    stages text[] NOT NULL DEFAULT '{}' CHECK (cardinality(stages) <= 32 AND NOT ('stopped' = ANY(stages))),
+    final_stages text[] NOT NULL DEFAULT '{}',
+    stages_revision bigint NOT NULL DEFAULT 1 CHECK (stages_revision > 0),
+    -- A navigation link to the configured Openbot origin (plan 05C.3); never fetched.
+    automation_link text CHECK (octet_length(automation_link) <= 2048),
+    CHECK (final_stages <@ stages),
     FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
     UNIQUE(company_id,store_id,id)
 );
@@ -144,7 +158,9 @@ CREATE TABLE attribution_ads (
     advertised_product_id text CHECK (length(advertised_product_id) BETWEEN 1 AND 128),
     enabled boolean NOT NULL DEFAULT true,
     FOREIGN KEY(company_id,store_id,campaign_id) REFERENCES attribution_campaigns(company_id,store_id,id),
-    UNIQUE(company_id,store_id,id)
+    UNIQUE(company_id,store_id,id),
+    -- Lets an activity prove by foreign key that its ad belongs to its campaign.
+    UNIQUE(company_id,store_id,campaign_id,id)
 );
 CREATE TABLE attribution_links (
     id uuid PRIMARY KEY,
@@ -156,6 +172,9 @@ CREATE TABLE attribution_links (
     placement text NOT NULL CHECK (length(placement) BETWEEN 1 AND 120),
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     enabled boolean NOT NULL DEFAULT true,
+    -- A link with a profile is a prospect link; its profile key is added after the profiles table.
+    profile_id uuid,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     FOREIGN KEY(company_id,store_id,ad_id) REFERENCES attribution_ads(company_id,store_id,id),
     UNIQUE(company_id,store_id,id)
 );
@@ -173,6 +192,8 @@ CREATE TABLE attribution_clicks (
     UNIQUE(company_id,store_id,id)
 );
 CREATE INDEX attribution_clicks_store_time ON attribution_clicks(company_id,store_id,clicked_at,id);
+-- Serves the prospect scanner rule: recent clicks on a profile's other prospect links.
+CREATE INDEX attribution_clicks_link_time ON attribution_clicks(company_id,store_id,link_id,clicked_at);
 
 
 CREATE TABLE attribution_observations (
@@ -328,3 +349,236 @@ CREATE TABLE attribution_merchant_events (
 );
 CREATE INDEX attribution_merchant_events_due ON attribution_merchant_events(next_attempt_at,company_id,id) WHERE state='pending';
 CREATE INDEX attribution_merchant_events_company ON attribution_merchant_events(company_id,id);
+
+
+-- Customer records: prospects and customers of one store (decision D1). Identifiers
+-- point at exactly one profile; do-not-contact entries are keyed by identifier and
+-- outlive the profile. Personal data never reaches audit rows or logs.
+CREATE TABLE attribution_profiles (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('person','organization')),
+    display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 200),
+    organization_id uuid,
+    attributes jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(attributes)='object' AND octet_length(attributes::text)<=16384),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    -- Last sign of life (plan 06, G2); idle profiles are erased past it.
+    active_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    -- Set once when erasure starts; the profile is unreachable afterwards (G3, G4).
+    erasing_at timestamptz,
+    FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
+    UNIQUE(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,organization_id) REFERENCES attribution_profiles(company_id,store_id,id),
+    CHECK (kind='person' OR organization_id IS NULL),
+    CHECK (organization_id <> id)
+);
+ALTER TABLE attribution_links ADD FOREIGN KEY(company_id,store_id,profile_id) REFERENCES attribution_profiles(company_id,store_id,id);
+CREATE INDEX attribution_links_profile ON attribution_links(company_id,store_id,profile_id) WHERE profile_id IS NOT NULL;
+CREATE INDEX attribution_profiles_erasing ON attribution_profiles(company_id,erasing_at,id) WHERE erasing_at IS NOT NULL;
+CREATE INDEX attribution_profiles_idle ON attribution_profiles(company_id,active_at,id) WHERE erasing_at IS NULL;
+CREATE INDEX attribution_profiles_organization ON attribution_profiles(company_id,store_id,organization_id)
+    WHERE organization_id IS NOT NULL;
+CREATE TABLE attribution_profile_identifiers (
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    profile_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('email','phone','domain','external')),
+    value text NOT NULL CHECK (octet_length(value) BETWEEN 1 AND 254),
+    email_domain text GENERATED ALWAYS AS (CASE WHEN kind='email' THEN split_part(value,'@',2) END) STORED,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(company_id,store_id,kind,value),
+    FOREIGN KEY(company_id,store_id,profile_id) REFERENCES attribution_profiles(company_id,store_id,id)
+);
+CREATE INDEX attribution_profile_identifiers_profile ON attribution_profile_identifiers(company_id,store_id,profile_id);
+-- `value` lets a domain do-not-contact pass read a resumable ordered range (plan 03).
+CREATE INDEX attribution_profile_identifiers_email_domain ON attribution_profile_identifiers(company_id,store_id,email_domain,value)
+    WHERE email_domain IS NOT NULL;
+CREATE TABLE attribution_profile_tags (
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    profile_id uuid NOT NULL,
+    tag text NOT NULL CHECK (tag ~ '^[a-z0-9][a-z0-9_-]{0,63}$'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(company_id,store_id,profile_id,tag),
+    FOREIGN KEY(company_id,store_id,profile_id) REFERENCES attribution_profiles(company_id,store_id,id)
+);
+CREATE INDEX attribution_profile_tags_tag ON attribution_profile_tags(company_id,store_id,tag,profile_id);
+CREATE TABLE attribution_suppressions (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('email','phone','domain','external')),
+    value text NOT NULL CHECK (octet_length(value) BETWEEN 1 AND 254),
+    reason text NOT NULL CHECK (reason IN ('asked','bounced','complaint','operator')),
+    actor_kind text NOT NULL CHECK (actor_kind IN ('user','merchant','recipient')),
+    actor_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    -- A domain entry stops matching enrollments through maintenance, resuming after
+    -- `stop_after` (the last email identifier value examined).
+    stop_pending boolean NOT NULL DEFAULT false,
+    stop_after text,
+    CHECK (stop_pending OR stop_after IS NULL),
+    FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
+    UNIQUE(company_id,store_id,kind,value)
+);
+CREATE INDEX attribution_suppressions_stop_pending ON attribution_suppressions(company_id,created_at) WHERE stop_pending;
+
+-- One unsubscribe link per store and address. No profile key: like a do-not-contact
+-- entry, the token can outlive the profile it was issued for.
+CREATE TABLE attribution_unsubscribe_tokens (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('email','phone')),
+    value text NOT NULL CHECK (octet_length(value) BETWEEN 1 AND 254),
+    token text NOT NULL UNIQUE CHECK (token ~ '^[A-Za-z0-9_-]{43}$'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
+    UNIQUE(company_id,store_id,kind,value)
+);
+-- Saved segment rules (plan 05A). Evaluated on demand; membership is never stored.
+CREATE TABLE attribution_segments (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
+    rule jsonb NOT NULL CHECK (jsonb_typeof(rule) = 'object' AND octet_length(rule::text) <= 16384),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
+    UNIQUE(company_id,store_id,name)
+);
+
+-- Declared activity types. A new channel or measure is a new row, never a schema change.
+CREATE TABLE attribution_activity_types (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    name text NOT NULL CHECK (octet_length(name) <= 128 AND name ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}$'),
+    channel text NOT NULL CHECK (channel ~ '^[a-z][a-z0-9_]{0,31}$'),
+    direction text NOT NULL CHECK (direction IN ('outbound','inbound','internal')),
+    properties jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(properties) = 'array' AND jsonb_array_length(properties) <= 32 AND octet_length(properties::text) <= 16384),
+    stage text CHECK (stage ~ '^[a-z][a-z0-9_]{0,63}$'),
+    enabled boolean NOT NULL DEFAULT true,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY(company_id,store_id) REFERENCES attribution_stores(company_id,id),
+    UNIQUE(company_id,store_id,name),
+    UNIQUE(company_id,store_id,id)
+);
+
+-- Append-only. Type facts, channel, direction and campaign/ad names are frozen at write.
+CREATE TABLE attribution_activities (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    profile_id uuid NOT NULL,
+    type_id uuid NOT NULL,
+    type_name text NOT NULL,
+    type_revision bigint NOT NULL CHECK (type_revision >= 1),
+    channel text NOT NULL CHECK (channel ~ '^[a-z][a-z0-9_]{0,31}$'),
+    direction text NOT NULL CHECK (direction IN ('outbound','inbound','internal')),
+    occurred_at timestamptz NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    campaign_id uuid,
+    campaign_name text,
+    ad_id uuid,
+    ad_name text,
+    properties jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(properties) = 'object' AND octet_length(properties::text) <= 8192),
+    actor_kind text NOT NULL CHECK (actor_kind IN ('user','merchant','service')),
+    actor_id uuid NOT NULL,
+    activity_key text NOT NULL CHECK (activity_key ~ '^[\x21-\x7e]{1,128}$'),
+    fingerprint bytea NOT NULL CHECK (octet_length(fingerprint) = 32),
+    suppressed_at_write boolean NOT NULL,
+    CHECK (ad_id IS NULL OR campaign_id IS NOT NULL),
+    CHECK ((campaign_id IS NULL) = (campaign_name IS NULL)),
+    CHECK ((ad_id IS NULL) = (ad_name IS NULL)),
+    FOREIGN KEY(company_id,store_id,profile_id) REFERENCES attribution_profiles(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,type_id) REFERENCES attribution_activity_types(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,campaign_id) REFERENCES attribution_campaigns(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,campaign_id,ad_id) REFERENCES attribution_ads(company_id,store_id,campaign_id,id),
+    UNIQUE(company_id,store_id,activity_key)
+);
+CREATE INDEX attribution_activities_timeline ON attribution_activities(company_id,store_id,profile_id,occurred_at DESC,id DESC);
+CREATE INDEX attribution_activities_type_time ON attribution_activities(company_id,store_id,type_name,occurred_at DESC,id DESC);
+-- Added after measuring plans (plan 02, 02C.3): the store-wide list otherwise scans and sorts the
+-- whole store; the violations filter otherwise walks every activity when violations are rare.
+CREATE INDEX attribution_activities_store_time ON attribution_activities(company_id,store_id,occurred_at DESC,id DESC);
+CREATE INDEX attribution_activities_violations ON attribution_activities(company_id,store_id,occurred_at DESC,id DESC) WHERE suppressed_at_write;
+
+-- A profile's place in a campaign (plan 03): one variant, frozen, and one stage.
+CREATE TABLE attribution_enrollments (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    campaign_id uuid NOT NULL,
+    profile_id uuid NOT NULL,
+    ad_id uuid,
+    stage text CHECK (stage ~ '^[a-z][a-z0-9_]{0,63}$'),
+    stage_changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    entered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    actor_kind text NOT NULL CHECK (actor_kind IN ('user','merchant','service')),
+    actor_id uuid NOT NULL,
+    FOREIGN KEY(company_id,store_id,campaign_id) REFERENCES attribution_campaigns(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,profile_id) REFERENCES attribution_profiles(company_id,store_id,id),
+    FOREIGN KEY(company_id,store_id,campaign_id,ad_id) REFERENCES attribution_ads(company_id,store_id,campaign_id,id),
+    UNIQUE(company_id,store_id,campaign_id,profile_id),
+    UNIQUE(company_id,store_id,id),
+    -- Lets history rows carry their enrollment's campaign by foreign key (plan file 05).
+    UNIQUE(company_id,store_id,campaign_id,id)
+);
+CREATE INDEX attribution_enrollments_store_time ON attribution_enrollments(company_id,store_id,entered_at DESC,id DESC);
+CREATE INDEX attribution_enrollments_profile ON attribution_enrollments(company_id,store_id,profile_id);
+-- Covers a campaign flow's cohort, so it reads one contiguous range (plan file 05).
+CREATE INDEX attribution_enrollments_campaign_time ON attribution_enrollments(company_id,store_id,campaign_id,entered_at DESC,id DESC) INCLUDE (profile_id,ad_id,stage);
+-- Serves the ordered campaign+stage list and the stage-removal check (plans in plan file 03).
+CREATE INDEX attribution_enrollments_campaign_stage ON attribution_enrollments(company_id,store_id,campaign_id,stage,entered_at DESC,id DESC);
+-- Append-only stage history. `seq` orders rows written in one transaction;
+-- `activity_id` has no foreign key because retention removes activities first.
+CREATE TABLE attribution_enrollment_stage_changes (
+    seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    enrollment_id uuid NOT NULL,
+    campaign_id uuid NOT NULL,
+    profile_id uuid NOT NULL,
+    from_stage text,
+    to_stage text,
+    changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cause text NOT NULL CHECK (cause IN ('enrollment','activity','manual','suppression')),
+    activity_id uuid,
+    actor_kind text CHECK (actor_kind IN ('user','merchant','service')),
+    actor_id uuid,
+    CHECK ((actor_kind IS NULL) = (actor_id IS NULL)),
+    CHECK (CASE cause
+        WHEN 'enrollment' THEN actor_id IS NOT NULL
+        WHEN 'activity' THEN activity_id IS NOT NULL AND actor_id IS NULL
+        WHEN 'manual' THEN actor_id IS NOT NULL AND activity_id IS NULL
+        ELSE actor_id IS NULL AND activity_id IS NULL END),
+    FOREIGN KEY(company_id,store_id,campaign_id,enrollment_id) REFERENCES attribution_enrollments(company_id,store_id,campaign_id,id)
+);
+CREATE INDEX attribution_stage_changes_campaign_time ON attribution_enrollment_stage_changes(company_id,store_id,campaign_id,changed_at);
+-- History pruning by age across all campaigns (plan 06, G1/G8).
+CREATE INDEX attribution_stage_changes_time ON attribution_enrollment_stage_changes(company_id,changed_at);
+CREATE INDEX attribution_stage_changes_enrollment ON attribution_enrollment_stage_changes(company_id,store_id,enrollment_id,seq);
+-- Covers a campaign flow's history, contiguous per campaign (plan file 05).
+CREATE INDEX attribution_stage_changes_campaign_enrollment ON attribution_enrollment_stage_changes(company_id,store_id,campaign_id,enrollment_id,seq) INCLUDE (to_stage,changed_at);
+-- Each stage an enrollment has ever entered, once, carrying the enrollment's entry
+-- time so the `entered_stage` filter reads one ordered page (plans in plan file 03).
+CREATE TABLE attribution_enrollment_stages_entered (
+    company_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    campaign_id uuid NOT NULL,
+    enrollment_id uuid NOT NULL,
+    stage text NOT NULL,
+    entered_at timestamptz NOT NULL,
+    PRIMARY KEY(company_id,store_id,enrollment_id,stage),
+    FOREIGN KEY(company_id,store_id,enrollment_id) REFERENCES attribution_enrollments(company_id,store_id,id)
+);
+CREATE INDEX attribution_enrollment_stages_entered_campaign ON attribution_enrollment_stages_entered(company_id,store_id,campaign_id,stage,entered_at DESC,enrollment_id DESC);

@@ -1,0 +1,237 @@
+Timing is on.
+SET
+Time: 0.144 ms
+SET
+Time: 0.074 ms
+=== 7 stage counts
+                                                                                                    QUERY PLAN                                                                                                    
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=6.496..16.906 rows=3.00 loops=1)
+   Group Key: stage
+   Buffers: shared hit=1 read=99
+   ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments e (actual time=0.683..16.199 rows=6000.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=1 read=99
+ Planning:
+   Buffers: shared hit=317 read=1
+ Planning Time: 1.283 ms
+ Execution Time: 16.965 ms
+(12 rows)
+
+Time: 20.233 ms
+--- repeat
+                                                                                                    QUERY PLAN                                                                                                    
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=0.453..1.269 rows=3.00 loops=1)
+   Group Key: stage
+   Buffers: shared hit=100
+   ->  Index Only Scan using attribution_enrollments_campaign_stage on attribution_enrollments e (actual time=0.015..0.755 rows=6000.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=100
+ Planning Time: 0.119 ms
+ Execution Time: 1.282 ms
+(10 rows)
+
+Time: 1.606 ms
+=== 8a members now s1 93d
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.030..0.058 rows=51.00 loops=1)
+   Buffers: shared hit=7
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.029..0.054 rows=51.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (NOT (stage IS DISTINCT FROM 's1'::text))
+         Rows Removed by Filter: 90
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=7
+ Planning:
+   Buffers: shared hit=24 read=3
+ Planning Time: 0.672 ms
+ Execution Time: 0.079 ms
+(13 rows)
+
+Time: 2.687 ms
+--- repeat
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.012..0.033 rows=51.00 loops=1)
+   Buffers: shared hit=7
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.012..0.030 rows=51.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (NOT (stage IS DISTINCT FROM 's1'::text))
+         Rows Removed by Filter: 90
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=7
+ Planning Time: 0.132 ms
+ Execution Time: 0.044 ms
+(11 rows)
+
+Time: 0.380 ms
+=== 8b members ever s2 93d
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=179.161..179.164 rows=0.00 loops=1)
+   Buffers: shared hit=340 read=1255
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=179.161..179.163 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (ANY (id = (hashed SubPlan 2).col1))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=340 read=1255
+         SubPlan 2
+           ->  Index Only Scan using attribution_enrollment_stages_entered_campaign on attribution_enrollment_stages_entered x (actual time=1.327..171.058 rows=60000.00 loops=1)
+                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (stage = 's2'::text))
+                 Heap Fetches: 0
+                 Index Searches: 101
+                 Buffers: shared hit=234 read=1255
+ Planning:
+   Buffers: shared hit=71 read=2
+ Planning Time: 0.516 ms
+ Execution Time: 179.228 ms
+(19 rows)
+
+Time: 180.153 ms
+--- repeat
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=6.826..6.826 rows=0.00 loops=1)
+   Buffers: shared hit=1592
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=6.826..6.826 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (ANY (id = (hashed SubPlan 2).col1))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=1592
+         SubPlan 2
+           ->  Index Only Scan using attribution_enrollment_stages_entered_campaign on attribution_enrollment_stages_entered x (actual time=0.035..3.433 rows=60000.00 loops=1)
+                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (stage = 's2'::text))
+                 Heap Fetches: 0
+                 Index Searches: 101
+                 Buffers: shared hit=1486
+ Planning Time: 0.181 ms
+ Execution Time: 6.839 ms
+(17 rows)
+
+Time: 7.256 ms
+=== 8c members now s1 one variant
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.006..0.014 rows=51.00 loops=1)
+   Buffers: shared hit=7
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.006..0.012 rows=51.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: ((NOT (stage IS DISTINCT FROM 's1'::text)) AND (ad_id = 'b4db71c3-afc1-4957-8722-f3914a0f1114'::uuid))
+         Rows Removed by Filter: 90
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=7
+ Planning Time: 0.068 ms
+ Execution Time: 0.019 ms
+(11 rows)
+
+Time: 0.228 ms
+--- repeat
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.003..0.011 rows=51.00 loops=1)
+   Buffers: shared hit=7
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.003..0.009 rows=51.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: ((NOT (stage IS DISTINCT FROM 's1'::text)) AND (ad_id = 'b4db71c3-afc1-4957-8722-f3914a0f1114'::uuid))
+         Rows Removed by Filter: 90
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=7
+ Planning Time: 0.043 ms
+ Execution Time: 0.014 ms
+(11 rows)
+
+Time: 0.148 ms
+=== 8d members ever s2 deep cursor
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=89.293..89.293 rows=0.00 loops=1)
+   Buffers: shared hit=2061 read=697
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=89.293..89.293 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: ((((now() - '80 days'::interval) IS NULL) OR (ROW(entered_at, id) < ROW((now() - '80 days'::interval), 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))) AND EXISTS(SubPlan 1))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=2061 read=697
+         SubPlan 1
+           ->  Index Only Scan using attribution_enrollment_stages_entered_pkey on attribution_enrollment_stages_entered x (actual time=0.133..0.133 rows=0.00 loops=663)
+                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (enrollment_id = e.id) AND (stage = 's2'::text))
+                 Heap Fetches: 0
+                 Index Searches: 663
+                 Buffers: shared hit=1955 read=697
+ Planning Time: 0.064 ms
+ Execution Time: 89.305 ms
+(17 rows)
+
+Time: 89.538 ms
+--- repeat
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=2.043..2.043 rows=0.00 loops=1)
+   Buffers: shared hit=2758
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=2.043..2.043 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: ((((now() - '80 days'::interval) IS NULL) OR (ROW(entered_at, id) < ROW((now() - '80 days'::interval), 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))) AND EXISTS(SubPlan 1))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=2758
+         SubPlan 1
+           ->  Index Only Scan using attribution_enrollment_stages_entered_pkey on attribution_enrollment_stages_entered x (actual time=0.001..0.001 rows=0.00 loops=663)
+                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (enrollment_id = e.id) AND (stage = 's2'::text))
+                 Heap Fetches: 0
+                 Index Searches: 663
+                 Buffers: shared hit=2652
+ Planning Time: 0.110 ms
+ Execution Time: 2.051 ms
+(17 rows)
+
+Time: 2.325 ms
+=== 8e members now absent stage
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.258..0.258 rows=0.00 loops=1)
+   Buffers: shared hit=106
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.258..0.258 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (NOT (stage IS DISTINCT FROM 'gone'::text))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=106
+ Planning Time: 0.055 ms
+ Execution Time: 0.262 ms
+(11 rows)
+
+Time: 0.435 ms
+--- repeat
+                                                                                                                                         QUERY PLAN                                                                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.243..0.243 rows=0.00 loops=1)
+   Buffers: shared hit=106
+   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e (actual time=0.243..0.243 rows=0.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= (now() - '93 days'::interval)) AND (entered_at < now()))
+         Filter: (NOT (stage IS DISTINCT FROM 'gone'::text))
+         Rows Removed by Filter: 6000
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=106
+ Planning Time: 0.046 ms
+ Execution Time: 0.247 ms
+(11 rows)
+
+Time: 0.409 ms

@@ -23,11 +23,16 @@ pub struct SetupHttp {
     pub admission: Admission,
 }
 impl SetupHttp {
-    pub fn production(pool: sqlx::PgPool, identity: IdentityHttp) -> anyhow::Result<Self> {
+    pub fn production(
+        pool: sqlx::PgPool,
+        identity: IdentityHttp,
+        activity_retention_days: u32,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             store: SetupPostgres {
                 pool,
                 cipher: identity.config.cipher.clone(),
+                activity_retention_days,
             },
             identity,
             dns: DomainDns::production()?,

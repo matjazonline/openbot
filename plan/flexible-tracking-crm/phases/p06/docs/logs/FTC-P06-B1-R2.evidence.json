@@ -1,0 +1,106 @@
+{
+ "version": 1,
+ "round": "FTC-P06-B1-R2",
+ "artifact": "9e515d204d5c5800823d8b2539d7b6fb82abd5b7fdbd63755bf0fd48ce964ab6",
+ "checks": [
+  {
+   "criteria": [
+    "G1",
+    "G2",
+    "G3",
+    "G4",
+    "G5",
+    "G6",
+    "G7",
+    "G8",
+    "G9",
+    "G10",
+    "G11",
+    "G12",
+    "RA1",
+    "RA2",
+    "RA3",
+    "RA4",
+    "RA5",
+    "FTC-P06-B1-F1",
+    "FTC-P06-B1-S1",
+    "FTC-P06-B1-S2"
+   ],
+   "command": "cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false SQLX_OFFLINE=true ATTRIBUTION_TEST_ADMIN_URL=postgres://mac03@127.0.0.1/postgres cargo test --locked --offline",
+   "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); PostgreSQL 18.7, macOS Darwin 27.2, Rust 1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b1-r2-full-suite.txt",
+     "sha256": "20b03727742a519a76c99f57dc00cdc1f85b0778ed1b8e5576428c46f8adac17"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "B1-focused"
+   ],
+   "command": "[carried from FTC-P06-B1-R1] cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false SQLX_OFFLINE=true ATTRIBUTION_TEST_ADMIN_URL=postgres://mac03@127.0.0.1/postgres cargo test --locked --offline --lib -- attribution_profile attribution_activit attribution_enrollment attribution_segment attribution_unsubscribe attribution_prospect attribution_retention attribution_crm attribution_campaign_flow attribution_suppress attribution_contactab --nocapture",
+   "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); PostgreSQL 18.7, macOS Darwin 27.2, Rust 1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b1-focused.txt",
+     "sha256": "d7317e515c48899e822fb597357e25c874963d84880825f8fd711c4c5f2c3320"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "foundation"
+   ],
+   "command": "[carried from FTC-P06-B1-R1] cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false SQLX_OFFLINE=true ATTRIBUTION_TEST_ADMIN_URL=postgres://mac03@127.0.0.1/postgres PYTHONPATH=<scratch>/tomlshim PYTHON=<scratch>/contracts-venv/bin/python ATTRIBUTION_CONTRACT_PYTHON=<scratch>/contracts-venv/bin/python bash scripts/verify.sh foundation",
+   "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); PostgreSQL 18.7, macOS Darwin 27.2, Rust 1.95.0; Python 3.9 venv for contract tests",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b1-foundation.txt",
+     "sha256": "251c516c41a4e3dae1e0f2f2380c0b82d1cae0163ac823185d04dcf9239f06dc"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "G3",
+    "G9",
+    "contract",
+    "boundary"
+   ],
+   "command": "[carried from FTC-P06-B1-R1] cd services/attribution && PYTHONPATH=<scratch>/tomlshim <scratch>/contracts-venv/bin/python -m unittest contract/test_contracts.py; PYTHONPATH=<scratch>/tomlshim <scratch>/contracts-venv/bin/python scripts/boundary.py",
+   "fixture": "checked-in contract and sources",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b1-contract-boundary.txt",
+     "sha256": "7caef2ffa79ca968522e17f0c4404b290179f7199f7ca9e4cde445b61e926e05"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "G1",
+    "G6",
+    "G7",
+    "G8"
+   ],
+   "command": "[carried from FTC-P06-B1-R1] psql -X postgres://mac03@127.0.0.1/p05_plans -f logs/p06-plans-b1.sql",
+   "fixture": "throwaway database p05_plans (company c1: 200,000 profiles, 2,000,000 activities, 1,800,000 history rows; c9: 300 stores, 600,000 activities) with the B1 columns and indexes applied; PostgreSQL 18.7",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-plans-b1.sql",
+     "sha256": "4e628c1853e022c1f621dd0089ec3542445c7e8062bee81eca9192c5eb0aabda"
+    },
+    {
+     "path": "logs/p06-plans-b1.txt",
+     "sha256": "3f330311eb29dfe77cb33830d3b9917d95b3e609be5ec0307d0f2db6db60372b"
+    }
+   ]
+  }
+ ]
+}

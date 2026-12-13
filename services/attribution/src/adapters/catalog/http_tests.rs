@@ -603,6 +603,33 @@ async fn attribution_redirect_concurrent_distinct_ids_and_latency_budget() {
 #[path = "wire_proxy.rs"]
 pub(super) mod wire_proxy;
 
+#[path = "../crm/http_tests.rs"]
+mod crm_tests;
+
+#[path = "../crm/activities_tests.rs"]
+mod activities_tests;
+
+#[path = "../crm/enrollments_tests.rs"]
+mod enrollments_tests;
+
+#[path = "../crm/outreach_tests.rs"]
+mod outreach_tests;
+
+#[path = "../crm/segments_tests.rs"]
+mod segments_tests;
+
+#[path = "../crm/reports_tests.rs"]
+mod reports_tests;
+
+#[path = "../crm/pages_tests.rs"]
+mod pages_tests;
+
+#[path = "../crm/browser_tests.rs"]
+mod crm_browser_tests;
+
+#[path = "../crm/erasure_tests.rs"]
+mod erasure_tests;
+
 #[tokio::test]
 async fn attribution_redirect_unknown_commit_outcome_retains_row_without_location() {
     let mut c = Catalog::new().await;
@@ -1160,4 +1187,90 @@ async fn attribution_redirect_tenant_admission_competing_requests_and_recovery()
     assert_eq!(c.count().await, 9);
     pool.close().await;
     c.f.close().await;
+}
+
+/// Plan 05C.3: a campaign's automation link is bound to the configured Openbot
+/// origin, stored as its serialization, kept when absent and cleared by null.
+#[tokio::test]
+async fn attribution_campaigns_automation_link_origin_bound_and_cleared() {
+    let c = Catalog::new().await;
+    let f = &c.f;
+    let send = |method: &'static str, path: String, body: Value| async move {
+        response(
+            &f.app,
+            write(
+                f,
+                method,
+                &path,
+                &body,
+                Uuid::new_v4(),
+                &Utc::now().to_rfc3339(),
+            ),
+        )
+        .await
+    };
+    let openbot = f.setup.identity.config.openbot_origin.clone();
+    let host = openbot.host_str().unwrap().to_owned();
+    let port = openbot.port_or_known_default().unwrap();
+    let at = |path: &str| openbot.join(path).unwrap().to_string();
+    let store = c.store["id"].clone();
+    let runs = at("runs?workflow=w%201");
+    let created = change(
+        f,
+        "POST",
+        "/v1/campaigns",
+        json!({"store_id":store,"name":"Runs","automation_link":runs}),
+    )
+    .await;
+    assert_eq!(created["automation_link"], runs.as_str());
+    let path = format!("/v1/campaigns/{}", created["id"].as_str().unwrap());
+    let other_scheme = if openbot.scheme() == "https" {
+        "http"
+    } else {
+        "https"
+    };
+    for link in [
+        format!("{other_scheme}://{host}:{port}/runs"),
+        format!("{}://{host}:{}/runs", openbot.scheme(), port + 1),
+        format!("{}://{host}.evil.test:{port}/runs", openbot.scheme()),
+        format!("{}://u@{host}:{port}/runs", openbot.scheme()),
+        format!("{}#x", at("runs")),
+        format!("{} b", at("a")),
+        format!("{}\tb", at("a")),
+        format!("{}\u{1}", at("a")),
+        at(&"a".repeat(2048)),
+        "https://openbot.example/x".to_owned(),
+    ] {
+        let (code, body) = send("PATCH", path.clone(), json!({"automation_link":link})).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{link}: {body}");
+        assert_eq!(body["code"], "invalid_request", "{link}");
+    }
+    let (code, _) = send(
+        "POST",
+        "/v1/campaigns".into(),
+        json!({"store_id":store,"name":"Other","automation_link":"https://openbot.example/x"}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    // Absent keeps the link; explicit null clears it.
+    let renamed = change(f, "PATCH", &path, json!({"name":"Runs 2"})).await;
+    assert_eq!(renamed["automation_link"], runs.as_str());
+    let cleared = change(f, "PATCH", &path, json!({"automation_link":null})).await;
+    assert_eq!(cleared["automation_link"], Value::Null);
+    let x = at("x");
+    let set = change(f, "PATCH", &path, json!({"automation_link":x})).await;
+    assert_eq!(set["automation_link"], x.as_str());
+    let get = f
+        .request(&path)
+        .header("x-company-id", f.upstream.company.0.to_string())
+        .body(Body::empty())
+        .unwrap();
+    let (code, read) = response(&f.app, get).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(read["automation_link"], x.as_str());
+    // Every campaign body, with and without a link, conforms to the contract.
+    let campaign = segments_tests::schema("Campaign");
+    for body in [&created, &renamed, &cleared, &set, &read] {
+        segments_tests::conforms(&campaign, body);
+    }
 }

@@ -77,7 +77,9 @@ impl Config {
             retention_days("ATTRIBUTION_FINANCIAL_RETENTION_DAYS")?,
             retention_days("ATTRIBUTION_EVENT_RETENTION_DAYS")?,
             retention_days("ATTRIBUTION_AUDIT_RETENTION_DAYS")?,
-        ).map_err(|_| anyhow::anyhow!("retention must cover attribution, delivery and refund horizons with a one-day margin; observations require at least two days"))?;
+            retention_days("ATTRIBUTION_ACTIVITY_RETENTION_DAYS")?,
+            retention_days("ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS")?,
+        ).map_err(|_| anyhow::anyhow!("retention must cover attribution, delivery and refund horizons with a one-day margin; observations require at least two days; profile idle retention must be at least activity retention"))?;
         Ok(Self {
             retention,
             bind,
@@ -122,26 +124,30 @@ pub(super) fn origin(value: &str) -> Result<Url> {
 mod tests {
     use super::*;
 
+    fn default(key: &str) -> Option<String> {
+        match key {
+            "ATTRIBUTION_DATABASE_URL" => Some("postgres://role@localhost/attribution".into()),
+            "ATTRIBUTION_PUBLIC_ORIGIN" => Some("https://attribution.example.test".into()),
+            "ATTRIBUTION_EVENT_MAX_AGE_DAYS" => Some("7".into()),
+            "ATTRIBUTION_REFUND_WINDOW_DAYS" => Some("365".into()),
+            "ATTRIBUTION_CLICK_RETENTION_DAYS" => Some("38".into()),
+            "ATTRIBUTION_OBSERVATION_RETENTION_DAYS" => Some("30".into()),
+            "ATTRIBUTION_FINANCIAL_RETENTION_DAYS" => Some("400".into()),
+            "ATTRIBUTION_EVENT_RETENTION_DAYS" => Some("8".into()),
+            "ATTRIBUTION_AUDIT_RETENTION_DAYS" => Some("90".into()),
+            "ATTRIBUTION_ACTIVITY_RETENTION_DAYS" => Some("365".into()),
+            "ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS" => Some("400".into()),
+            _ => None,
+        }
+    }
+
     fn config(overrides: &[(&str, &str)]) -> Result<Config> {
         Config::from_lookup(|key| {
             overrides
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| (*v).into())
-                .or_else(|| match key {
-                    "ATTRIBUTION_DATABASE_URL" => {
-                        Some("postgres://role@localhost/attribution".into())
-                    }
-                    "ATTRIBUTION_PUBLIC_ORIGIN" => Some("https://attribution.example.test".into()),
-                    "ATTRIBUTION_EVENT_MAX_AGE_DAYS" => Some("7".into()),
-                    "ATTRIBUTION_REFUND_WINDOW_DAYS" => Some("365".into()),
-                    "ATTRIBUTION_CLICK_RETENTION_DAYS" => Some("38".into()),
-                    "ATTRIBUTION_OBSERVATION_RETENTION_DAYS" => Some("30".into()),
-                    "ATTRIBUTION_FINANCIAL_RETENTION_DAYS" => Some("400".into()),
-                    "ATTRIBUTION_EVENT_RETENTION_DAYS" => Some("8".into()),
-                    "ATTRIBUTION_AUDIT_RETENTION_DAYS" => Some("90".into()),
-                    _ => None,
-                })
+                .or_else(|| default(key))
         })
     }
 
@@ -153,12 +159,50 @@ mod tests {
             ("ATTRIBUTION_FINANCIAL_RETENTION_DAYS", "372"),
             ("ATTRIBUTION_EVENT_RETENTION_DAYS", "7"),
             ("ATTRIBUTION_AUDIT_RETENTION_DAYS", "0"),
+            ("ATTRIBUTION_ACTIVITY_RETENTION_DAYS", "0"),
+            ("ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS", "0"),
         ] {
             assert!(config(&[(key, bad)]).is_err(), "{key}");
             assert!(config(&[(key, "10001")]).is_err());
             assert!(config(&[(key, "")]).is_err());
         }
         assert!(config(&[("ATTRIBUTION_FINANCIAL_RETENTION_DAYS", "373")]).is_ok());
+        let activities = |value: Option<&str>| {
+            Config::from_lookup(|key| match (key, value) {
+                ("ATTRIBUTION_ACTIVITY_RETENTION_DAYS", v) => v.map(Into::into),
+                // Idle retention may not be below activity retention.
+                ("ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS", _) => Some("10000".into()),
+                _ => default(key),
+            })
+        };
+        assert!(
+            activities(None).is_err(),
+            "the activity retention key has no default"
+        );
+        assert_eq!(activities(Some("1")).unwrap().retention.activities, 1);
+        assert_eq!(
+            activities(Some("10000")).unwrap().retention.activities,
+            10000
+        );
+        // The idle key is required, and never below the activity lifetime.
+        let idle = |value: Option<&str>, activities: &str| {
+            let activities = activities.to_owned();
+            Config::from_lookup(move |key| match (key, value) {
+                ("ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS", v) => v.map(Into::into),
+                ("ATTRIBUTION_ACTIVITY_RETENTION_DAYS", _) => Some(activities.clone()),
+                _ => default(key),
+            })
+        };
+        assert!(idle(None, "365").is_err(), "the idle key has no default");
+        assert!(idle(Some("364"), "365").is_err());
+        assert_eq!(
+            idle(Some("365"), "365").unwrap().retention.profiles_idle,
+            365
+        );
+        assert_eq!(
+            idle(Some("10000"), "1").unwrap().retention.profiles_idle,
+            10000
+        );
         assert!(config(&[("ATTRIBUTION_EVENT_MAX_AGE_DAYS", "8")]).is_err());
         assert!(config(&[("ATTRIBUTION_REFUND_WINDOW_DAYS", "400")]).is_err());
     }

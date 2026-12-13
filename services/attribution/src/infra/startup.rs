@@ -36,8 +36,11 @@ pub async fn run(
     identity: crate::adapters::identity::http::IdentityHttp,
 ) -> Result<()> {
     let address = listener.local_addr()?;
-    let setup =
-        crate::adapters::setup::http::SetupHttp::production(pool.clone(), identity.clone())?;
+    let setup = crate::adapters::setup::http::SetupHttp::production(
+        pool.clone(),
+        identity.clone(),
+        config.retention.activities,
+    )?;
     let accepting = Arc::new(AtomicBool::new(true));
     let forced = CancellationToken::new();
     let worker_shutdown = CancellationToken::new();

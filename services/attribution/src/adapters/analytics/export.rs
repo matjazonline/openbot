@@ -2,7 +2,7 @@ use crate::application::{
     analytics::*,
     identity::{Failure, Result},
 };
-fn text(value: &str) -> String {
+pub(crate) fn text(value: &str) -> String {
     let safe = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{value}")
     } else {

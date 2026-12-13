@@ -1,0 +1,20 @@
++ cargo sqlx migrate run
+Applied 202611150001/migrate foundation (34.366208ms)
++ cargo sqlx prepare --check -- --locked --offline --all-targets
+    Checking attribution_service v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution)
+    Finished `dev` profile [unoptimized] target(s) in 4.46s
++ cargo fmt --all -- --check
++ cargo check --locked --offline --all-targets
+    Finished `dev` profile [unoptimized] target(s) in 0.10s
++ /private/tmp/claude-501/-Volumes-ssd1tb-dev-orca-workspaces-openbot-bowhead/9987105b-7569-4fdb-8c19-74311a1dc68f/scratchpad/contracts-venv/bin/python scripts/boundary.py
+SQL table outside owned migrations/catalog: measured in migrations/202611150001_foundation.sql
+Traceback (most recent call last):
+  File "/Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution/scripts/verify.py", line 70, in <module>
+    main()
+  File "/Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution/scripts/verify.py", line 41, in main
+    run(sys.executable, "scripts/boundary.py", env=offline)
+  File "/Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution/scripts/verify.py", line 15, in run
+    result = subprocess.run(args, cwd=ROOT, env=env, check=True, text=True,
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '('/private/tmp/claude-501/-Volumes-ssd1tb-dev-orca-workspaces-openbot-bowhead/9987105b-7569-4fdb-8c19-74311a1dc68f/scratchpad/contracts-venv/bin/python', 'scripts/boundary.py')' returned non-zero exit status 1.

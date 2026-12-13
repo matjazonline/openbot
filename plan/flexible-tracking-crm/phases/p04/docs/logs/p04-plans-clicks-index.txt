@@ -1,0 +1,206 @@
+SET
+INSERT 0 36000
+INSERT 0 900000
+ANALYZE
+ANALYZE
+ link_time_index | store_time_index |  heap  
+-----------------+------------------+--------
+ 88 MB           | 119 MB           | 100 MB
+(1 row)
+
+### 5 s sibling probe, profile with 20 prospect links (production query shape)
+                                                                                                                 QUERY PLAN                                                                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using attribution_links_pkey on attribution_links l (actual time=4.214..4.214 rows=1.00 loops=1)
+   Index Cond: (id = 'd09f584d-1315-5f99-9b12-60b3453500f7'::uuid)
+   Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid))
+   Index Searches: 1
+   Buffers: shared hit=3 read=4
+   SubPlan 1
+     ->  Aggregate (actual time=1.061..1.061 rows=1.00 loops=1)
+           Buffers: shared hit=2 read=2
+           ->  Nested Loop (actual time=1.056..1.056 rows=0.00 loops=1)
+                 Buffers: shared hit=2 read=2
+                 ->  Index Scan using attribution_clicks_store_time on attribution_clicks k (actual time=1.056..1.056 rows=0.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Index Searches: 1
+                       Buffers: shared hit=2 read=2
+                 ->  Index Scan using attribution_links_pkey on attribution_links o (never executed)
+                       Index Cond: (id = k.link_id)
+                       Filter: ((id <> l.id) AND (company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '8b325661-362d-f5ed-784f-44487cb51058'::uuid))
+                       Index Searches: 0
+ Planning:
+   Buffers: shared hit=158 read=22
+ Planning Time: 0.436 ms
+ Execution Time: 4.228 ms
+(22 rows)
+
+Timing is on.
+### insert 100,000 clicks with attribution_clicks_link_time
+INSERT 0 100000
+Time: 1123.101 ms (00:01.123)
+DELETE 100024
+Time: 32.819 ms
+VACUUM
+Time: 95.996 ms
+### insert 100,000 clicks with attribution_clicks_link_time, second run
+INSERT 0 100000
+Time: 829.473 ms
+DELETE 100000
+Time: 26.054 ms
+VACUUM
+Time: 40.012 ms
+DROP INDEX
+Time: 2.059 ms
+### insert 100,000 clicks without it
+INSERT 0 100000
+Time: 656.481 ms
+DELETE 100000
+Time: 30.180 ms
+VACUUM
+Time: 28.220 ms
+### insert 100,000 clicks without it, second run
+INSERT 0 100000
+Time: 1141.701 ms (00:01.142)
+Timing is off.
+### 5 s sibling probe without the index
+                                                                                                                                     QUERY PLAN                                                                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=96.636..96.636 rows=1.00 loops=1)
+   Buffers: shared hit=302642 read=462 dirtied=1255
+   InitPlan 1
+     ->  Aggregate (actual time=96.634..96.634 rows=1.00 loops=1)
+           Buffers: shared hit=302642 read=462 dirtied=1255
+           ->  Nested Loop (actual time=1.709..96.627 rows=171.00 loops=1)
+                 Buffers: shared hit=302642 read=462 dirtied=1255
+                 ->  Index Scan using attribution_clicks_store_time on attribution_clicks k (actual time=0.007..41.939 rows=100000.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Index Searches: 1
+                       Buffers: shared hit=3104 dirtied=1255
+                 ->  Index Scan using attribution_links_pkey on attribution_links o (actual time=0.000..0.000 rows=0.00 loops=100000)
+                       Index Cond: (id = k.link_id)
+                       Filter: ((id <> 'd09f584d-1315-5f99-9b12-60b3453500f7'::uuid) AND (company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '8b325661-362d-f5ed-784f-44487cb51058'::uuid))
+                       Rows Removed by Filter: 1
+                       Index Searches: 100000
+                       Buffers: shared hit=299538 read=462
+ Planning:
+   Buffers: shared hit=10 read=5
+ Planning Time: 0.181 ms
+ Execution Time: 96.650 ms
+(21 rows)
+
+### burst: 100,000 clicks in the last minute, index recreated
+CREATE INDEX
+ANALYZE
+### 5 s sibling probe during the burst, with the index
+                                                                                                                                     QUERY PLAN                                                                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=0.009..0.009 rows=1.00 loops=1)
+   Buffers: shared hit=4
+   InitPlan 1
+     ->  Aggregate (actual time=0.008..0.008 rows=1.00 loops=1)
+           Buffers: shared hit=4
+           ->  Nested Loop (actual time=0.006..0.006 rows=0.00 loops=1)
+                 Buffers: shared hit=4
+                 ->  Index Scan using attribution_clicks_store_time on attribution_clicks k (actual time=0.006..0.006 rows=0.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Index Searches: 1
+                       Buffers: shared hit=4
+                 ->  Index Scan using attribution_links_pkey on attribution_links o (never executed)
+                       Index Cond: (id = k.link_id)
+                       Filter: ((id <> 'd09f584d-1315-5f99-9b12-60b3453500f7'::uuid) AND (company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '8b325661-362d-f5ed-784f-44487cb51058'::uuid))
+                       Index Searches: 0
+ Planning:
+   Buffers: shared hit=216 read=15
+ Planning Time: 0.608 ms
+ Execution Time: 0.027 ms
+(19 rows)
+
+### 5 s sibling probe in a quiet store (no click in the window), with the index
+                                                                                                                                     QUERY PLAN                                                                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=0.008..0.008 rows=1.00 loops=1)
+   Buffers: shared hit=4
+   InitPlan 1
+     ->  Aggregate (actual time=0.007..0.007 rows=1.00 loops=1)
+           Buffers: shared hit=4
+           ->  Nested Loop (actual time=0.007..0.007 rows=0.00 loops=1)
+                 Buffers: shared hit=4
+                 ->  Index Scan using attribution_clicks_store_time on attribution_clicks k (actual time=0.007..0.007 rows=0.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000102'::uuid) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Index Searches: 1
+                       Buffers: shared hit=4
+                 ->  Index Scan using attribution_links_pkey on attribution_links o (never executed)
+                       Index Cond: (id = k.link_id)
+                       Filter: ((id <> '766e6520-a13d-ccd3-b0a7-2610f19313bc'::uuid) AND (company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000102'::uuid) AND (profile_id = '2fb5a3ff-8856-4b45-d207-2292863faf7f'::uuid))
+                       Index Searches: 0
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.076 ms
+ Execution Time: 0.013 ms
+(19 rows)
+
+### burst inside the window: 20,000 store clicks in the last 5 s, then ANALYZE (one transaction)
+BEGIN
+SET
+INSERT 0 20000
+ANALYZE
+### probe with attribution_clicks_link_time
+                                                                                                                           QUERY PLAN                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=0.088..0.088 rows=1.00 loops=1)
+   Buffers: shared hit=115 read=4 written=4
+   InitPlan 1
+     ->  Aggregate (actual time=0.087..0.087 rows=1.00 loops=1)
+           Buffers: shared hit=115 read=4 written=4
+           ->  Nested Loop (actual time=0.035..0.085 rows=38.00 loops=1)
+                 Buffers: shared hit=115 read=4 written=4
+                 ->  Index Scan using attribution_links_profile on attribution_links o (actual time=0.016..0.022 rows=19.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '8b325661-362d-f5ed-784f-44487cb51058'::uuid))
+                       Filter: (id <> 'd09f584d-1315-5f99-9b12-60b3453500f7'::uuid)
+                       Rows Removed by Filter: 1
+                       Index Searches: 1
+                       Buffers: shared read=4 written=4
+                 ->  Index Only Scan using attribution_clicks_link_time on attribution_clicks k (actual time=0.003..0.003 rows=2.00 loops=19)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (link_id = o.id) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Heap Fetches: 38
+                       Index Searches: 19
+                       Buffers: shared hit=115
+ Planning:
+   Buffers: shared hit=212 read=21 written=21
+ Planning Time: 0.588 ms
+ Execution Time: 0.104 ms
+(22 rows)
+
+DROP INDEX
+### probe without it
+                                                                                                                 QUERY PLAN                                                                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result (actual time=2.444..2.445 rows=1.00 loops=1)
+   Buffers: shared hit=19097
+   InitPlan 1
+     ->  Aggregate (actual time=2.444..2.445 rows=1.00 loops=1)
+           Buffers: shared hit=19097
+           ->  Hash Join (actual time=0.433..2.443 rows=38.00 loops=1)
+                 Hash Cond: (k.link_id = o.id)
+                 Buffers: shared hit=19097
+                 ->  Index Scan using attribution_clicks_store_time on attribution_clicks k (actual time=0.005..1.844 rows=20000.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (clicked_at >= (now() - '00:00:05'::interval)) AND (clicked_at <= now()))
+                       Index Searches: 1
+                       Buffers: shared hit=19093
+                 ->  Hash (actual time=0.005..0.005 rows=19.00 loops=1)
+                       Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                       Buffers: shared hit=4
+                       ->  Index Scan using attribution_links_profile on attribution_links o (actual time=0.001..0.003 rows=19.00 loops=1)
+                             Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '8b325661-362d-f5ed-784f-44487cb51058'::uuid))
+                             Filter: (id <> 'd09f584d-1315-5f99-9b12-60b3453500f7'::uuid)
+                             Rows Removed by Filter: 1
+                             Index Searches: 1
+                             Buffers: shared hit=4
+ Planning:
+   Buffers: shared hit=18
+ Planning Time: 0.084 ms
+ Execution Time: 2.454 ms
+(25 rows)
+
+ROLLBACK

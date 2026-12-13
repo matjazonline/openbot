@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod catalog;
+pub mod crm;
 pub mod freshness;
 pub mod identity;
 pub(crate) mod ids;

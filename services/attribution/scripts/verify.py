@@ -56,9 +56,9 @@ def main():
 
     run("bash", "scripts/check-contracts.sh", env=offline)
     if mode == "full":
-        for script in ["assets/app.js", "assets/setup.js", "assets/reports.js", "assets/sdk-1.0.0.js", "browser/setup.mjs", "browser/website.mjs", "browser/reports.mjs", "browser/topology.mjs"]:
+        for script in ["assets/app.js", "assets/setup.js", "assets/reports.js", "assets/sdk-1.0.0.js", "browser/setup.mjs", "browser/website.mjs", "browser/reports.mjs", "browser/topology.mjs", "assets/crm.js", "browser/profiles.mjs"]:
             run("node", "--check", script, env=offline)
-        for prefix in ["attribution_setup_browser_", "attribution_checkout_handoff_browser_", "attribution_dashboard_browser_"]:
+        for prefix in ["attribution_setup_browser_", "attribution_checkout_handoff_browser_", "attribution_dashboard_browser_", "attribution_profiles_browser_"]:
             args = ["cargo", "test", "--locked", "--offline", "--lib", prefix]
             inventory = run(*args, "--", "--ignored", "--list", env=offline, capture=True)
             if not any(line.endswith(": test") for line in inventory.splitlines()):

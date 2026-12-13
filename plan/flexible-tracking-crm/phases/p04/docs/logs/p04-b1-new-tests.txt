@@ -1,0 +1,24 @@
+   Compiling attribution_service v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution)
+    Finished `test` profile [unoptimized] target(s) in 9.43s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 16 tests
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_setting_off_during_clicks_is_all_or_nothing ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_competing_one_click_posts_record_one_entry ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_failures_never_confirm ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_acknowledgement_audit_and_access ... ok
+test application::crm::outreach::tests::attribution_prospect_links_scanner_rule_boundaries ... ok
+test application::crm::outreach::tests::attribution_prospect_settings_need_the_acknowledgement_to_enable ... ok
+test application::crm::outreach::tests::attribution_unsubscribe_tokens_and_identifiers_are_shaped ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_redirects_track_only_when_on ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_scanner_rule_boundaries_and_stage_movement ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_competing_clicks_each_tracked ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_reserved_type_is_restricted ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_creation_refusals_variants_and_repeat ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_competing_first_enables_create_one_type ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_page_get_changes_nothing_and_post_stops ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_links_creation_scopes_and_refusals ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_racing_an_activity_stops_unless_final_first ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 175 filtered out; finished in 1.75s
+

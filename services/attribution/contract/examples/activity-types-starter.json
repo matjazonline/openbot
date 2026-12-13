@@ -1,0 +1,15 @@
+[
+  {"name": "email.sent", "channel": "email", "direction": "outbound", "stage": "contacted",
+   "properties": [{"name": "subject", "type": "string", "required": true, "max_length": 200},
+                  {"name": "template", "type": "string", "max_length": 64}]},
+  {"name": "call.completed", "channel": "call", "direction": "outbound",
+   "properties": [{"name": "minutes", "type": "number", "required": true},
+                  {"name": "reached", "type": "boolean", "required": true}]},
+  {"name": "chat.replied", "channel": "chat", "direction": "inbound", "stage": "replied",
+   "properties": [{"name": "platform", "type": "string", "max_length": 32}]},
+  {"name": "site.reviewed", "channel": "web", "direction": "internal",
+   "properties": [{"name": "score", "type": "number", "required": true},
+                  {"name": "has_booking", "type": "boolean"}]},
+  {"name": "appointment.booked", "channel": "calendar", "direction": "inbound", "stage": "meeting",
+   "properties": [{"name": "starts_at", "type": "timestamp", "required": true}]}
+]

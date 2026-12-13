@@ -1,0 +1,9 @@
+{
+  "code": "identifier_conflict",
+  "message": "The identifiers belong to different profiles",
+  "correlation_id": "4a7d3e2b-1c9f-4b8e-a6d5-0f3e2c1b7a94",
+  "profile_ids": [
+    "6f1c1a4e-3b8e-4f6c-9a51-2d1f0e7c8b90",
+    "9d2e4b1a-7c3f-4e8d-b5a6-1f0e9d8c7b62"
+  ]
+}

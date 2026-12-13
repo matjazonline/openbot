@@ -93,6 +93,8 @@ impl Database {
             "ATTRIBUTION_FINANCIAL_RETENTION_DAYS" => Some("400".into()),
             "ATTRIBUTION_EVENT_RETENTION_DAYS" => Some("8".into()),
             "ATTRIBUTION_AUDIT_RETENTION_DAYS" => Some("90".into()),
+            "ATTRIBUTION_ACTIVITY_RETENTION_DAYS" => Some("365".into()),
+            "ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS" => Some("400".into()),
             _ => None,
         })
         .unwrap();

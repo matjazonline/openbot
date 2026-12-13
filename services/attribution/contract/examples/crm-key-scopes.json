@@ -1,0 +1,36 @@
+{
+  "description": "One permitted route and one denial per customer-record key scope. Scopes match exactly: a write scope does not grant the read scope. A denied key gets 403 `forbidden` without learning whether the resource exists.",
+  "scopes": {
+    "profiles:read": {
+      "allowed": "GET /v1/profiles",
+      "denied": "POST /v1/profiles/resolve"
+    },
+    "profiles:write": {
+      "allowed": "POST /v1/profiles/resolve",
+      "denied": "GET /v1/profiles"
+    },
+    "activities:write": {
+      "allowed": "POST /v1/activities",
+      "denied": "POST /v1/activity-types"
+    },
+    "definitions:write": {
+      "allowed": "POST /v1/segments",
+      "denied": "POST /v1/activities"
+    }
+  },
+  "session_only": [
+    "DELETE /v1/profiles/{id}",
+    "GET /v1/profiles/{id}/export",
+    "GET /v1/suppressions",
+    "DELETE /v1/suppressions/{id}",
+    "PUT /v1/stores/{id}/prospect-links"
+  ],
+  "denial": {
+    "status": 403,
+    "body": {
+      "code": "forbidden",
+      "message": "Access denied",
+      "correlation_id": "0f1e2d3c-4b5a-4968-8776-655443322110"
+    }
+  }
+}

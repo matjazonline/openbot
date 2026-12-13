@@ -73,6 +73,9 @@ impl AuthorityFixture {
             name: "Company <script>".into(),
             permissions: if self.mode.load(Ordering::Acquire) == 3 {
                 vec![Permission::Read]
+            } else if self.mode.load(Ordering::Acquire) == 8 {
+                // Mode 8 is a link manager without integration administration.
+                vec![Permission::Read, Permission::ManageLinks]
             } else {
                 vec![
                     Permission::Read,
@@ -220,6 +223,7 @@ impl Fixture {
         let setup = crate::adapters::setup::http::SetupHttp::production(
             database.pool.clone(),
             http.clone(),
+            database.config().retention.activities,
         )
         .unwrap();
         let app = router(

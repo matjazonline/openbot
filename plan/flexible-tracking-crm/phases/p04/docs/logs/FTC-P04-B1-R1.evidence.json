@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "round": "FTC-P04-B1-R1",
+  "artifact": "5d91a7d452d68bedf5e63bd3c1d43a4fa1824c55918cc2d534f222f283787d49",
+  "checks": [
+    {
+      "criteria": [
+        "04A.1",
+        "04A.2",
+        "04A.3",
+        "04A.4",
+        "04A.5",
+        "04B.1",
+        "04B.2",
+        "04C.1",
+        "04C.2",
+        "04C.3",
+        "04C.4",
+        "04C.5",
+        "04C.6",
+        "G1",
+        "G2",
+        "G4-r2",
+        "G5-r2",
+        "G6-r2",
+        "G7",
+        "F1",
+        "F2",
+        "F5",
+        "S2"
+      ],
+      "command": "cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false RUST_MIN_STACK=2097152 SQLX_OFFLINE=true cargo test --locked --offline --all-targets",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-service-tests.txt",
+          "sha256": "0faefa0f431e3e728ed63322b3b239d7628176d6ff9685e062164e02ac82838a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04-focused"
+      ],
+      "command": "cd services/attribution && cargo test --offline --locked --lib --no-fail-fast -- attribution_unsubscribe_ attribution_prospect_",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-new-tests.txt",
+          "sha256": "7736cf62537aafba33c5a8465ce0a34a9b4a4def987a0e7e173e592d13e91c8d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration",
+        "sqlx-offline",
+        "fmt",
+        "contract",
+        "boundary",
+        "F4",
+        "G8"
+      ],
+      "command": "cd services/attribution && PYTHON=<contracts venv python3.9 + tomllib->tomli shim> bash scripts/verify.sh foundation",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0; scripts/fixture.py throwaway database for migrate and sqlx prepare --check",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-verify-foundation.txt",
+          "sha256": "ce1e6fbc49de9fc62650442bb0ca33250acdd58547550bf3a4a1ff668168bf01"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cd services/attribution && cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "no database (SQLX offline metadata)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-b1-clippy.txt",
+          "sha256": "99675fc16526d03759e3c74086c12f6704ab48a3f5bb5bb5d369782a1da0706f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "S1"
+      ],
+      "command": "psql EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) and \\timing on throwaway database ftc_p04_plans (dropped after capture)",
+      "fixture": "generated: 1 company, 3 stores, 36000 links (30000 prospect links over 1500 organizations), 900000 clicks over 21 days; burst of 20000 in-window clicks",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p04-plans-clicks-index.txt",
+          "sha256": "aea1c039a1dd2e531cf1a92e3ff4d028f2a00d05b59d3daf11fc08af7369fe17"
+        }
+      ]
+    }
+  ],
+  "note": "The service-test, focused, clippy and foundation logs were produced after the last source change (the clippy type alias in outreach_tests.rs, then cargo fmt). Failed earlier runs are retained as logs/p04-b1-new-tests-run1.txt and -run2.txt."
+}

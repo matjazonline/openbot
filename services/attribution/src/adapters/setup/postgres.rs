@@ -20,6 +20,8 @@ use uuid::Uuid;
 pub struct SetupPostgres {
     pub pool: PgPool,
     pub cipher: std::sync::Arc<Cipher>,
+    /// `ATTRIBUTION_ACTIVITY_RETENTION_DAYS`: the oldest `occurred_at` an activity write accepts.
+    pub activity_retention_days: u32,
 }
 pub struct MutationResult {
     pub created: bool,

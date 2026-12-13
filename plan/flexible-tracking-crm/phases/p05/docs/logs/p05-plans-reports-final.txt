@@ -1,0 +1,1404 @@
+shape3
+PREPARE
+                                                                                                                                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                                                                                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=198300.40..198310.34 rows=26 width=144) (actual time=89.128..89.947 rows=0.00 loops=1)
+   Buffers: shared hit=6445 read=66191
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.009..41.790 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=4714 read=1525
+   CTE firsts
+     ->  GroupAggregate  (cost=97569.60..97577.16 rows=275 width=67) (never executed)
+           Group Key: (COALESCE((e_1.ad_id)::text, ''::text)), a_1.profile_id, a_1.type_name
+           ->  Sort  (cost=97569.60..97570.29 rows=275 width=67) (never executed)
+                 Sort Key: (COALESCE((e_1.ad_id)::text, ''::text)), a_1.profile_id, a_1.type_name
+                 ->  Hash Left Join  (cost=2932.18..97558.46 rows=275 width=67) (never executed)
+                       Hash Cond: (a_1.profile_id = e_1.profile_id)
+                       ->  Hash Semi Join  (cost=2631.08..97255.25 rows=275 width=51) (never executed)
+                             Hash Cond: (a_1.profile_id = seg_1.id)
+                             ->  Gather  (cost=1000.00..95618.58 rows=965 width=51) (never executed)
+                                   Workers Planned: 2
+                                   Workers Launched: 0
+                                   ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..94522.08 rows=402 width=51) (never executed)
+                                         Filter: ((occurred_at >= '2026-09-07 11:09:05.166557+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:05.166557+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                             ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (never executed)
+                                   ->  CTE Scan on seg seg_1  (cost=0.00..1003.74 rows=50187 width=16) (never executed)
+                                         Storage: Memory  Maximum Storage: 2466kB
+                       ->  Hash  (cost=265.19..265.19 rows=2873 width=48) (never executed)
+                             ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e_1  (cost=0.55..265.19 rows=2873 width=48) (never executed)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                   Heap Fetches: 0
+                                   Index Searches: 0
+   CTE reach
+     ->  Recursive Union  (cost=0.00..91.81 rows=11 width=60) (never executed)
+           Storage: Memory  Maximum Storage: 33kB
+           ->  CTE Scan on firsts  (cost=0.00..6.19 rows=1 width=60) (never executed)
+                 Filter: (type_name = 'email.sent'::text)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Merge Join  (cost=0.25..8.55 rows=1 width=60) (never executed)
+                 Merge Cond: ((f.k = r.k) AND (f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: (f.t >= r.t)
+                 ->  CTE Scan on firsts f  (cost=0.00..5.50 rows=275 width=88) (never executed)
+                       Storage: Memory  Maximum Storage: 17kB
+                 ->  Sort  (cost=0.25..0.26 rows=3 width=60) (never executed)
+                       Sort Key: r.k, r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       ->  WorkTable Scan on reach r  (cost=0.00..0.22 rows=3 width=60) (never executed)
+                             Filter: (n < 3)
+   ->  Result  (cost=88642.43..88718.93 rows=200 width=144) (actual time=89.127..89.944 rows=0.00 loops=1)
+         Buffers: shared hit=6445 read=66191
+         ->  Sort  (cost=88642.43..88642.93 rows=200 width=112) (actual time=89.127..89.943 rows=0.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=6445 read=66191
+               ->  Subquery Scan on c  (cost=88525.13..88636.73 rows=200 width=112) (actual time=89.125..89.940 rows=0.00 loops=1)
+                     Buffers: shared hit=6445 read=66191
+                     ->  GroupAggregate  (cost=88525.13..88636.73 rows=200 width=80) (actual time=89.124..89.940 rows=0.00 loops=1)
+                           Group Key: (COALESCE((e.ad_id)::text, ''::text))
+                           Buffers: shared hit=6445 read=66191
+                           ->  GroupAggregate  (cost=88525.13..88600.53 rows=1040 width=74) (actual time=89.124..89.939 rows=0.00 loops=1)
+                                 Group Key: (COALESCE((e.ad_id)::text, ''::text)), a.profile_id
+                                 Buffers: shared hit=6445 read=66191
+                                 ->  Sort  (cost=88525.13..88527.73 rows=1040 width=78) (actual time=89.123..89.939 rows=0.00 loops=1)
+                                       Sort Key: (COALESCE((e.ad_id)::text, ''::text)), a.profile_id
+                                       Sort Method: quicksort  Memory: 25kB
+                                       Buffers: shared hit=6445 read=66191
+                                       ->  Hash Left Join  (cost=2932.18..88473.01 rows=1040 width=78) (actual time=89.115..89.930 rows=0.00 loops=1)
+                                             Hash Cond: (a.profile_id = e.profile_id)
+                                             Buffers: shared hit=6445 read=66191
+                                             ->  Hash Semi Join  (cost=2631.08..88163.98 rows=1040 width=62) (actual time=89.114..89.929 rows=0.00 loops=1)
+                                                   Hash Cond: (a.profile_id = seg.id)
+                                                   Buffers: shared hit=6445 read=66191
+                                                   ->  Gather  (cost=1000.00..86511.76 rows=3647 width=62) (actual time=0.168..41.454 rows=6667.00 loops=1)
+                                                         Workers Planned: 2
+                                                         Workers Launched: 2
+                                                         Buffers: shared hit=1731 read=64666
+                                                         ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..85147.06 rows=1520 width=62) (actual time=0.056..40.799 rows=2222.33 loops=3)
+                                                               Filter: ((occurred_at >= '2026-09-07 11:09:05.166557+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:05.166557+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                                               Rows Removed by Filter: 664444
+                                                               Buffers: shared hit=1731 read=64666
+                                                   ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=48.054..48.054 rows=50000.00 loops=1)
+                                                         Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                                                         Buffers: shared hit=4714 read=1525
+                                                         ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.010..45.467 rows=50000.00 loops=1)
+                                                               Storage: Memory  Maximum Storage: 2466kB
+                                                               Buffers: shared hit=4714 read=1525
+                                             ->  Hash  (cost=265.19..265.19 rows=2873 width=48) (never executed)
+                                                   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e  (cost=0.55..265.19 rows=2873 width=48) (never executed)
+                                                         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                                         Heap Fetches: 0
+                                                         Index Searches: 0
+         SubPlan 4
+           ->  Aggregate  (cost=0.36..0.37 rows=1 width=32) (never executed)
+                 ->  Merge Left Join  (cost=0.26..0.34 rows=3 width=48) (never executed)
+                       Merge Cond: (s.n = reach.n)
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (never executed)
+                       ->  Materialize  (cost=0.26..0.29 rows=1 width=12) (never executed)
+                             ->  GroupAggregate  (cost=0.26..0.28 rows=1 width=44) (never executed)
+                                   Group Key: reach.n
+                                   ->  Sort  (cost=0.26..0.26 rows=1 width=36) (never executed)
+                                         Sort Key: reach.n
+                                         ->  CTE Scan on reach  (cost=0.00..0.25 rows=1 width=36) (never executed)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 17kB
+ Planning:
+   Buffers: shared hit=775 read=5
+ Planning Time: 2.343 ms
+ Execution Time: 90.076 ms
+(104 rows)
+
+                                                                                                                                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                                                                                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=198300.40..198310.34 rows=26 width=144) (actual time=83.519..84.277 rows=0.00 loops=1)
+   Buffers: shared hit=6821 read=65815
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.004..36.852 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=4808 read=1431
+   CTE firsts
+     ->  GroupAggregate  (cost=97569.60..97577.16 rows=275 width=67) (never executed)
+           Group Key: (COALESCE((e_1.ad_id)::text, ''::text)), a_1.profile_id, a_1.type_name
+           ->  Sort  (cost=97569.60..97570.29 rows=275 width=67) (never executed)
+                 Sort Key: (COALESCE((e_1.ad_id)::text, ''::text)), a_1.profile_id, a_1.type_name
+                 ->  Hash Left Join  (cost=2932.18..97558.46 rows=275 width=67) (never executed)
+                       Hash Cond: (a_1.profile_id = e_1.profile_id)
+                       ->  Hash Semi Join  (cost=2631.08..97255.25 rows=275 width=51) (never executed)
+                             Hash Cond: (a_1.profile_id = seg_1.id)
+                             ->  Gather  (cost=1000.00..95618.58 rows=965 width=51) (never executed)
+                                   Workers Planned: 2
+                                   Workers Launched: 0
+                                   ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..94522.08 rows=402 width=51) (never executed)
+                                         Filter: ((occurred_at >= '2026-09-07 11:09:05.260491+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:05.260491+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                             ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (never executed)
+                                   ->  CTE Scan on seg seg_1  (cost=0.00..1003.74 rows=50187 width=16) (never executed)
+                                         Storage: Memory  Maximum Storage: 2466kB
+                       ->  Hash  (cost=265.19..265.19 rows=2873 width=48) (never executed)
+                             ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e_1  (cost=0.55..265.19 rows=2873 width=48) (never executed)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                   Heap Fetches: 0
+                                   Index Searches: 0
+   CTE reach
+     ->  Recursive Union  (cost=0.00..91.81 rows=11 width=60) (never executed)
+           Storage: Memory  Maximum Storage: 33kB
+           ->  CTE Scan on firsts  (cost=0.00..6.19 rows=1 width=60) (never executed)
+                 Filter: (type_name = 'email.sent'::text)
+                 Storage: Memory  Maximum Storage: 17kB
+           ->  Merge Join  (cost=0.25..8.55 rows=1 width=60) (never executed)
+                 Merge Cond: ((f.k = r.k) AND (f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: (f.t >= r.t)
+                 ->  CTE Scan on firsts f  (cost=0.00..5.50 rows=275 width=88) (never executed)
+                       Storage: Memory  Maximum Storage: 17kB
+                 ->  Sort  (cost=0.25..0.26 rows=3 width=60) (never executed)
+                       Sort Key: r.k, r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       ->  WorkTable Scan on reach r  (cost=0.00..0.22 rows=3 width=60) (never executed)
+                             Filter: (n < 3)
+   ->  Result  (cost=88642.43..88718.93 rows=200 width=144) (actual time=83.519..84.274 rows=0.00 loops=1)
+         Buffers: shared hit=6821 read=65815
+         ->  Sort  (cost=88642.43..88642.93 rows=200 width=112) (actual time=83.519..84.273 rows=0.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=6821 read=65815
+               ->  Subquery Scan on c  (cost=88525.13..88636.73 rows=200 width=112) (actual time=83.518..84.272 rows=0.00 loops=1)
+                     Buffers: shared hit=6821 read=65815
+                     ->  GroupAggregate  (cost=88525.13..88636.73 rows=200 width=80) (actual time=83.517..84.271 rows=0.00 loops=1)
+                           Group Key: (COALESCE((e.ad_id)::text, ''::text))
+                           Buffers: shared hit=6821 read=65815
+                           ->  GroupAggregate  (cost=88525.13..88600.53 rows=1040 width=74) (actual time=83.517..84.271 rows=0.00 loops=1)
+                                 Group Key: (COALESCE((e.ad_id)::text, ''::text)), a.profile_id
+                                 Buffers: shared hit=6821 read=65815
+                                 ->  Sort  (cost=88525.13..88527.73 rows=1040 width=78) (actual time=83.516..84.270 rows=0.00 loops=1)
+                                       Sort Key: (COALESCE((e.ad_id)::text, ''::text)), a.profile_id
+                                       Sort Method: quicksort  Memory: 25kB
+                                       Buffers: shared hit=6821 read=65815
+                                       ->  Hash Left Join  (cost=2932.18..88473.01 rows=1040 width=78) (actual time=83.515..84.269 rows=0.00 loops=1)
+                                             Hash Cond: (a.profile_id = e.profile_id)
+                                             Buffers: shared hit=6821 read=65815
+                                             ->  Hash Semi Join  (cost=2631.08..88163.98 rows=1040 width=62) (actual time=83.514..84.268 rows=0.00 loops=1)
+                                                   Hash Cond: (a.profile_id = seg.id)
+                                                   Buffers: shared hit=6821 read=65815
+                                                   ->  Gather  (cost=1000.00..86511.76 rows=3647 width=62) (actual time=0.099..40.949 rows=6667.00 loops=1)
+                                                         Workers Planned: 2
+                                                         Workers Launched: 2
+                                                         Buffers: shared hit=2013 read=64384
+                                                         ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..85147.06 rows=1520 width=62) (actual time=0.039..40.353 rows=2222.33 loops=3)
+                                                               Filter: ((occurred_at >= '2026-09-07 11:09:05.260491+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:05.260491+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                                               Rows Removed by Filter: 664444
+                                                               Buffers: shared hit=2013 read=64384
+                                                   ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=42.990..42.990 rows=50000.00 loops=1)
+                                                         Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                                                         Buffers: shared hit=4808 read=1431
+                                                         ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.005..40.552 rows=50000.00 loops=1)
+                                                               Storage: Memory  Maximum Storage: 2466kB
+                                                               Buffers: shared hit=4808 read=1431
+                                             ->  Hash  (cost=265.19..265.19 rows=2873 width=48) (never executed)
+                                                   ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e  (cost=0.55..265.19 rows=2873 width=48) (never executed)
+                                                         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                                                         Heap Fetches: 0
+                                                         Index Searches: 0
+         SubPlan 4
+           ->  Aggregate  (cost=0.36..0.37 rows=1 width=32) (never executed)
+                 ->  Merge Left Join  (cost=0.26..0.34 rows=3 width=48) (never executed)
+                       Merge Cond: (s.n = reach.n)
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (never executed)
+                       ->  Materialize  (cost=0.26..0.29 rows=1 width=12) (never executed)
+                             ->  GroupAggregate  (cost=0.26..0.28 rows=1 width=44) (never executed)
+                                   Group Key: reach.n
+                                   ->  Sort  (cost=0.26..0.26 rows=1 width=36) (never executed)
+                                         Sort Key: reach.n
+                                         ->  CTE Scan on reach  (cost=0.00..0.25 rows=1 width=36) (never executed)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 17kB
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.622 ms
+ Execution Time: 84.339 ms
+(104 rows)
+
+shape4
+PREPARE
+                                                                                                                                                                       QUERY PLAN                                                                                                                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=234671.41..234671.48 rows=26 width=144) (actual time=958.518..961.263 rows=26.00 loops=1)
+   Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+   ->  Sort  (cost=234671.41..234671.91 rows=200 width=144) (actual time=958.518..961.261 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 28kB
+         Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+         ->  Subquery Scan on c  (cost=148599.14..234665.71 rows=200 width=144) (actual time=557.261..961.244 rows=91.00 loops=1)
+               Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+               ->  GroupAggregate  (cost=148599.14..234665.71 rows=200 width=80) (actual time=557.260..961.234 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+                     ->  Finalize GroupAggregate  (cost=148599.14..229664.99 rows=199829 width=72) (actual time=555.080..910.089 rows=1000000.00 loops=1)
+                           Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                           Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+                           ->  Gather Merge  (cost=148599.14..220672.68 rows=479590 width=72) (actual time=555.078..761.006 rows=1000000.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+                                 ->  Partial GroupAggregate  (cost=147599.12..164316.07 rows=199829 width=72) (actual time=539.609..668.324 rows=333333.33 loops=3)
+                                       Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                       Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=539.597..591.617 rows=333333.33 loops=3)
+                                             Sort Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 23344kB
+                                             Buffers: shared hit=2385 read=64102, temp read=8452 written=8476
+                                             Worker 0:  Sort Method: external merge  Disk: 22600kB
+                                             Worker 1:  Sort Method: external merge  Disk: 21672kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=3.982..118.819 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=2295 read=64102
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=54) (actual time=0.028..40.690 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:05.34689+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:05.34689+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=2295 read=64102
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning:
+   Buffers: shared hit=7 read=1
+ Planning Time: 0.231 ms
+ Execution Time: 962.496 ms
+(40 rows)
+
+                                                                                                                                                                       QUERY PLAN                                                                                                                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=234671.41..234671.48 rows=26 width=144) (actual time=954.055..956.626 rows=26.00 loops=1)
+   Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+   ->  Sort  (cost=234671.41..234671.91 rows=200 width=144) (actual time=954.055..956.624 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 28kB
+         Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+         ->  Subquery Scan on c  (cost=148599.14..234665.71 rows=200 width=144) (actual time=572.553..956.608 rows=91.00 loops=1)
+               Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+               ->  GroupAggregate  (cost=148599.14..234665.71 rows=200 width=80) (actual time=572.552..956.598 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+                     ->  Finalize GroupAggregate  (cost=148599.14..229664.99 rows=199829 width=72) (actual time=570.374..911.557 rows=1000000.00 loops=1)
+                           Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                           Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+                           ->  Gather Merge  (cost=148599.14..220672.68 rows=479590 width=72) (actual time=570.372..775.735 rows=1000000.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+                                 ->  Partial GroupAggregate  (cost=147599.12..164316.07 rows=199829 width=72) (actual time=547.234..675.471 rows=333333.33 loops=3)
+                                       Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                       Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=547.225..598.113 rows=333333.33 loops=3)
+                                             Sort Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 23728kB
+                                             Buffers: shared hit=2667 read=63820, temp read=8452 written=8476
+                                             Worker 0:  Sort Method: external merge  Disk: 22040kB
+                                             Worker 1:  Sort Method: external merge  Disk: 21848kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=2.121..116.210 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=2577 read=63820
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=54) (actual time=0.035..40.277 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:06.31043+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:06.31043+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=2577 read=63820
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.230 ms
+ Execution Time: 957.730 ms
+(38 rows)
+
+shape4r
+PREPARE
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=248621.98..248622.05 rows=26 width=144) (actual time=1025.232..1027.318 rows=26.00 loops=1)
+   Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+   ->  Sort  (cost=248621.98..248622.48 rows=200 width=144) (actual time=1025.231..1027.316 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 28kB
+         Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+         ->  Subquery Scan on c  (cost=148599.14..248616.28 rows=200 width=144) (actual time=582.589..1027.299 rows=91.00 loops=1)
+               Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+               ->  GroupAggregate  (cost=148599.14..248616.28 rows=200 width=80) (actual time=582.588..1027.290 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+                     ->  Finalize GroupAggregate  (cost=148599.14..242616.41 rows=199829 width=74) (actual time=579.844..971.174 rows=1000000.00 loops=1)
+                           Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                           Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+                           ->  Gather Merge  (cost=148599.14..231226.15 rows=479590 width=74) (actual time=579.841..809.947 rows=1000000.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+                                 ->  Partial GroupAggregate  (cost=147599.12..174869.54 rows=199829 width=74) (actual time=564.139..712.255 rows=333333.33 loops=3)
+                                       Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                       Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=564.130..618.983 rows=333333.33 loops=3)
+                                             Sort Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 23296kB
+                                             Buffers: shared hit=2949 read=63538, temp read=8453 written=8477
+                                             Worker 0:  Sort Method: external merge  Disk: 21800kB
+                                             Worker 1:  Sort Method: external merge  Disk: 22528kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=2.276..119.440 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=2859 read=63538
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=54) (actual time=0.038..41.971 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:07.269647+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:07.269647+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=2859 read=63538
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.229 ms
+ Execution Time: 1029.386 ms
+(38 rows)
+
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=248621.98..248622.05 rows=26 width=144) (actual time=1107.324..1110.178 rows=26.00 loops=1)
+   Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+   ->  Sort  (cost=248621.98..248622.48 rows=200 width=144) (actual time=1107.323..1110.177 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 28kB
+         Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+         ->  Subquery Scan on c  (cost=148599.14..248616.28 rows=200 width=144) (actual time=630.970..1110.158 rows=91.00 loops=1)
+               Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+               ->  GroupAggregate  (cost=148599.14..248616.28 rows=200 width=80) (actual time=630.969..1110.148 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+                     ->  Finalize GroupAggregate  (cost=148599.14..242616.41 rows=199829 width=74) (actual time=628.051..1052.127 rows=1000000.00 loops=1)
+                           Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                           Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+                           ->  Gather Merge  (cost=148599.14..231226.15 rows=479590 width=74) (actual time=628.049..879.783 rows=1000000.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+                                 ->  Partial GroupAggregate  (cost=147599.12..174869.54 rows=199829 width=74) (actual time=596.952..751.644 rows=333333.33 loops=3)
+                                       Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                       Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=596.943..652.718 rows=333333.33 loops=3)
+                                             Sort Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 23944kB
+                                             Buffers: shared hit=3231 read=63256, temp read=8453 written=8477
+                                             Worker 0:  Sort Method: external merge  Disk: 21872kB
+                                             Worker 1:  Sort Method: external merge  Disk: 21808kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=2.210..126.765 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=3141 read=63256
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=54) (actual time=0.045..44.088 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:08.300095+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:08.300095+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=3141 read=63256
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.257 ms
+ Execution Time: 1111.334 ms
+(38 rows)
+
+gnone
+PREPARE
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=227838.55..227838.61 rows=26 width=144) (actual time=258.717..260.101 rows=1.00 loops=1)
+   Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+   ->  Sort  (cost=227838.55..227839.05 rows=200 width=144) (actual time=258.717..260.100 rows=1.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+         ->  Subquery Scan on c  (cost=227827.85..227832.85 rows=200 width=144) (actual time=258.714..260.098 rows=1.00 loops=1)
+               Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+               ->  HashAggregate  (cost=227827.85..227832.85 rows=200 width=80) (actual time=258.713..260.096 rows=1.00 loops=1)
+                     Group Key: ''::text
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+                     ->  Finalize GroupAggregate  (cost=140716.94..222547.70 rows=176005 width=74) (actual time=141.156..250.873 rows=100000.00 loops=1)
+                           Group Key: a.profile_id
+                           Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+                           ->  Gather Merge  (cost=140716.94..214451.47 rows=422412 width=42) (actual time=141.153..227.100 rows=217277.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+                                 ->  Partial GroupAggregate  (cost=139716.92..164694.62 rows=176005 width=42) (actual time=138.386..208.150 rows=72425.67 loops=3)
+                                       Group Key: a.profile_id
+                                       Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+                                       ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=138.372..158.614 rows=333333.33 loops=3)
+                                             Sort Key: a.profile_id
+                                             Sort Method: external merge  Disk: 19336kB
+                                             Buffers: shared hit=3497 read=62974, temp read=7107 written=7128
+                                             Worker 0:  Sort Method: external merge  Disk: 18336kB
+                                             Worker 1:  Sort Method: external merge  Disk: 19184kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.036..76.531 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=3423 read=62974
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.035..42.405 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:09.412953+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:09.412953+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=3423 read=62974
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.240 ms
+ Execution Time: 260.693 ms
+(39 rows)
+
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=227838.55..227838.61 rows=26 width=144) (actual time=269.191..269.540 rows=1.00 loops=1)
+   Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+   ->  Sort  (cost=227838.55..227839.05 rows=200 width=144) (actual time=269.190..269.540 rows=1.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+         ->  Subquery Scan on c  (cost=227827.85..227832.85 rows=200 width=144) (actual time=269.188..269.538 rows=1.00 loops=1)
+               Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+               ->  HashAggregate  (cost=227827.85..227832.85 rows=200 width=80) (actual time=269.187..269.536 rows=1.00 loops=1)
+                     Group Key: ''::text
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+                     ->  Finalize GroupAggregate  (cost=140716.94..222547.70 rows=176005 width=74) (actual time=146.546..260.186 rows=100000.00 loops=1)
+                           Group Key: a.profile_id
+                           Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+                           ->  Gather Merge  (cost=140716.94..214451.47 rows=422412 width=42) (actual time=146.541..236.402 rows=219694.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+                                 ->  Partial GroupAggregate  (cost=139716.92..164694.62 rows=176005 width=42) (actual time=143.763..215.563 rows=73231.33 loops=3)
+                                       Group Key: a.profile_id
+                                       Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+                                       ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=143.752..164.562 rows=333333.33 loops=3)
+                                             Sort Key: a.profile_id
+                                             Sort Method: external merge  Disk: 19840kB
+                                             Buffers: shared hit=3779 read=62692, temp read=7107 written=7129
+                                             Worker 0:  Sort Method: external merge  Disk: 18400kB
+                                             Worker 1:  Sort Method: external merge  Disk: 18616kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.040..78.288 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=3705 read=62692
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.039..43.950 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:09.674653+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:09.674653+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=3705 read=62692
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.255 ms
+ Execution Time: 270.312 ms
+(39 rows)
+
+gtype
+PREPARE
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=224790.93..224790.99 rows=26 width=123) (actual time=438.389..439.320 rows=10.00 loops=1)
+   Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+   ->  Sort  (cost=224790.93..224791.43 rows=200 width=123) (actual time=438.389..439.319 rows=10.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+         ->  Subquery Scan on c  (cost=140716.94..224785.23 rows=200 width=123) (actual time=319.034..439.315 rows=10.00 loops=1)
+               Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+               ->  GroupAggregate  (cost=140716.94..224785.23 rows=200 width=59) (actual time=319.033..439.312 rows=10.00 loops=1)
+                     Group Key: a.type_name
+                     Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+                     ->  Finalize GroupAggregate  (cost=140716.94..219784.50 rows=199829 width=51) (actual time=304.763..434.015 rows=100000.00 loops=1)
+                           Group Key: a.type_name, a.profile_id
+                           Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+                           ->  Gather Merge  (cost=140716.94..211791.34 rows=479590 width=51) (actual time=304.759..412.067 rows=219831.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+                                 ->  Partial GroupAggregate  (cost=139716.92..155434.73 rows=199829 width=51) (actual time=296.641..381.840 rows=73277.00 loops=3)
+                                       Group Key: a.type_name, a.profile_id
+                                       Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+                                       ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=296.632..334.142 rows=333333.33 loops=3)
+                                             Sort Key: a.type_name, a.profile_id
+                                             Sort Method: external merge  Disk: 19448kB
+                                             Buffers: shared hit=4077 read=62410, temp read=7104 written=7125
+                                             Worker 0:  Sort Method: external merge  Disk: 19064kB
+                                             Worker 1:  Sort Method: external merge  Disk: 18320kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.041..81.029 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=3987 read=62410
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.040..45.752 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:09.946457+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:09.946457+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=3987 read=62410
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.240 ms
+ Execution Time: 440.516 ms
+(38 rows)
+
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=224790.93..224790.99 rows=26 width=123) (actual time=489.249..489.550 rows=10.00 loops=1)
+   Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+   ->  Sort  (cost=224790.93..224791.43 rows=200 width=123) (actual time=489.249..489.549 rows=10.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 26kB
+         Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+         ->  Subquery Scan on c  (cost=140716.94..224785.23 rows=200 width=123) (actual time=354.811..489.544 rows=10.00 loops=1)
+               Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+               ->  GroupAggregate  (cost=140716.94..224785.23 rows=200 width=59) (actual time=354.810..489.541 rows=10.00 loops=1)
+                     Group Key: a.type_name
+                     Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+                     ->  Finalize GroupAggregate  (cost=140716.94..219784.50 rows=199829 width=51) (actual time=338.858..483.866 rows=100000.00 loops=1)
+                           Group Key: a.type_name, a.profile_id
+                           Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+                           ->  Gather Merge  (cost=140716.94..211791.34 rows=479590 width=51) (actual time=338.853..460.172 rows=218774.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+                                 ->  Partial GroupAggregate  (cost=139716.92..155434.73 rows=199829 width=51) (actual time=322.838..422.320 rows=72924.67 loops=3)
+                                       Group Key: a.type_name, a.profile_id
+                                       Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+                                       ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=322.829..366.933 rows=333333.33 loops=3)
+                                             Sort Key: a.type_name, a.profile_id
+                                             Sort Method: external merge  Disk: 19888kB
+                                             Buffers: shared hit=4359 read=62128, temp read=7107 written=7129
+                                             Worker 0:  Sort Method: external merge  Disk: 17632kB
+                                             Worker 1:  Sort Method: external merge  Disk: 19336kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.060..89.159 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=4269 read=62128
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.059..51.493 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:10.387946+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:10.387946+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=4269 read=62128
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.258 ms
+ Execution Time: 490.329 ms
+(38 rows)
+
+gchannel
+PREPARE
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=226232.93..226232.99 rows=26 width=118) (actual time=465.846..467.241 rows=4.00 loops=1)
+   Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+   ->  Sort  (cost=226232.93..226233.43 rows=200 width=118) (actual time=465.846..467.240 rows=4.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+         ->  Subquery Scan on c  (cost=142158.94..226227.23 rows=200 width=118) (actual time=338.016..467.236 rows=4.00 loops=1)
+               Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+               ->  GroupAggregate  (cost=142158.94..226227.23 rows=200 width=54) (actual time=338.015..467.230 rows=4.00 loops=1)
+                     Group Key: a.channel
+                     Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+                     ->  Finalize GroupAggregate  (cost=142158.94..221226.50 rows=199829 width=46) (actual time=309.499..461.537 rows=100000.00 loops=1)
+                           Group Key: a.channel, a.profile_id
+                           Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+                           ->  Gather Merge  (cost=142158.94..213233.34 rows=479590 width=46) (actual time=309.495..437.462 rows=222502.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+                                 ->  Partial GroupAggregate  (cost=141158.92..156876.73 rows=199829 width=46) (actual time=300.326..404.874 rows=74167.33 loops=3)
+                                       Group Key: a.channel, a.profile_id
+                                       Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+                                       ->  Sort  (cost=141158.92..142214.27 rows=422139 width=52) (actual time=300.317..345.851 rows=333333.33 loops=3)
+                                             Sort Key: a.channel, a.profile_id
+                                             Sort Method: external merge  Disk: 22688kB
+                                             Buffers: shared hit=4641 read=61846, temp read=7866 written=7889
+                                             Worker 0:  Sort Method: external merge  Disk: 20928kB
+                                             Worker 1:  Sort Method: external merge  Disk: 19312kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=52) (actual time=0.036..90.825 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=4551 read=61846
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=52) (actual time=0.035..52.235 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:10.879734+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:10.879734+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=4551 read=61846
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.269 ms
+ Execution Time: 468.360 ms
+(40 rows)
+
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=226232.93..226232.99 rows=26 width=118) (actual time=458.971..460.210 rows=4.00 loops=1)
+   Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+   ->  Sort  (cost=226232.93..226233.43 rows=200 width=118) (actual time=458.971..460.209 rows=4.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+         ->  Subquery Scan on c  (cost=142158.94..226227.23 rows=200 width=118) (actual time=335.465..460.205 rows=4.00 loops=1)
+               Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+               ->  GroupAggregate  (cost=142158.94..226227.23 rows=200 width=54) (actual time=335.464..460.202 rows=4.00 loops=1)
+                     Group Key: a.channel
+                     Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+                     ->  Finalize GroupAggregate  (cost=142158.94..221226.50 rows=199829 width=46) (actual time=307.091..454.525 rows=100000.00 loops=1)
+                           Group Key: a.channel, a.profile_id
+                           Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+                           ->  Gather Merge  (cost=142158.94..213233.34 rows=479590 width=46) (actual time=307.084..430.525 rows=223797.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+                                 ->  Partial GroupAggregate  (cost=141158.92..156876.73 rows=199829 width=46) (actual time=301.769..405.655 rows=74599.00 loops=3)
+                                       Group Key: a.channel, a.profile_id
+                                       Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+                                       ->  Sort  (cost=141158.92..142214.27 rows=422139 width=52) (actual time=301.759..346.410 rows=333333.33 loops=3)
+                                             Sort Key: a.channel, a.profile_id
+                                             Sort Method: external merge  Disk: 22128kB
+                                             Buffers: shared hit=4923 read=61564, temp read=7865 written=7887
+                                             Worker 0:  Sort Method: external merge  Disk: 20384kB
+                                             Worker 1:  Sort Method: external merge  Disk: 20408kB
+                                             ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=52) (actual time=0.038..92.153 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=4833 read=61564
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=52) (actual time=0.038..53.486 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:11.349191+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:11.349191+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=4833 read=61564
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.288 ms
+ Execution Time: 461.262 ms
+(38 rows)
+
+gcampaign
+PREPARE
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=248621.98..248622.05 rows=26 width=144) (actual time=602.619..604.635 rows=26.00 loops=1)
+   Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+   ->  Sort  (cost=248621.98..248622.48 rows=200 width=144) (actual time=602.618..604.634 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+         ->  Subquery Scan on c  (cost=148599.14..248616.28 rows=200 width=144) (actual time=408.521..604.618 rows=51.00 loops=1)
+               Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+               ->  GroupAggregate  (cost=148599.14..248616.28 rows=200 width=80) (actual time=408.521..604.611 rows=51.00 loops=1)
+                     Group Key: (COALESCE((a.campaign_id)::text, ''::text))
+                     Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+                     ->  Finalize GroupAggregate  (cost=148599.14..242616.41 rows=199829 width=74) (actual time=322.642..591.939 rows=200000.00 loops=1)
+                           Group Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                           Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+                           ->  Gather Merge  (cost=148599.14..231226.15 rows=479590 width=74) (actual time=322.639..548.768 rows=252021.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+                                 ->  Partial GroupAggregate  (cost=147599.12..174869.54 rows=199829 width=74) (actual time=313.737..459.084 rows=84007.00 loops=3)
+                                       Group Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                                       Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=313.724..387.544 rows=333333.33 loops=3)
+                                             Sort Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 26008kB
+                                             Buffers: shared hit=5205 read=61282, temp read=9432 written=9458
+                                             Worker 0:  Sort Method: external merge  Disk: 24352kB
+                                             Worker 1:  Sort Method: external merge  Disk: 25096kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=0.043..96.031 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=5115 read=61282
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=62) (actual time=0.041..52.954 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:11.811965+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:11.811965+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=5115 read=61282
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.273 ms
+ Execution Time: 605.088 ms
+(38 rows)
+
+                                                                                                                                                                        QUERY PLAN                                                                                                                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=248621.98..248622.05 rows=26 width=144) (actual time=578.431..580.376 rows=26.00 loops=1)
+   Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+   ->  Sort  (cost=248621.98..248622.48 rows=200 width=144) (actual time=578.430..580.374 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: quicksort  Memory: 38kB
+         Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+         ->  Subquery Scan on c  (cost=148599.14..248616.28 rows=200 width=144) (actual time=395.629..580.362 rows=51.00 loops=1)
+               Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+               ->  GroupAggregate  (cost=148599.14..248616.28 rows=200 width=80) (actual time=395.628..580.355 rows=51.00 loops=1)
+                     Group Key: (COALESCE((a.campaign_id)::text, ''::text))
+                     Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+                     ->  Finalize GroupAggregate  (cost=148599.14..242616.41 rows=199829 width=74) (actual time=313.165..567.772 rows=200000.00 loops=1)
+                           Group Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                           Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+                           ->  Gather Merge  (cost=148599.14..231226.15 rows=479590 width=74) (actual time=313.162..525.764 rows=255528.00 loops=1)
+                                 Workers Planned: 2
+                                 Workers Launched: 2
+                                 Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+                                 ->  Partial GroupAggregate  (cost=147599.12..174869.54 rows=199829 width=74) (actual time=311.104..456.567 rows=85176.00 loops=3)
+                                       Group Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                                       Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+                                       ->  Sort  (cost=147599.12..148654.46 rows=422139 width=78) (actual time=311.090..387.228 rows=333333.33 loops=3)
+                                             Sort Key: (COALESCE((a.campaign_id)::text, ''::text)), a.profile_id
+                                             Sort Method: external merge  Disk: 25016kB
+                                             Buffers: shared hit=5487 read=61000, temp read=9430 written=9457
+                                             Worker 0:  Sort Method: external merge  Disk: 25240kB
+                                             Worker 1:  Sort Method: external merge  Disk: 25184kB
+                                             ->  Nested Loop Left Join  (cost=0.00..89395.80 rows=422139 width=78) (actual time=0.039..93.391 rows=333333.33 loops=3)
+                                                   Join Filter: false
+                                                   Buffers: shared hit=5397 read=61000
+                                                   ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=62) (actual time=0.038..50.801 rows=333333.33 loops=3)
+                                                         Filter: ((occurred_at >= '2026-09-07 11:09:12.418044+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:12.418044+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                         Rows Removed by Filter: 333333
+                                                         Buffers: shared hit=5397 read=61000
+                                                   ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                         One-Time Filter: false
+ Planning Time: 0.287 ms
+ Execution Time: 580.784 ms
+(38 rows)
+
+shape6
+PREPARE
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=434469.53..434720.95 rows=26 width=144) (actual time=480.633..480.650 rows=1.00 loops=1)
+   Buffers: shared hit=16357 read=122679
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.006..39.868 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=4902 read=1337
+   CTE firsts
+     ->  HashAggregate  (cost=124768.30..125532.45 rows=76415 width=67) (actual time=90.130..90.837 rows=10000.00 loops=1)
+           Group Key: a_1.profile_id, a_1.type_name
+           Batches: 1  Memory Usage: 1817kB
+           Buffers: shared hit=5773 read=60624
+           ->  Nested Loop Left Join  (cost=2631.08..124195.18 rows=76415 width=35) (actual time=3.261..80.675 rows=100000.00 loops=1)
+                 Join Filter: false
+                 Buffers: shared hit=5773 read=60624
+                 ->  Hash Semi Join  (cost=2631.08..123431.03 rows=76415 width=35) (actual time=3.261..71.884 rows=100000.00 loops=1)
+                       Hash Cond: (a_1.profile_id = seg_1.id)
+                       Buffers: shared hit=5773 read=60624
+                       ->  Gather  (cost=1000.00..120246.14 rows=268074 width=35) (actual time=0.135..48.566 rows=300000.00 loops=1)
+                             Workers Planned: 2
+                             Workers Launched: 2
+                             Buffers: shared hit=5773 read=60624
+                             ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..92438.74 rows=111698 width=35) (actual time=0.038..60.768 rows=100000.00 loops=3)
+                                   Filter: ((occurred_at >= '2026-09-07 11:09:13.000542+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.000542+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                                   Rows Removed by Filter: 566667
+                                   Buffers: shared hit=5773 read=60624
+                       ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=3.115..3.115 rows=50000.00 loops=1)
+                             Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                             ->  CTE Scan on seg seg_1  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.000..1.252 rows=50000.00 loops=1)
+                                   Storage: Memory  Maximum Storage: 2466kB
+                 ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=100000)
+                       One-Time Filter: false
+   CTE reach
+     ->  Recursive Union  (cost=0.00..126788.70 rows=422 width=60) (actual time=97.616..97.616 rows=0.00 loops=1)
+           Storage: Memory  Maximum Storage: 33kB
+           Buffers: shared hit=5773 read=60624
+           ->  CTE Scan on firsts  (cost=0.00..1719.34 rows=382 width=60) (actual time=92.240..92.240 rows=0.00 loops=1)
+                 Filter: (type_name = 'email.sent'::text)
+                 Rows Removed by Filter: 10000
+                 Storage: Memory  Maximum Storage: 754kB
+                 Buffers: shared hit=5773 read=60624
+           ->  Merge Join  (cost=11535.25..12506.51 rows=4 width=60) (actual time=5.375..5.376 rows=0.00 loops=1)
+                 Merge Cond: ((f.k = r.k) AND (f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: (f.t >= r.t)
+                 ->  Sort  (cost=11383.66..11574.69 rows=76415 width=88) (actual time=5.370..5.370 rows=1.00 loops=1)
+                       Sort Key: f.k, f.profile_id, f.type_name
+                       Sort Method: quicksort  Memory: 931kB
+                       ->  CTE Scan on firsts f  (cost=0.00..1528.30 rows=76415 width=88) (actual time=0.001..0.612 rows=10000.00 loops=1)
+                             Storage: Memory  Maximum Storage: 754kB
+                 ->  Sort  (cost=151.60..154.78 rows=1273 width=60) (actual time=0.005..0.005 rows=0.00 loops=1)
+                       Sort Key: r.k, r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       Sort Method: quicksort  Memory: 25kB
+                       ->  WorkTable Scan on reach r  (cost=0.00..85.95 rows=1273 width=60) (actual time=0.002..0.002 rows=0.00 loops=1)
+                             Filter: (n < 3)
+   ->  Result  (cost=170159.38..172093.38 rows=200 width=144) (actual time=480.633..480.634 rows=1.00 loops=1)
+         Buffers: shared hit=16357 read=122679
+         ->  Sort  (cost=170159.38..170159.88 rows=200 width=112) (actual time=382.966..382.967 rows=1.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=10581 read=62055
+               ->  Subquery Scan on c  (cost=170148.68..170153.68 rows=200 width=112) (actual time=382.963..382.965 rows=1.00 loops=1)
+                     Buffers: shared hit=10581 read=62055
+                     ->  HashAggregate  (cost=170148.68..170153.68 rows=200 width=80) (actual time=382.963..382.964 rows=1.00 loops=1)
+                           Group Key: ''::text
+                           Batches: 1  Memory Usage: 32kB
+                           Buffers: shared hit=10581 read=62055
+                           ->  HashAggregate  (cost=158032.00..164868.53 rows=176005 width=74) (actual time=374.422..379.207 rows=50000.00 loops=1)
+                                 Group Key: a.profile_id
+                                 Planned Partitions: 8  Batches: 1  Memory Usage: 7705kB
+                                 Buffers: shared hit=10581 read=62055
+                                 ->  Nested Loop Left Join  (cost=1631.08..116788.47 rows=288795 width=46) (actual time=46.066..299.869 rows=500000.00 loops=1)
+                                       Join Filter: false
+                                       Buffers: shared hit=10581 read=62055
+                                       ->  Hash Semi Join  (cost=1631.08..113900.52 rows=288795 width=46) (actual time=46.066..253.458 rows=500000.00 loops=1)
+                                             Hash Cond: (a.profile_id = seg.id)
+                                             Buffers: shared hit=10581 read=62055
+                                             ->  Seq Scan on attribution_activities a  (cost=0.00..106397.12 rows=1013134 width=46) (actual time=0.029..126.236 rows=1000000.00 loops=1)
+                                                   Filter: ((occurred_at >= '2026-09-07 11:09:13.000542+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.000542+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                   Rows Removed by Filter: 1000000
+                                                   Buffers: shared hit=5679 read=60718
+                                             ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=46.021..46.021 rows=50000.00 loops=1)
+                                                   Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                                                   Buffers: shared hit=4902 read=1337
+                                                   ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.007..43.689 rows=50000.00 loops=1)
+                                                         Storage: Memory  Maximum Storage: 2466kB
+                                                         Buffers: shared hit=4902 read=1337
+                                       ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=500000)
+                                             One-Time Filter: false
+         SubPlan 4
+           ->  Aggregate  (cost=9.65..9.66 rows=1 width=32) (actual time=97.662..97.663 rows=1.00 loops=1)
+                 Buffers: shared hit=5776 read=60624
+                 ->  Merge Left Join  (cost=9.51..9.63 rows=3 width=48) (actual time=97.650..97.651 rows=3.00 loops=1)
+                       Merge Cond: (s.n = reach.n)
+                       Buffers: shared hit=5776 read=60624
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (actual time=0.009..0.009 rows=3.00 loops=1)
+                       ->  Materialize  (cost=9.50..9.57 rows=2 width=12) (actual time=97.640..97.640 rows=0.00 loops=1)
+                             Storage: Memory  Maximum Storage: 17kB
+                             Buffers: shared hit=5776 read=60624
+                             ->  GroupAggregate  (cost=9.50..9.54 rows=2 width=44) (actual time=97.632..97.632 rows=0.00 loops=1)
+                                   Group Key: reach.n
+                                   Buffers: shared hit=5776 read=60624
+                                   ->  Sort  (cost=9.50..9.51 rows=2 width=36) (actual time=97.631..97.631 rows=0.00 loops=1)
+                                         Sort Key: reach.n
+                                         Sort Method: quicksort  Memory: 25kB
+                                         Buffers: shared hit=5776 read=60624
+                                         ->  CTE Scan on reach  (cost=0.00..9.49 rows=2 width=36) (actual time=97.616..97.616 rows=0.00 loops=1)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 17kB
+                                               Buffers: shared hit=5773 read=60624
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.567 ms
+ Execution Time: 480.742 ms
+(113 rows)
+
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=434469.53..434720.95 rows=26 width=144) (actual time=462.255..462.272 rows=1.00 loops=1)
+   Buffers: shared hit=17200 read=121833
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.004..37.154 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=4996 read=1243
+   CTE firsts
+     ->  HashAggregate  (cost=124768.30..125532.45 rows=76415 width=67) (actual time=86.170..86.873 rows=10000.00 loops=1)
+           Group Key: a_1.profile_id, a_1.type_name
+           Batches: 1  Memory Usage: 1817kB
+           Buffers: shared hit=6149 read=60248
+           ->  Nested Loop Left Join  (cost=2631.08..124195.18 rows=76415 width=35) (actual time=2.959..77.244 rows=100000.00 loops=1)
+                 Join Filter: false
+                 Buffers: shared hit=6149 read=60248
+                 ->  Hash Semi Join  (cost=2631.08..123431.03 rows=76415 width=35) (actual time=2.958..68.817 rows=100000.00 loops=1)
+                       Hash Cond: (a_1.profile_id = seg_1.id)
+                       Buffers: shared hit=6149 read=60248
+                       ->  Gather  (cost=1000.00..120246.14 rows=268074 width=35) (actual time=0.161..46.836 rows=300000.00 loops=1)
+                             Workers Planned: 2
+                             Workers Launched: 2
+                             Buffers: shared hit=6149 read=60248
+                             ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..92438.74 rows=111698 width=35) (actual time=0.043..58.455 rows=100000.00 loops=3)
+                                   Filter: ((occurred_at >= '2026-09-07 11:09:13.483306+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.483306+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                                   Rows Removed by Filter: 566667
+                                   Buffers: shared hit=6149 read=60248
+                       ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=2.790..2.790 rows=50000.00 loops=1)
+                             Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                             ->  CTE Scan on seg seg_1  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.000..1.208 rows=50000.00 loops=1)
+                                   Storage: Memory  Maximum Storage: 2466kB
+                 ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=100000)
+                       One-Time Filter: false
+   CTE reach
+     ->  Recursive Union  (cost=0.00..126788.70 rows=422 width=60) (actual time=93.597..93.597 rows=0.00 loops=1)
+           Storage: Memory  Maximum Storage: 33kB
+           Buffers: shared hit=6149 read=60248
+           ->  CTE Scan on firsts  (cost=0.00..1719.34 rows=382 width=60) (actual time=88.217..88.217 rows=0.00 loops=1)
+                 Filter: (type_name = 'email.sent'::text)
+                 Rows Removed by Filter: 10000
+                 Storage: Memory  Maximum Storage: 754kB
+                 Buffers: shared hit=6149 read=60248
+           ->  Merge Join  (cost=11535.25..12506.51 rows=4 width=60) (actual time=5.378..5.378 rows=0.00 loops=1)
+                 Merge Cond: ((f.k = r.k) AND (f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: (f.t >= r.t)
+                 ->  Sort  (cost=11383.66..11574.69 rows=76415 width=88) (actual time=5.373..5.373 rows=1.00 loops=1)
+                       Sort Key: f.k, f.profile_id, f.type_name
+                       Sort Method: quicksort  Memory: 931kB
+                       ->  CTE Scan on firsts f  (cost=0.00..1528.30 rows=76415 width=88) (actual time=0.001..0.623 rows=10000.00 loops=1)
+                             Storage: Memory  Maximum Storage: 754kB
+                 ->  Sort  (cost=151.60..154.78 rows=1273 width=60) (actual time=0.005..0.005 rows=0.00 loops=1)
+                       Sort Key: r.k, r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       Sort Method: quicksort  Memory: 25kB
+                       ->  WorkTable Scan on reach r  (cost=0.00..85.95 rows=1273 width=60) (actual time=0.004..0.004 rows=0.00 loops=1)
+                             Filter: (n < 3)
+   ->  Result  (cost=170159.38..172093.38 rows=200 width=144) (actual time=462.254..462.256 rows=1.00 loops=1)
+         Buffers: shared hit=17200 read=121833
+         ->  Sort  (cost=170159.38..170159.88 rows=200 width=112) (actual time=368.628..368.629 rows=1.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=11051 read=61585
+               ->  Subquery Scan on c  (cost=170148.68..170153.68 rows=200 width=112) (actual time=368.622..368.623 rows=1.00 loops=1)
+                     Buffers: shared hit=11051 read=61585
+                     ->  HashAggregate  (cost=170148.68..170153.68 rows=200 width=80) (actual time=368.621..368.623 rows=1.00 loops=1)
+                           Group Key: ''::text
+                           Batches: 1  Memory Usage: 32kB
+                           Buffers: shared hit=11051 read=61585
+                           ->  HashAggregate  (cost=158032.00..164868.53 rows=176005 width=74) (actual time=360.466..365.012 rows=50000.00 loops=1)
+                                 Group Key: a.profile_id
+                                 Planned Partitions: 8  Batches: 1  Memory Usage: 7705kB
+                                 Buffers: shared hit=11051 read=61585
+                                 ->  Nested Loop Left Join  (cost=1631.08..116788.47 rows=288795 width=46) (actual time=42.961..287.946 rows=500000.00 loops=1)
+                                       Join Filter: false
+                                       Buffers: shared hit=11051 read=61585
+                                       ->  Hash Semi Join  (cost=1631.08..113900.52 rows=288795 width=46) (actual time=42.960..243.386 rows=500000.00 loops=1)
+                                             Hash Cond: (a.profile_id = seg.id)
+                                             Buffers: shared hit=11051 read=61585
+                                             ->  Seq Scan on attribution_activities a  (cost=0.00..106397.12 rows=1013134 width=46) (actual time=0.026..122.366 rows=1000000.00 loops=1)
+                                                   Filter: ((occurred_at >= '2026-09-07 11:09:13.483306+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.483306+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                   Rows Removed by Filter: 1000000
+                                                   Buffers: shared hit=6055 read=60342
+                                             ->  Hash  (cost=1003.74..1003.74 rows=50187 width=16) (actual time=42.926..42.926 rows=50000.00 loops=1)
+                                                   Buckets: 65536  Batches: 1  Memory Usage: 2856kB
+                                                   Buffers: shared hit=4996 read=1243
+                                                   ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.004..40.763 rows=50000.00 loops=1)
+                                                         Storage: Memory  Maximum Storage: 2466kB
+                                                         Buffers: shared hit=4996 read=1243
+                                       ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=500000)
+                                             One-Time Filter: false
+         SubPlan 4
+           ->  Aggregate  (cost=9.65..9.66 rows=1 width=32) (actual time=93.622..93.623 rows=1.00 loops=1)
+                 Buffers: shared hit=6149 read=60248
+                 ->  Merge Left Join  (cost=9.51..9.63 rows=3 width=48) (actual time=93.610..93.611 rows=3.00 loops=1)
+                       Merge Cond: (s.n = reach.n)
+                       Buffers: shared hit=6149 read=60248
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (actual time=0.007..0.007 rows=3.00 loops=1)
+                       ->  Materialize  (cost=9.50..9.57 rows=2 width=12) (actual time=93.602..93.602 rows=0.00 loops=1)
+                             Storage: Memory  Maximum Storage: 17kB
+                             Buffers: shared hit=6149 read=60248
+                             ->  GroupAggregate  (cost=9.50..9.54 rows=2 width=44) (actual time=93.600..93.600 rows=0.00 loops=1)
+                                   Group Key: reach.n
+                                   Buffers: shared hit=6149 read=60248
+                                   ->  Sort  (cost=9.50..9.51 rows=2 width=36) (actual time=93.600..93.600 rows=0.00 loops=1)
+                                         Sort Key: reach.n
+                                         Sort Method: quicksort  Memory: 25kB
+                                         Buffers: shared hit=6149 read=60248
+                                         ->  CTE Scan on reach  (cost=0.00..9.49 rows=2 width=36) (actual time=93.597..93.597 rows=0.00 loops=1)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 17kB
+                                               Buffers: shared hit=6149 read=60248
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.535 ms
+ Execution Time: 462.367 ms
+(113 rows)
+
+shape6n
+PREPARE
+                                                                                                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                                                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=407007.82..407556.37 rows=26 width=144) (actual time=395.104..395.126 rows=1.00 loops=1)
+   Buffers: shared hit=13308 read=119650, temp read=8945 written=8970
+   CTE firsts
+     ->  GroupAggregate  (cost=106976.70..141734.62 rows=152573 width=67) (actual time=92.590..138.567 rows=30000.00 loops=1)
+           Group Key: a_1.profile_id, a_1.type_name
+           Buffers: shared hit=6803 read=59684, temp read=1838 written=1842
+           ->  Gather Merge  (cost=106976.70..138198.34 rows=268074 width=35) (actual time=92.584..119.258 rows=300000.00 loops=1)
+                 Workers Planned: 2
+                 Workers Launched: 2
+                 Buffers: shared hit=6803 read=59684, temp read=1838 written=1842
+                 ->  Sort  (cost=105976.68..106255.92 rows=111698 width=35) (actual time=88.677..93.400 rows=100000.00 loops=3)
+                       Sort Key: a_1.profile_id, a_1.type_name
+                       Sort Method: external merge  Disk: 5088kB
+                       Buffers: shared hit=6803 read=59684, temp read=1838 written=1842
+                       Worker 0:  Sort Method: external merge  Disk: 4824kB
+                       Worker 1:  Sort Method: external merge  Disk: 4792kB
+                       ->  Nested Loop Left Join  (cost=0.00..93555.72 rows=111698 width=35) (actual time=0.042..69.673 rows=100000.00 loops=3)
+                             Join Filter: false
+                             Buffers: shared hit=6713 read=59684
+                             ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..92438.74 rows=111698 width=35) (actual time=0.042..60.380 rows=100000.00 loops=3)
+                                   Filter: ((occurred_at >= '2026-09-07 11:09:13.94849+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.94849+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                                   Rows Removed by Filter: 566667
+                                   Buffers: shared hit=6713 read=59684
+                             ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=300000)
+                                   One-Time Filter: false
+   CTE reach
+     ->  Recursive Union  (cost=0.00..50980.21 rows=923 width=60) (actual time=92.595..149.592 rows=10000.00 loops=1)
+           Storage: Memory  Maximum Storage: 691kB
+           Buffers: shared hit=2567 read=19721, temp read=636 written=638
+           ->  CTE Scan on firsts  (cost=0.00..3432.89 rows=763 width=60) (actual time=92.594..143.347 rows=10000.00 loops=1)
+                 Filter: (type_name = 'email.sent'::text)
+                 Rows Removed by Filter: 20000
+                 Storage: Memory  Maximum Storage: 2132kB
+                 Buffers: shared hit=2567 read=19721, temp read=636 written=638
+           ->  Merge Join  (cost=315.51..4753.81 rows=16 width=60) (actual time=5.575..5.576 rows=0.00 loops=1)
+                 Merge Cond: ((f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: ((f.t >= r.t) AND (r.k = f.k))
+                 ->  CTE Scan on firsts f  (cost=0.00..3051.46 rows=152573 width=88) (actual time=0.000..0.933 rows=29997.00 loops=1)
+                       Storage: Memory  Maximum Storage: 2132kB
+                 ->  Sort  (cost=315.51..321.87 rows=2543 width=60) (actual time=1.637..1.856 rows=10000.00 loops=1)
+                       Sort Key: r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       Sort Method: quicksort  Memory: 1010kB
+                       ->  WorkTable Scan on reach r  (cost=0.00..171.67 rows=2543 width=60) (actual time=0.005..0.946 rows=10000.00 loops=1)
+                             Filter: (n < 3)
+   ->  Result  (cost=214292.99..218512.60 rows=200 width=144) (actual time=395.104..395.113 rows=1.00 loops=1)
+         Buffers: shared hit=9072 read=79687, temp read=7743 written=7766
+         ->  Sort  (cost=214292.99..214293.49 rows=200 width=112) (actual time=242.807..242.815 rows=1.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+               ->  Subquery Scan on c  (cost=214282.29..214287.29 rows=200 width=112) (actual time=242.804..242.813 rows=1.00 loops=1)
+                     Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                     ->  HashAggregate  (cost=214282.29..214287.29 rows=200 width=80) (actual time=242.803..242.811 rows=1.00 loops=1)
+                           Group Key: ''::text
+                           Batches: 1  Memory Usage: 32kB
+                           Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                           ->  Finalize GroupAggregate  (cost=140716.94..209882.16 rows=176005 width=72) (actual time=148.289..234.507 rows=100000.00 loops=1)
+                                 Group Key: a.profile_id
+                                 Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                                 ->  Gather Merge  (cost=140716.94..203897.99 rows=422412 width=40) (actual time=148.283..215.683 rows=219198.00 loops=1)
+                                       Workers Planned: 2
+                                       Workers Launched: 2
+                                       Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                                       ->  Partial GroupAggregate  (cost=139716.92..154141.14 rows=176005 width=40) (actual time=144.770..206.179 rows=73066.00 loops=3)
+                                             Group Key: a.profile_id
+                                             Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                                             ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=144.758..165.071 rows=333333.33 loops=3)
+                                                   Sort Key: a.profile_id
+                                                   Sort Method: external merge  Disk: 18176kB
+                                                   Buffers: shared hit=6505 read=59966, temp read=7107 written=7128
+                                                   Worker 0:  Sort Method: external merge  Disk: 19136kB
+                                                   Worker 1:  Sort Method: external merge  Disk: 19544kB
+                                                   ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.033..81.480 rows=333333.33 loops=3)
+                                                         Join Filter: false
+                                                         Buffers: shared hit=6431 read=59966
+                                                         ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.032..45.607 rows=333333.33 loops=3)
+                                                               Filter: ((occurred_at >= '2026-09-07 11:09:13.94849+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:13.94849+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                               Rows Removed by Filter: 333333
+                                                               Buffers: shared hit=6431 read=59966
+                                                         ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                               One-Time Filter: false
+         SubPlan 3
+           ->  Aggregate  (cost=21.08..21.09 rows=1 width=32) (actual time=152.293..152.294 rows=1.00 loops=1)
+                 Buffers: shared hit=2567 read=19721, temp read=636 written=638
+                 ->  Merge Left Join  (cost=20.83..21.06 rows=3 width=48) (actual time=152.281..152.282 rows=3.00 loops=1)
+                       Merge Cond: (s.n = reach.n)
+                       Buffers: shared hit=2567 read=19721, temp read=636 written=638
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (actual time=0.006..0.006 rows=3.00 loops=1)
+                       ->  Materialize  (cost=20.83..20.98 rows=5 width=12) (actual time=152.273..152.273 rows=1.00 loops=1)
+                             Storage: Memory  Maximum Storage: 17kB
+                             Buffers: shared hit=2567 read=19721, temp read=636 written=638
+                             ->  GroupAggregate  (cost=20.83..20.91 rows=5 width=44) (actual time=152.271..152.271 rows=1.00 loops=1)
+                                   Group Key: reach.n
+                                   Buffers: shared hit=2567 read=19721, temp read=636 written=638
+                                   ->  Sort  (cost=20.83..20.84 rows=5 width=36) (actual time=151.754..151.977 rows=10000.00 loops=1)
+                                         Sort Key: reach.n
+                                         Sort Method: quicksort  Memory: 619kB
+                                         Buffers: shared hit=2567 read=19721, temp read=636 written=638
+                                         ->  CTE Scan on reach  (cost=0.00..20.77 rows=5 width=36) (actual time=92.596..151.318 rows=10000.00 loops=1)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 675kB
+                                               Buffers: shared hit=2567 read=19721, temp read=636 written=638
+ Planning Time: 0.421 ms
+ Execution Time: 396.868 ms
+(104 rows)
+
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=407007.82..407556.37 rows=26 width=144) (actual time=421.432..421.453 rows=1.00 loops=1)
+   Buffers: shared hit=14436 read=118522, temp read=8945 written=8971
+   CTE firsts
+     ->  GroupAggregate  (cost=106976.70..141734.62 rows=152573 width=67) (actual time=97.483..146.784 rows=30000.00 loops=1)
+           Group Key: a_1.profile_id, a_1.type_name
+           Buffers: shared hit=7367 read=59120, temp read=1838 written=1842
+           ->  Gather Merge  (cost=106976.70..138198.34 rows=268074 width=35) (actual time=97.476..126.125 rows=300000.00 loops=1)
+                 Workers Planned: 2
+                 Workers Launched: 2
+                 Buffers: shared hit=7367 read=59120, temp read=1838 written=1842
+                 ->  Sort  (cost=105976.68..106255.92 rows=111698 width=35) (actual time=93.629..98.790 rows=100000.00 loops=3)
+                       Sort Key: a_1.profile_id, a_1.type_name
+                       Sort Method: external merge  Disk: 5096kB
+                       Buffers: shared hit=7367 read=59120, temp read=1838 written=1842
+                       Worker 0:  Sort Method: external merge  Disk: 4784kB
+                       Worker 1:  Sort Method: external merge  Disk: 4824kB
+                       ->  Nested Loop Left Join  (cost=0.00..93555.72 rows=111698 width=35) (actual time=0.049..74.233 rows=100000.00 loops=3)
+                             Join Filter: false
+                             Buffers: shared hit=7277 read=59120
+                             ->  Parallel Seq Scan on attribution_activities a_1  (cost=0.00..92438.74 rows=111698 width=35) (actual time=0.048..64.412 rows=100000.00 loops=3)
+                                   Filter: ((occurred_at >= '2026-09-07 11:09:14.347087+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:14.347087+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = ANY ('{email.sent,email.replied,meeting.booked}'::text[])) AND ((type_name <> 'link.clicked'::text) OR (NOT ((properties ->> 'scanner_suspected'::text) IS DISTINCT FROM 'false'::text))))
+                                   Rows Removed by Filter: 566667
+                                   Buffers: shared hit=7277 read=59120
+                             ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=300000)
+                                   One-Time Filter: false
+   CTE reach
+     ->  Recursive Union  (cost=0.00..50980.21 rows=923 width=60) (actual time=97.488..158.538 rows=10000.00 loops=1)
+           Storage: Memory  Maximum Storage: 691kB
+           Buffers: shared hit=2778 read=19086, temp read=637 written=639
+           ->  CTE Scan on firsts  (cost=0.00..3432.89 rows=763 width=60) (actual time=97.487..151.975 rows=10000.00 loops=1)
+                 Filter: (type_name = 'email.sent'::text)
+                 Rows Removed by Filter: 20000
+                 Storage: Memory  Maximum Storage: 2132kB
+                 Buffers: shared hit=2778 read=19086, temp read=637 written=639
+           ->  Merge Join  (cost=315.51..4753.81 rows=16 width=60) (actual time=5.871..5.871 rows=0.00 loops=1)
+                 Merge Cond: ((f.profile_id = r.profile_id) AND (f.type_name = (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])))
+                 Join Filter: ((f.t >= r.t) AND (r.k = f.k))
+                 ->  CTE Scan on firsts f  (cost=0.00..3051.46 rows=152573 width=88) (actual time=0.000..0.966 rows=29997.00 loops=1)
+                       Storage: Memory  Maximum Storage: 2132kB
+                 ->  Sort  (cost=315.51..321.87 rows=2543 width=60) (actual time=1.725..1.962 rows=10000.00 loops=1)
+                       Sort Key: r.profile_id, (('{email.sent,email.replied,meeting.booked}'::text[])[(r.n + 1)])
+                       Sort Method: quicksort  Memory: 1010kB
+                       ->  WorkTable Scan on reach r  (cost=0.00..171.67 rows=2543 width=60) (actual time=0.004..1.006 rows=10000.00 loops=1)
+                             Filter: (n < 3)
+   ->  Result  (cost=214292.99..218512.60 rows=200 width=144) (actual time=421.432..421.440 rows=1.00 loops=1)
+         Buffers: shared hit=9847 read=78488, temp read=7744 written=7768
+         ->  Sort  (cost=214292.99..214293.49 rows=200 width=112) (actual time=260.026..260.034 rows=1.00 loops=1)
+               Sort Key: c.k COLLATE "C"
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+               ->  Subquery Scan on c  (cost=214282.29..214287.29 rows=200 width=112) (actual time=260.023..260.032 rows=1.00 loops=1)
+                     Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                     ->  HashAggregate  (cost=214282.29..214287.29 rows=200 width=80) (actual time=260.022..260.031 rows=1.00 loops=1)
+                           Group Key: ''::text
+                           Batches: 1  Memory Usage: 32kB
+                           Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                           ->  Finalize GroupAggregate  (cost=140716.94..209882.16 rows=176005 width=72) (actual time=156.395..250.842 rows=100000.00 loops=1)
+                                 Group Key: a.profile_id
+                                 Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                                 ->  Gather Merge  (cost=140716.94..203897.99 rows=422412 width=40) (actual time=156.390..230.452 rows=220015.00 loops=1)
+                                       Workers Planned: 2
+                                       Workers Launched: 2
+                                       Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                                       ->  Partial GroupAggregate  (cost=139716.92..154141.14 rows=176005 width=40) (actual time=153.029..221.048 rows=73338.33 loops=3)
+                                             Group Key: a.profile_id
+                                             Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                                             ->  Sort  (cost=139716.92..140772.27 rows=422139 width=46) (actual time=153.019..175.675 rows=333333.33 loops=3)
+                                                   Sort Key: a.profile_id
+                                                   Sort Method: external merge  Disk: 18152kB
+                                                   Buffers: shared hit=7069 read=59402, temp read=7107 written=7129
+                                                   Worker 0:  Sort Method: external merge  Disk: 18936kB
+                                                   Worker 1:  Sort Method: external merge  Disk: 19768kB
+                                                   ->  Nested Loop Left Join  (cost=0.00..87285.11 rows=422139 width=46) (actual time=0.038..85.768 rows=333333.33 loops=3)
+                                                         Join Filter: false
+                                                         Buffers: shared hit=6995 read=59402
+                                                         ->  Parallel Seq Scan on attribution_activities a  (cost=0.00..83063.72 rows=422139 width=46) (actual time=0.037..48.265 rows=333333.33 loops=3)
+                                                               Filter: ((occurred_at >= '2026-09-07 11:09:14.347087+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:09:14.347087+01'::timestamp with time zone) AND (company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+                                                               Rows Removed by Filter: 333333
+                                                               Buffers: shared hit=6995 read=59402
+                                                         ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                                               One-Time Filter: false
+         SubPlan 3
+           ->  Aggregate  (cost=21.08..21.09 rows=1 width=32) (actual time=161.402..161.403 rows=1.00 loops=1)
+                 Buffers: shared hit=2778 read=19086, temp read=637 written=639
+                 ->  Merge Left Join  (cost=20.83..21.06 rows=3 width=48) (actual time=161.391..161.392 rows=3.00 loops=1)
+                       Merge Cond: (s.n = reach.n)
+                       Buffers: shared hit=2778 read=19086, temp read=637 written=639
+                       ->  Function Scan on unnest s  (cost=0.00..0.03 rows=3 width=40) (actual time=0.004..0.005 rows=3.00 loops=1)
+                       ->  Materialize  (cost=20.83..20.98 rows=5 width=12) (actual time=161.384..161.385 rows=1.00 loops=1)
+                             Storage: Memory  Maximum Storage: 17kB
+                             Buffers: shared hit=2778 read=19086, temp read=637 written=639
+                             ->  GroupAggregate  (cost=20.83..20.91 rows=5 width=44) (actual time=161.383..161.383 rows=1.00 loops=1)
+                                   Group Key: reach.n
+                                   Buffers: shared hit=2778 read=19086, temp read=637 written=639
+                                   ->  Sort  (cost=20.83..20.84 rows=5 width=36) (actual time=160.832..161.069 rows=10000.00 loops=1)
+                                         Sort Key: reach.n
+                                         Sort Method: quicksort  Memory: 619kB
+                                         Buffers: shared hit=2778 read=19086, temp read=637 written=639
+                                         ->  CTE Scan on reach  (cost=0.00..20.77 rows=5 width=36) (actual time=97.489..160.350 rows=10000.00 loops=1)
+                                               Filter: (k = c.k)
+                                               Storage: Memory  Maximum Storage: 675kB
+                                               Buffers: shared hit=2778 read=19086, temp read=637 written=639
+ Planning Time: 0.459 ms
+ Execution Time: 422.890 ms
+(104 rows)
+
+shape5
+PREPARE
+                                                                                                                                                                                        QUERY PLAN                                                                                                                                                                                         
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result  (cost=14414.95..14414.96 rows=1 width=32) (actual time=73.623..73.625 rows=1.00 loops=1)
+   Buffers: shared hit=5102 read=1506
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.006..40.133 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=5090 read=1149
+   CTE cohort
+     ->  Hash Right Semi Join  (cost=315.47..1621.30 rows=716 width=19) (actual time=3.513..52.043 rows=4000.00 loops=1)
+           Hash Cond: (seg.id = e.profile_id)
+           Buffers: shared hit=5091 read=1254
+           ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.006..44.411 rows=50000.00 loops=1)
+                 Storage: Memory  Maximum Storage: 2466kB
+                 Buffers: shared hit=5090 read=1149
+           ->  Hash  (cost=279.56..279.56 rows=2873 width=35) (actual time=3.501..3.501 rows=6000.00 loops=1)
+                 Buckets: 8192 (originally 4096)  Batches: 1 (originally 1)  Memory Usage: 457kB
+                 Buffers: shared hit=1 read=105
+                 ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e  (cost=0.55..279.56 rows=2873 width=35) (actual time=0.740..3.049 rows=6000.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= '2026-09-07 11:09:14.773949+02'::timestamp with time zone) AND (entered_at < '2026-12-09 11:09:14.773949+01'::timestamp with time zone))
+                       Heap Fetches: 0
+                       Index Searches: 1
+                       Buffers: shared hit=1 read=105
+   CTE hist
+     ->  WindowAgg  (cost=743.24..743.53 rows=13 width=75) (actual time=7.799..10.737 rows=12000.00 loops=1)
+           Window: w AS (PARTITION BY h.enrollment_id ORDER BY h.seq)
+           Storage: Memory  Maximum Storage: 17kB
+           Buffers: shared hit=3 read=252
+           ->  Sort  (cost=743.24..743.27 rows=13 width=35) (actual time=7.794..8.062 rows=12000.00 loops=1)
+                 Sort Key: h.enrollment_id, h.seq
+                 Sort Method: quicksort  Memory: 1010kB
+                 Buffers: shared hit=3 read=252
+                 ->  Hash Semi Join  (cost=23.82..743.00 rows=13 width=35) (actual time=1.194..7.009 rows=12000.00 loops=1)
+                       Hash Cond: (h.enrollment_id = cohort.id)
+                       Buffers: shared read=252
+                       ->  Index Only Scan using attribution_stage_changes_campaign_enrollment on attribution_enrollment_stage_changes h  (cost=0.55..696.28 rows=8877 width=35) (actual time=0.871..5.309 rows=18000.00 loops=1)
+                             Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                             Heap Fetches: 0
+                             Index Searches: 1
+                             Buffers: shared read=252
+                       ->  Hash  (cost=14.32..14.32 rows=716 width=16) (actual time=0.321..0.321 rows=4000.00 loops=1)
+                             Buckets: 4096 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 220kB
+                             ->  CTE Scan on cohort  (cost=0.00..14.32 rows=716 width=16) (actual time=0.001..0.153 rows=4000.00 loops=1)
+                                   Storage: Memory  Maximum Storage: 220kB
+   InitPlan 4
+     ->  Aggregate  (cost=16.11..16.12 rows=1 width=8) (actual time=52.629..52.629 rows=1.00 loops=1)
+           Buffers: shared hit=5091 read=1254
+           ->  CTE Scan on cohort cohort_1  (cost=0.00..14.32 rows=716 width=0) (actual time=3.513..52.506 rows=4000.00 loops=1)
+                 Storage: Memory  Maximum Storage: 220kB
+                 Buffers: shared hit=5091 read=1254
+   InitPlan 5
+     ->  Aggregate  (cost=25.48..25.49 rows=1 width=8) (actual time=13.053..13.053 rows=1.00 loops=1)
+           Buffers: shared hit=3 read=252
+           ->  Hash Anti Join  (cost=0.37..23.70 rows=712 width=0) (actual time=13.052..13.052 rows=0.00 loops=1)
+                 Hash Cond: (c.id = h_1.enrollment_id)
+                 Buffers: shared hit=3 read=252
+                 ->  CTE Scan on cohort c  (cost=0.00..14.32 rows=716 width=16) (actual time=0.000..0.105 rows=4000.00 loops=1)
+                       Storage: Memory  Maximum Storage: 220kB
+                 ->  Hash  (cost=0.26..0.26 rows=9 width=16) (actual time=12.709..12.709 rows=8000.00 loops=1)
+                       Buckets: 8192 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 439kB
+                       Buffers: shared hit=3 read=252
+                       ->  CTE Scan on hist h_1  (cost=0.00..0.26 rows=9 width=16) (actual time=7.801..12.335 rows=8000.00 loops=1)
+                             Filter: (to_stage IS NOT NULL)
+                             Rows Removed by Filter: 4000
+                             Storage: Memory  Maximum Storage: 941kB
+                             Buffers: shared hit=3 read=252
+   InitPlan 6
+     ->  Aggregate  (cost=0.84..0.85 rows=1 width=32) (actual time=6.489..6.489 rows=1.00 loops=1)
+           Buffers: shared hit=8
+           ->  GroupAggregate  (cost=0.40..0.82 rows=5 width=56) (actual time=5.822..6.477 rows=2.00 loops=1)
+                 Group Key: hist.to_stage
+                 Buffers: shared hit=8
+                 ->  Sort  (cost=0.40..0.43 rows=9 width=64) (actual time=4.099..4.280 rows=8000.00 loops=1)
+                       Sort Key: hist.to_stage, hist.enrollment_id
+                       Sort Method: quicksort  Memory: 599kB
+                       ->  CTE Scan on hist  (cost=0.00..0.26 rows=9 width=64) (actual time=0.001..0.664 rows=8000.00 loops=1)
+                             Filter: (to_stage IS NOT NULL)
+                             Rows Removed by Filter: 4000
+                             Storage: Memory  Maximum Storage: 941kB
+   InitPlan 7
+     ->  Aggregate  (cost=17.96..17.98 rows=1 width=32) (actual time=0.396..0.396 rows=1.00 loops=1)
+           ->  HashAggregate  (cost=17.90..17.95 rows=5 width=40) (actual time=0.394..0.394 rows=2.00 loops=1)
+                 Group Key: cohort_2.stage
+                 Batches: 1  Memory Usage: 32kB
+                 ->  CTE Scan on cohort cohort_2  (cost=0.00..14.32 rows=716 width=32) (actual time=0.000..0.155 rows=4000.00 loops=1)
+                       Filter: (stage IS NOT NULL)
+                       Storage: Memory  Maximum Storage: 220kB
+   InitPlan 8
+     ->  Aggregate  (cost=0.66..0.67 rows=1 width=32) (actual time=1.049..1.049 rows=1.00 loops=1)
+           ->  GroupAggregate  (cost=0.44..0.62 rows=9 width=72) (actual time=1.046..1.046 rows=1.00 loops=1)
+                 Group Key: hist_1.prev, hist_1.to_stage
+                 ->  Sort  (cost=0.44..0.46 rows=9 width=80) (actual time=0.788..0.832 rows=2000.00 loops=1)
+                       Sort Key: hist_1.prev, hist_1.to_stage, hist_1.enrollment_id
+                       Sort Method: quicksort  Memory: 127kB
+                       ->  CTE Scan on hist hist_1  (cost=0.00..0.29 rows=9 width=80) (actual time=0.001..0.577 rows=2000.00 loops=1)
+                             Filter: ((prev IS NOT NULL) AND (to_stage IS NOT NULL) AND (prev <> to_stage))
+                             Rows Removed by Filter: 10000
+                             Storage: Memory  Maximum Storage: 941kB
+ Planning:
+   Buffers: shared hit=144 read=4
+ Planning Time: 1.755 ms
+ Execution Time: 73.677 ms
+(101 rows)
+
+                                                                                                                                                                                        QUERY PLAN                                                                                                                                                                                         
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result  (cost=14414.95..14414.96 rows=1 width=32) (actual time=63.639..63.642 rows=1.00 loops=1)
+   Buffers: shared hit=5542 read=1055
+   CTE seg
+     ->  Seq Scan on attribution_profiles p  (cost=0.00..11989.00 rows=50187 width=16) (actual time=0.004..38.427 rows=50000.00 loops=1)
+           Filter: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND COALESCE(((jsonb_typeof((attributes -> 'flag'::text)) = ANY ('{string,number,boolean}'::text[])) AND ((attributes -> 'flag'::text) = 'true'::jsonb)), false))
+           Rows Removed by Filter: 150000
+           Buffers: shared hit=5184 read=1055
+   CTE cohort
+     ->  Hash Right Semi Join  (cost=315.47..1621.30 rows=716 width=19) (actual time=0.830..46.830 rows=4000.00 loops=1)
+           Hash Cond: (seg.id = e.profile_id)
+           Buffers: shared hit=5290 read=1055
+           ->  CTE Scan on seg  (cost=0.00..1003.74 rows=50187 width=16) (actual time=0.004..42.288 rows=50000.00 loops=1)
+                 Storage: Memory  Maximum Storage: 2466kB
+                 Buffers: shared hit=5184 read=1055
+           ->  Hash  (cost=279.56..279.56 rows=2873 width=35) (actual time=0.822..0.822 rows=6000.00 loops=1)
+                 Buckets: 8192 (originally 4096)  Batches: 1 (originally 1)  Memory Usage: 457kB
+                 Buffers: shared hit=106
+                 ->  Index Only Scan using attribution_enrollments_campaign_time on attribution_enrollments e  (cost=0.55..279.56 rows=2873 width=35) (actual time=0.007..0.421 rows=6000.00 loops=1)
+                       Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid) AND (entered_at >= '2026-09-07 11:09:14.850588+02'::timestamp with time zone) AND (entered_at < '2026-12-09 11:09:14.850588+01'::timestamp with time zone))
+                       Heap Fetches: 0
+                       Index Searches: 1
+                       Buffers: shared hit=106
+   CTE hist
+     ->  WindowAgg  (cost=743.24..743.53 rows=13 width=75) (actual time=3.403..6.340 rows=12000.00 loops=1)
+           Window: w AS (PARTITION BY h.enrollment_id ORDER BY h.seq)
+           Storage: Memory  Maximum Storage: 17kB
+           Buffers: shared hit=252
+           ->  Sort  (cost=743.24..743.27 rows=13 width=35) (actual time=3.398..3.664 rows=12000.00 loops=1)
+                 Sort Key: h.enrollment_id, h.seq
+                 Sort Method: quicksort  Memory: 1010kB
+                 Buffers: shared hit=252
+                 ->  Hash Semi Join  (cost=23.82..743.00 rows=13 width=35) (actual time=0.325..2.629 rows=12000.00 loops=1)
+                       Hash Cond: (h.enrollment_id = cohort.id)
+                       Buffers: shared hit=252
+                       ->  Index Only Scan using attribution_stage_changes_campaign_enrollment on attribution_enrollment_stage_changes h  (cost=0.55..696.28 rows=8877 width=35) (actual time=0.007..0.953 rows=18000.00 loops=1)
+                             Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (campaign_id = '00000000-0000-0000-0000-0000000000a1'::uuid))
+                             Heap Fetches: 0
+                             Index Searches: 1
+                             Buffers: shared hit=252
+                       ->  Hash  (cost=14.32..14.32 rows=716 width=16) (actual time=0.316..0.316 rows=4000.00 loops=1)
+                             Buckets: 4096 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 220kB
+                             ->  CTE Scan on cohort  (cost=0.00..14.32 rows=716 width=16) (actual time=0.000..0.152 rows=4000.00 loops=1)
+                                   Storage: Memory  Maximum Storage: 220kB
+   InitPlan 4
+     ->  Aggregate  (cost=16.11..16.12 rows=1 width=8) (actual time=47.423..47.423 rows=1.00 loops=1)
+           Buffers: shared hit=5290 read=1055
+           ->  CTE Scan on cohort cohort_1  (cost=0.00..14.32 rows=716 width=0) (actual time=0.831..47.302 rows=4000.00 loops=1)
+                 Storage: Memory  Maximum Storage: 220kB
+                 Buffers: shared hit=5290 read=1055
+   InitPlan 5
+     ->  Aggregate  (cost=25.48..25.49 rows=1 width=8) (actual time=8.644..8.644 rows=1.00 loops=1)
+           Buffers: shared hit=252
+           ->  Hash Anti Join  (cost=0.37..23.70 rows=712 width=0) (actual time=8.643..8.643 rows=0.00 loops=1)
+                 Hash Cond: (c.id = h_1.enrollment_id)
+                 Buffers: shared hit=252
+                 ->  CTE Scan on cohort c  (cost=0.00..14.32 rows=716 width=16) (actual time=0.000..0.109 rows=4000.00 loops=1)
+                       Storage: Memory  Maximum Storage: 220kB
+                 ->  Hash  (cost=0.26..0.26 rows=9 width=16) (actual time=8.300..8.300 rows=8000.00 loops=1)
+                       Buckets: 8192 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 439kB
+                       Buffers: shared hit=252
+                       ->  CTE Scan on hist h_1  (cost=0.00..0.26 rows=9 width=16) (actual time=3.405..7.933 rows=8000.00 loops=1)
+                             Filter: (to_stage IS NOT NULL)
+                             Rows Removed by Filter: 4000
+                             Storage: Memory  Maximum Storage: 941kB
+                             Buffers: shared hit=252
+   InitPlan 6
+     ->  Aggregate  (cost=0.84..0.85 rows=1 width=32) (actual time=6.184..6.184 rows=1.00 loops=1)
+           ->  GroupAggregate  (cost=0.40..0.82 rows=5 width=56) (actual time=5.512..6.174 rows=2.00 loops=1)
+                 Group Key: hist.to_stage
+                 ->  Sort  (cost=0.40..0.43 rows=9 width=64) (actual time=3.803..3.983 rows=8000.00 loops=1)
+                       Sort Key: hist.to_stage, hist.enrollment_id
+                       Sort Method: quicksort  Memory: 599kB
+                       ->  CTE Scan on hist  (cost=0.00..0.26 rows=9 width=64) (actual time=0.001..0.663 rows=8000.00 loops=1)
+                             Filter: (to_stage IS NOT NULL)
+                             Rows Removed by Filter: 4000
+                             Storage: Memory  Maximum Storage: 941kB
+   InitPlan 7
+     ->  Aggregate  (cost=17.96..17.98 rows=1 width=32) (actual time=0.392..0.393 rows=1.00 loops=1)
+           ->  HashAggregate  (cost=17.90..17.95 rows=5 width=40) (actual time=0.390..0.390 rows=2.00 loops=1)
+                 Group Key: cohort_2.stage
+                 Batches: 1  Memory Usage: 32kB
+                 ->  CTE Scan on cohort cohort_2  (cost=0.00..14.32 rows=716 width=32) (actual time=0.000..0.154 rows=4000.00 loops=1)
+                       Filter: (stage IS NOT NULL)
+                       Storage: Memory  Maximum Storage: 220kB
+   InitPlan 8
+     ->  Aggregate  (cost=0.66..0.67 rows=1 width=32) (actual time=0.990..0.991 rows=1.00 loops=1)
+           ->  GroupAggregate  (cost=0.44..0.62 rows=9 width=72) (actual time=0.987..0.987 rows=1.00 loops=1)
+                 Group Key: hist_1.prev, hist_1.to_stage
+                 ->  Sort  (cost=0.44..0.46 rows=9 width=80) (actual time=0.759..0.803 rows=2000.00 loops=1)
+                       Sort Key: hist_1.prev, hist_1.to_stage, hist_1.enrollment_id
+                       Sort Method: quicksort  Memory: 127kB
+                       ->  CTE Scan on hist hist_1  (cost=0.00..0.29 rows=9 width=80) (actual time=0.001..0.554 rows=2000.00 loops=1)
+                             Filter: ((prev IS NOT NULL) AND (to_stage IS NOT NULL) AND (prev <> to_stage))
+                             Rows Removed by Filter: 10000
+                             Storage: Memory  Maximum Storage: 941kB
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.402 ms
+ Execution Time: 63.685 ms
+(99 rows)
+

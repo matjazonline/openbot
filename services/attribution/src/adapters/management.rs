@@ -32,6 +32,20 @@ impl Authorized {
         }
     }
 
+    /// A user needs `permission`; a key must have been admitted for one of `scopes`.
+    pub fn require_any(&self, permission: Permission, scopes: &[KeyScope]) -> Result<()> {
+        match self {
+            Self::User(_) => self.require(permission, KeyScope::ProfilesRead),
+            Self::Key(p) => {
+                if scopes.iter().any(|s| p.require(*s).is_ok()) {
+                    Ok(())
+                } else {
+                    Err(Failure::Forbidden)
+                }
+            }
+        }
+    }
+
     pub fn company(&self) -> CompanyId {
         match self {
             Self::User(p) => p.access.company_id,
@@ -71,12 +85,18 @@ impl Authorized {
 pub enum ActorKind {
     User,
     Merchant,
+    /// The person following an unsubscribe link; the id is the token row's.
+    Recipient,
+    /// The service itself, writing `link.clicked` activities; the id is the link's.
+    Service,
 }
 impl ActorKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::User => "user",
             Self::Merchant => "merchant",
+            Self::Recipient => "recipient",
+            Self::Service => "service",
         }
     }
 }

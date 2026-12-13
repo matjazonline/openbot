@@ -61,6 +61,13 @@ async fn delete(
     Ok(())
 }
 
+fn crm_failure(error: crate::application::crm::Error) -> crate::application::identity::Failure {
+    match error {
+        crate::application::crm::Error::Failure(failure) => failure,
+        _ => crate::application::identity::Failure::Unavailable,
+    }
+}
+
 pub struct Progress {
     pub rows: i64,
     pub purged: bool,
@@ -80,14 +87,40 @@ pub async fn batch(pool: &PgPool, company: Uuid, policy: RetentionPolicy) -> Res
         });
     }
     let mut remaining = BATCH_ROWS;
+    let mut pending = false;
     let purged = if row.try_get::<String, _>("state").map_err(db)? == "deleted" {
         prune::purge(&mut tx, company, &mut remaining).await?
     } else {
+        // Domain do-not-contact entries stop enrollments before pruning (plan 03, G8).
+        pending = crate::adapters::crm::enrollments::stop_domains(
+            &mut tx,
+            CompanyId(company),
+            &mut remaining,
+        )
+        .await
+        .map_err(crm_failure)?;
+        // Erasure first, then idle marking, then age pruning (plan 06, G5).
+        let erasing = crate::adapters::crm::erasure::erase_marked(
+            &mut tx,
+            CompanyId(company),
+            &mut remaining,
+        )
+        .await
+        .map_err(crm_failure)?;
+        pending = pending || erasing;
+        crate::adapters::crm::erasure::mark_idle(
+            &mut tx,
+            CompanyId(company),
+            policy.profiles_idle,
+            &mut remaining,
+        )
+        .await
+        .map_err(crm_failure)?;
         prune::retained(&mut tx, company, policy, &mut remaining).await?;
         false
     };
     sqlx::query("UPDATE attribution_tenants SET maintenance_failure_at=NULL,maintenance_due_at=clock_timestamp()+CASE WHEN $2 THEN interval '1 second' ELSE interval '60 seconds' END WHERE company_id=$1")
-        .bind(company).bind(remaining<BATCH_ROWS).execute(&mut *tx).await.map_err(db)?;
+        .bind(company).bind(remaining<BATCH_ROWS || pending).execute(&mut *tx).await.map_err(db)?;
     tx.commit().await.map_err(db)?;
     Ok(Progress {
         rows: BATCH_ROWS - remaining,

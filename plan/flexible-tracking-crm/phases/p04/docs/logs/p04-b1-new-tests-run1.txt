@@ -1,0 +1,74 @@
+    Finished `test` profile [unoptimized] target(s) in 0.62s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 16 tests
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_competing_first_enables_create_one_type ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_creation_refusals_variants_and_repeat ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_competing_clicks_each_tracked ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_competing_one_click_posts_record_one_entry ... ok
+test application::crm::outreach::tests::attribution_prospect_links_scanner_rule_boundaries ... ok
+test application::crm::outreach::tests::attribution_prospect_settings_need_the_acknowledgement_to_enable ... ok
+test application::crm::outreach::tests::attribution_unsubscribe_tokens_and_identifiers_are_shaped ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_scanner_rule_boundaries_and_stage_movement ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_failures_never_confirm ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_reserved_type_is_restricted ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_redirects_track_only_when_on ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_settings_acknowledgement_audit_and_access ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_setting_off_during_clicks_is_all_or_nothing ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_page_get_changes_nothing_and_post_stops ... FAILED
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_links_creation_scopes_and_refusals ... ok
+test adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_racing_an_activity_stops_unless_final_first ... ok
+
+failures:
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_creation_refusals_variants_and_repeat stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_creation_refusals_variants_and_repeat' (17002120) panicked at src/adapters/identity/../catalog/http_tests.rs:63:5:
+/v1/ads: 400 Bad Request {"code":"invalid_request","correlation_id":"1f60f98d-63e9-4bf4-8fac-af4c017f943d","message":"Invalid request"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_scanner_rule_boundaries_and_stage_movement stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_scanner_rule_boundaries_and_stage_movement' (17002122) panicked at src/adapters/identity/../catalog/../crm/outreach_tests.rs:999:5:
+assertion `left == right` failed: 121 s after creation
+  left: (true, Null)
+ right: (false, String("replied"))
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_failures_never_confirm stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_failures_never_confirm' (17002128) panicked at src/adapters/identity/../catalog/../crm/http_tests.rs:142:9:
+503 Service Unavailable {"code":"unavailable","correlation_id":"d0fec998-77ed-4481-b30a-0b834cac9b89","message":"Authority or storage unavailable"}
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_redirects_track_only_when_on stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_redirects_track_only_when_on' (17002121) panicked at src/adapters/identity/../catalog/../crm/outreach_tests.rs:910:5:
+assertion `left == right` failed
+  left: Object {"actor_id": String("e36dda17-07ec-4e51-9bd6-cfd7e0f4ff56"), "actor_kind": String("service"), "ad_id": String("9f84360d-7bc6-422c-aa9d-e4b9950b0725"), "campaign_id": String("c2480788-980b-4dae-8fed-fc5304e34df6"), "key": String("click:e6895e5a-d539-42e3-a796-ff49904581d8"), "occurred_at": String("2026-12-09T09:11:29.152559+00:00"), "properties": Object {"link_id": String("e36dda17-07ec-4e51-9bd6-cfd7e0f4ff56"), "scanner_rule": Number(1), "scanner_suspected": Bool(true)}}
+ right: Object {"actor_id": String("e36dda17-07ec-4e51-9bd6-cfd7e0f4ff56"), "actor_kind": String("service"), "ad_id": String("9f84360d-7bc6-422c-aa9d-e4b9950b0725"), "campaign_id": String("c2480788-980b-4dae-8fed-fc5304e34df6"), "key": String("click:e6895e5a-d539-42e3-a796-ff49904581d8"), "occurred_at": String("2026-12-09T09:11:29.152559+00:00"), "properties": Object {"link_id": String("e36dda17-07ec-4e51-9bd6-cfd7e0f4ff56"), "scanner_rule": Number(1), "scanner_suspected": Bool(false)}}
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_setting_off_during_clicks_is_all_or_nothing stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_setting_off_during_clicks_is_all_or_nothing' (17002123) panicked at src/adapters/identity/../catalog/../crm/outreach_tests.rs:1071:9:
+[(302, Bool(true)), (200, Object {"acknowledged_at": String("2026-12-09T09:11:29.131819+00:00"), "acknowledged_by": String("934c3902-af11-48b2-968e-9f42469c7a16"), "enabled": Bool(false), "store_id": String("b5a91fed-1335-45fe-b412-bec002f841ff")}), (302, Bool(true)), (302, Bool(true)), (302, Bool(true)), (302, Bool(true)), (302, Bool(true)), (302, Bool(true))]
+
+---- adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_page_get_changes_nothing_and_post_stops stdout ----
+
+thread 'adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_page_get_changes_nothing_and_post_stops' (17002237) panicked at src/adapters/identity/../catalog/../crm/outreach_tests.rs:410:5:
+assertion `left == right` failed: {"results":[{"kind":"email","status":"suppressed","value":"bob@shop.com"}]}
+  left: Null
+ right: "suppressed"
+
+
+failures:
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_creation_refusals_variants_and_repeat
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_redirects_track_only_when_on
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_scanner_rule_boundaries_and_stage_movement
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_prospect_links_setting_off_during_clicks_is_all_or_nothing
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_failures_never_confirm
+    adapters::identity::http_tests::catalog_tests::outreach_tests::attribution_unsubscribe_page_get_changes_nothing_and_post_stops
+
+test result: FAILED. 10 passed; 6 failed; 0 ignored; 0 measured; 175 filtered out; finished in 1.82s
+
+error: test failed, to rerun pass `--lib`
+error: 1 target failed:
+    `--lib`

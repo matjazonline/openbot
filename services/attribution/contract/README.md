@@ -181,6 +181,23 @@ for at least 48 hours. A caller must never reuse a key or change its original ti
 to extend a retry. After the retry window, inspect current resource state and obtain
 a new explicit operation; do not silently repeat an ambiguous mutation.
 
+Customer-record mutations (`x-retry-identity: natural`) are the exception and keep
+no receipt: resolve matches by identifier and never joins profiles, a profile update
+names its revision (409 `stale_revision` when stale), tag and do-not-contact changes
+are set membership (removing an absent entry returns 204), and contactability is
+read-only. Activity type creation returns the identical existing type, a type update
+names its revision, and an activity write is identified by its `activity_key` (same
+request → the stored activity; different request → 409). A stage-list replacement or a
+manual stage change equal to the stored state returns it unchanged before its revision
+is checked, and an enrollment is identified by its campaign and profile. A segment
+is identified by its store and name (same rule → the stored segment; another rule →
+409 `segment_exists`), and a segment update equal to the stored state returns it
+before its revision is checked. An unsubscribe link is identified by its store and address, the prospect-link setting
+returns the stored state when unchanged, and a prospect link by its organization, ad
+and destination. Repeating any of them
+reproduces its outcome from stored state. The
+contract test lists these routes; adding one is a contract decision.
+
 Credential creation/rotation is special: the first response contains the secret
 once; its receipt contains only credential metadata, never a recoverable secret.
 An exact replay returns `CredentialReplay` with `secret_available=false` and the

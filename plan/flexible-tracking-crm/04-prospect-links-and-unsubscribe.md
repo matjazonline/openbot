@@ -101,3 +101,30 @@ Completion: every message can be unsubscribed from, and a store that has made th
 can see which organizations clicked. Record commands, counts and results here; regenerate SQLx
 metadata; update the contract and its examples. Full-suite gate:
 [06](06-retention-erasure-and-final-verification.md).
+
+## Scanner-rule index (04C.5), measured 2026-12-09
+
+The scanner rule's second condition looks for a click within 5 seconds on another prospect link of the
+same organization. It counts every click, including bot and prefetch clicks: those carry no activity, so
+reading the organization's `link.clicked` activities would miss the scanner traffic the rule exists for.
+`attribution_clicks_link_time(company_id, store_id, link_id, clicked_at)` serves it, reached through the
+partial `attribution_links_profile` index.
+
+No pilot data exists here. The measurement used a throwaway database:
+- 1 company and 3 stores;
+- per store, 2,000 ordinary links and 500 organizations with 20 prospect links each;
+- 300,000 clicks per store over 21 days.
+
+Output is retained in `phases/p04/docs/logs/p04-plans-clicks-index.txt`.
+
+| Measure | With the index | Without it |
+| --- | --- | --- |
+| Index size at 900,000 clicks | 88 MB (store-time index 119 MB, heap 100 MB) | — |
+| Insert 100,000 clicks, two runs | 1,123 ms, 829 ms | 656 ms, 1,142 ms |
+| Probe, quiet store (nothing in the window) | 0.01–4 ms, store-time index, empty range | same |
+| Probe during a burst (20,000 store clicks in the last 5 s) | 0.10 ms: 19 index-only probes, one per sibling link | 2.45 ms: scans all 20,000 recent store clicks |
+
+Decision: keep the index.
+- **Write cost:** within the run-to-run noise of bulk inserts.
+- **Probe cost:** without the index, the probe's cost grows with the store's click rate. It runs under the tenant lock that serializes the company's writes, so a busy store would slow every prospect click. With the index, the cost is bounded by the organization's number of prospect links.
+- **Planner:** it picks the store-time index when the window is empty and this index during a burst, so both cases stay cheap.

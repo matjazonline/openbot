@@ -1,0 +1,38 @@
+    Finished `test` profile [unoptimized] target(s) in 0.12s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 1 test
+
+
+thread 'adapters::identity::http_tests::setup_tests::attribution_setup_browser_real_forms_and_postgres' (16496595) panicked at src/adapters/identity/../setup/http_tests.rs:1249:5:
+node:internal/modules/package_json_reader:343
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from /Volumes/ssd1tb/dev/orca-workspaces/openbot/bowhead/services/attribution/browser/setup.mjs
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:343:9)
+    at packageResolve (node:internal/modules/esm/resolve:751:25)
+    at moduleResolve (node:internal/modules/esm/resolve:840:18)
+    at defaultResolve (node:internal/modules/esm/resolve:973:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:708:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:728:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:766:56)
+    at #resolve (node:internal/modules/esm/loader:690:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:610:35)
+    at node:internal/modules/esm/loader:639:32 {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v26.13.1
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::identity::http_tests::setup_tests::attribution_setup_browser_real_forms_and_postgres ... FAILED
+
+failures:
+
+failures:
+    adapters::identity::http_tests::setup_tests::attribution_setup_browser_real_forms_and_postgres
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 142 filtered out; finished in 0.41s
+
+error: test failed, to rerun pass `--lib`

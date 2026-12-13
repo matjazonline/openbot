@@ -1,0 +1,103 @@
+### 1 per-profile timeline
+Limit (actual time=0.157..0.510 rows=26.00 loops=1)
+  Buffers: shared hit=1 read=6
+  ->  Index Scan using attribution_activities_timeline on attribution_activities a (actual time=0.155..0.505 rows=26.00 loops=1)
+        Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '71fdaaf8-c7f9-42fd-8ee7-a7ef42efa486'::uuid))
+        Index Searches: 1
+        Buffers: shared hit=1 read=6
+Planning:
+  Buffers: shared hit=214 read=4
+Planning Time: 1.394 ms
+Execution Time: 0.553 ms
+
+### 2 type filter
+Limit (actual time=0.151..0.742 rows=26.00 loops=1)
+  Buffers: shared hit=3 read=26
+  ->  Index Scan using attribution_activities_type_time on attribution_activities a (actual time=0.150..0.737 rows=26.00 loops=1)
+        Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (type_name = 't3.done'::text))
+        Index Searches: 1
+        Buffers: shared hit=3 read=26
+Planning:
+  Buffers: shared hit=218
+Planning Time: 1.286 ms
+Execution Time: 0.781 ms
+
+### 3 unfiltered store list
+Limit (actual time=378.208..379.408 rows=26.00 loops=1)
+  Buffers: shared hit=15366 read=12033
+  ->  Gather Merge (actual time=378.207..379.406 rows=26.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=15366 read=12033
+        ->  Sort (actual time=373.704..373.706 rows=26.00 loops=3)
+              Sort Key: occurred_at DESC, id DESC
+              Sort Method: top-N heapsort  Memory: 55kB
+              Buffers: shared hit=15366 read=12033
+              Worker 0:  Sort Method: top-N heapsort  Memory: 58kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 55kB
+              ->  Parallel Seq Scan on attribution_activities a (actual time=1.070..366.854 rows=100000.00 loops=3)
+                    Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid))
+                    Rows Removed by Filter: 200000
+                    Buffers: shared hit=15274 read=12033
+Planning:
+  Buffers: shared hit=218
+Planning Time: 1.147 ms
+Execution Time: 379.482 ms
+
+### 4 channel filter
+Limit (actual time=121.921..123.162 rows=26.00 loops=1)
+  Buffers: shared hit=15377 read=12022 written=36
+  ->  Gather Merge (actual time=121.920..123.157 rows=26.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=15377 read=12022 written=36
+        ->  Sort (actual time=120.725..120.733 rows=26.00 loops=3)
+              Sort Key: occurred_at DESC, id DESC
+              Sort Method: top-N heapsort  Memory: 52kB
+              Buffers: shared hit=15377 read=12022 written=36
+              Worker 0:  Sort Method: top-N heapsort  Memory: 52kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 52kB
+              ->  Parallel Seq Scan on attribution_activities a (actual time=0.049..118.673 rows=30000.00 loops=3)
+                    Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (channel = 'call'::text))
+                    Rows Removed by Filter: 270000
+                    Buffers: shared hit=15285 read=12022 written=36
+Planning:
+  Buffers: shared hit=218
+Planning Time: 0.260 ms
+Execution Time: 123.183 ms
+
+### 5 suppressed_at_write filter
+Limit (actual time=32.046..33.133 rows=26.00 loops=1)
+  Buffers: shared hit=15427 read=11972 written=78
+  ->  Gather Merge (actual time=32.045..33.131 rows=26.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=15427 read=11972 written=78
+        ->  Sort (actual time=30.498..30.500 rows=22.67 loops=3)
+              Sort Key: occurred_at DESC, id DESC
+              Sort Method: top-N heapsort  Memory: 55kB
+              Buffers: shared hit=15427 read=11972 written=78
+              Worker 0:  Sort Method: top-N heapsort  Memory: 55kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 55kB
+              ->  Parallel Seq Scan on attribution_activities a (actual time=2.899..30.433 rows=100.00 loops=3)
+                    Filter: (suppressed_at_write AND (company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid))
+                    Rows Removed by Filter: 299900
+                    Buffers: shared hit=15335 read=11972 written=78
+Planning:
+  Buffers: shared hit=218
+Planning Time: 0.281 ms
+Execution Time: 33.155 ms
+
+### 6 type in-use EXISTS
+Result (actual time=0.006..0.006 rows=1.00 loops=1)
+  Buffers: shared hit=2
+  InitPlan 1
+    ->  Seq Scan on attribution_activities (actual time=0.006..0.006 rows=1.00 loops=1)
+          Filter: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (type_name = 't3.done'::text))
+          Rows Removed by Filter: 16
+          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=151
+Planning Time: 0.255 ms
+Execution Time: 0.023 ms
+

@@ -1,0 +1,75 @@
+SET
+shape4
+PREPARE
+                                                                                                                                                                    QUERY PLAN                                                                                                                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=302179.30..302179.37 rows=26 width=144) (actual time=2855.405..2855.407 rows=26.00 loops=1)
+   Buffers: shared hit=679505 read=277045 written=5
+   ->  Sort  (cost=302179.30..302179.80 rows=200 width=144) (actual time=2855.404..2855.405 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 31kB
+         Buffers: shared hit=679505 read=277045 written=5
+         ->  Subquery Scan on c  (cost=302168.60..302173.60 rows=200 width=144) (actual time=2855.349..2855.366 rows=91.00 loops=1)
+               Buffers: shared hit=679502 read=277045 written=5
+               ->  HashAggregate  (cost=302168.60..302173.60 rows=200 width=80) (actual time=2855.348..2855.360 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Batches: 1  Memory Usage: 64kB
+                     Buffers: shared hit=679502 read=277045 written=5
+                     ->  GroupAggregate  (cost=2.03..297173.35 rows=199810 width=72) (actual time=13.226..2777.930 rows=1000000.00 loops=1)
+                           Group Key: a.profile_id, (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                           Buffers: shared hit=679502 read=277045 written=5
+                           ->  Incremental Sort  (cost=2.03..264258.58 rows=997254 width=78) (actual time=13.196..2571.604 rows=1000000.00 loops=1)
+                                 Sort Key: a.profile_id, (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                                 Presorted Key: a.profile_id
+                                 Full-sort Groups: 25000  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+                                 Buffers: shared hit=679502 read=277045 written=5
+                                 ->  Nested Loop Left Join  (cost=0.55..235612.27 rows=997254 width=78) (actual time=12.810..1986.544 rows=1000000.00 loops=1)
+                                       Join Filter: false
+                                       Buffers: shared hit=679499 read=277045 written=5
+                                       ->  Index Scan using attribution_activities_timeline on attribution_activities a  (cost=0.55..220653.46 rows=997254 width=54) (actual time=0.683..1747.222 rows=1000000.00 loops=1)
+                                             Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (occurred_at >= '2026-09-07 11:16:10.206336+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:16:10.206336+01'::timestamp with time zone))
+                                             Index Searches: 1
+                                             Buffers: shared hit=679499 read=277045 written=5
+                                       ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                             One-Time Filter: false
+ Planning:
+   Buffers: shared hit=447 read=55 dirtied=3
+ Planning Time: 6.850 ms
+ Execution Time: 2855.636 ms
+(33 rows)
+
+                                                                                                                                                                    QUERY PLAN                                                                                                                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=302179.30..302179.37 rows=26 width=144) (actual time=1711.990..1711.991 rows=26.00 loops=1)
+   Buffers: shared hit=681428 read=275113
+   ->  Sort  (cost=302179.30..302179.80 rows=200 width=144) (actual time=1711.989..1711.990 rows=26.00 loops=1)
+         Sort Key: c.k COLLATE "C"
+         Sort Method: top-N heapsort  Memory: 31kB
+         Buffers: shared hit=681428 read=275113
+         ->  Subquery Scan on c  (cost=302168.60..302173.60 rows=200 width=144) (actual time=1711.960..1711.976 rows=91.00 loops=1)
+               Buffers: shared hit=681428 read=275113
+               ->  HashAggregate  (cost=302168.60..302173.60 rows=200 width=80) (actual time=1711.959..1711.972 rows=91.00 loops=1)
+                     Group Key: (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                     Batches: 1  Memory Usage: 64kB
+                     Buffers: shared hit=681428 read=275113
+                     ->  GroupAggregate  (cost=2.03..297173.35 rows=199810 width=72) (actual time=0.066..1632.815 rows=1000000.00 loops=1)
+                           Group Key: a.profile_id, (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                           Buffers: shared hit=681428 read=275113
+                           ->  Incremental Sort  (cost=2.03..264258.58 rows=997254 width=78) (actual time=0.064..1423.733 rows=1000000.00 loops=1)
+                                 Sort Key: a.profile_id, (to_char((a.occurred_at AT TIME ZONE 'UTC'::text), 'YYYY-MM-DD'::text))
+                                 Presorted Key: a.profile_id
+                                 Full-sort Groups: 25000  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+                                 Buffers: shared hit=681428 read=275113
+                                 ->  Nested Loop Left Join  (cost=0.55..235612.27 rows=997254 width=78) (actual time=0.013..827.510 rows=1000000.00 loops=1)
+                                       Join Filter: false
+                                       Buffers: shared hit=681428 read=275113
+                                       ->  Index Scan using attribution_activities_timeline on attribution_activities a  (cost=0.55..220653.46 rows=997254 width=54) (actual time=0.012..596.278 rows=1000000.00 loops=1)
+                                             Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (occurred_at >= '2026-09-07 11:16:13.070199+02'::timestamp with time zone) AND (occurred_at < '2026-12-09 11:16:13.070199+01'::timestamp with time zone))
+                                             Index Searches: 1
+                                             Buffers: shared hit=681428 read=275113
+                                       ->  Result  (cost=0.00..0.00 rows=0 width=0) (actual time=0.000..0.000 rows=0.00 loops=1000000)
+                                             One-Time Filter: false
+ Planning Time: 0.230 ms
+ Execution Time: 1712.028 ms
+(31 rows)
+

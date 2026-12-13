@@ -151,6 +151,17 @@ erases profiles, and issues keys.
 Record each answer, its date and who gave it in this file. An unanswered item stays open; do not
 present a default as approved policy.
 
+Answers recorded:
+
+| # | Answer | Date | Given by |
+| --- | --- | --- | --- |
+| D1 | Approved as the default: profiles belong to one store | 2026-12-08 | Repository owner, at the start of implementation |
+| D2 | Approved as the default: suppression entries keep the readable identifier, visible only to integration administrators | 2026-12-08 | Repository owner, at the start of implementation |
+| D5 | Approved as the default: prospect links bind to organization profiles only | 2026-12-08 | Repository owner, at the start of implementation |
+
+D3, D4 and D6 remain open. Implementation uses test-only retention values for D3; they are not
+policy.
+
 ## Phases
 
 Implement in order. Each phase depends on the ones before it.

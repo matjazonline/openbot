@@ -71,3 +71,138 @@ async fn attribution_retention_exact_cutoffs_and_protected_delivery_evidence() {
     assert_eq!(orders, 1);
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test]
+async fn attribution_profile_retention_exact_activity_history_and_idle_cutoffs() {
+    let db = Database::new().await;
+    postgres::migrate(&db.pool).await.unwrap();
+    let policy = db.config().retention;
+    let (activity_days, idle_days) = (policy.activities as i32, policy.profiles_idle as i32);
+    let company = Uuid::new_v4();
+    let mut tx = db.pool.begin().await.unwrap();
+    // One fixed instant for every clock and predicate; each pair differs by 1 µs.
+    let at = |days: &str, n: i32| {
+        format!("transaction_timestamp()-make_interval(days=>{days})-{n}*interval '1 microsecond'")
+    };
+    for sql in [
+        "INSERT INTO attribution_tenants(company_id,version,state,changed_at) VALUES($1,1,'active',transaction_timestamp())",
+        "INSERT INTO attribution_stores(id,company_id,name,timezone) VALUES($1,$1,'Fixture','UTC')",
+        "INSERT INTO attribution_campaigns(id,company_id,store_id,name,stages) VALUES($1,$1,$1,'Fixture',ARRAY['a','b'])",
+        "INSERT INTO attribution_activity_types(id,company_id,store_id,name,channel,direction) VALUES($1,$1,$1,'note.added','other','inbound')",
+    ] {
+        sqlx::query(sql)
+            .bind(company)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let mut profiles = Vec::new();
+    for n in [0, 1] {
+        let id = Uuid::new_v4();
+        sqlx::query(&format!("INSERT INTO attribution_profiles(id,company_id,store_id,kind,display_name,active_at) VALUES($1,$2,$2,'person','P',{})", at("$3", n)))
+            .bind(id).bind(company).bind(idle_days).execute(&mut *tx).await.unwrap();
+        sqlx::query(&format!("INSERT INTO attribution_activities(id,company_id,store_id,profile_id,type_id,type_name,type_revision,channel,direction,occurred_at,actor_kind,actor_id,activity_key,fingerprint,suppressed_at_write) VALUES($1,$2,$2,$1,$2,'note.added',1,'other','inbound',{},'merchant',$2,'k'||$4,decode(repeat('00',32),'hex'),false)", at("$3", n)))
+            .bind(id).bind(company).bind(activity_days).bind(n).execute(&mut *tx).await.unwrap();
+        profiles.push(id);
+    }
+    // One enrollment: created and moved to `a` just past the cutoff, to `b` exactly at it.
+    let enrollment = Uuid::new_v4();
+    sqlx::query("INSERT INTO attribution_enrollments(id,company_id,store_id,campaign_id,profile_id,stage,actor_kind,actor_id) VALUES($1,$2,$2,$2,$3,'b','merchant',$2)")
+        .bind(enrollment).bind(company).bind(profiles[0]).execute(&mut *tx).await.unwrap();
+    for (from, to, n) in [
+        (None, None, 1),
+        (None, Some("a"), 1),
+        (Some("a"), Some("b"), 0),
+    ] {
+        sqlx::query(&format!("INSERT INTO attribution_enrollment_stage_changes(company_id,store_id,enrollment_id,campaign_id,profile_id,from_stage,to_stage,changed_at,cause,actor_kind,actor_id) VALUES($1,$1,$2,$1,$3,$4,$5,{},'manual','user',$1)", at("$6", n)))
+            .bind(company).bind(enrollment).bind(profiles[0]).bind(from).bind(to).bind(activity_days)
+            .execute(&mut *tx).await.unwrap();
+    }
+    for stage in ["a", "b"] {
+        sqlx::query("INSERT INTO attribution_enrollment_stages_entered(company_id,store_id,campaign_id,enrollment_id,stage,entered_at) VALUES($1,$1,$1,$2,$3,transaction_timestamp())")
+            .bind(company).bind(enrollment).bind(stage).execute(&mut *tx).await.unwrap();
+    }
+    let mut budget = BATCH_ROWS;
+    crate::adapters::crm::erasure::mark_idle(
+        &mut tx,
+        CompanyId(company),
+        policy.profiles_idle,
+        &mut budget,
+    )
+    .await
+    .unwrap();
+    prune::retained(&mut tx, company, policy, &mut budget)
+        .await
+        .unwrap();
+    let erasing: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM attribution_profiles WHERE erasing_at IS NOT NULL")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        erasing,
+        vec![profiles[1]],
+        "idle strictly past the boundary"
+    );
+    let audit: (String, String, Uuid) =
+        sqlx::query_as("SELECT action,actor_kind,actor_id FROM attribution_audit")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        audit,
+        ("profile.erase.idle".into(), "service".into(), profiles[1])
+    );
+    let activities: Vec<Uuid> = sqlx::query_scalar("SELECT profile_id FROM attribution_activities")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        activities,
+        vec![profiles[0]],
+        "activity strictly past the boundary"
+    );
+    let history: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT to_stage FROM attribution_enrollment_stage_changes")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(history, vec![Some("b".to_owned())]);
+    let entered: Vec<String> = sqlx::query_scalar(
+        "SELECT stage FROM attribution_enrollment_stages_entered ORDER BY stage",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        entered,
+        vec!["b".to_owned()],
+        "entered rows follow history (FTC-N002)"
+    );
+    let stage: Option<String> = sqlx::query_scalar("SELECT stage FROM attribution_enrollments")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(stage.as_deref(), Some("b"), "the current stage stays");
+    // marked 1 + activity 1 + history 2 + entered 1.
+    assert_eq!(BATCH_ROWS - budget, 5);
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn attribution_profile_lifecycle_purge_lists_every_company_table() {
+    let db = Database::new().await;
+    postgres::migrate(&db.pool).await.unwrap();
+    // Every table carrying a company's rows is purged, or is the tenant row itself.
+    let tables: Vec<String> = sqlx::query_scalar("SELECT table_name::text FROM information_schema.columns WHERE table_schema=current_schema() AND column_name='company_id' ORDER BY 1")
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+    let purged: Vec<&str> = prune::FINANCIAL.into_iter().chain(prune::OTHER).collect();
+    let missing: Vec<&String> = tables
+        .iter()
+        .filter(|t| t.as_str() != "attribution_tenants" && !purged.contains(&t.as_str()))
+        .collect();
+    assert!(missing.is_empty(), "not purged: {missing:?}");
+    assert!(tables.len() > 20, "{tables:?}");
+}

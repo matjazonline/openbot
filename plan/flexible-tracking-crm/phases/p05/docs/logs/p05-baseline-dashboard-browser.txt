@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 1 test
+PASS: dashboard Chromium journey: independent API/ledger totals, responsive table, keyboard filters, product escaping, CSV download, DST/empty/error states, order/refund details, live roles, CSRF, stable lost-response retry, navigation and tenant isolation
+
+test adapters::identity::http_tests::commerce_tests::analytics_tests::browser_tests::attribution_dashboard_browser_reports_filters_details_and_retry ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 210 filtered out; finished in 3.31s
+

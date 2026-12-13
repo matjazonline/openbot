@@ -1,0 +1,8 @@
+# FTC p03 — review record
+
+| Round | Stage | Reviewed | Outcome | Notes | Findings |
+| --- | --- | --- | --- | --- | --- |
+| FTC-P03-G-R1 | Architecture gate | G1–G9 + verification plan, decision revision r1 ([gate text](logs/FTC-P03-G-R1.gate.md)); HEAD `8e73f7f0` + accepted p02 tree; coordination r5 (FTC-I001..I003 r1, FTC-N001 r2) | Changes required | [FTC-P03-G-R1](agent-review-notes.md#ftc-p03-g-r1) | Actionable: FTC-P03-G-F1 (medium), F2, F3 (low-medium), F4, F5 (low). Optional: FTC-P03-G-S1–S4. See [agent-review-findings.md](agent-review-findings.md) |
+| FTC-P03-G-R2 | Architecture gate, correction recheck | Decision revision r2 ([gate text](logs/FTC-P03-G-R2.gate.md)); coordination r5 | **PASS** for r2 | [FTC-P03-G-R2](agent-review-notes.md#ftc-p03-g-r2) | F1–F5 fixed; S1–S4 adopted. Open: FTC-P03-G-F6 (low; reschedule while an entry is pending; verify at batch review) |
+| FTC-P03-B1-R1 | Batch review (03A+03B) | Digest `2dc5c289a216d20b0fa2318a2cd717e8b7314149b7dd4228ac5fe79b15bf3c4b` (request named `60bcf311…1507`; one learning file added since); base/HEAD `8e73f7f0`; gate r2 + F6; coordination r5 | Changes required (records only) | [FTC-P03-B1-R1](agent-review-notes.md#ftc-p03-b1-r1) | Actionable: FTC-P03-B1-F1 (notice for the derived table), FTC-P03-B1-F2 (manifest digest). Optional: FTC-P03-B1-S1, S2. FTC-P03-G-F6 closed |
+| FTC-P03-B1-R2 | Batch review, correction recheck | Digest `24527d86d6b50615ee1d2c774f58a75c51b8647e41bbecaa43e1beca2d0e7634`; base/HEAD `8e73f7f0`; gate r2 + F6; coordination r6 (FTC-N001 r2, FTC-N002 r1) | **PASS** | [FTC-P03-B1-R2](agent-review-notes.md#ftc-p03-b1-r2) | FTC-P03-B1-F1, F2 fixed; S1 accepted as is; S2 not adopted. No open finding |

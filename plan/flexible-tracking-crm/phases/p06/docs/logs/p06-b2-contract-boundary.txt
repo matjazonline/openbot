@@ -1,0 +1,34 @@
+## scripts/check-contracts.sh
+test_attribution_contract_actor_kinds_match_the_migration_checks (__main__.AttributionContracts)
+Each wire enum equals the CHECK list of the table the schema reads. ... ok
+test_attribution_contract_ad_product_update_preserves_absent_and_clear (__main__.AttributionContracts) ... ok
+test_attribution_contract_both_openapi_documents_validate (__main__.AttributionContracts) ... ok
+test_attribution_contract_bounds_and_errors_are_declared_for_all_routes (__main__.AttributionContracts) ... ok
+test_attribution_contract_crm_key_scopes_each_permit_one_route_and_deny_another (__main__.AttributionContracts) ... ok
+test_attribution_contract_every_management_mutation_has_a_retry_identity (__main__.AttributionContracts) ... ok
+test_attribution_contract_examples_match_wire_schemas (__main__.AttributionContracts) ... ok
+test_attribution_contract_identity_pkce_and_credential_classes (__main__.AttributionContracts) ... ok
+test_attribution_contract_lost_key_response_replays_metadata_without_secret (__main__.AttributionContracts) ... ok
+test_attribution_contract_merchant_payloads_cannot_select_actor_or_tenant (__main__.AttributionContracts) ... ok
+test_attribution_contract_money_currency_and_collection_bounds (__main__.AttributionContracts) ... ok
+test_attribution_contract_pixel_retry_clock_and_explicit_head (__main__.AttributionContracts) ... ok
+test_attribution_contract_profile_erasure_and_export_are_bounded_and_admin_only (__main__.AttributionContracts) ... ok
+test_attribution_contract_public_observations_cannot_describe_sales (__main__.AttributionContracts) ... ok
+test_attribution_contract_refund_business_identity_example_is_discriminating (__main__.AttributionContracts) ... ok
+test_attribution_contract_reports_distinguish_reasons_and_monetary_refunds (__main__.AttributionContracts) ... ok
+test_attribution_contract_reports_never_offer_percentages_or_unbounded_pages (__main__.AttributionContracts) ... ok
+test_attribution_contract_sdk_integrity_matches_pinned_asset (__main__.AttributionContracts) ... ok
+test_attribution_contract_segment_rules_reject_more_than_one_node_and_unknown_leaves (__main__.AttributionContracts) ... ok
+test_attribution_contract_two_ad_product_refund_ledger_reconciles (__main__.AttributionContracts) ... ok
+test_attribution_contract_unsubscribe_page_is_public_html_and_never_json (__main__.AttributionContracts) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.892s
+
+OK
+## scripts/boundary.py
+attribution boundary passed: resolved dependencies, source/assets/config, owned SQL
+## clippy --all-targets -D warnings
+    Finished `dev` profile [unoptimized] target(s) in 0.47s
+## fmt --check
+ok

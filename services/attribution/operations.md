@@ -29,6 +29,21 @@ owned rows in dependency order, with a permanent minimal company/version/deleted
 Company-independent user sessions remain subject to their own session lifetime and cannot grant
 access to a deleted company. Downloads are streamed; no server export cache needs purging.
 
+Customer records follow the same rule. Activities use `occurred_at` and stage history uses
+`changed_at`, both kept for `ATTRIBUTION_ACTIVITY_RETENTION_DAYS`; when history expires, the
+enrollment's entered stages that no retained history row enters go with it, while the
+enrollment and its current stage stay. A profile with no sign of life (a write that names it:
+resolve, update, tag, activity, enrollment, unsubscribe or prospect link) for
+`ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS` is marked for erasure with an audit row by the
+service, then erased exactly like `DELETE /v1/profiles/{id}`. Do-not-contact entries are never
+removed by erasure. Activity pruning selects rows through the per-store time index by
+PostgreSQL 18's skip scan (measured under 50 ms with nothing to delete at 300 stores per
+company); the service requires PostgreSQL 18, and an older server would scan instead.
+
+Within a tenant's batch the order is: domain do-not-contact stops, profile erasure, idle
+marking, then age pruning. A tenant with a large erasure therefore defers its own idle marking
+and pruning until the erasure finishes, at one batch per second; other tenants are unaffected.
+
 Maintenance claims at most eight tenants, advances their schedule before attempting work, and
 retires or deletes at most 100 data rows in one tenant transaction (plus scheduling metadata). SQL has a two-second deadline and the worker
 has a five-second batch deadline. Busy/failed tenants retry on the committed schedule; other
@@ -44,6 +59,36 @@ boundary and set platform log retention separately. `/healthz` reports process l
 `/readyz` checks storage readiness; company freshness is a separate structured operator signal. There is no public global metrics API.
 Owner/admin can inspect unresolved merchant events and request retry through the dashboard;
 members can inspect them. Retrying preserves event identity, tenant checks and bounded leases.
+
+## Personal data in customer records
+
+Customer records hold personal data about the people and businesses a store contacts:
+display names, identifiers (email addresses, phone numbers, domains and external
+references), attributes, tags, activity properties, the timeline of activities and
+enrollment stages, the values of do-not-contact entries, and unsubscribe tokens (each bound
+to one address). Prospect-link clicks recorded on an organization are personal data in the
+same way. Audit rows name the acting user or key and the profile id, never an identifier,
+name, tag, attribute or property.
+
+Erasing a profile (`DELETE /v1/profiles/{id}`, or idle expiry) removes all of the above for
+it. An erased contact's identifier then remains in exactly two places in the database:
+
+- its do-not-contact entries, which are kept so that the contact stays suppressed (an
+  integration administrator can lift one; erasure never does);
+- the unsubscribe token of an address that is suppressed, so that the recipient's earlier
+  link keeps working. Tokens of addresses that are not suppressed are deleted.
+
+It also remains in every backup taken before the erasure. Restoring such a backup restores
+the erased profile: after a restore, repeat the erasures made since the backup was taken,
+and keep backups no longer than the retention you promise to the people concerned.
+
+Logs carry no identifier, name, tag, attribute or property: customer-record operations log
+fixed operation and outcome labels and counts, with the request's UUID. A test
+(`attribution_profiles_logging_`) runs a representative set of customer-record paths
+(resolve, tags, activities, contactability, profile search, segments, unsubscribe and
+prospect links, export, erasure, maintenance) with distinctive values and fails if any of
+them appears in the captured log. Profile UUIDs appear in audit rows;
+on their own they identify no one once the profile is erased.
 
 ## Independent backup and restoration
 
@@ -92,7 +137,9 @@ TLS termination belongs to the outer ingress. Forward the original Host, and nev
 identity header. Attribution does not trust `X-Forwarded-For` or proxy-supplied user/company data.
 Only its configured HTTPS `ATTRIBUTION_PUBLIC_ORIGIN` determines canonical browser URLs. Configure
 `ATTRIBUTION_OPENBOT_ORIGIN` to the public HTTPS authority; Openbot's `OPENBOT_ATTRIBUTION_ORIGIN`
-must name the same stable attribution origin. The callback is `/auth/callback`; Openbot receives
+must name the same stable attribution origin. Changing it leaves campaign
+automation links stored for the old origin in place but hidden from campaign pages until they are
+set again. The callback is `/auth/callback`; Openbot receives
 `/api/attribution/v1/authorize`, `/api/attribution/v1/resume` and the other `/api/attribution/v1/*` routes, and delivers to
 `/internal/v1/company-lifecycle`. Keep database ports and application plaintext ports private.
 Apply network ACLs so the apps can reach each other only through the documented HTTPS bridge.
@@ -104,6 +151,13 @@ in the contract; the service request deadline is ten seconds, report SQL two sec
 acquisition/connect bounds are fixed in the PostgreSQL adapter. Configure ingress budgets to
 allow these responses, with an outer finite deadline and bounded body size. Do not rewrite URLs
 or buffer redirects in a way that obscures retryable HTTP 503 from uncertain click persistence.
+
+Customer-record reports assume PostgreSQL parallel query: keep `max_parallel_workers_per_gather`
+at 2 or more (the PostgreSQL default) and leave `max_parallel_workers` room for it. Measured on a
+store of one million activities, the whole-store activity report by day took about one second with
+two workers and 1.7 to 2.9 seconds without, so on a serial server it can return 503
+`query_timeout` at that volume until the reader narrows the period or adds a filter (REPORTING.md,
+"Customer-record reports"). Startup does not check these settings.
 
 Moving compute preserves the public origin and merchant API. Moving the database additionally
 requires the verified restore/cutover procedure above. New logins and current user-authorized

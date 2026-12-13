@@ -27,6 +27,31 @@ def validator(document, schema):
     )
 
 
+# Session mutations retried by repeating them: their outcome is a function of stored
+# state, so they keep no management receipt. Adding a route here is a contract decision.
+NATURAL_RETRY = {
+    ("/v1/profiles/resolve", "post"),
+    ("/v1/profiles/{id}", "patch"),
+    ("/v1/profiles/{id}", "delete"),
+    ("/v1/profiles/{id}/tags/{tag}", "put"),
+    ("/v1/profiles/{id}/tags/{tag}", "delete"),
+    ("/v1/suppressions", "post"),
+    ("/v1/suppressions/{id}", "delete"),
+    ("/v1/contactability", "post"),
+    ("/v1/activity-types", "post"),
+    ("/v1/activity-types/{id}", "patch"),
+    ("/v1/activities", "post"),
+    ("/v1/campaigns/{id}/stages", "put"),
+    ("/v1/enrollments", "post"),
+    ("/v1/enrollments/{id}", "patch"),
+    ("/v1/unsubscribe-links", "post"),
+    ("/v1/stores/{id}/prospect-links", "put"),
+    ("/v1/prospect-links", "post"),
+    ("/v1/segments", "post"),
+    ("/v1/segments/{id}", "patch"),
+}
+
+
 def operations(document):
     for path, methods in document["paths"].items():
         for method, operation in methods.items():
@@ -50,10 +75,25 @@ class AttributionContracts(unittest.TestCase):
             ("lifecycle", "CompanyStatus"),
             ("analytics", "Analytics"),
             ("credential-replay", "CredentialReplay"),
+            ("profile", "Profile"),
+            ("identifier-conflict", "IdentifierConflict"),
+            ("activity", "ActivityWrite"),
+            ("unsubscribe-link", "UnsubscribeLink"),
+            ("prospect-link", "ProspectLinkWrite"),
+            ("prospect-link-setting", "ProspectLinkSettingWrite"),
+            ("segment-write", "SegmentWrite"),
+            ("activity-analytics", "ActivityAnalytics"),
+            ("campaign-flow", "CampaignFlow"),
+            ("profile-erasure", "ProfileErasure"),
+            ("profile-export", "ProfileExport"),
         ]:
             with self.subTest(example=filename):
                 validator(API, schema).validate(load(f"examples/{filename}.json"))
         validator(IDENTITY, "TokenRequest").validate(load("examples/token-request.json"))
+        starter = load("examples/activity-types-starter.json")
+        self.assertEqual(len(starter), 5)
+        for definition in starter:
+            validator(API, "ActivityTypeWrite").validate(definition)
 
     def test_attribution_contract_merchant_payloads_cannot_select_actor_or_tenant(self):
         for field in ("company_id", "store_id", "user_id"):
@@ -117,6 +157,118 @@ class AttributionContracts(unittest.TestCase):
         self.assertEqual(cases["roles"]["owner"], cases["roles"]["admin"])
         self.assertEqual(cases["roles"]["none"], [])
 
+    def test_attribution_contract_actor_kinds_match_the_migration_checks(self):
+        """Each wire enum equals the CHECK list of the table the schema reads."""
+        import re
+        migration = (ROOT.parent / "migrations" / "202611150001_foundation.sql").read_text()
+
+        def check(table):
+            body = migration.split(f"CREATE TABLE {table} (", 1)[1].split(");", 1)[0]
+            found = re.search(r"actor_kind text[^,]*CHECK \(actor_kind IN \(([^)]*)\)\)", body)
+            return sorted(v.strip().strip("'") for v in found.group(1).split(","))
+
+        schemas = API["components"]["schemas"]
+        for schema, table in [
+            ("Suppression", "attribution_suppressions"),
+            ("Activity", "attribution_activities"),
+            ("Enrollment", "attribution_enrollments"),
+            ("StageChange", "attribution_enrollment_stage_changes"),
+        ]:
+            with self.subTest(schema=schema):
+                field = schemas[schema]["properties"]["actor_kind"]
+                enum = field["anyOf"][0]["enum"] if "anyOf" in field else field["enum"]
+                self.assertEqual(sorted(enum), check(table))
+
+    def test_attribution_contract_unsubscribe_page_is_public_html_and_never_json(self):
+        page = API["paths"]["/u/{token}"]
+        self.assertNotIn("put", page)
+        for method in ("get", "post"):
+            operation = page[method]
+            self.assertEqual(operation["security"], [])
+            for status, response in operation["responses"].items():
+                with self.subTest(method=method, status=status):
+                    self.assertEqual(list(response["content"]), ["text/html"])
+                    self.assertEqual(response["headers"]["Cache-Control"]["schema"], {"const": "no-store"})
+        self.assertIn("changes nothing", page["get"]["description"])
+        self.assertEqual(page["post"]["x-max-body-bytes"], 1024)
+        scopes = API["paths"]["/v1/unsubscribe-links"]["post"]["x-key-scopes-any"]
+        self.assertEqual(scopes, ["activities:write", "profiles:write"])
+        setting = API["paths"]["/v1/stores/{id}/prospect-links"]
+        for method in ("get", "put"):
+            self.assertEqual(setting[method]["security"], [{"Session": []}], "no store key")
+
+    def test_attribution_contract_segment_rules_reject_more_than_one_node_and_unknown_leaves(self):
+        rule = validator(API, "SegmentRule")
+        rule.validate(load("examples/segment-write.json")["rule"])
+        for bad in ({"tag": "vip", "kind": "person"}, {"xor": [{"tag": "vip"}]}, {"all": []},
+                    {"attribute": {"key": "Bad", "op": "eq", "value": 1}},
+                    {"attribute": {"key": "k", "op": "like", "value": "a"}},
+                    {"activity": {"type": "email.sent", "min_count": 0}},
+                    {"enrollment": {"stage": "talk"}}):
+            with self.subTest(rule=bad):
+                with self.assertRaises(Exception):
+                    rule.validate(bad)
+
+    def test_attribution_contract_crm_key_scopes_each_permit_one_route_and_deny_another(self):
+        cases = load("examples/crm-key-scopes.json")
+        enum = API["components"]["schemas"]["KeyScope"]["enum"]
+        self.assertEqual(set(cases["scopes"]), {"profiles:read", "profiles:write", "activities:write", "definitions:write"})
+
+        def operation(route):
+            method, path = route.split(" ", 1)
+            return API["paths"][path][method.lower()]
+
+        def accepts(op, scope):
+            if {"StoreKey": []} not in op["security"]:
+                return False
+            return scope == op.get("x-key-scope") or scope in op.get("x-key-scopes-any", [])
+
+        for scope, case in cases["scopes"].items():
+            with self.subTest(scope=scope):
+                self.assertIn(scope, enum)
+                self.assertTrue(accepts(operation(case["allowed"]), scope), case["allowed"])
+                denied = operation(case["denied"])
+                self.assertFalse(accepts(denied, scope), case["denied"])
+                self.assertIn("403", denied["responses"])
+        for route in cases["session_only"]:
+            with self.subTest(route=route):
+                op = operation(route)
+                self.assertEqual(op["security"], [{"Session": []}])
+                self.assertFalse(any(accepts(op, scope) for scope in enum))
+        denial = cases["denial"]
+        self.assertEqual(denial["status"], 403)
+        validator(API, "Error").validate(denial["body"])
+        self.assertEqual(denial["body"]["code"], "forbidden")
+
+    def test_attribution_contract_profile_erasure_and_export_are_bounded_and_admin_only(self):
+        erase = API["paths"]["/v1/profiles/{id}"]["delete"]
+        export = API["paths"]["/v1/profiles/{id}/export"]["get"]
+        self.assertIn("202", erase["responses"])
+        self.assertEqual([p["name"] for p in erase.get("parameters", []) if p["in"] == "query"], ["suppress_identifiers"])
+        self.assertIn("Content-Disposition", export["responses"]["200"]["headers"])
+        self.assertEqual(export["responses"]["200"]["headers"]["Cache-Control"]["schema"], {"const": "no-store"})
+        for text in ("export_too_large", "query_timeout", "10,000", "8 MiB"):
+            self.assertIn(text, export["description"])
+        self.assertIn("query_timeout", erase["description"])
+        example = load("examples/profile-export.json")
+        self.assertNotIn("token", json.dumps(example))
+        self.assertTrue(all(set(link) == {"id", "ad_id", "created_at"} for link in example["prospect_links"]))
+
+    def test_attribution_contract_reports_never_offer_percentages_or_unbounded_pages(self):
+        analytics = load("examples/activity-analytics.json")
+        for group in analytics["groups"]:
+            self.assertTrue(all(set(step) == {"type", "profiles"} for step in group["funnel"]))
+            if group["rate"]["denominator_profiles"] == 0:
+                self.assertIsNone(group["rate"]["period_rate"])
+        for path in ("/v1/activity-analytics", "/v1/activity-analytics/export", "/v1/campaigns/{id}/flow",
+                     "/v1/segments/{id}/profiles", "/v1/segments/{id}/count"):
+            operation = API["paths"][path]["get"]
+            with self.subTest(path=path):
+                self.assertIn("query_timeout", operation["description"])
+                self.assertIn("503", operation["responses"])
+        self.assertNotIn("limit", [p["name"] for p in API["paths"]["/v1/activity-analytics/export"]["get"]["parameters"]])
+        self.assertIn("text/csv", API["paths"]["/v1/activity-analytics/export"]["get"]["responses"]["200"]["content"])
+
     def test_attribution_contract_bounds_and_errors_are_declared_for_all_routes(self):
         for document in (API, IDENTITY):
             for path, method, operation in operations(document):
@@ -169,19 +321,29 @@ class AttributionContracts(unittest.TestCase):
 
     def test_attribution_contract_every_management_mutation_has_a_retry_identity(self):
         checked = 0
+        natural = set()
         for path, method, operation in operations(API):
             if method in ("get", "head") or not path.startswith("/v1/"):
                 continue
             if not any("Session" in security for security in operation["security"]):
                 continue
-            checked += 1
             parameters = {p["name"]: p for p in operation["parameters"]}
+            if (path, method) in NATURAL_RETRY:
+                natural.add((path, method))
+                self.assertEqual(operation["x-retry-identity"], "natural", (path, method))
+                self.assertNotIn("Idempotency-Key", parameters, (path, method))
+                continue
+            checked += 1
             for name in ("Idempotency-Key", "Idempotency-Created-At"):
                 self.assertTrue(parameters[name]["required"], (path, method, name))
             self.assertEqual(operation["x-retry-identity"], "management-receipt")
             self.assertIn("409", operation["responses"])
             self.assertIn("410", operation["responses"])
         self.assertGreaterEqual(checked, 17)
+        self.assertEqual(natural, NATURAL_RETRY)
+        declared = {(path, method) for path, method, operation in operations(API)
+                    if operation.get("x-retry-identity") == "natural"}
+        self.assertEqual(declared, NATURAL_RETRY)
         write = IDENTITY["components"]["schemas"]["CompanyStatusWrite"]
         self.assertIn("expected_version", write["required"])
 

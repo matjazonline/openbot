@@ -1,0 +1,21 @@
+{
+  "id": "6f1c1a4e-3b8e-4f6c-9a51-2d1f0e7c8b90",
+  "store_id": "0b6e2f3c-8a4d-4c1e-9f7a-5d2c1b0a9e81",
+  "kind": "organization",
+  "display_name": "Bistro Ana",
+  "organization_id": null,
+  "attributes": {
+    "city": "Ljubljana",
+    "website_score": 42,
+    "langs": ["sl", "en"]
+  },
+  "revision": 2,
+  "created_at": "2026-12-08T09:00:00Z",
+  "updated_at": "2026-12-08T09:05:00Z",
+  "identifiers": [
+    {"kind": "domain", "value": "bistro-ana.si"},
+    {"kind": "external", "value": "google_place:ChIJ1"}
+  ],
+  "tags": ["no-booking"],
+  "contact_status": "allowed"
+}

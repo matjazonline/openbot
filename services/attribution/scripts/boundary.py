@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 IDENTIFIER = r'(?:"[a-z_][a-z_0-9]*"|[a-z_][a-z_0-9]*)'
 SQL_REFERENCE = re.compile(r'\b(?:FROM|JOIN|UPDATE|INTO|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:LATERAL\s+)?(?!LATERAL\b)(' + IDENTIFIER + r'(?:\.' + IDENTIFIER + r')?)', re.I)
 CATALOG = {"pg_roles", "pg_database", "pg_tables", "pg_namespace", "pg_class", "pg_auth_members", "_sqlx_migrations"}
+# Built-in set-returning functions read only their arguments. Exempt only a call
+# after FROM/JOIN, where `name(` cannot be a table; `INTO table (columns)` can.
+FUNCTIONS = {"unnest"}
 OPENBOT_PACKAGES = {"openbot", "open_bots", "open-bots"}
 
 
@@ -94,8 +97,11 @@ def check(root, metadata):
                 sql = re.sub(r'\b(?:FOR\s+(?:NO\s+KEY\s+)?UPDATE|DO\s+UPDATE)\b', '', sql, flags=re.I)
                 ctes = {name.lower() for name in re.findall(
                     r'(?:\bWITH|,)\s*([a-z_][a-z_0-9]*)\s*(?:\(\s*[a-z_][a-z_0-9]*(?:\s*,\s*[a-z_][a-z_0-9]*)*\s*\))?\s+AS\s*(?:(?:NOT\s+)?MATERIALIZED\s+)?\(', sql, re.I)}
-                for table in SQL_REFERENCE.findall(sql):
-                    table = table.lower().replace('"', '')
+                for match in SQL_REFERENCE.finditer(sql):
+                    table = match.group(1).lower().replace('"', '')
+                    if (table in FUNCTIONS and re.match(r'(?:FROM|JOIN)\b', match.group(0), re.I)
+                            and re.match(r'\s*\(', sql[match.end():])):
+                        continue
                     if table.startswith("public.") or table.startswith("pg_catalog."):
                         table = table.split(".", 1)[1]
                     if table not in owned | CATALOG | ctes:

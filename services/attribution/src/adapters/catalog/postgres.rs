@@ -39,14 +39,17 @@ impl Authorized {
 }
 fn table(resource: Resource) -> (&'static str, &'static str) {
     match resource {
-        Resource::Campaigns => ("attribution_campaigns", "id,store_id,name,enabled"),
+        Resource::Campaigns => (
+            "attribution_campaigns",
+            "id,store_id,name,enabled,automation_link",
+        ),
         Resource::Ads => (
             "attribution_ads",
             "id,store_id,campaign_id,name,advertised_product_id,enabled",
         ),
         Resource::Links => (
             "attribution_links",
-            "id,store_id,ad_id,code,destination,placement,revision,enabled",
+            "id,store_id,ad_id,code,destination,placement,revision,enabled,profile_id",
         ),
     }
 }
@@ -188,12 +191,12 @@ async fn apply(tx: &mut Tx, p: &Authorized, m: &Mutation) -> Result<(Uuid, bool)
     match m {
         Mutation::CreateCampaign(w) => {
             enabled_store(tx, company, w.store_id).await?;
-            sqlx::query("INSERT INTO attribution_campaigns(id,company_id,store_id,name) VALUES($1,$2,$3,$4)").bind(id).bind(company.0).bind(w.store_id.0).bind(&w.name).execute(&mut **tx).await.map_err(db)?;
+            sqlx::query("INSERT INTO attribution_campaigns(id,company_id,store_id,name,automation_link) VALUES($1,$2,$3,$4,$5)").bind(id).bind(company.0).bind(w.store_id.0).bind(&w.name).bind(&w.automation_link).execute(&mut **tx).await.map_err(db)?;
             Ok((id, true))
         }
         Mutation::UpdateCampaign(id, w) => {
             value(tx, company, filter, Resource::Campaigns, id.0).await?;
-            sqlx::query("UPDATE attribution_campaigns SET name=COALESCE($3,name),enabled=COALESCE($4,enabled) WHERE company_id=$1 AND id=$2").bind(company.0).bind(id.0).bind(&w.name).bind(w.enabled).execute(&mut **tx).await.map_err(db)?;
+            sqlx::query("UPDATE attribution_campaigns SET name=COALESCE($3,name),enabled=COALESCE($4,enabled),automation_link=CASE WHEN $5 THEN $6 ELSE automation_link END WHERE company_id=$1 AND id=$2").bind(company.0).bind(id.0).bind(&w.name).bind(w.enabled).bind(w.automation_link.is_some()).bind(w.automation_link.clone().flatten()).execute(&mut **tx).await.map_err(db)?;
             Ok((id.0, false))
         }
         Mutation::CreateAd(w) => {
@@ -302,6 +305,22 @@ pub async fn redirect(
         tx.commit().await.map_err(db)?;
         return Ok(None);
     }
+    // A prospect link while the store's setting is off: redirect untracked, store
+    // nothing. The setting is read under the tenant lock its change also takes, so
+    // a click is either fully tracked or not stored at all.
+    let profile: Option<Uuid> = row.try_get("profile_id").map_err(db)?;
+    if profile.is_some() && !row.try_get::<bool, _>("prospect_links").map_err(db)? {
+        let location = url.to_string();
+        if !location.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+            return Err(Failure::Invalid);
+        }
+        tx.commit().await.map_err(db)?;
+        tracing::info!(
+            operation = "redirect_storage",
+            outcome = "prospect_untracked"
+        );
+        return Ok(Some(location));
+    }
     let click = ClickId(Uuid::new_v4());
     url.query_pairs_mut()
         .append_pair("ob_click", &click.0.to_string());
@@ -311,10 +330,32 @@ pub async fn redirect(
     }
     let link: Uuid = row.try_get("id").map_err(db)?;
     let dimensions = snapshot(&row, scope.company, scope.store)?;
-    sqlx::query("INSERT INTO attribution_clicks(id,company_id,store_id,link_id,dimensions,is_bot,is_prefetch,classifier_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(click.0).bind(scope.company.0).bind(scope.store.0).bind(link).bind(dimensions).bind(classification.is_bot).bind(classification.is_prefetch).bind(classification.version).execute(&mut *tx).await.map_err(|_| {
+    let clicked_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("INSERT INTO attribution_clicks(id,company_id,store_id,link_id,dimensions,is_bot,is_prefetch,classifier_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING clicked_at")
+        .bind(click.0).bind(scope.company.0).bind(scope.store.0).bind(link).bind(dimensions).bind(classification.is_bot).bind(classification.is_prefetch).bind(classification.version).fetch_one(&mut *tx).await.map_err(|_| {
             tracing::warn!(operation="redirect_storage",outcome="insert_failed"); Failure::Unavailable
         })?;
+    // Bot and prefetch clicks of a prospect link are stored without an activity.
+    if let Some(profile) = profile
+        && !classification.is_bot
+        && !classification.is_prefetch
+    {
+        let prospect = crate::adapters::crm::outreach::ProspectClick {
+            company: scope.company,
+            store: scope.store,
+            link,
+            profile,
+            campaign: row.try_get("campaign_id").map_err(db)?,
+            ad: row.try_get("ad_id").map_err(db)?,
+            click: click.0,
+            clicked_at,
+        };
+        crate::adapters::crm::outreach::prospect_click(
+            &mut tx,
+            &prospect,
+            store.activity_retention_days,
+        )
+        .await?;
+    }
     tx.commit().await.map_err(|_| {
         tracing::warn!(operation = "redirect_storage", outcome = "commit_uncertain");
         Failure::Unavailable
@@ -323,7 +364,7 @@ pub async fn redirect(
     Ok(Some(location))
 }
 
-const LINK_PROJECTION: &str = "SELECT l.id,l.destination,l.placement,l.revision,l.enabled AS link_enabled,a.id AS ad_id,a.name AS ad_name,a.advertised_product_id,a.enabled AS ad_enabled,c.id AS campaign_id,c.name AS campaign_name,c.enabled AS campaign_enabled FROM attribution_links l JOIN attribution_ads a ON (a.company_id,a.store_id,a.id)=(l.company_id,l.store_id,l.ad_id) JOIN attribution_campaigns c ON (c.company_id,c.store_id,c.id)=(a.company_id,a.store_id,a.campaign_id)";
+const LINK_PROJECTION: &str = "SELECT l.id,l.destination,l.placement,l.revision,l.enabled AS link_enabled,l.profile_id,s.prospect_links,a.id AS ad_id,a.name AS ad_name,a.advertised_product_id,a.enabled AS ad_enabled,c.id AS campaign_id,c.name AS campaign_name,c.enabled AS campaign_enabled FROM attribution_links l JOIN attribution_stores s ON (s.company_id,s.id)=(l.company_id,l.store_id) JOIN attribution_ads a ON (a.company_id,a.store_id,a.id)=(l.company_id,l.store_id,l.ad_id) JOIN attribution_campaigns c ON (c.company_id,c.store_id,c.id)=(a.company_id,a.store_id,a.campaign_id)";
 
 fn snapshot(row: &sqlx::postgres::PgRow, company: CompanyId, store: StoreId) -> Result<Value> {
     Ok(

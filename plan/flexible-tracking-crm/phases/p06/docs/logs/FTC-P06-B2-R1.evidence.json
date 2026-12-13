@@ -1,0 +1,39 @@
+{
+ "version": 1,
+ "round": "FTC-P06-B2-R1",
+ "artifact": "77a2ab0bde30f3d365f9b9ebe73f46a23602267e2d56cde2e2aab443b34d19a4",
+ "checks": [
+  {
+   "criteria": [
+    "06B.2",
+    "06B.4",
+    "log-scan"
+   ],
+   "command": "cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false SQLX_OFFLINE=true ATTRIBUTION_TEST_ADMIN_URL=postgres://mac03@127.0.0.1/postgres cargo test --locked --offline --lib attribution_profile; ... attribution_suppressions_; ... attribution_unsubscribe_; ... attribution_profiles_logging_",
+   "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); PostgreSQL 18.7, macOS Darwin 27.2, Rust 1.95.0",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b2-focused.txt",
+     "sha256": "e5a907f5642d8440c9812ec2fae76e49e8380f149b1cde9a752b4b4739e2917b"
+    }
+   ]
+  },
+  {
+   "criteria": [
+    "06B.1",
+    "06B.3",
+    "contract"
+   ],
+   "command": "cd services/attribution && bash scripts/check-contracts.sh (ATTRIBUTION_CONTRACT_PYTHON=<scratch>/contracts-venv/bin/python); python scripts/boundary.py; cargo clippy --locked --offline --all-targets -- -D warnings; cargo fmt --check",
+   "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); PostgreSQL 18.7, macOS Darwin 27.2, Rust 1.95.0; Python 3.9 venv for contract tests",
+   "status": "PASS",
+   "files": [
+    {
+     "path": "logs/p06-b2-contract-boundary.txt",
+     "sha256": "272f303693c53fb8ec55e839b11f941cdfa42f0e027deaca068cb64bc150fc73"
+    }
+   ]
+  }
+ ]
+}

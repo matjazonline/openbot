@@ -1,20 +1,31 @@
 use super::*;
 
 // Child tables precede parents: no ON DELETE cascade ever has work to do.
-const FINANCIAL: [&str; 5] = [
+pub(super) const FINANCIAL: [&str; 5] = [
     "attribution_merchant_events",
     "attribution_refund_lines",
     "attribution_refunds",
     "attribution_order_lines",
     "attribution_orders",
 ];
-const OTHER: [&str; 12] = [
+pub(super) const OTHER: [&str; 23] = [
+    "attribution_enrollment_stages_entered",
+    "attribution_enrollment_stage_changes",
+    "attribution_enrollments",
+    "attribution_activities",
     "attribution_checkouts",
     "attribution_observations",
     "attribution_clicks",
     "attribution_links",
     "attribution_ads",
     "attribution_campaigns",
+    "attribution_profile_tags",
+    "attribution_profile_identifiers",
+    "attribution_profiles",
+    "attribution_activity_types",
+    "attribution_suppressions",
+    "attribution_unsubscribe_tokens",
+    "attribution_segments",
     "attribution_credentials",
     "attribution_installations",
     "attribution_domains",
@@ -25,10 +36,15 @@ const OTHER: [&str; 12] = [
 
 pub(super) async fn purge(tx: &mut Tx, company: Uuid, remaining: &mut i64) -> Result<bool> {
     for table in FINANCIAL.into_iter().chain(OTHER) {
-        let predicate = if table == "attribution_credentials" {
-            "NOT EXISTS(SELECT 1 FROM attribution_credentials c WHERE c.company_id=t.company_id AND c.rotated_to=t.id)"
-        } else {
-            "true"
+        // Self-referencing rows go leaf first; the next level appears in a later chunk.
+        let predicate = match table {
+            "attribution_credentials" => {
+                "NOT EXISTS(SELECT 1 FROM attribution_credentials c WHERE c.company_id=t.company_id AND c.rotated_to=t.id)"
+            }
+            "attribution_profiles" => {
+                "NOT EXISTS(SELECT 1 FROM attribution_profiles c WHERE c.company_id=t.company_id AND c.store_id=t.store_id AND c.organization_id=t.id)"
+            }
+            _ => "true",
         };
         delete(tx, company, table, predicate, remaining).await?;
         // A full chunk must stop before any parent is touched. Rotation chains may
@@ -50,6 +66,31 @@ pub(super) async fn purge(tx: &mut Tx, company: Uuid, remaining: &mut i64) -> Re
     sqlx::query("UPDATE attribution_tenants SET purged_at=clock_timestamp(),display_name=NULL,status_valid_until=NULL,observation_number=0,reconcile_execution=NULL,reconcile_lease_until=NULL,reconcile_failures=0,last_reconcile_failure=NULL WHERE company_id=$1")
         .bind(company).execute(&mut **tx).await.map_err(db)?;
     Ok(true)
+}
+
+/// Stage history follows the activity lifetime (FTC-N001). Entered rows of the
+/// affected enrollments go when no retained history row still enters their stage
+/// (FTC-N002); enrollments and current stages stay. Two statements: a data-modifying
+/// CTE's deletions are invisible to its own outer statement.
+async fn history(tx: &mut Tx, company: Uuid, days: u32, remaining: &mut i64) -> Result<()> {
+    if *remaining == 0 {
+        return Ok(());
+    }
+    let gone: Vec<(Uuid, Uuid, i64)> = sqlx::query_as("WITH gone AS (DELETE FROM attribution_enrollment_stage_changes WHERE ctid IN (SELECT t.ctid FROM attribution_enrollment_stage_changes t WHERE t.company_id=$1 AND t.changed_at<transaction_timestamp()-make_interval(days=>$2) LIMIT $3) RETURNING store_id,enrollment_id) SELECT store_id,enrollment_id,count(*) FROM gone GROUP BY store_id,enrollment_id")
+        .bind(company).bind(days as i32).bind(*remaining)
+        .fetch_all(&mut **tx).await.map_err(db)?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let deleted: i64 = gone.iter().map(|g| g.2).sum();
+    let (stores, enrollments): (Vec<Uuid>, Vec<Uuid>) = gone.iter().map(|g| (g.0, g.1)).unzip();
+    let entered = sqlx::query("DELETE FROM attribution_enrollment_stages_entered x USING unnest($2::uuid[],$3::uuid[]) AS a(store_id,enrollment_id) WHERE x.company_id=$1 AND x.store_id=a.store_id AND x.enrollment_id=a.enrollment_id AND NOT EXISTS(SELECT 1 FROM attribution_enrollment_stage_changes h WHERE h.company_id=x.company_id AND h.store_id=x.store_id AND h.enrollment_id=x.enrollment_id AND h.to_stage=x.stage)")
+        .bind(company).bind(&stores).bind(&enrollments)
+        .execute(&mut **tx).await.map_err(db)?
+        .rows_affected();
+    // At most the stages of at most `remaining` enrollments; the budget saturates.
+    *remaining = (*remaining - deleted - entered as i64).max(0);
+    Ok(())
 }
 
 pub(super) async fn retained(
@@ -100,9 +141,17 @@ pub(super) async fn retained(
                 policy.audit
             ),
         ),
+        (
+            "attribution_activities",
+            format!(
+                "t.occurred_at < transaction_timestamp()-interval '{} days'",
+                policy.activities
+            ),
+        ),
     ] {
         delete(tx, company, table, &predicate, remaining).await?;
     }
+    history(tx, company, policy.activities, remaining).await?;
     if *remaining == 0 {
         return Ok(());
     }

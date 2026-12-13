@@ -1,0 +1,7 @@
+{
+  "activity_key": "bistro-ana/email/2026-12-09/1",
+  "profile_id": "6f1c1a4e-3b8e-4f6c-9a51-2d1f0e7c8b90",
+  "type": "email.sent",
+  "occurred_at": "2026-12-09T09:15:00Z",
+  "properties": {"subject": "A booking page for Bistro Ana", "template": "intro-v2"}
+}

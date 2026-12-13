@@ -1,0 +1,4 @@
+\echo shape1b
+PREPARE shape1b(uuid,uuid,text,text,text,text,text,text,text,text) AS SELECT count(*) FROM attribution_profiles p WHERE p.company_id=$1 AND p.store_id=$2 AND (COALESCE(jsonb_typeof(p.attributes->$3) IN ('string','number','boolean') AND (p.attributes->$4)=$5::jsonb,false) AND (SELECT count(*) FROM (SELECT 1 FROM attribution_activities a WHERE a.company_id=$1 AND a.store_id=$2 AND a.profile_id=p.id AND a.type_name=$6 AND (a.type_name<>'link.clicked' OR a.properties->>'scanner_suspected'='false') AND a.occurred_at>=now()-make_interval(days=>$7::int) LIMIT $8::int) x)>=$9::int);
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE shape1b('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-000000000051','flag','flag','true','email.sent','30','3','3','t1');
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE shape1b('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-000000000051','flag','flag','true','email.sent','30','3','3','t1');

@@ -1,0 +1,4 @@
+Ran 19 tests in 0.890s
+
+OK
+attribution boundary passed: resolved dependencies, source/assets/config, owned SQL

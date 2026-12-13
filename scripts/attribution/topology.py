@@ -145,7 +145,7 @@ class Fixture:
                 "ATTRIBUTION_SESSION_KEYS": json.dumps({"active": 1, "keys": [{"version": 1, "key": self.key}]}),
                 "ATTRIBUTION_EVENT_MAX_AGE_DAYS": 7, "ATTRIBUTION_REFUND_WINDOW_DAYS": 365,
                 "ATTRIBUTION_CLICK_RETENTION_DAYS": 38, "ATTRIBUTION_OBSERVATION_RETENTION_DAYS": 30, "ATTRIBUTION_FINANCIAL_RETENTION_DAYS": 400,
-                "ATTRIBUTION_EVENT_RETENTION_DAYS": 8, "ATTRIBUTION_AUDIT_RETENTION_DAYS": 90,
+                "ATTRIBUTION_EVENT_RETENTION_DAYS": 8, "ATTRIBUTION_AUDIT_RETENTION_DAYS": 90, "ATTRIBUTION_ACTIVITY_RETENTION_DAYS": 365, "ATTRIBUTION_PROFILE_IDLE_RETENTION_DAYS": 400,
             }
             self.apps[app] = self.container(app, self.images[app], "--network", self.net[app], "--network-alias", app + "app",
                 "--add-host", "openbot.fixture.test:" + address, "--add-host", "attribution.fixture.test:" + address,

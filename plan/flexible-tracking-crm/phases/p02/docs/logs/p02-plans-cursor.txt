@@ -1,0 +1,25 @@
+### 3b unfiltered store list, cursor 10 days deep (literal bound, as production binds a parameter)
+Limit (actual time=0.225..0.298 rows=26.00 loops=1)
+  Buffers: shared hit=3 read=5
+  ->  Index Only Scan using attribution_activities_store_time on attribution_activities a (actual time=0.223..0.293 rows=26.00 loops=1)
+        Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (ROW(occurred_at, id) < ROW('2026-11-29 05:40:31.764002+01'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)))
+        Heap Fetches: 26
+        Index Searches: 1
+        Buffers: shared hit=3 read=5
+Planning:
+  Buffers: shared hit=202
+Planning Time: 1.378 ms
+Execution Time: 0.358 ms
+
+### 1b per-profile timeline, cursor 10 days deep
+Limit (actual time=0.271..0.354 rows=26.00 loops=1)
+  Buffers: shared hit=4 read=5
+  ->  Index Only Scan using attribution_activities_timeline on attribution_activities a (actual time=0.270..0.350 rows=26.00 loops=1)
+        Index Cond: ((company_id = '00000000-0000-0000-0000-000000000001'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000101'::uuid) AND (profile_id = '71fdaaf8-c7f9-42fd-8ee7-a7ef42efa486'::uuid) AND (ROW(occurred_at, id) < ROW('2026-11-29 05:40:31.764002+01'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)))
+        Heap Fetches: 26
+        Index Searches: 1
+        Buffers: shared hit=4 read=5
+Planning:
+  Buffers: shared hit=202
+Planning Time: 1.140 ms
+Execution Time: 0.411 ms

@@ -1,0 +1,16 @@
+    Finished `test` profile [unoptimized] target(s) in 0.83s
+     Running unittests src/lib.rs (target/debug/deps/attribution_service-3bb85f40140e1a01)
+
+running 9 tests
+test adapters::retention::cutoff_tests::attribution_profile_retention_exact_activity_history_and_idle_cutoffs ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_retention_erasure_completes_across_batches ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_erasure_route_access_flag_repeat_and_tokens ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_retention_each_writer_sets_last_sign_of_life ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_retention_competing_claimants_take_a_tenant_once ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profiles_logging_carries_no_identifier_attribute_or_property ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_retention_erasure_races_every_writer_and_maintenance ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_export_content_headers_bound_and_access ... ok
+test adapters::identity::http_tests::catalog_tests::erasure_tests::attribution_profile_retention_interrupted_batch_rolls_back_and_poison_tenant_isolated ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 220 filtered out; finished in 5.89s
+

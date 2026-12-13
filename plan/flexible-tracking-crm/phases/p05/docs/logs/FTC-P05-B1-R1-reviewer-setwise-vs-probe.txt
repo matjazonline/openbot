@@ -1,0 +1,301 @@
+Reviewer comparison on p05_plans (read-only): set-wise vs per-profile activity leaf, no window, type call.made (100,000 per store)
+A1 page of 26, non-selective rule (activity>=1 only), SET-WISE
+                                                                                                 QUERY PLAN                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=88.520..89.004 rows=26.00 loops=1)
+   Buffers: shared hit=1 read=11171
+   ->  Merge Join (actual time=88.519..89.001 rows=26.00 loops=1)
+         Merge Cond: (p.id = a.profile_id)
+         Buffers: shared hit=1 read=11171
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (actual time=0.641..1.111 rows=302.00 loops=1)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=1 read=5
+         ->  Sort (actual time=87.866..87.868 rows=26.00 loops=1)
+               Sort Key: a.profile_id
+               Sort Method: quicksort  Memory: 541kB
+               Buffers: shared read=11166
+               ->  HashAggregate (actual time=85.349..86.507 rows=10000.00 loops=1)
+                     Group Key: a.profile_id
+                     Filter: (count(*) >= 1)
+                     Batches: 1  Memory Usage: 2585kB
+                     Buffers: shared read=11166
+                     ->  Bitmap Heap Scan on attribution_activities a (actual time=39.580..66.149 rows=100000.00 loops=1)
+                           Recheck Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'call.made'::text))
+                           Heap Blocks: exact=9793
+                           Buffers: shared read=11166
+                           ->  Bitmap Index Scan on attribution_activities_type_time (actual time=37.324..37.324 rows=100000.00 loops=1)
+                                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'call.made'::text))
+                                 Index Searches: 1
+                                 Buffers: shared read=1373
+ Planning:
+   Buffers: shared hit=340 read=1
+ Planning Time: 3.345 ms
+ Execution Time: 89.660 ms
+(31 rows)
+
+A2 page of 26, same rule, PER-PROFILE
+                                                                                         QUERY PLAN                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=1.470..10.851 rows=26.00 loops=1)
+   Buffers: shared hit=2777 read=1062
+   ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (actual time=1.469..10.849 rows=26.00 loops=1)
+         Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid))
+         Filter: ((SubPlan 1) >= 1)
+         Rows Removed by Filter: 276
+         Heap Fetches: 0
+         Index Searches: 1
+         Buffers: shared hit=2777 read=1062
+         SubPlan 1
+           ->  Aggregate (actual time=0.036..0.036 rows=1.00 loops=302)
+                 Buffers: shared hit=2771 read=1062
+                 ->  Limit (actual time=0.035..0.035 rows=0.09 loops=302)
+                       Buffers: shared hit=2771 read=1062
+                       ->  Index Scan using attribution_activities_timeline on attribution_activities a (actual time=0.035..0.035 rows=0.09 loops=302)
+                             Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (profile_id = p.id))
+                             Filter: ((type_name = 'call.made'::text) AND ((type_name <> 'link.clicked'::text) OR ((properties ->> 'scanner_suspected'::text) = 'false'::text)))
+                             Rows Removed by Filter: 9
+                             Index Searches: 302
+                             Buffers: shared hit=2771 read=1062
+ Planning:
+   Buffers: shared hit=1
+ Planning Time: 0.126 ms
+ Execution Time: 10.867 ms
+(24 rows)
+
+B1 count, selective tag (2,000 profiles) AND activity>=1, SET-WISE
+                                                                                                 QUERY PLAN                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=27.747..27.748 rows=1.00 loops=1)
+   Buffers: shared hit=11166 read=28
+   ->  Nested Loop (actual time=27.747..27.748 rows=0.00 loops=1)
+         Join Filter: (t.profile_id = p.id)
+         Buffers: shared hit=11166 read=28
+         ->  Hash Join (actual time=27.746..27.747 rows=0.00 loops=1)
+               Hash Cond: (a.profile_id = t.profile_id)
+               Buffers: shared hit=11166 read=28
+               ->  HashAggregate (actual time=21.859..22.616 rows=10000.00 loops=1)
+                     Group Key: a.profile_id
+                     Filter: (count(*) >= 1)
+                     Batches: 1  Memory Usage: 2585kB
+                     Buffers: shared hit=11166
+                     ->  Bitmap Heap Scan on attribution_activities a (actual time=5.150..13.297 rows=100000.00 loops=1)
+                           Recheck Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'call.made'::text))
+                           Heap Blocks: exact=9793
+                           Buffers: shared hit=11166
+                           ->  Bitmap Index Scan on attribution_activities_type_time (actual time=4.192..4.192 rows=100000.00 loops=1)
+                                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'call.made'::text))
+                                 Index Searches: 1
+                                 Buffers: shared hit=1373
+               ->  Hash (actual time=4.681..4.681 rows=2000.00 loops=1)
+                     Buckets: 2048  Batches: 1  Memory Usage: 110kB
+                     Buffers: shared read=28
+                     ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.862..4.576 rows=2000.00 loops=1)
+                           Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+                           Heap Fetches: 0
+                           Index Searches: 1
+                           Buffers: shared read=28
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (never executed)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = a.profile_id))
+               Heap Fetches: 0
+               Index Searches: 0
+ Planning:
+   Buffers: shared hit=70 read=10
+ Planning Time: 0.491 ms
+ Execution Time: 27.792 ms
+(37 rows)
+
+B2 count, same rule, PER-PROFILE
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=402.924..402.924 rows=1.00 loops=1)
+   Buffers: shared hit=26050 read=6840
+   ->  Nested Loop (actual time=402.923..402.924 rows=0.00 loops=1)
+         Buffers: shared hit=26050 read=6840
+         ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.009..0.200 rows=2000.00 loops=1)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=11 read=17
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (actual time=0.201..0.201 rows=0.00 loops=2000)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = t.profile_id))
+               Filter: ((SubPlan 1) >= 1)
+               Rows Removed by Filter: 1
+               Heap Fetches: 0
+               Index Searches: 2000
+               Buffers: shared hit=26039 read=6823
+               SubPlan 1
+                 ->  Aggregate (actual time=0.147..0.147 rows=1.00 loops=2000)
+                       Buffers: shared hit=20971 read=5890
+                       ->  Limit (actual time=0.147..0.147 rows=0.00 loops=2000)
+                             Buffers: shared hit=20971 read=5890
+                             ->  Index Scan using attribution_activities_timeline on attribution_activities a (actual time=0.147..0.147 rows=0.00 loops=2000)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (profile_id = p.id))
+                                   Filter: ((type_name = 'call.made'::text) AND ((type_name <> 'link.clicked'::text) OR ((properties ->> 'scanner_suspected'::text) = 'false'::text)))
+                                   Rows Removed by Filter: 10
+                                   Index Searches: 2000
+                                   Buffers: shared hit=20971 read=5890
+ Planning:
+   Buffers: shared hit=10
+ Planning Time: 0.169 ms
+ Execution Time: 402.939 ms
+(31 rows)
+
+---- second pass (repeat runs), type demo.held to start from a less-warm type for set-wise, then repeats
+C1 set-wise count, tag AND activity(demo.held)>=1, first
+                                                                                                 QUERY PLAN                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=79.232..79.233 rows=1.00 loops=1)
+   Buffers: shared hit=903 read=10499
+   ->  Nested Loop (actual time=79.230..79.231 rows=0.00 loops=1)
+         Join Filter: (t.profile_id = p.id)
+         Buffers: shared hit=903 read=10499
+         ->  Hash Join (actual time=79.229..79.230 rows=0.00 loops=1)
+               Hash Cond: (a.profile_id = t.profile_id)
+               Buffers: shared hit=903 read=10499
+               ->  HashAggregate (actual time=76.461..77.483 rows=10000.00 loops=1)
+                     Group Key: a.profile_id
+                     Filter: (count(*) >= 1)
+                     Batches: 1  Memory Usage: 2585kB
+                     Buffers: shared hit=875 read=10499
+                     ->  Bitmap Heap Scan on attribution_activities a (actual time=33.097..59.045 rows=100000.00 loops=1)
+                           Recheck Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'demo.held'::text))
+                           Heap Blocks: exact=10000
+                           Buffers: shared hit=875 read=10499
+                           ->  Bitmap Index Scan on attribution_activities_type_time (actual time=31.221..31.221 rows=100000.00 loops=1)
+                                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'demo.held'::text))
+                                 Index Searches: 1
+                                 Buffers: shared read=1374
+               ->  Hash (actual time=1.131..1.131 rows=2000.00 loops=1)
+                     Buckets: 2048  Batches: 1  Memory Usage: 110kB
+                     Buffers: shared hit=28
+                     ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.146..0.780 rows=2000.00 loops=1)
+                           Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+                           Heap Fetches: 0
+                           Index Searches: 1
+                           Buffers: shared hit=28
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (never executed)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = a.profile_id))
+               Heap Fetches: 0
+               Index Searches: 0
+ Planning:
+   Buffers: shared hit=397 read=22
+ Planning Time: 3.935 ms
+ Execution Time: 79.821 ms
+(37 rows)
+
+C2 set-wise repeat
+                                                                                                 QUERY PLAN                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=25.353..25.354 rows=1.00 loops=1)
+   Buffers: shared hit=11370 read=32
+   ->  Nested Loop (actual time=25.352..25.353 rows=0.00 loops=1)
+         Join Filter: (t.profile_id = p.id)
+         Buffers: shared hit=11370 read=32
+         ->  Hash Join (actual time=25.352..25.352 rows=0.00 loops=1)
+               Hash Cond: (a.profile_id = t.profile_id)
+               Buffers: shared hit=11370 read=32
+               ->  HashAggregate (actual time=23.819..24.603 rows=10000.00 loops=1)
+                     Group Key: a.profile_id
+                     Filter: (count(*) >= 1)
+                     Batches: 1  Memory Usage: 2585kB
+                     Buffers: shared hit=11350 read=24
+                     ->  Bitmap Heap Scan on attribution_activities a (actual time=5.926..14.942 rows=100000.00 loops=1)
+                           Recheck Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'demo.held'::text))
+                           Heap Blocks: exact=10000
+                           Buffers: shared hit=11350 read=24
+                           ->  Bitmap Index Scan on attribution_activities_type_time (actual time=4.845..4.846 rows=100000.00 loops=1)
+                                 Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (type_name = 'demo.held'::text))
+                                 Index Searches: 1
+                                 Buffers: shared hit=1374
+               ->  Hash (actual time=0.278..0.278 rows=2000.00 loops=1)
+                     Buckets: 2048  Batches: 1  Memory Usage: 110kB
+                     Buffers: shared hit=20 read=8
+                     ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.022..0.172 rows=2000.00 loops=1)
+                           Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+                           Heap Fetches: 0
+                           Index Searches: 1
+                           Buffers: shared hit=20 read=8
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (never executed)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = a.profile_id))
+               Heap Fetches: 0
+               Index Searches: 0
+ Planning:
+   Buffers: shared hit=6 read=4
+ Planning Time: 0.301 ms
+ Execution Time: 25.396 ms
+(37 rows)
+
+C3 per-profile, same rule, after the type is warm
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=15.921..15.921 rows=1.00 loops=1)
+   Buffers: shared hit=29852 read=3038
+   ->  Nested Loop (actual time=15.920..15.920 rows=0.00 loops=1)
+         Buffers: shared hit=29852 read=3038
+         ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.011..0.129 rows=2000.00 loops=1)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=28
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (actual time=0.008..0.008 rows=0.00 loops=2000)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = t.profile_id))
+               Filter: ((SubPlan 1) >= 1)
+               Rows Removed by Filter: 1
+               Heap Fetches: 0
+               Index Searches: 2000
+               Buffers: shared hit=29824 read=3038
+               SubPlan 1
+                 ->  Aggregate (actual time=0.006..0.006 rows=1.00 loops=2000)
+                       Buffers: shared hit=24446 read=2415
+                       ->  Limit (actual time=0.006..0.006 rows=0.00 loops=2000)
+                             Buffers: shared hit=24446 read=2415
+                             ->  Index Scan using attribution_activities_timeline on attribution_activities a (actual time=0.006..0.006 rows=0.00 loops=2000)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (profile_id = p.id))
+                                   Filter: ((type_name = 'demo.held'::text) AND ((type_name <> 'link.clicked'::text) OR ((properties ->> 'scanner_suspected'::text) = 'false'::text)))
+                                   Rows Removed by Filter: 10
+                                   Index Searches: 2000
+                                   Buffers: shared hit=24446 read=2415
+ Planning:
+   Buffers: shared hit=10
+ Planning Time: 0.171 ms
+ Execution Time: 15.943 ms
+(31 rows)
+
+C4 per-profile repeat
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=8.281..8.281 rows=1.00 loops=1)
+   Buffers: shared hit=32890
+   ->  Nested Loop (actual time=8.280..8.281 rows=0.00 loops=1)
+         Buffers: shared hit=32890
+         ->  Index Only Scan using attribution_profile_tags_tag on attribution_profile_tags t (actual time=0.008..0.086 rows=2000.00 loops=1)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (tag = 't1'::text))
+               Heap Fetches: 0
+               Index Searches: 1
+               Buffers: shared hit=28
+         ->  Index Only Scan using attribution_profiles_company_id_store_id_id_key on attribution_profiles p (actual time=0.004..0.004 rows=0.00 loops=2000)
+               Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (id = t.profile_id))
+               Filter: ((SubPlan 1) >= 1)
+               Rows Removed by Filter: 1
+               Heap Fetches: 0
+               Index Searches: 2000
+               Buffers: shared hit=32862
+               SubPlan 1
+                 ->  Aggregate (actual time=0.003..0.003 rows=1.00 loops=2000)
+                       Buffers: shared hit=26861
+                       ->  Limit (actual time=0.003..0.003 rows=0.00 loops=2000)
+                             Buffers: shared hit=26861
+                             ->  Index Scan using attribution_activities_timeline on attribution_activities a (actual time=0.003..0.003 rows=0.00 loops=2000)
+                                   Index Cond: ((company_id = '00000000-0000-0000-0000-0000000000c1'::uuid) AND (store_id = '00000000-0000-0000-0000-000000000051'::uuid) AND (profile_id = p.id))
+                                   Filter: ((type_name = 'demo.held'::text) AND ((type_name <> 'link.clicked'::text) OR ((properties ->> 'scanner_suspected'::text) = 'false'::text)))
+                                   Rows Removed by Filter: 10
+                                   Index Searches: 2000
+                                   Buffers: shared hit=26861
+ Planning:
+   Buffers: shared hit=10
+ Planning Time: 0.136 ms
+ Execution Time: 8.293 ms
+(31 rows)
+

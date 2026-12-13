@@ -1,0 +1,45 @@
+{
+  "start": "2026-03-01T00:00:00Z",
+  "end": "2026-04-01T00:00:00Z",
+  "timezone": "Europe/Berlin",
+  "store_id": "0d6f3a52-7c1e-4b8a-9e2f-5a6b7c8d9e01",
+  "type": null,
+  "channel": null,
+  "direction": null,
+  "campaign_id": "5b1c2f9e-8a3d-4b7e-9f10-2c4d6e8a0b12",
+  "ad_id": null,
+  "segment_id": null,
+  "group_by": "variant",
+  "rate": {"numerator": "email.replied", "denominator": "email.sent"},
+  "funnel": ["email.sent", "email.replied", "meeting.booked"],
+  "groups": [
+    {
+      "group": null,
+      "activities": 3,
+      "profiles": 2,
+      "suppressed_outbound": 0,
+      "suspected_clicks": 0,
+      "rate": {"numerator_profiles": 0, "denominator_profiles": 2, "period_rate": 0.0},
+      "funnel": [{"type": "email.sent", "profiles": 2}, {"type": "email.replied", "profiles": 0}, {"type": "meeting.booked", "profiles": 0}]
+    },
+    {
+      "group": "7e3a9c11-2b4d-4f6e-8a0c-1d2e3f4a5b6c",
+      "activities": 6,
+      "profiles": 2,
+      "suppressed_outbound": 1,
+      "suspected_clicks": 1,
+      "rate": {"numerator_profiles": 1, "denominator_profiles": 2, "period_rate": 0.5},
+      "funnel": [{"type": "email.sent", "profiles": 2}, {"type": "email.replied", "profiles": 1}, {"type": "meeting.booked", "profiles": 1}]
+    },
+    {
+      "group": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "activities": 7,
+      "profiles": 2,
+      "suppressed_outbound": 0,
+      "suspected_clicks": 0,
+      "rate": {"numerator_profiles": 0, "denominator_profiles": 0, "period_rate": null},
+      "funnel": [{"type": "email.sent", "profiles": 2}, {"type": "email.replied", "profiles": 1}, {"type": "meeting.booked", "profiles": 0}]
+    }
+  ],
+  "next_cursor": null
+}

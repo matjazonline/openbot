@@ -136,6 +136,7 @@ async fn manage(State(state): State<CatalogHttp>, request: Request) -> Result<Re
         }
         _ => return Err(Failure::NotFound),
     };
+    let mutation = mutation.with_openbot(&state.identity.config.openbot_origin)?;
     let (created, value) = postgres::mutate(&state.store, &principal, mutation, retry).await?;
     Ok((
         if created {

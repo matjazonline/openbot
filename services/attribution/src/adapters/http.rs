@@ -90,6 +90,7 @@ pub fn router(state: HttpState) -> Router {
     let routes = match setup {
         Some(setup) => routes
             .merge(super::catalog::http::router(setup.clone()))
+            .merge(super::crm::http::router(setup.clone()))
             .merge(super::analytics::http::router(setup.clone()))
             .merge(super::website::http::router(setup.clone()))
             .merge(super::setup::http::router(setup)),
@@ -139,6 +140,7 @@ async fn boundary(State(state): State<HttpState>, mut request: Request, next: Ne
         .insert(RequestCorrelation(correlation));
     let operation = match request.uri().path() {
         p if p.starts_with("/r/") => "redirect",
+        p if p.starts_with("/u/") => "unsubscribe",
         "/v1/conversions" => "merchant_ingestion",
         "/v1/checkouts" => "checkout",
         "/v1/events" | "/pixel.gif" => "observation",
@@ -157,12 +159,16 @@ async fn boundary(State(state): State<HttpState>, mut request: Request, next: Ne
             Err(_) => {
                 tracing::warn!(operation, request_id=%correlation, status=429, outcome="admission_rejected");
                 return secure(
-                    problem(
-                        StatusCode::TOO_MANY_REQUESTS,
-                        "busy",
-                        "Retry later",
-                        correlation,
-                    ),
+                    if operation == "unsubscribe" {
+                        super::html::recipient::busy()
+                    } else {
+                        problem(
+                            StatusCode::TOO_MANY_REQUESTS,
+                            "busy",
+                            "Retry later",
+                            correlation,
+                        )
+                    },
                     correlation,
                     state.secure_origin,
                 );
@@ -175,6 +181,8 @@ async fn boundary(State(state): State<HttpState>, mut request: Request, next: Ne
             .await
         {
             Ok(response) => response,
+            // An unsubscribe may have committed before the deadline; say so.
+            Err(_) if operation == "unsubscribe" => super::html::recipient::unconfirmed(),
             Err(_) => problem(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "timeout",

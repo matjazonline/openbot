@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "round": "FTC-P01-B1-R1",
+  "artifact": "632e011bd89974ee4ce8483f33f7d6022b5544746fe9b1f4e2ff8f773b1699de",
+  "checks": [
+    {
+      "criteria": [
+        "01A.1",
+        "01A.2",
+        "01A.3",
+        "01A.4",
+        "01A.5",
+        "01B.1",
+        "01B.2",
+        "01B.3",
+        "01B.4",
+        "01B.5",
+        "01B.6",
+        "01C.1",
+        "01C.2",
+        "01C.3",
+        "01C.4",
+        "F5",
+        "F7"
+      ],
+      "command": "cd services/attribution && CARGO_PROFILE_DEV_STRIP=false CARGO_PROFILE_TEST_STRIP=false RUST_MIN_STACK=2097152 SQLX_OFFLINE=true cargo test --locked --offline --all-targets",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-service-tests.txt",
+          "sha256": "5047c45f70152afd8bc94cd07f40be91f498c6f786be17fdfb4defe86d9aef51"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "migration",
+        "sqlx-offline",
+        "fmt",
+        "contract",
+        "boundary"
+      ],
+      "command": "cd services/attribution && PYTHON=<contracts venv python3.9 + tomllib->tomli shim> bash scripts/verify.sh foundation",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0; scripts/fixture.py throwaway database for migrate and sqlx prepare --check",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-verify-foundation.txt",
+          "sha256": "ee26b1e5922f59eaf938ff5a5e977fb9ddd54d4c2b81b43ac654639471ec4681"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "lint"
+      ],
+      "command": "cd services/attribution && cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "no database (SQLX offline metadata)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-clippy.txt",
+          "sha256": "2110b870ee20456ffb490f13dbafe73314f921024e882dd94985fbc2f82d6772"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "boundary"
+      ],
+      "command": "cd services/attribution/scripts && python test_boundary.py; cd .. && python scripts/boundary.py",
+      "fixture": "temporary directories from tempfile; contracts venv python 3.9 + tomli shim",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-test-boundary.txt",
+          "sha256": "33dbb843765264a88b65d39a4372cf5686eb64bd807eb71eb8d2550e99e160f8"
+        },
+        {
+          "path": "logs/p01-b1-boundary.txt",
+          "sha256": "7b1bb29e755c446f3635ef5059072c742ebd8828a0f53658fb530f83f0a3a758"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A.4-setup-page-browser"
+      ],
+      "command": "cd services/attribution && cargo test --locked --offline --lib attribution_setup_browser_ -- --ignored --nocapture",
+      "fixture": "per-test PostgreSQL databases as_test_* created via ATTRIBUTION_TEST_ADMIN_URL (local server 127.0.0.1, role mac03, no password); macOS Darwin 27.2, Rust 1.95.0",
+      "status": "NOT EXERCISED",
+      "reason": "Playwright npm package is not installed on this machine; the node fixture failed with ERR_MODULE_NOT_FOUND before any assertion. Page contents covered only by the include_str! assertion in attribution_profiles_scopes_issue_all_nine_and_admin_page_lists_them.",
+      "files": [
+        {
+          "path": "logs/p01-b1-setup-browser.txt",
+          "sha256": "f46cd46d2b2de0a45433d41a342700b60162699be013d813dccb232df9807035"
+        }
+      ]
+    }
+  ]
+}

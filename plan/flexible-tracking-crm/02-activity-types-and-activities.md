@@ -80,3 +80,27 @@ Capture the two query plans in this file.
 Completion: a store can declare types and writers can record and read activities with safe
 retries. Record commands, counts and results here; regenerate SQLx metadata; update the contract.
 Full-suite gate: [06](06-retention-erasure-and-final-verification.md).
+
+## Query plans (02C.3), captured 2026-12-09
+
+No pilot data exists in this environment; plans were captured on a generated volume in a throwaway database:
+1 company, 3 stores, 5,000 profiles and 10 types per store, 300,000 activities per store (900,000 total) spread over
+about 21 days, 1 in 1,000 flagged `suppressed_at_write`. `EXPLAIN (ANALYZE, BUFFERS)` output is retained in
+`phases/p02/docs/logs/p02-plans-*.txt`. Literal values stand in for the bound parameters production uses.
+
+| Query | Index used | Execution |
+| --- | --- | --- |
+| Per-profile timeline, first page / 10 days deep | `attribution_activities_timeline` (cursor is an index condition) | 0.55 ms / 0.41 ms |
+| Type filter | `attribution_activities_type_time` | 0.78 ms |
+| Type in-use check (`EXISTS`, unused type) | `attribution_activities_type_time` (index only) | 1.2 ms |
+| Store list, two planned indexes only | none: parallel scan of 300,000 rows and top-N sort | 379 ms |
+| Store list with `attribution_activities_store_time`, first page / 10 days deep | `attribution_activities_store_time` | 0.16 ms / 0.36 ms |
+| Channel filter, store-time index | `attribution_activities_store_time` with filter | 0.18 ms (123 ms before) |
+| `suppressed_at_write=true`, no violations in store, store-time index only | walks all 300,000 entries | 88 ms |
+| Same with partial `attribution_activities_violations` (64 kB) | partial index | 0.02 ms |
+
+Decision: the rule in the phase gate (add the store-time index when the unfiltered list reads more than one page
+beyond its limit) was met, so `attribution_activities_store_time` was added. The violations filter walked the whole
+store when violations are rare, so the partial `attribution_activities_violations` index (only flagged rows) was added
+as well. Both run under the tenant lock that serializes the company's writes, which is why scans of the whole store
+were not accepted. Index sizes at this volume: timeline 114 MB, type-and-time 132 MB, store-time 66 MB, key 99 MB.

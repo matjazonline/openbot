@@ -1,5 +1,6 @@
 pub mod analytics;
 pub mod catalog;
+pub mod crm;
 pub mod http;
 pub mod identity;
 pub mod management;

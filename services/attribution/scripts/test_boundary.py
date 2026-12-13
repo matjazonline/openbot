@@ -29,6 +29,17 @@ class BoundaryTests(unittest.TestCase):
         self.metadata["packages"].append({"name": "innocent_wrapper", "source": None, "manifest_path": str(self.root.parent / "wrapper/Cargo.toml")})
         self.assertTrue(any("path dependency" in v for v in check(self.root, self.metadata)))
 
+    def test_attribution_boundary_builtin_set_function_is_not_a_table(self):
+        for sql in ("SELECT id FROM merchants m JOIN unnest($1::text[]) AS q(v) ON q.v=m.id",
+                    "SELECT EXISTS(SELECT 1 FROM merchants) FROM unnest ($1::text[]) WITH ORDINALITY AS q(v,n)"):
+            with self.subTest(sql=sql):
+                self.assertEqual(self.source("query(" + json.dumps(sql) + ");"), [])
+        (self.root / "migrations/001.sql").write_text("CREATE TABLE merchants (id bigint); CREATE TABLE unnest_log (id bigint);")
+        for sql in ("SELECT * FROM unnest", "INSERT INTO unnest (id) VALUES (1)", "SELECT * FROM unnested(1)",
+                    "SELECT * FROM dblink('x')", "INSERT INTO companies(id) VALUES (1)"):
+            with self.subTest(sql=sql):
+                self.assertTrue(self.source("query(" + json.dumps(sql) + ");"))
+
     def test_attribution_boundary_private_import_and_parent_asset_are_rejected(self):
         for source in ('use openbot::Config;', 'use open_bots::Config;', 'extern crate open_bots as innocent;', 'include_str!("../../assets/app.css");', 'env!("OPENBOT_SECRET");', 'include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib.rs"));'):
             with self.subTest(source=source):
@@ -38,6 +49,17 @@ class BoundaryTests(unittest.TestCase):
         for sql in ("SELECT id FROM companies", 'SELECT id FROM "companies"', 'SELECT id FROM "public"."companies"', "INSERT INTO public.users VALUES (1)", "DELETE FROM sessions", "SELECT * FROM secret.companies", "SELECT * FROM dblink('x')"):
             with self.subTest(sql=sql):
                 self.assertTrue(self.source("query(" + json.dumps(sql) + ");"))
+
+    def test_attribution_boundary_compiled_rule_fragments_are_scanned(self):
+        # Plan 05 segment rules compile from static fragments whose parameter slots
+        # are `$?`. A fragment that reads a table begins with SELECT and is checked.
+        owned = 'const TAG: &str = "SELECT 1 FROM merchants t WHERE t.company_id=$1 AND t.store_id=$2 AND t.id=$?";'
+        self.assertEqual(self.source(owned), [])
+        for fragment in ('const TAG: &str = "SELECT 1 FROM companies t WHERE t.company_id=$1 AND t.tag=$?";',
+                         'const ACTIVITY: &str = "SELECT count(*) FROM (SELECT 1 FROM users a WHERE a.name=$? LIMIT $?::int) x";',
+                         'const ENROLLMENT: &str = "SELECT 1 FROM merchants m JOIN sessions s ON s.id=m.id WHERE m.id=$?::uuid";'):
+            with self.subTest(fragment=fragment):
+                self.assertTrue(any("outside owned" in v for v in self.source(fragment)))
 
     def test_attribution_boundary_unpinned_git_is_rejected(self):
         self.metadata["packages"].append({"name": "external", "source": "git+https://example.test/lib#abcd", "manifest_path": "/cache/Cargo.toml"})
