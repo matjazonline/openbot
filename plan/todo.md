@@ -3,6 +3,21 @@
 - main /ui dashboard uses server-side db polling for every SSE stream - use db events hybrid
 - convert to HTMX 4
 
+## Remove the attribution service
+
+It now lives in bizi44 (`services/attribution/`, CRM included; copied 2026-12-13 in bizi44
+`0bc429f0a`). Remove Openbot's copy and its SSO integration (reset the DB):
+
+- `services/attribution/`, `.github/workflows/attribution-service.yml`, `scripts/attribution/`,
+  `docs/contracts/attribution-identity.openapi.json`, `plan/attribution-cookie/`
+- `src/{application,infra}/attribution.rs`, `src/adapters/{http,persistence}/attribution/`, their
+  app-state/worker/`routes/user.rs` wiring, `OPENBOT_ATTRIBUTION_*` config, `attribution_*`
+  tables in the init migration
+- attribution gates in `scripts/check.sh`, `scripts/check-support.sh`,
+  `scripts/tests/check-runner.py` and the README
+
+Leave the unrelated "attribution" in runs, deliveries and action reconciliation.
+
 ## Execution backends
 
 - **Tenant-owned backends:** Run company Python/JavaScript tools in its own cloud account
