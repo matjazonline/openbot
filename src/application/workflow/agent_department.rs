@@ -1,6 +1,7 @@
-//! The department context of an `agent.run` on a department-owned desk (01DEP-P03-D11): the
-//! department's name and charter and, on a desk that is not public, the desks around it. Names,
-//! charters and addresses are company-managed, so the preamble carries them as instructions.
+//! The department context of an `agent.run` on a department-owned desk or room (01DEP-P03-D11):
+//! the department's name and charter, whether the conversation is on a desk or in a room, and, on
+//! a channel that is not public, the desks around it. Names, charters and addresses are
+//! company-managed, so the preamble carries them as instructions.
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -9,10 +10,22 @@ pub const MAX_ROSTER_CHILDREN: usize = 20;
 /// The most agents a roster lists, by slug.
 pub const MAX_ROSTER_AGENTS: usize = 50;
 
+/// The department-owned channel a run's conversation lives on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DepartmentChannel {
+    Desk,
+    Room {
+        name: String,
+        address: Option<String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DepartmentContext {
     pub name: String,
     pub slug: String,
+    pub channel: DepartmentChannel,
     pub charter: Option<String>,
     /// The run's agent holds this department's `lead` role.
     pub lead: bool,
@@ -56,10 +69,24 @@ impl DepartmentContext {
     /// Appended to the agent's own instructions, before its skills. It lists addresses only:
     /// a message sent to a desk does not start that desk's work (C004).
     pub(super) fn render(&self, text: &mut String) {
-        text.push_str(&format!(
-            "\n\nDepartment: {} ({}). This conversation is on a desk the department owns.",
-            self.name, self.slug
-        ));
+        match &self.channel {
+            DepartmentChannel::Desk => {
+                text.push_str(&format!(
+                    "\n\nDepartment: {} ({}). This conversation is on a desk the department owns.",
+                    self.name, self.slug
+                ));
+            }
+            DepartmentChannel::Room { name, address } => {
+                text.push_str(&format!(
+                    "\n\nDepartment: {} ({}). This conversation is in the room {name}",
+                    self.name, self.slug
+                ));
+                if let Some(address) = address {
+                    text.push_str(&format!(" ({address})"));
+                }
+                text.push_str(" that the department owns, not on a desk.");
+            }
+        }
         if let Some(charter) = self
             .charter
             .as_deref()

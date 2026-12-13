@@ -63,6 +63,7 @@ async fn department_context_frozen_preparation_replays_the_department_it_froze()
     assert!(first.prepared.frozen_history().is_some());
     let saved = frozen(&f, &claim).await;
     assert_eq!(saved["department"]["charter"], "Win and keep customers.");
+    assert_eq!(saved["department"]["channel"]["kind"], "desk");
 
     sqlx::query("UPDATE departments SET charter=repeat('Grow every account. ', 40) WHERE id=$1")
         .bind(department)

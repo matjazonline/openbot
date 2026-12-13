@@ -6,6 +6,7 @@
 //! Agent addresses come from live principal addresses; department desks retain their explicit
 //! department provisioning record. Both render their current primary slug.
 use std::collections::HashMap;
+use std::str::FromStr;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -13,12 +14,12 @@ use uuid::Uuid;
 use crate::{
     app_error::{AppError, AppResult},
     application::workflow::agent::{
-        DepartmentContext, DepartmentRoster, MAX_ROSTER_AGENTS, MAX_ROSTER_CHILDREN, RosterAgent,
-        RosterDepartment, RosterDesk,
+        DepartmentChannel, DepartmentContext, DepartmentRoster, MAX_ROSTER_AGENTS,
+        MAX_ROSTER_CHILDREN, RosterAgent, RosterDepartment, RosterDesk,
     },
     domain::workflow::CompanyId,
     entities::{
-        channel::Channel,
+        channel::{Channel, ChannelKind},
         department::DepartmentRole,
         value_objects::{ChannelSlug, CompanySlug},
     },
@@ -253,6 +254,9 @@ struct OwnerRow {
     charter: Option<String>,
     parent_id: Option<Uuid>,
     access_mode: String,
+    channel_kind: String,
+    channel_name: String,
+    channel_slug: Option<String>,
     lead: bool,
 }
 
@@ -267,12 +271,17 @@ pub(crate) async fn department_context_on(
     let owner: Option<OwnerRow> = sqlx::query_as(
         "SELECT department.id, department.name, department.slug::text AS slug, department.charter, \
            department.parent_id, channel.access_mode, \
+           channel.kind AS channel_kind, channel.name AS channel_name, \
+           channel_address.slug::text AS channel_slug, \
            EXISTS (SELECT 1 FROM department_roles AS role JOIN principals AS principal \
              ON principal.company_id = role.company_id AND principal.id = role.principal_id \
              WHERE role.company_id = $1 AND role.department_id = department.id \
                AND role.role = 'lead' AND principal.agent_id = $3) AS lead \
          FROM channels AS channel JOIN departments AS department \
            ON department.company_id = channel.company_id AND department.id = channel.department_id \
+         LEFT JOIN addresses AS channel_address \
+           ON channel_address.company_id = channel.company_id \
+           AND channel_address.channel_id = channel.id AND channel_address.is_primary \
          WHERE channel.company_id = $1 AND channel.id = $2",
     )
     .bind(company.as_uuid())
@@ -283,15 +292,30 @@ pub(crate) async fn department_context_on(
     let Some(owner) = owner else {
         return Ok(None);
     };
+    let mut addresses = CompanyAddresses::new(company, domain);
+    let channel_kind = ChannelKind::from_str(&owner.channel_kind).map_err(AppError::Internal)?;
+    let channel = match channel_kind {
+        ChannelKind::Desk => DepartmentChannel::Desk,
+        ChannelKind::Room => {
+            let address = match (domain, owner.channel_slug.clone()) {
+                (Some(_), Some(slug)) => Some(addresses.address(db, slug).await?),
+                _ => None,
+            };
+            DepartmentChannel::Room {
+                name: owner.channel_name.clone(),
+                address,
+            }
+        }
+    };
     let roster = if owner.access_mode == "public" {
         None
     } else {
-        let mut addresses = CompanyAddresses::new(company, domain);
         Some(roster_on(db, &mut addresses, &owner).await?)
     };
     Ok(Some(DepartmentContext {
         name: owner.name,
         slug: owner.slug,
+        channel,
         charter: owner.charter,
         lead: owner.lead,
         roster,

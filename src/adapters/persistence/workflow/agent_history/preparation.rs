@@ -243,7 +243,7 @@ pub(super) async fn candidate_on(
         return Err(missing());
     }
     let mut prepared = build(selection, &facts)?;
-    // A run on a department-owned desk answers inside its department (01DEP-P03-D11).
+    // A run on a department-owned desk or room answers inside its department (01DEP-P03-D11).
     if facts.kind == ModelStep::AgentRun
         && let Some(channel) = facts.channel_id
     {

@@ -3,7 +3,7 @@
 use super::*;
 use crate::adapters::persistence::department_roster::department_context_on;
 use crate::application::workflow::agent::{
-    DepartmentContext, MAX_ROSTER_AGENTS, MAX_ROSTER_CHILDREN, RosterDesk,
+    DepartmentChannel, DepartmentContext, MAX_ROSTER_AGENTS, MAX_ROSTER_CHILDREN, RosterDesk,
 };
 
 const DOMAIN: &str = "agents.test";
@@ -98,6 +98,7 @@ async fn department_context_roster_lists_the_desks_around_the_department() {
         .expect("an owned desk");
     assert_eq!(lead.name, "Sales");
     assert_eq!(lead.slug, "sales");
+    assert_eq!(lead.channel, DepartmentChannel::Desk);
     assert_eq!(lead.charter.as_deref(), Some("Win and keep customers."));
     assert!(lead.lead);
     let roster = lead.roster.clone().expect("a team desk lists its desks");
@@ -237,4 +238,107 @@ async fn department_context_roster_is_bounded() {
     // Bare agents have no default desk record.
     assert!(roster.agents.iter().all(|agent| agent.address.is_none()));
     assert!(roster.more_agents);
+}
+
+/// A run on a department-owned room identifies the channel as that room (with its primary address
+/// when an app domain is configured, and without one when none is configured), while still keeping
+/// the department's own desk in the roster.
+#[tokio::test]
+async fn department_context_room_identifies_the_room_and_its_address() {
+    use crate::application::ports::channel::{ChannelPersistence, ChannelWrite, RoomCreate};
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let sales = f.create("Sales", None).await;
+    let actor = crate::application::workflow::WorkflowActor::authenticated(f.owner).unwrap();
+    let room = f
+        .persistence
+        .create_room(
+            actor,
+            f.company,
+            RoomCreate {
+                settings: ChannelWrite {
+                    name: "construction-room".into(),
+                    slug: "construction".into(),
+                    enabled: true,
+                    department_id: Some(sales.id),
+                    ..ChannelWrite::default()
+                },
+                members: vec![f.owner_principal],
+            },
+        )
+        .await
+        .unwrap();
+    let agent = agent_of(&f, f.agent_principal).await;
+
+    let with_domain = context(&f, room.id, agent)
+        .await
+        .expect("a department-owned room");
+    assert_eq!(with_domain.name, "Sales");
+    assert_eq!(with_domain.slug, "sales");
+    assert_eq!(
+        with_domain.channel,
+        DepartmentChannel::Room {
+            name: "construction-room".into(),
+            address: Some(address(&f, "construction").await),
+        }
+    );
+    let roster = with_domain.roster.expect("rooms are never public");
+    assert_eq!(
+        roster.desk,
+        Some(RosterDesk {
+            id: f.desk_of(sales.id).await,
+            address: address(&f, "sales").await,
+        })
+    );
+
+    // Without an app domain, a room without department desk addresses still prepares without
+    // requiring a domain and leaves its own address absent.
+    let bare = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO departments (id, company_id, parent_id, name, slug, created_by) \
+         VALUES ($1, $2, (SELECT id FROM departments WHERE company_id=$2 AND is_root), 'Bare', 'bare', \
+           '{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Test\"}')",
+    )
+    .bind(bare)
+    .bind(f.company)
+    .execute(f.pool())
+    .await
+    .unwrap();
+    let bare_room = f
+        .persistence
+        .create_room(
+            actor,
+            f.company,
+            RoomCreate {
+                settings: ChannelWrite {
+                    name: "bare-room".into(),
+                    slug: "bare-room".into(),
+                    enabled: true,
+                    department_id: Some(DepartmentId::new(bare)),
+                    ..ChannelWrite::default()
+                },
+                members: vec![f.owner_principal],
+            },
+        )
+        .await
+        .unwrap();
+    let mut connection = f.pool().acquire().await.unwrap();
+    let without_domain = department_context_on(
+        &mut connection,
+        CompanyId::new(f.company),
+        None,
+        bare_room.id,
+        agent,
+    )
+    .await
+    .unwrap()
+    .expect("a department-owned room without app domain");
+    assert_eq!(
+        without_domain.channel,
+        DepartmentChannel::Room {
+            name: "bare-room".into(),
+            address: None,
+        }
+    );
 }

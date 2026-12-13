@@ -2199,6 +2199,70 @@ async fn room_discussion_limits_competing_deadline_and_publication_settle_one_wa
     assert_eq!(idle.finish().await.unwrap(), 0, "no successor ever ran");
 }
 
+#[tokio::test]
+async fn room_turn_system_prompt_identifies_the_room_not_a_desk() {
+    let mut d = Box::pin(Deployment::new(vec![LlmTurn::text(
+        json!({"body": "This is a room."}).to_string(),
+    )]))
+    .await;
+    let (assistant, owner) = (
+        agent_principal(&d, "assistant").await,
+        owner_principal(&d).await,
+    );
+    let room = open_room(&d, "construction", &[owner, assistant]).await;
+    let assistant_handle = handle_of(&d, assistant).await;
+    let (thread, _) = ask(
+        &d,
+        room,
+        &[(assistant, assistant_handle)],
+        "is this a room or desk?",
+    )
+    .await;
+    Box::pin(d.run_until("assistant answered in the room", async || {
+        published(&d, thread).await.len() == 1
+            && d.count(
+                "SELECT count(*) FROM room_turns WHERE company_id = $1 AND state = 'completed'",
+            )
+            .await
+                == 1
+    }))
+    .await;
+    let observed = d.llm.observed();
+    let system_prompt: String = observed[0]["messages"]
+        .as_array()
+        .expect("messages array in LLM request")
+        .iter()
+        .filter(|message| message["role"] == "system")
+        .flat_map(|message| message["content"].as_array().cloned().unwrap_or_default())
+        .map(|part| part["text"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    let expected = format!(
+        "This conversation is in the room Room construction ({}) that the department owns, not on a desk.",
+        d.address("construction")
+    );
+    assert!(system_prompt.contains(&expected), "{system_prompt}");
+    assert!(
+        !system_prompt.contains("This conversation is on a desk"),
+        "{system_prompt}"
+    );
+    let frozen_channel: Value = sqlx::query_scalar(
+        "SELECT exchange.frozen_preparation->'department'->'channel' \
+         FROM room_turns AS turn \
+         JOIN agent_history_exchanges AS exchange \
+           ON exchange.company_id = turn.company_id AND exchange.run_id = turn.run_id \
+         WHERE turn.company_id = $1 AND turn.thread_id = $2",
+    )
+    .bind(d.fixture.target.company.as_uuid())
+    .bind(thread)
+    .fetch_one(d.p().pool())
+    .await
+    .unwrap();
+    assert_eq!(frozen_channel["kind"], "room");
+    assert_eq!(frozen_channel["name"], "Room construction");
+    assert_eq!(frozen_channel["address"], d.address("construction"));
+    assert_eq!(d.llm.finish().await.unwrap(), 1);
+}
+
 #[path = "room_budget_e2e_tests.rs"]
 mod budget;
 

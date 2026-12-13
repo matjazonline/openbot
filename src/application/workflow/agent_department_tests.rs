@@ -2,7 +2,8 @@
 //! directory tool's description (D10).
 use super::*;
 use crate::application::workflow::agent::{
-    DepartmentContext, DepartmentRoster, RosterAgent, RosterDepartment, RosterDesk,
+    DepartmentChannel, DepartmentContext, DepartmentRoster, RosterAgent, RosterDepartment,
+    RosterDesk,
 };
 
 fn desk(id: u128, slug: &str) -> Option<RosterDesk> {
@@ -16,6 +17,7 @@ fn department(lead: bool, roster: bool) -> DepartmentContext {
     DepartmentContext {
         name: "Sales".into(),
         slug: "sales".into(),
+        channel: DepartmentChannel::Desk,
         charter: Some("Win and keep customers.".into()),
         lead,
         roster: roster.then(|| DepartmentRoster {
@@ -148,6 +150,50 @@ fn department_context_names_the_lead_only_for_its_run_and_no_roster_on_a_public_
     );
     assert!(!public.preamble().contains("Desks around"));
     assert!(!public.preamble().contains("@acme.example.test"));
+}
+
+#[test]
+fn department_context_names_the_room_when_the_conversation_is_in_a_room() {
+    let mut with_address = department(false, true);
+    with_address.channel = DepartmentChannel::Room {
+        name: "construction-room".into(),
+        address: Some("construction@acme.example.test".into()),
+    };
+    let prepared = agent_run(selection(vec![]))
+        .with_department(Some(with_address.clone()))
+        .unwrap();
+    let expected = "Answer using the supplied context\n\n\
+        Department: Sales (sales). This conversation is in the room construction-room (construction@acme.example.test) that the department owns, not on a desk.\n\
+        Charter:\nWin and keep customers.\n\
+        Desks around this department:\n\
+        - This department's desk: sales@acme.example.test";
+    assert!(
+        prepared.preamble().starts_with(expected),
+        "{}",
+        prepared.preamble()
+    );
+    assert!(
+        !prepared
+            .preamble()
+            .contains("This conversation is on a desk")
+    );
+    let document = serde_json::to_value(&prepared).unwrap();
+    assert_eq!(
+        document["department"],
+        serde_json::to_value(with_address).unwrap()
+    );
+
+    let mut without_address = department(false, true);
+    without_address.channel = DepartmentChannel::Room {
+        name: "construction-room".into(),
+        address: None,
+    };
+    let prepared = agent_run(selection(vec![]))
+        .with_department(Some(without_address))
+        .unwrap();
+    assert!(prepared.preamble().contains(
+        "Department: Sales (sales). This conversation is in the room construction-room that the department owns, not on a desk."
+    ));
 }
 
 #[test]
