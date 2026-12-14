@@ -217,6 +217,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/fix-review-14-12-26/04-rooms-and-thread-composer.md",
     "plan/fix-review-14-12-26/05-attribution-crm-for-bizi44.md",
     "plan/fix-review-14-12-26/06-sandbox-plan-06-gaps.md",
+    "plan/mcp-idempotency-key.md",
     "plan/.archive/agent-builder-debugging/README.md",
     "plan/.archive/agent-builder-debugging/01-blueprint-format-for-the-model.md",
     "plan/.archive/agent-builder-debugging/02-step-tool-calls.md",

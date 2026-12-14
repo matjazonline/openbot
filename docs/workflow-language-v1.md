@@ -1,8 +1,9 @@
 # Workflow language v1 compiler contract
 
-This document describes the phase 02 compiler and its 19-type catalogue. The
-application provides library validation/publication commands, but does not yet accept
-workflow YAML through an authoring API, persist prepared inputs, or execute these definitions.
+This document is the contract for workflow source: the YAML shape, the binding language and the
+28 step types in `registry::TYPES`. Published workflows run in production;
+[workflow operations](workflow-operations.md) covers runs, retries and recovery, and
+[release verification](workflow-verification.md) maps each runtime behaviour to its tests.
 `application::workflow::registry::compile` uses the built-in catalogue and explicit
 caller-supplied tool/pinned-child and dependency facts. The lower-level
 `compiler::compile` remains available for explicit descriptor callers and tests. A structurally `ValidatedWorkflow` is not a compiled or
@@ -94,8 +95,8 @@ for **resolved values**; every `with` field still needs a binding wrapper.
 | Type | Required `with` fields | Optional fields / result |
 | --- | --- | --- |
 | `context.history` | `max_tokens` | Result `{items: [{message_id, at, role, audience, entry_kind, author, subject, body, truncated}], token_count, omitted}`: the run's thread history frozen at admission, internal notes excluded |
-| `memory.load` | `scope`, `query`, `limit` | Result `{items: [{id, source, content}]}`; registered but unhandled: memory is not in this release |
-| `memory.save` | `scope`, `facts` (nonempty strings) | Result `{saved_ids: [...]}`; registered but unhandled: memory is not in this release |
+| `memory.load` | `scope`, `query`, `limit` | Result `{items: [{id, source, content}]}`; handled only when `MEMORY_SERVICE_URL` is set, otherwise publication refuses the step |
+| `memory.save` | `scope`, `facts` (nonempty strings) | Result `{saved_ids: [...]}`; handled only when `MEMORY_SERVICE_URL` is set, otherwise publication refuses the step |
 | `jev.evaluate` | literal `connection`, `model`, `questions`; dynamic `state` | TypeSafe typed questions and exact answers; see Jev contract below |
 | `ai.classify` | `agent`, `context`, literal `output_schema` | Tool-free call with the agent's instructions and model; direct schema result; finite string enum, or required `label` enum property |
 | `agent.run` | `agent`, `context`, literal `output_schema` | Runs with exactly the agent's saved tools and skills; direct schema result |
@@ -181,9 +182,10 @@ Specialized schemas, selected tool/child facts,
 registration revision and recovery/capability constraints are hashed by **StepId**.
 Two same-type steps can have different contracts; catalogue ordering does not
 change identity. This is compiler metadata, not an approved publication bundle.
-`flow.repeat` describes bounded sequential child control only. Next-round mapping,
-exit predicates, exhaustion policy and scheduling are phase07; there is no pretend
-executable loop, provider call, timer sleeper or handler in this catalogue.
+`flow.repeat` runs its pinned child once per round, one round at a time, for at most
+`max_iterations` rounds; each round's feedback reaches the next, and rounds count against the
+root `repetitions` budget. Running out of rounds never approves. It repeats one child; it does not
+iterate over a list.
 
 ## Operator starters and company copies
 
@@ -294,12 +296,12 @@ input/parameter byte limit before handing the snapshot to the atomic admission p
 Exact replay uses the original selection even after edits, archive or deactivation,
 while current actor/association authorization is checked again. New admissions require
 an active, selectable head; the commit port must reject a stale selection without writes.
-Production binding transactions and competing-revision database tests remain phase03 work.
 
 ResourceDirectory returns only current non-secret facts. A readiness observation is not
 an execution grant: effect adapters must check current resource access/revocation and
 resolve current credentials at every use. Secret rotation does not rewrite a run's
-resource identity or frozen contract. Actual provider use enforcement remains phase04 work.
+resource identity or frozen contract. Effect adapters do this at
+every call; the MCP handler rechecks credential and approval immediately before `tools/call`.
 
 ## Authoring lifecycle commands (library)
 
@@ -317,9 +319,8 @@ desk/thread association is fixed when created. Reconfiguration preserves active 
 after current readiness validation. Archive blocks new selection; deactivation remains available
 after archive or resource revocation and never cancels an existing run.
 
-These are authorized application commands and mandatory atomic port contracts. Production SQL,
-transactional access/readiness rechecks, history persistence, and real database race enforcement
-remain phase03 integration gates. No HTTP routes or production lifecycle storage are wired yet.
+These are authorized application commands and mandatory atomic port contracts, backed by
+production storage and served by the workflow authoring and binding routes.
 
 ## Representative fixtures
 
@@ -339,18 +340,17 @@ The tests use those same paths, so later runtime/handler tests can reuse and ext
 | `mcp-lookup.yaml` | Typed integer/boolean/array/object/null arguments and downstream structured result reference |
 
 These are compiler/publication fixtures, not runnable demos. Deadlines, reviewers and message
-IDs are inputs/parameters, not embedded operational identities. The repeated-review source still
-needs phase07 next-round input mapping, exit/exhaustion scheduling, durable round identity and
-accepted-artifact provenance enforcement. Its child output schema declares the review result;
-the runtime's terminal result projection remains part of that handler work. There is no feedback
-loop or implicit backward edge in the current language. Phase07 must extend these same fixtures
-to prove last-round acceptance, default three-round exhaustion, and exact-artifact delivery.
+IDs are inputs/parameters, not embedded operational identities. The runtime behaviour they
+describe, including last-round acceptance and exhaustion of the repeated review, is tested by the
+suites in [release verification](workflow-verification.md). There is no implicit backward edge in
+the language; repetition happens only through `flow.repeat`.
 
 The MCP envelope can omit `structuredContent`; its downstream binding explicitly defaults a
 missing result to an empty typed result. Present `null` is invalid for that result contract and
-does not take the missing-value fallback. The future MCP handler must distinguish tool errors
-and effect outcomes before selecting success; these fixtures perform no network or delivery work.
-Production SQL/transaction races and provider-use authorization remain phases03/04 obligations.
+does not take the missing-value fallback. The MCP handler fails the step on a result with
+`isError: true` and never resends it, since a tool error does not prove the effect was not applied;
+a call whose outcome is unknown is kept for reconciliation, not sent again. These fixtures perform
+no network or delivery work.
 
 
 ## Jev typed questions and images
