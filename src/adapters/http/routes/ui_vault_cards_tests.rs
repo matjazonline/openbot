@@ -157,6 +157,8 @@ impl CardTestEnv {
                 slots: 1,
                 knowledge,
                 http_destinations: http,
+                delivery_wakeups: None,
+                card_app_catalog: None,
             },
         )
         .expect("workflow engine");
@@ -935,6 +937,8 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
             slots: 1,
             knowledge,
             http_destinations: http,
+            delivery_wakeups: None,
+            card_app_catalog: None,
         },
     )
     .expect("workflow engine");
@@ -1411,6 +1415,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         restricted: false,
         access_level: crate::entities::access_level::AccessLevel::try_from(0).unwrap(),
         response_contract: None,
+        interactive_prompt: None,
         id: Uuid::new_v4(),
         canonical_id: crate::entities::message::CanonicalMessageId::new(Uuid::new_v4()),
         thread_id: fixture.thread,
@@ -1529,3 +1534,6 @@ async fn connect_card_sessions_are_one_per_context_owned_and_capped() {
         "an open context is still reopened at the cap"
     );
 }
+
+#[path = "ui_vault_cards_step_tests.rs"]
+mod step_tests;

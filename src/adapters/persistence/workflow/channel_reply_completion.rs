@@ -319,8 +319,11 @@ async fn project_on(
     let address = match route.targets.into_iter().next().ok_or_else(invalid)? {
         RouteTarget::ReplyEmail { recipient, .. } => Some(recipient),
         // The room entry's release is the room's (in-room internal clearance); the requester's
-        // copy is cleared at delivery (09R-P05-D2 D2.3/D2.4).
-        RouteTarget::RoomReplyEmail { .. } | RouteTarget::ReplyInternal { .. } => None,
+        // copy is cleared at delivery (09R-P05-D2 D2.3/D2.4). Chat replies carry no email address
+        // and fail closed to public clearance in `knowledge_message.sql` (FXC-P01 D3).
+        RouteTarget::RoomReplyEmail { .. }
+        | RouteTarget::ReplyChat { .. }
+        | RouteTarget::ReplyInternal { .. } => None,
         _ => return Err(invalid()),
     };
     let recipients = vec![knowledge_release::MessageRecipient::reply(

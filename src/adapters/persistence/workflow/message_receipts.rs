@@ -432,6 +432,11 @@ struct DeliveryLink {
     destination_id: Uuid,
     principal_id: Option<Uuid>,
     recipient_address: Option<String>,
+    transport: String,
+    delivery_channel_id: Option<Uuid>,
+    delivery_principal_id: Option<Uuid>,
+    source_binding_id: Option<Uuid>,
+    destination_binding_id: Option<Uuid>,
 }
 
 /// The workflow side of `begin_part`, before the parent lock: the immutable link read without a
@@ -611,7 +616,9 @@ async fn run_admission_on(
         return Ok(admission);
     }
     let link: Option<DeliveryLink> = sqlx::query_as(
-        "SELECT target.company_id, target.run_id, action.execution_id, target.kind, target.destination_id, target.principal_id, target.recipient_address \
+        "SELECT target.company_id, target.run_id, action.execution_id, target.kind, target.destination_id, target.principal_id, target.recipient_address, \
+                delivery.transport, delivery.channel_id AS delivery_channel_id, delivery.principal_id AS delivery_principal_id, \
+                delivery.source_binding_id, delivery.destination_binding_id \
          FROM message_deliveries AS delivery \
          JOIN workflow_message_destinations AS target ON target.company_id=delivery.company_id AND target.delivery_id=delivery.id \
          JOIN workflow_message_actions AS action ON action.company_id=target.company_id AND action.invocation_id=target.invocation_id \
@@ -688,6 +695,45 @@ async fn run_admission_on(
         if !unchanged {
             return Ok(WorkflowDeliveryAdmission::Refuse(
                 DeliveryCancellationReason::RecipientRevoked,
+            ));
+        }
+    }
+    if link.transport != "email" {
+        let Ok(transport) = std::str::FromStr::from_str(&link.transport) else {
+            return Ok(WorkflowDeliveryAdmission::Refuse(
+                DeliveryCancellationReason::WorkflowRevoked,
+            ));
+        };
+        let Some(target) = AddressTarget::from_parts(
+            link.delivery_channel_id,
+            link.delivery_principal_id
+                .map(crate::entities::transport::PrincipalId::new),
+        ) else {
+            return Ok(WorkflowDeliveryAdmission::Refuse(
+                DeliveryCancellationReason::WorkflowRevoked,
+            ));
+        };
+        let (Some(source_binding_id), Some(destination_binding_id)) =
+            (link.source_binding_id, link.destination_binding_id)
+        else {
+            return Ok(WorkflowDeliveryAdmission::Refuse(
+                DeliveryCancellationReason::WorkflowRevoked,
+            ));
+        };
+        if source_binding_id != destination_binding_id
+            || !super::super::channel_reply_binding_authority::active_on(
+                db,
+                super::super::channel_reply_binding_authority::BindingScope {
+                    company: link.company_id,
+                    target,
+                    binding: source_binding_id,
+                    transport,
+                },
+            )
+            .await?
+        {
+            return Ok(WorkflowDeliveryAdmission::Refuse(
+                DeliveryCancellationReason::WorkflowRevoked,
             ));
         }
     }

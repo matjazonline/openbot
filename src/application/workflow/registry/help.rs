@@ -113,6 +113,15 @@ fn notes(name: &str) -> &'static str {
         "flow.repeat" => {
             "Runs the pinned child in sequential rounds, 1..1000 (max_iterations). After each round repeat.exit_when decides with /steps/<self>/output = {result, rounds}; otherwise repeat.next_input is the next round's input. Routes: done (exit true, also on the last round) and exhausted (bound reached, never approval). One repetition is charged per round."
         }
+        "integration.request_connect" => {
+            "Send a recipient-pinned ConnectAppCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.connected. Only recipient_user_id may confirm and resume the wait; optional deadline defaults to 24 hours capped by the run deadline."
+        }
+        "integration.request_secret" => {
+            "Send a recipient-pinned RequestSecretCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.secret_saved. Secrets are entered only on OpenBots' authenticated HTTPS vault page and never enter chat transcripts or step output."
+        }
+        "watch.skip_item" => {
+            "Mark one item from the owning item_collection change-watcher as skipped in watch_seen_items when its stored content_digest still matches. Requires a watcher-compatible input_schema (including in child workflows called via workflow.call/flow.repeat) and a run started by an item_collection change-watcher; manual, message, schedule, webhook, and WholeSnapshotHash runs fail terminally with watch.not_watcher_run. A newer digest or absent item returns {skipped: false, reason: digest_mismatch | item_not_found} rather than failing the run."
+        }
         "wait.event" | "wait.timer" => {
             "RFC3339 deadline required; future-relative validation needs runtime clock. Durable suspension, no sleeping worker. Events are run-scoped by literal name and correlation, consumed once and atomically; repeated waits must carry the iteration in the correlation."
         }

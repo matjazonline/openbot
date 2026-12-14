@@ -250,6 +250,7 @@ async fn blueprint_watcher_reseed_on_a_new_source_and_keep_state_otherwise() {
             content_digest: [3u8; 32],
             status: WatchSeenItemStatus::Seen,
         }],
+        touch_keys: Vec::new(),
         remove_keys: Vec::new(),
         mark_baseline_seeded: true,
         next_check_after_secs: 600,

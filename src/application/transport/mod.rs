@@ -38,7 +38,8 @@ pub use delivery::{
     DeliveryEnvelope, DeliveryIntent, DeliveryKey, DeliveryPlanRequest, EmailDeliveryContext,
     EmailRelayTrace, EmailThreading, FailureDetail, MAX_DELIVERY_PARTS, MAX_PART_PAYLOAD_BYTES,
     PartIndex, PartKey, PartTransition, PayloadError, ProviderSendOutcome, RenderedPart,
-    StandaloneDeliveryEnvelope, TransportPayload, plan_deliveries,
+    StandaloneDeliveryEnvelope, TransportPayload, derive_outbound_thread_key, plan_deliveries,
+    strip_teams_personal_prefix,
 };
 pub use inbox::{
     AuthenticatedInboundEvent, ClaimedInboundEvent, DuplicateInboundDecoder,

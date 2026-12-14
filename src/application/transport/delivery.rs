@@ -447,6 +447,67 @@ pub struct ChatDeliveryContext {
     pub conversation_kind: Option<crate::entities::transport::ExternalConversationKind>,
 }
 
+/// Strips the `teams-personal:{conversation_id}:` prefix from a Teams personal-chat external
+/// message key, returning the raw Bot Framework activity ID. Safe when `conversation_id` itself
+/// contains colons (e.g. `a:1xxx` or `19:xxx@unq.gbl.spaces`).
+pub fn strip_teams_personal_prefix<'a>(conversation_id: &str, raw_key: &'a str) -> &'a str {
+    let Some(rest) = raw_key.strip_prefix("teams-personal:") else {
+        return raw_key;
+    };
+    if let Some(after_conv) = rest.strip_prefix(conversation_id)
+        && let Some(activity_id) = after_conv.strip_prefix(':')
+        && !activity_id.is_empty()
+    {
+        return activity_id;
+    }
+    raw_key
+}
+
+/// Derives the outbound `ExternalThreadKey` for placing a chat post (approval card, agent reply,
+/// or mirror) into an existing canonical thread on `binding`.
+///
+/// - **Slack:** `mapped_thread_key` (`thread_ts`), or `first_mapped_message_key` when the thread
+///   only has a delivered mirror root mapped in `external_messages`.
+/// - **Teams channel:** `mapped_thread_key` (if it carries `;messageid=`), or
+///   `{base_channel_id};messageid={first_root_id}`.
+/// - **Teams personal chat:** `None` (flat, nothing to place).
+/// - **WhatsApp:** `mapped_thread_key` (carries the customer's E.164 `wa_id` for addressing; flat).
+/// - **Email / unmapped root:** `None` (top-level post).
+pub fn derive_outbound_thread_key(
+    transport: TransportKind,
+    endpoint_key: &ExternalEndpointKey,
+    conversation_kind: Option<crate::entities::transport::ExternalConversationKind>,
+    mapped_thread_key: Option<&ExternalThreadKey>,
+    first_mapped_message_key: Option<&ExternalMessageKey>,
+) -> Option<ExternalThreadKey> {
+    use crate::entities::transport::ExternalConversationKind;
+    match transport {
+        TransportKind::Slack => mapped_thread_key.cloned().or_else(|| {
+            first_mapped_message_key.and_then(|key| ExternalThreadKey::parse(key.as_str()).ok())
+        }),
+        TransportKind::MicrosoftTeams => {
+            if conversation_kind == Some(ExternalConversationKind::DirectMessage) {
+                return None;
+            }
+            if let Some(mapped) = mapped_thread_key
+                && mapped.as_str().contains(";messageid=")
+            {
+                return Some(mapped.clone());
+            }
+            let root = first_mapped_message_key?;
+            let base_channel = endpoint_key
+                .as_str()
+                .split_once(";messageid=")
+                .map(|(left, _)| left)
+                .unwrap_or(endpoint_key.as_str());
+            let root_id = strip_teams_personal_prefix(base_channel, root.as_str());
+            ExternalThreadKey::parse(format!("{base_channel};messageid={root_id}")).ok()
+        }
+        TransportKind::WhatsApp => mapped_thread_key.cloned(),
+        TransportKind::Email => None,
+    }
+}
+
 /// Everything mail addressing needs that a canonical message does not carry.
 ///
 /// The `From` mailbox arrives already resolved from the sending interface. The adapter this
@@ -786,5 +847,107 @@ impl PartTransition {
                 retry_after: None,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::entities::transport::ExternalConversationKind;
+
+    #[test]
+    fn strip_teams_personal_prefix_handles_colons_in_conversation_id() {
+        let conv = "a:1abc-def:xyz";
+        assert_eq!(
+            strip_teams_personal_prefix(conv, "teams-personal:a:1abc-def:xyz:act-99"),
+            "act-99"
+        );
+        assert_eq!(
+            strip_teams_personal_prefix(conv, "teams-personal:other:act-99"),
+            "teams-personal:other:act-99"
+        );
+        assert_eq!(strip_teams_personal_prefix(conv, "plain-act"), "plain-act");
+    }
+
+    #[test]
+    fn derive_outbound_thread_key_covers_every_transport_and_kind() {
+        let slack_ep = ExternalEndpointKey::parse("D12345").unwrap();
+        let slack_thread = ExternalThreadKey::parse("1735000000.000100").unwrap();
+        let slack_msg = ExternalMessageKey::parse("1735000000.000200").unwrap();
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::Slack,
+                &slack_ep,
+                Some(ExternalConversationKind::DirectMessage),
+                Some(&slack_thread),
+                Some(&slack_msg),
+            ),
+            Some(slack_thread.clone())
+        );
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::Slack,
+                &slack_ep,
+                Some(ExternalConversationKind::PrivateChannel),
+                None,
+                Some(&slack_msg),
+            ),
+            Some(ExternalThreadKey::parse("1735000000.000200").unwrap())
+        );
+
+        let teams_ch = ExternalEndpointKey::parse("19:chan@thread.tacv2").unwrap();
+        let teams_thread =
+            ExternalThreadKey::parse("19:chan@thread.tacv2;messageid=root-1").unwrap();
+        let teams_msg = ExternalMessageKey::parse("root-2").unwrap();
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::MicrosoftTeams,
+                &teams_ch,
+                Some(ExternalConversationKind::PrivateChannel),
+                Some(&teams_thread),
+                Some(&teams_msg),
+            ),
+            Some(teams_thread)
+        );
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::MicrosoftTeams,
+                &teams_ch,
+                Some(ExternalConversationKind::PrivateChannel),
+                None,
+                Some(&teams_msg),
+            ),
+            Some(ExternalThreadKey::parse("19:chan@thread.tacv2;messageid=root-2").unwrap())
+        );
+        let teams_dm = ExternalEndpointKey::parse("a:1personal-chat").unwrap();
+        let teams_dm_msg =
+            ExternalMessageKey::parse("teams-personal:a:1personal-chat:act-1").unwrap();
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::MicrosoftTeams,
+                &teams_dm,
+                Some(ExternalConversationKind::DirectMessage),
+                None,
+                Some(&teams_dm_msg),
+            ),
+            None
+        );
+
+        let wa_ep = ExternalEndpointKey::parse("100200300").unwrap();
+        let wa_thread = ExternalThreadKey::parse("+14155550100").unwrap();
+        assert_eq!(
+            derive_outbound_thread_key(
+                TransportKind::WhatsApp,
+                &wa_ep,
+                Some(ExternalConversationKind::DirectMessage),
+                Some(&wa_thread),
+                None,
+            ),
+            Some(wa_thread)
+        );
+        assert_eq!(
+            derive_outbound_thread_key(TransportKind::Email, &slack_ep, None, None, None),
+            None
+        );
     }
 }

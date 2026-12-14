@@ -14,6 +14,7 @@ pub(crate) use schemas::http_result_schema;
 mod metadata;
 mod roles;
 mod schemas;
+mod watch;
 pub use examples::{AuthoringExample, example};
 
 use crate::application::workflow::compiler::{
@@ -56,7 +57,7 @@ pub const MAX_IDENTIFIER: usize = 128;
 pub const MAX_PATH: usize = 2048;
 pub const MAX_DEADLINE: usize = 64;
 pub const MAX_CORRELATION: usize = 256;
-pub const TYPES: [&str; 25] = [
+pub const TYPES: [&str; 28] = [
     "context.history",
     "memory.load",
     "memory.save",
@@ -78,6 +79,9 @@ pub const TYPES: [&str; 25] = [
     "message.send",
     "message.reply",
     "message.ask",
+    "integration.request_connect",
+    "integration.request_secret",
+    "watch.skip_item",
     "workflow.call",
     "flow.repeat",
     "wait.event",
@@ -137,6 +141,7 @@ pub fn compile(
     compiler::check_resolved_budget(&parsed, &descriptors, dependencies, &facts.tool_workflows)?;
     validate_declarations(&parsed)?;
     validate_jev_resources(&parsed)?;
+    watch::validate_watch_skip_inputs(&parsed)?;
     compiler::compile_resolved(
         decoded,
         parsed,
@@ -225,10 +230,24 @@ impl<'a> Registration<'a> {
             ));
         }
         let conflicting = self.parsed.definition.steps.iter().any(|(id, step)| {
-            id != self.id
-                && step.step_type.as_str() == "wait.event"
-                && matches!(step.inputs.get("event"), Some(Binding::Literal(other)) if *other == name)
-                && !matches!(step.inputs.get("payload_schema"), Some(Binding::Literal(other)) if other == schema)
+            if id == self.id {
+                return false;
+            }
+            match step.step_type.as_str() {
+                "wait.event" => {
+                    matches!(step.inputs.get("event"), Some(Binding::Literal(other)) if *other == name)
+                        && !matches!(step.inputs.get("payload_schema"), Some(Binding::Literal(other)) if other == schema)
+                }
+                "integration.request_connect" => {
+                    name.as_str() == Some(super::waits::INTEGRATION_CONNECTED_EVENT)
+                        && *schema != super::waits::integration_connect_output_schema()
+                }
+                "integration.request_secret" => {
+                    name.as_str() == Some(super::waits::INTEGRATION_SECRET_SAVED_EVENT)
+                        && *schema != super::waits::integration_secret_output_schema()
+                }
+                _ => false,
+            }
         });
         if conflicting {
             return Err(self.error(

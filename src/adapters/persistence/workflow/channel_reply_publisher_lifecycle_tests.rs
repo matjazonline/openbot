@@ -80,7 +80,7 @@ async fn channel_reply_recovery_shutdown_cancels_actual_composition_and_releases
     );
     let worker = ChannelReplyPublisher::new(
         f.p.clone(),
-        MessagePlanner::new(composer, "agents.test".into()),
+        MessagePlanner::new(composer, Arc::new(f.p.clone()), "agents.test".into()),
     );
     let shutdown = CancellationToken::new();
     let token = shutdown.clone();
@@ -152,7 +152,11 @@ async fn channel_reply_recovery_shutdown_during_unacknowledged_claim_retains_rea
             entered: entered.clone(),
             dropped: dropped.clone(),
         },
-        MessagePlanner::new(approval_test_support::composer(&f.p), "agents.test".into()),
+        MessagePlanner::new(
+            approval_test_support::composer(&f.p),
+            Arc::new(f.p.clone()),
+            "agents.test".into(),
+        ),
     );
     let shutdown = CancellationToken::new();
     let token = shutdown.clone();

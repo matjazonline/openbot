@@ -62,6 +62,7 @@ pub struct DeliveryWorker {
     queue: Arc<dyn DeliveryQueue>,
     transports: Arc<TransportRegistry>,
     monitoring: Option<Arc<dyn MonitoringService>>,
+    wakeups: Option<Arc<tokio::sync::Notify>>,
     worker_id: WorkerId,
     /// How long a claim, and every renewal of it, lasts.
     lease_for: Duration,
@@ -73,6 +74,7 @@ impl DeliveryWorker {
             queue,
             transports,
             monitoring: None,
+            wakeups: None,
             worker_id: WorkerId::random(),
             lease_for: Duration::from_secs(DELIVERY_LEASE_SECONDS as u64),
         }
@@ -80,6 +82,11 @@ impl DeliveryWorker {
 
     pub fn with_monitoring(mut self, monitoring: Arc<dyn MonitoringService>) -> Self {
         self.monitoring = Some(monitoring);
+        self
+    }
+
+    pub fn with_wakeups(mut self, wakeups: Arc<tokio::sync::Notify>) -> Self {
+        self.wakeups = Some(wakeups);
         self
     }
 
@@ -128,14 +135,28 @@ impl DeliveryWorker {
                 }
             };
 
-            tokio::select! {
-                _ = shutdown.recv() => {
-                    info!("Shutdown signal received. Stopping the delivery worker...");
-                    return;
+            if pause > Duration::ZERO
+                && let Some(wakeups) = self.wakeups.as_ref()
+            {
+                tokio::select! {
+                    biased;
+                    _ = shutdown.recv() => {
+                        info!("Shutdown signal received. Stopping the delivery worker...");
+                        return;
+                    }
+                    _ = wakeups.notified() => {}
+                    _ = tokio::time::sleep(pause) => {}
                 }
-                // Even a zero pause goes through the select, so a fast-draining loop stays
-                // interruptible.
-                _ = tokio::time::sleep(pause) => {}
+            } else {
+                tokio::select! {
+                    _ = shutdown.recv() => {
+                        info!("Shutdown signal received. Stopping the delivery worker...");
+                        return;
+                    }
+                    // Even a zero pause goes through the select, so a fast-draining loop stays
+                    // interruptible.
+                    _ = tokio::time::sleep(pause) => {}
+                }
             }
         }
     }

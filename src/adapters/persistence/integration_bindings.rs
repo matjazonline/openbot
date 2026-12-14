@@ -219,6 +219,42 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         };
         Ok(service.create_use_grant(command).await?)
     }
+    async fn revoke_company_binding_grants(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        target: BindingTarget,
+    ) -> AppResult<u64> {
+        if target.company != company {
+            return Err(AppError::NotFound("Connection not found".into()));
+        }
+        let mut tx = self.persistence.pool().begin().await?;
+        let role = super::administration::management_role_on(
+            &mut tx,
+            actor,
+            CompanyId::new(company),
+            crate::application::ports::administration::ManagementTarget::Root,
+        )
+        .await?;
+        if !matches!(
+            role,
+            Some(
+                crate::application::ports::administration::ManagementRole::Owner
+                    | crate::application::ports::administration::ManagementRole::Admin
+            )
+        ) {
+            return Err(AppError::NotFound("Company not found".into()));
+        }
+        let _ = destination_on(&mut tx, company, target.connection, target.kind).await?;
+        tx.commit().await?;
+        let namespace = client_namespace();
+        let host_scope = company_binding(company);
+        let host_binding = binding(company, target.connection, target.kind);
+        self.vault
+            .revoke_host_binding_grants(&namespace, &host_scope, &host_binding)
+            .await
+            .map_err(Into::into)
+    }
 }
 #[async_trait]
 impl BindingAuthority for PostgresIntegrationBindings {

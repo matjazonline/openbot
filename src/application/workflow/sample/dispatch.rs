@@ -58,13 +58,15 @@ impl Session {
         }
         match kind {
             "decision.human" => human(bundle, activation, &response.output),
-            "wait.event" | "wait.timer" => {
+            "wait.event"
+            | "wait.timer"
+            | "integration.request_connect"
+            | "integration.request_secret" => {
                 validate_completion(bundle, activation, response.output, RouteSelection::Success)
             }
             "context.history" | "memory.load" | "memory.save" | "message.send"
-            | "message.reply" | "message.ask" | "http.request" | "mcp.call" | "tool.call" => {
-                self.external_step(bundle, activation, path, kind, response)
-            }
+            | "message.reply" | "message.ask" | "http.request" | "mcp.call" | "tool.call"
+            | "watch.skip_item" => self.external_step(bundle, activation, path, kind, response),
             "local_agent.run" => self.external_step(bundle, activation, path, kind, response),
             _ => Err(refused(format!(
                 "Unsupported sample step {kind}; no production fallback exists"

@@ -29,17 +29,21 @@ pub(super) async fn prepare(setup: &Setup) -> Prepared {
         .await
         .unwrap();
     let routes = p.message_routes(&request, &arguments).await.unwrap();
-    let plan = MessagePlanner::new(composer(p), APP_DOMAIN.into())
-        .plan(
-            MessagePublicationIdentity {
-                company: request.scope.company,
-                invocation: intent.approval_subject().invocation,
-            },
-            &arguments,
-            &routes,
-        )
-        .await
-        .unwrap();
+    let plan = MessagePlanner::new(
+        composer(p),
+        std::sync::Arc::new(p.clone()),
+        APP_DOMAIN.into(),
+    )
+    .plan(
+        MessagePublicationIdentity {
+            company: request.scope.company,
+            invocation: intent.approval_subject().invocation,
+        },
+        &arguments,
+        &routes,
+    )
+    .await
+    .unwrap();
     Prepared {
         action: authority.action,
         plan,

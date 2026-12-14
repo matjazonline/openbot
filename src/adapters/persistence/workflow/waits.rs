@@ -68,6 +68,36 @@ impl WorkflowWaits for PostgresPersistence {
         .await
         .map_err(|_| lease::timed_out())?
     }
+    async fn park_integration_card(
+        &self,
+        scope: ActivationRequest,
+        notices: &crate::application::workflow::decisions::DecisionNotices,
+    ) -> AppResult<Option<ParkedIntegrationCard>> {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let mut tx = self.pool.begin().await?;
+            let result = Box::pin(integration_cards::park_integration_card_on(
+                &mut tx, scope, notices,
+            ))
+            .await?;
+            tx.commit().await?;
+            Ok(result)
+        })
+        .await
+        .map_err(|_| lease::timed_out())?
+    }
+    async fn integration_card_wait(
+        &self,
+        company: CompanyId,
+        run: RunId,
+        correlation: Option<&str>,
+    ) -> AppResult<CardWaitMatch> {
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            integration_cards::integration_card_wait_on(&self.pool, company, run, correlation),
+        )
+        .await
+        .map_err(|_| lease::timed_out())?
+    }
     async fn record_event(&self, event: WorkflowEvent) -> AppResult<EventIngress> {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
@@ -386,9 +416,13 @@ async fn record_event_on(db: &mut PgConnection, event: WorkflowEvent) -> AppResu
         .definition()
         .steps
         .iter()
-        .find(|(_, step)| {
-            step.step_type.as_str() == "wait.event"
-                && matches!(step.inputs.get("event"), Some(Binding::Literal(name)) if *name == declared)
+        .find(|(_, step)| match step.step_type.as_str() {
+            "wait.event" => {
+                matches!(step.inputs.get("event"), Some(Binding::Literal(name)) if *name == declared)
+            }
+            "integration.request_connect" => event.name.0 == INTEGRATION_CONNECTED_EVENT,
+            "integration.request_secret" => event.name.0 == INTEGRATION_SECRET_SAVED_EVENT,
+            _ => false,
         })
         .map(|(id, _)| id.clone())
     else {

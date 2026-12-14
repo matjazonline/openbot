@@ -54,8 +54,16 @@ impl MessageRuntime {
         if let Some(notices) = notices {
             dispatch = dispatch.with_decision_notices(notices);
         }
+        let correlation = std::sync::Arc::new(persistence.clone());
         Self {
-            inner: MessageActions::new(persistence, dispatch, composer, app_domain_name, lease),
+            inner: MessageActions::new(
+                persistence,
+                dispatch,
+                composer,
+                correlation,
+                app_domain_name,
+                lease,
+            ),
         }
     }
     /// Direct tool entry; Pending never claims provider acceptance (phase 06 resumes saved calls).

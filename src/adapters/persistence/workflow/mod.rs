@@ -86,6 +86,7 @@ mod goals;
 mod guard_failure;
 mod history_reader;
 pub mod http;
+mod integration_cards;
 pub mod jev;
 mod jev_assets;
 pub(crate) mod knowledge;
@@ -137,6 +138,7 @@ pub mod tool_publication;
 mod wait_commit;
 mod waits;
 mod wakeups;
+mod watch_skip;
 mod workflow_tool_calls;
 pub(in crate::adapters::persistence) mod workflow_tools;
 

@@ -3,12 +3,14 @@
 //! Provides constant-time HMAC-SHA256 signature verification, replay-window validation, and the
 //! shared [`http::ChatHttpClient`] built on [`crate::adapters::guarded_http`].
 
+pub mod hint_responder;
 pub mod http;
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
+pub use hint_responder::ChatInteractiveHintResponder;
 pub use http::{ChatHttpClient, ChatHttpError, ChatHttpRequest, ChatHttpResponse};
 
 type HmacSha256 = Hmac<Sha256>;

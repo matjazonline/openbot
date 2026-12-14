@@ -154,13 +154,18 @@ pub(in crate::adapters::persistence::workflow) async fn recheck_routes_on(
     run: Uuid,
     plan: &MessagePlan,
 ) -> AppResult<()> {
-    let mut checks: Vec<&RouteCheck> = plan.destinations.iter().map(|d| &d.check).collect();
-    checks.sort_by_key(|check| match check {
+    let mut checks: Vec<(&RouteCheck, bool)> = plan
+        .destinations
+        .iter()
+        .map(|d| (&d.check, d.delivery.is_some()))
+        .collect();
+    checks.sort_by_key(|(check, _)| match check {
         RouteCheck::Channel { channel, .. } => (0, *channel),
         RouteCheck::Member { user, .. } => (1, *user),
         RouteCheck::Source { source, .. } => (2, source.as_uuid()),
+        RouteCheck::ChatSource { source, .. } => (3, source.as_uuid()),
     });
-    for check in checks {
+    for (check, delivering) in checks {
         let current = match check {
             RouteCheck::Channel { channel, writer } => {
                 channel_exists_on(tx, company, *channel).await?
@@ -195,6 +200,42 @@ pub(in crate::adapters::persistence::workflow) async fn recheck_routes_on(
             .bind(target.principal_id().map(|id| id.as_uuid()))
             .fetch_one(&mut *tx)
             .await?,
+            RouteCheck::ChatSource {
+                source,
+                thread,
+                target,
+                binding_id,
+                transport,
+            } => {
+                let source_exists = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM thread_messages WHERE company_id=$1 AND message_id=$2 \
+                       AND thread_id=$3 AND channel_id IS NOT DISTINCT FROM $4::uuid \
+                       AND principal_id IS NOT DISTINCT FROM $5::uuid FOR KEY SHARE)",
+                )
+                .bind(company.as_uuid())
+                .bind(source.as_uuid())
+                .bind(thread)
+                .bind(target.desk_id())
+                .bind(target.principal_id().map(|id| id.as_uuid()))
+                .fetch_one(&mut *tx)
+                .await?;
+                if !source_exists {
+                    false
+                } else if delivering {
+                    super::super::channel_reply_binding_authority::active_on(
+                        tx,
+                        super::super::channel_reply_binding_authority::BindingScope {
+                            company: company.as_uuid(),
+                            target: *target,
+                            binding: binding_id.as_uuid(),
+                            transport: *transport,
+                        },
+                    )
+                    .await?
+                } else {
+                    true
+                }
+            }
         };
         if !current {
             return Err(AppError::BadRequest(

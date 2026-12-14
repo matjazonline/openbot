@@ -9,7 +9,7 @@ use secrecy::SecretString;
 
 use crate::{
     adapters::protocols::chat_kit::DEFAULT_WEBHOOK_REPLAY_WINDOW_SECS,
-    application::workflow::http::HttpOrigin,
+    application::workflow::http::{HttpOrigin, HttpPath},
 };
 
 pub const DEFAULT_SLACK_API_ORIGIN: &str = "https://slack.com";
@@ -140,6 +140,49 @@ impl SlackAppConfig {
     pub fn oauth_configured(&self) -> bool {
         self.client_id.is_some() && self.client_secret.is_some()
     }
+
+    /// Validates a Slack interactivity `response_url` strictly before sending an ephemeral reply:
+    /// requires a valid URL with no userinfo or fragment, a non-empty `/` path, and either
+    /// `https` with exact host `hooks.slack.com` (default port 443) or an exact scheme+host+port
+    /// match against `self.api_origin` (for local mock test servers).
+    pub fn validate_response_url(&self, raw: &str) -> Result<(HttpOrigin, HttpPath), String> {
+        let parsed = reqwest::Url::parse(raw.trim())
+            .map_err(|e| format!("Invalid Slack response_url: {e}"))?;
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err("Slack response_url must not contain userinfo".into());
+        }
+        if parsed.fragment().is_some() {
+            return Err("Slack response_url must not contain a fragment".into());
+        }
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| "Slack response_url is missing a host".to_string())?;
+        let raw_origin = match parsed.port() {
+            Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
+            None => format!("{}://{host}", parsed.scheme()),
+        };
+        let origin = HttpOrigin::parse(&raw_origin)
+            .map_err(|e| format!("Invalid Slack response_url origin: {e}"))?;
+        let is_production_hooks = parsed.scheme() == "https"
+            && host.eq_ignore_ascii_case("hooks.slack.com")
+            && parsed.port().is_none_or(|port| port == 443);
+        let matches_configured_origin = origin.as_str() == self.api_origin.as_str();
+        if !is_production_hooks && !matches_configured_origin {
+            return Err(format!(
+                "Slack response_url origin '{raw_origin}' is not permitted"
+            ));
+        }
+        let raw_path = match parsed.query() {
+            Some(query) => format!("{}?{query}", parsed.path()),
+            None => parsed.path().to_string(),
+        };
+        if raw_path.len() <= 1 || !raw_path.starts_with('/') {
+            return Err("Slack response_url path must be non-empty".into());
+        }
+        let path = HttpPath::parse(&raw_path)
+            .map_err(|e| format!("Invalid Slack response_url path: {e}"))?;
+        Ok((origin, path))
+    }
 }
 
 fn non_empty_var(name: &str) -> Option<String> {
@@ -179,5 +222,50 @@ mod tests {
         let config =
             SlackAppConfig::from_values("app.example.test", None, None, None, None, None, None);
         assert!(!config.oauth_configured());
+    }
+
+    #[test]
+    fn validate_response_url_enforces_exact_slack_or_test_origin() {
+        let prod =
+            SlackAppConfig::from_values("app.example.test", None, None, None, None, None, None);
+        let (origin, path) = prod
+            .validate_response_url("https://hooks.slack.com/actions/T1/123/abc?foo=1")
+            .expect("valid production response_url");
+        assert_eq!(origin.as_str(), "https://hooks.slack.com");
+        assert_eq!(path.as_str(), "/actions/T1/123/abc?foo=1");
+
+        for bad in [
+            "http://hooks.slack.com/actions/T1/123/abc",
+            "https://hooks.slack.com.evil.test/actions/T1/123/abc",
+            "https://evil.test/hooks.slack.com/actions/T1/123/abc",
+            "https://user@hooks.slack.com/actions/T1/123/abc",
+            "https://hooks.slack.com/actions/T1/123/abc#frag",
+            "https://hooks.slack.com:8443/actions/T1/123/abc",
+            "https://hooks.slack.com",
+            "not-a-url",
+        ] {
+            assert!(
+                prod.validate_response_url(bad).is_err(),
+                "must reject spoofed or malformed response_url: {bad}"
+            );
+        }
+
+        let local_origin = HttpOrigin::parse("http://127.0.0.1:41234").unwrap();
+        let local = SlackAppConfig {
+            api_origin: local_origin,
+            signing_secret: Some(SecretString::from("secret".to_string())),
+            ..Default::default()
+        };
+        let (mock_origin, mock_path) = local
+            .validate_response_url("http://127.0.0.1:41234/response/abc")
+            .expect("matching test api_origin");
+        assert_eq!(mock_origin.as_str(), "http://127.0.0.1:41234");
+        assert_eq!(mock_path.as_str(), "/response/abc");
+        assert!(
+            local
+                .validate_response_url("http://127.0.0.1:41235/response/abc")
+                .is_err(),
+            "wrong port on test origin must be rejected"
+        );
     }
 }

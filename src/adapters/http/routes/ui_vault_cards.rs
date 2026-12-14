@@ -40,7 +40,12 @@ use crate::{
         use_cases::integration_binding::{BindingProposal, IntegrationBindings},
         workflow::{
             WorkflowActor,
-            waits::{WorkflowEvent, WorkflowEventCorrelation, WorkflowEventId, WorkflowEventName},
+            waits::{
+                CardWaitMatch, INTEGRATION_CONNECTED_EVENT as WAITS_CONNECTED_EVENT,
+                INTEGRATION_SECRET_SAVED_EVENT as WAITS_SECRET_SAVED_EVENT,
+                IntegrationCardWaitBinding, WorkflowEvent, WorkflowEventCorrelation,
+                WorkflowEventId, WorkflowEventName,
+            },
         },
     },
     domain::{
@@ -62,9 +67,9 @@ use super::ui::load_readable_company;
 mod tests;
 
 /// Workflow event name emitted when a user grants app access from a `ConnectAppCard`.
-pub const INTEGRATION_CONNECTED_EVENT: &str = "integration.connected";
+pub const INTEGRATION_CONNECTED_EVENT: &str = WAITS_CONNECTED_EVENT;
 /// Workflow event name emitted when a user saves a protected credential from a `RequestSecretCard`.
-pub const INTEGRATION_SECRET_SAVED_EVENT: &str = "integration.secret_saved";
+pub const INTEGRATION_SECRET_SAVED_EVENT: &str = WAITS_SECRET_SAVED_EVENT;
 
 /// Every mutating browser route mounted by `ui_vault_cards`, verified by the router-level
 /// `browser_security` CSRF test.
@@ -213,31 +218,57 @@ async fn render_connect_consent(
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
     let pinned_origin = pinned.as_str().trim_end_matches('/');
     let owner = verified_owner(&workspace.user);
+    let clean_correlation = query
+        .correlation
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let card_binding = if let Some(run_id) = query.run_id {
+        let actor = WorkflowActor::authenticated(workspace.user.id)?;
+        authorize_card_run_access(
+            workspace,
+            actor,
+            &CardWaitRequest {
+                company_id: company.id,
+                run_id,
+                correlation: clean_correlation,
+                expected_event_name: INTEGRATION_CONNECTED_EVENT,
+                app_id: &app_id,
+                pinned_origin,
+                proposal_id: query.proposal_id,
+                secret_key: None,
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+    let settled_notice = card_binding
+        .as_ref()
+        .and_then(|binding| settled_card_notice(&binding.wait_state));
 
     // Authoritative proposal verification: never render spoofed company/app/destination
     // alongside a hidden proposal_id targeting another company, app, or origin.
+    // Once a card wait is already settled/expired, its proposal may already be consumed;
+    // render the settled notice cleanly for the verified recipient instead of failing.
     let verified_proposal = match query.proposal_id {
-        Some(proposal_id) => Some(
-            verify_proposal_binding(
-                &*workspace.integration_bindings,
-                &owner,
-                proposal_id,
-                company.id,
-                &app_id,
-                pinned_origin,
-            )
-            .await?,
-        ),
+        Some(proposal_id) => match verify_proposal_binding(
+            &*workspace.integration_bindings,
+            &owner,
+            proposal_id,
+            company.id,
+            &app_id,
+            pinned_origin,
+        )
+        .await
+        {
+            Ok(proposal) => Some(proposal),
+            Err(_) if settled_notice.is_some() => None,
+            Err(error) => return Err(error),
+        },
         None => None,
     };
-
-    if let Some(run_id) = query.run_id {
-        let actor = WorkflowActor::authenticated(workspace.user.id)?;
-        workspace
-            .workflow
-            .authorize_run_event_resume(CompanyId::new(company.id), RunId::new(run_id), actor)
-            .await?;
-    }
 
     // What the page shows is what the connect will request, from the app itself, never from
     // the link that opened it (finding 02 #4).
@@ -269,12 +300,6 @@ async fn render_connect_consent(
         ),
         None => (company.name.as_str(), app_id.as_str(), pinned_origin),
     };
-
-    let clean_correlation = query
-        .correlation
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
 
     // Preserve ConnectAppCard resume context across OAuth redirects using a user-bound
     // query-free SafeReturnTarget (`/ui/profile/vault/connect-sessions/{id}`).
@@ -315,7 +340,7 @@ async fn render_connect_consent(
         run_id: query.run_id,
         correlation: clean_correlation,
         return_target: &return_target,
-        notice: None,
+        notice: settled_notice,
         error: None,
     });
     Ok(no_store_html(StatusCode::OK, html))
@@ -366,8 +391,35 @@ async fn confirm_connect_and_resume(
     )?;
 
     let owner = verified_owner(&workspace.user);
+    let clean_correlation = form
+        .correlation
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    // 1. Verify authoritative proposal match BEFORE confirming any grant.
+    // 1. Verify recipient-only card binding / run authorization BEFORE mutating grants or waits.
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let card_binding = if let Some(run_id) = form.run_id {
+        authorize_card_run_access(
+            &workspace,
+            actor,
+            &CardWaitRequest {
+                company_id: company.id,
+                run_id,
+                correlation: clean_correlation,
+                expected_event_name: INTEGRATION_CONNECTED_EVENT,
+                app_id: &app_id,
+                pinned_origin,
+                proposal_id: form.proposal_id,
+                secret_key: None,
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+
+    // 2. Verify authoritative proposal match BEFORE confirming any grant.
     if let Some(proposal_id) = form.proposal_id {
         verify_proposal_binding(
             &*workspace.integration_bindings,
@@ -378,15 +430,6 @@ async fn confirm_connect_and_resume(
             pinned_origin,
         )
         .await?;
-    }
-
-    // 2. Verify run/desk/thread authorization BEFORE mutating grants or workflow waits.
-    let actor = WorkflowActor::authenticated(workspace.user.id)?;
-    if let Some(run_id) = form.run_id {
-        workspace
-            .workflow
-            .authorize_run_event_resume(CompanyId::new(company.id), RunId::new(run_id), actor)
-            .await?;
     }
 
     let account = workspace
@@ -419,26 +462,23 @@ async fn confirm_connect_and_resume(
             .await?;
     }
 
-    let resumed = if let (Some(run_id), Some(correlation)) = (
-        form.run_id,
-        form.correlation
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty()),
-    ) {
+    let resumed = if let (Some(run_id), Some(correlation)) = (form.run_id, clean_correlation) {
         record_and_resume_event_wait(
             &workspace.workflow,
-            CompanyId::new(company.id),
-            RunId::new(run_id),
-            actor,
-            INTEGRATION_CONNECTED_EVENT,
-            correlation,
-            json!({
-                "status": "connected",
-                "app": app_id.as_str(),
-                "account_id": account_id.as_uuid().to_string(),
-                "destination": pinned_origin,
-            }),
+            ResumeEventWait {
+                company: CompanyId::new(company.id),
+                run: RunId::new(run_id),
+                actor,
+                already_authorized_card_wait: card_binding.is_some(),
+                event_name: INTEGRATION_CONNECTED_EVENT,
+                correlation,
+                payload: json!({
+                    "status": "connected",
+                    "app": app_id.as_str(),
+                    "account_id": account_id.as_uuid().to_string(),
+                    "destination": pinned_origin,
+                }),
+            },
         )
         .await?
     } else {
@@ -523,30 +563,6 @@ async fn request_secret_page(
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
     let pinned_origin = pinned.as_str().trim_end_matches('/');
     let owner = verified_owner(&workspace.user);
-
-    let verified_proposal = match query.proposal_id {
-        Some(proposal_id) => Some(
-            verify_proposal_binding(
-                &*workspace.integration_bindings,
-                &owner,
-                proposal_id,
-                company.id,
-                &app_id,
-                pinned_origin,
-            )
-            .await?,
-        ),
-        None => None,
-    };
-
-    if let Some(run_id) = query.run_id {
-        let actor = WorkflowActor::authenticated(workspace.user.id)?;
-        workspace
-            .workflow
-            .authorize_run_event_resume(CompanyId::new(company.id), RunId::new(run_id), actor)
-            .await?;
-    }
-
     let key = if query.key.trim().is_empty() {
         "api-credential".to_string()
     } else {
@@ -556,6 +572,53 @@ async fn request_secret_page(
         "API Credential".to_string()
     } else {
         query.label.trim().to_string()
+    };
+    let clean_correlation = query
+        .correlation
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let card_binding = if let Some(run_id) = query.run_id {
+        let actor = WorkflowActor::authenticated(workspace.user.id)?;
+        authorize_card_run_access(
+            &workspace,
+            actor,
+            &CardWaitRequest {
+                company_id: company.id,
+                run_id,
+                correlation: clean_correlation,
+                expected_event_name: INTEGRATION_SECRET_SAVED_EVENT,
+                app_id: &app_id,
+                pinned_origin,
+                proposal_id: query.proposal_id,
+                secret_key: Some(key.as_str()),
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+    let settled_notice = card_binding
+        .as_ref()
+        .and_then(|binding| settled_card_notice(&binding.wait_state));
+
+    let verified_proposal = match query.proposal_id {
+        Some(proposal_id) => match verify_proposal_binding(
+            &*workspace.integration_bindings,
+            &owner,
+            proposal_id,
+            company.id,
+            &app_id,
+            pinned_origin,
+        )
+        .await
+        {
+            Ok(proposal) => Some(proposal),
+            Err(_) if settled_notice.is_some() => None,
+            Err(error) => return Err(error),
+        },
+        None => None,
     };
 
     let (display_company, display_app, display_destination) = match &verified_proposal {
@@ -576,11 +639,8 @@ async fn request_secret_page(
         destination: display_destination,
         proposal_id: query.proposal_id,
         run_id: query.run_id,
-        correlation: query
-            .correlation
-            .as_deref()
-            .filter(|s| !s.trim().is_empty()),
-        notice: None,
+        correlation: clean_correlation,
+        notice: settled_notice,
         error: None,
     });
     Ok(no_store_html(StatusCode::OK, html))
@@ -625,8 +685,35 @@ async fn submit_request_secret(
     let dest_origin = pinned.as_str().trim_end_matches('/').to_string();
 
     let owner = verified_owner(&workspace.user);
+    let clean_correlation = form
+        .correlation
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    // 1. Validate proposal binding BEFORE creating any vault account (prevents orphaned accounts
+    // 1. Verify recipient-only card binding / run authorization BEFORE creating any vault account.
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let card_binding = if let Some(run_id) = form.run_id {
+        authorize_card_run_access(
+            &workspace,
+            actor,
+            &CardWaitRequest {
+                company_id: company.id,
+                run_id,
+                correlation: clean_correlation,
+                expected_event_name: INTEGRATION_SECRET_SAVED_EVENT,
+                app_id: &app_id,
+                pinned_origin: &dest_origin,
+                proposal_id: form.proposal_id,
+                secret_key: Some(key.as_str()),
+            },
+        )
+        .await?
+    } else {
+        None
+    };
+
+    // 2. Validate proposal binding BEFORE creating any vault account (prevents orphaned accounts
     //    and blocks cross-company / cross-destination / cross-app proposal spoofing).
     if let Some(proposal_id) = form.proposal_id {
         verify_proposal_binding(
@@ -638,15 +725,6 @@ async fn submit_request_secret(
             &dest_origin,
         )
         .await?;
-    }
-
-    // 2. Verify run/desk/thread authorization BEFORE creating any vault account or event.
-    let actor = WorkflowActor::authenticated(workspace.user.id)?;
-    if let Some(run_id) = form.run_id {
-        workspace
-            .workflow
-            .authorize_run_event_resume(CompanyId::new(company.id), RunId::new(run_id), actor)
-            .await?;
     }
 
     let created = workspace
@@ -677,27 +755,24 @@ async fn submit_request_secret(
             .await?;
     }
 
-    let resumed = if let (Some(run_id), Some(correlation)) = (
-        form.run_id,
-        form.correlation
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty()),
-    ) {
+    let resumed = if let (Some(run_id), Some(correlation)) = (form.run_id, clean_correlation) {
         record_and_resume_event_wait(
             &workspace.workflow,
-            CompanyId::new(company.id),
-            RunId::new(run_id),
-            actor,
-            INTEGRATION_SECRET_SAVED_EVENT,
-            correlation,
-            json!({
-                "status": "saved",
-                "key": key.as_str(),
-                "app": app,
-                "account_id": created.id.as_uuid().to_string(),
-                "destination": dest_origin,
-            }),
+            ResumeEventWait {
+                company: CompanyId::new(company.id),
+                run: RunId::new(run_id),
+                actor,
+                already_authorized_card_wait: card_binding.is_some(),
+                event_name: INTEGRATION_SECRET_SAVED_EVENT,
+                correlation,
+                payload: json!({
+                    "status": "saved",
+                    "key": key.as_str(),
+                    "app": app,
+                    "account_id": created.id.as_uuid().to_string(),
+                    "destination": dest_origin,
+                }),
+            },
         )
         .await?
     } else {
@@ -759,36 +834,124 @@ fn normalize_static_app(raw: &str) -> AppResult<&'static str> {
     }
 }
 
+struct CardWaitRequest<'a> {
+    company_id: Uuid,
+    run_id: Uuid,
+    correlation: Option<&'a str>,
+    expected_event_name: &'static str,
+    app_id: &'a AppId,
+    pinned_origin: &'a str,
+    proposal_id: Option<Uuid>,
+    secret_key: Option<&'a str>,
+}
+
+fn settled_card_notice(wait_state: &str) -> Option<&'static str> {
+    match wait_state {
+        "waiting" => None,
+        "expired" => Some("This workflow request has expired."),
+        _ => Some("This workflow request has already been completed."),
+    }
+}
+
+/// Authorizes a card landing or submit request targeting `run_id`.
+///
+/// For runs owning `workflow_integration_card_waits` rows, enforces recipient-only access and
+/// exact matching against every pinned parameter `(app_id, destination, proposal_id, secret_key,
+/// event_name)` and refuses omitted or mismatched `correlation` with `403 Forbidden`. For runs
+/// without card wait rows (ordinary `wait.event` tests), preserves `authorize_run_event_resume`.
+async fn authorize_card_run_access(
+    workspace: &VaultCardsWorkspace,
+    actor: WorkflowActor,
+    req: &CardWaitRequest<'_>,
+) -> AppResult<Option<IntegrationCardWaitBinding>> {
+    match workspace
+        .workflow
+        .integration_card_wait(
+            CompanyId::new(req.company_id),
+            RunId::new(req.run_id),
+            req.correlation,
+        )
+        .await?
+    {
+        CardWaitMatch::NoneOnRun => {
+            workspace
+                .workflow
+                .authorize_run_event_resume(
+                    CompanyId::new(req.company_id),
+                    RunId::new(req.run_id),
+                    actor,
+                )
+                .await?;
+            Ok(None)
+        }
+        CardWaitMatch::MissingOrMismatchedCorrelation => Err(AppError::Forbidden(
+            "Card link does not match any integration request on this workflow run".into(),
+        )),
+        CardWaitMatch::Matched(binding) => {
+            if binding.recipient_user_id != workspace.user.id {
+                return Err(AppError::Forbidden(
+                    "Only the requested recipient may open or complete this integration card"
+                        .into(),
+                ));
+            }
+            if binding.event_name != req.expected_event_name
+                || binding.app_id != req.app_id.as_str()
+                || binding.destination != req.pinned_origin
+                || binding.proposal_id != req.proposal_id
+            {
+                return Err(AppError::Forbidden(
+                    "Card parameters do not match the parked workflow request".into(),
+                ));
+            }
+            if req.expected_event_name == INTEGRATION_SECRET_SAVED_EVENT
+                && binding.secret_key.as_deref() != req.secret_key
+            {
+                return Err(AppError::Forbidden(
+                    "Secret key does not match the parked workflow request".into(),
+                ));
+            }
+            Ok(Some(*binding))
+        }
+    }
+}
+
+struct ResumeEventWait<'a> {
+    company: CompanyId,
+    run: RunId,
+    actor: WorkflowActor,
+    already_authorized_card_wait: bool,
+    event_name: &'a str,
+    correlation: &'a str,
+    payload: serde_json::Value,
+}
+
 /// Authorizes the user for `(company, run)`, checks that a matching event wait is open BEFORE
 /// recording anything in `workflow_wait_events` (preventing event-queue flooding), records a
 /// strictly non-secret `WorkflowEvent`, and resumes the parked wait through the atomic
 /// `WorkflowWaits` transition engine.
 async fn record_and_resume_event_wait(
     workflow: &WorkflowServices,
-    company: CompanyId,
-    run: RunId,
-    actor: WorkflowActor,
-    event_name: &str,
-    correlation: &str,
-    payload: serde_json::Value,
+    req: ResumeEventWait<'_>,
 ) -> AppResult<bool> {
-    workflow
-        .authorize_run_event_resume(company, run, actor)
-        .await?;
+    if !req.already_authorized_card_wait {
+        workflow
+            .authorize_run_event_resume(req.company, req.run, req.actor)
+            .await?;
+    }
     let Some(wait) = workflow
         .waits()
-        .event_wait(company, run, event_name, correlation)
+        .event_wait(req.company, req.run, req.event_name, req.correlation)
         .await?
     else {
         return Ok(false);
     };
     let event = WorkflowEvent {
-        company,
-        run,
+        company: req.company,
+        run: req.run,
         id: WorkflowEventId(Uuid::new_v4()),
-        name: WorkflowEventName(event_name.to_string()),
-        correlation: WorkflowEventCorrelation(correlation.to_string()),
-        payload,
+        name: WorkflowEventName(req.event_name.to_string()),
+        correlation: WorkflowEventCorrelation(req.correlation.to_string()),
+        payload: req.payload,
     };
     workflow.waits().record_event(event).await?;
     let progress = workflow.waits().resume_wait(wait).await?;

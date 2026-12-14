@@ -17,9 +17,13 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::blocks::SlackActionValue;
+use super::{
+    blocks::{SlackActionValue, render_request_changes_modal},
+    client::{SlackApiClient, SlackApiError},
+};
+use crate::adapters::protocols::chat_kit::ChatHttpError;
 use crate::application::transport::chat_kit::identity_link::{
-    ChatConversation, burn_seen_link_codes, screen_link_codes,
+    ChatConversation, burn_seen_link_codes, is_verified_linked_person, screen_link_codes,
 };
 use crate::{
     application::ports::{
@@ -32,8 +36,9 @@ use crate::{
         transport::{
             AddressSelector, EndpointNamespace, ExternalEndpointKey, ExternalMessageKey,
             ExternalThreadKey, IdentityNamespace, IdentitySubject, InboundEventErrorClass,
-            InboundEventIgnoreReason, InstallationId, InteractiveCallback, InteractivePromptId,
-            QualifiedIdentity, RecipientRole, TransportKind,
+            InboundEventIgnoreReason, InstallationId, IntegrationCredentialKind,
+            InteractiveCallback, InteractivePromptId, QualifiedIdentity, RecipientRole,
+            TransportKind,
         },
         value_objects::ChannelSlug,
     },
@@ -44,7 +49,7 @@ use crate::{
     },
     use_cases::{
         company::CompanyPersistence,
-        integration::InstallationPersistence,
+        integration::{CredentialScope, InstallationCredentialStore, InstallationPersistence},
         thread::{InboundMessage, InboundPreflight, IngressOrigin, ThreadUseCases},
     },
 };
@@ -53,6 +58,8 @@ use crate::{
 const ALLOWED_MESSAGE_SUBTYPES: &[&str] = &["file_share", "thread_broadcast"];
 
 pub struct SlackInboundDecoder {
+    api: SlackApiClient,
+    credentials: Arc<dyn InstallationCredentialStore>,
     installations: Arc<dyn InstallationPersistence>,
     bindings: Arc<dyn ChannelBindingPersistence>,
     identities: Arc<dyn ParticipantIdentityLinker>,
@@ -61,7 +68,10 @@ pub struct SlackInboundDecoder {
 }
 
 impl SlackInboundDecoder {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        api: SlackApiClient,
+        credentials: Arc<dyn InstallationCredentialStore>,
         installations: Arc<dyn InstallationPersistence>,
         bindings: Arc<dyn ChannelBindingPersistence>,
         identities: Arc<dyn ParticipantIdentityLinker>,
@@ -69,6 +79,8 @@ impl SlackInboundDecoder {
         thread_use_cases: Arc<ThreadUseCases>,
     ) -> Self {
         Self {
+            api,
+            credentials,
             installations,
             bindings,
             identities,
@@ -88,11 +100,6 @@ impl SlackInboundDecoder {
             Err(detail) => return terminal_invalid(detail),
         };
 
-        let kind = payload_json
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-
         let team_id = payload_json
             .pointer("/team/id")
             .and_then(Value::as_str)
@@ -108,105 +115,22 @@ impl SlackInboundDecoder {
             return terminal_invalid("Slack interaction omitted user.id");
         }
 
-        let (channel_id, message_ts, action_id, prompt_id, note) = match kind {
-            "block_actions" => {
-                let channel_id = payload_json
-                    .pointer("/channel/id")
-                    .or_else(|| payload_json.pointer("/container/channel_id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let message_ts = payload_json
-                    .pointer("/message/ts")
-                    .or_else(|| payload_json.pointer("/container/message_ts"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let Some(action) = payload_json
-                    .get("actions")
-                    .and_then(Value::as_array)
-                    .and_then(|arr| arr.first())
-                else {
-                    return InboundEventDecodeOutcome::Ignore(
-                        InboundEventIgnoreReason::UnsupportedEvent,
-                    );
-                };
-                let raw_value = action
-                    .get("value")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let parsed: SlackActionValue = match serde_json::from_str(raw_value) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        return InboundEventDecodeOutcome::Ignore(
-                            InboundEventIgnoreReason::UnsupportedEvent,
-                        );
-                    }
-                };
-                (
-                    channel_id,
-                    message_ts,
-                    parsed.choice.unwrap_or(parsed.action_id),
-                    parsed.prompt_id,
-                    None,
-                )
-            }
-            "view_submission" => {
-                let callback_id = payload_json
-                    .pointer("/view/callback_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if callback_id != "openbot_request_changes" {
-                    return InboundEventDecodeOutcome::Ignore(
-                        InboundEventIgnoreReason::UnsupportedEvent,
-                    );
-                }
-                let raw_meta = payload_json
-                    .pointer("/view/private_metadata")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let meta: Value = match serde_json::from_str(raw_meta) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        return terminal_invalid("Malformed Slack modal private_metadata");
-                    }
-                };
-                let channel_id = meta
-                    .get("channel_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let message_ts = meta
-                    .get("message_ts")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let action_id = meta
-                    .get("choice")
-                    .or_else(|| meta.get("action_id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("request_changes")
-                    .to_string();
-                let prompt_uuid = meta
-                    .get("prompt_id")
-                    .and_then(Value::as_str)
-                    .and_then(|s| uuid::Uuid::parse_str(s).ok());
-                let Some(prompt_uuid) = prompt_uuid else {
-                    return terminal_invalid("Slack modal private_metadata omitted prompt_id");
-                };
-                let note = payload_json
-                    .pointer("/view/state/values/note_block/note_input/value")
-                    .and_then(Value::as_str)
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
-                (
-                    channel_id,
-                    message_ts,
-                    action_id,
-                    InteractivePromptId::new(prompt_uuid),
-                    note,
-                )
-            }
+        let parsed = match payload_json
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
+            "block_actions" => match parse_block_action_interaction(&payload_json) {
+                Ok(parsed) => parsed,
+                Err(outcome) => return outcome,
+            },
+            "view_submission" => match self
+                .parse_view_submission_interaction(event.company_id, &payload_json)
+                .await
+            {
+                Ok(parsed) => parsed,
+                Err(outcome) => return outcome,
+            },
             _ => {
                 return InboundEventDecodeOutcome::Ignore(
                     InboundEventIgnoreReason::UnsupportedEvent,
@@ -214,11 +138,11 @@ impl SlackInboundDecoder {
             }
         };
 
-        if channel_id.is_empty() || message_ts.is_empty() {
+        if parsed.channel_id.is_empty() || parsed.message_ts.is_empty() {
             return terminal_invalid("Slack interaction omitted channel_id or message_ts");
         }
 
-        let endpoint = match build_endpoint(installation_id, expected_team_id, &channel_id) {
+        let endpoint = match build_endpoint(installation_id, expected_team_id, &parsed.channel_id) {
             Ok(ep) => ep,
             Err(detail) => return terminal_invalid(detail),
         };
@@ -240,9 +164,25 @@ impl SlackInboundDecoder {
             Ok(id) => id,
             Err(detail) => return terminal_invalid(detail),
         };
-        let Ok(external_message_key) = ExternalMessageKey::parse(&message_ts) else {
+        let Ok(external_message_key) = ExternalMessageKey::parse(&parsed.message_ts) else {
             return terminal_invalid("Invalid Slack message_ts");
         };
+
+        if let Some(modal) = parsed.modal_request
+            && let Some(outcome) = self
+                .maybe_open_request_changes_modal(
+                    event.company_id,
+                    installation_id,
+                    &actor_identity,
+                    parsed.prompt_id,
+                    &parsed.channel_id,
+                    &parsed.message_ts,
+                    modal,
+                )
+                .await
+        {
+            return outcome;
+        }
 
         let callback_correlation_id: String = event
             .external_event_key
@@ -258,15 +198,135 @@ impl SlackInboundDecoder {
             actor_identity,
             binding_id: binding.id,
             external_message_key,
-            prompt_id,
-            action_id,
-            note,
+            prompt_id: parsed.prompt_id,
+            action_id: parsed.action_id,
+            note: parsed.note,
             callback_correlation_id,
         };
         if let Err(error) = callback.validate() {
             return terminal_invalid(&error.to_string());
         }
         InboundEventDecodeOutcome::InteractiveCallback(Box::new(callback))
+    }
+
+    async fn parse_view_submission_interaction(
+        &self,
+        company_id: uuid::Uuid,
+        payload_json: &Value,
+    ) -> Result<ParsedSlackInteraction, InboundEventDecodeOutcome> {
+        let callback_id = payload_json
+            .pointer("/view/callback_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if callback_id != "openbot_request_changes" {
+            return Err(InboundEventDecodeOutcome::Ignore(
+                InboundEventIgnoreReason::UnsupportedEvent,
+            ));
+        }
+        let raw_meta = payload_json
+            .pointer("/view/private_metadata")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let meta: Value = serde_json::from_str(raw_meta)
+            .map_err(|_| terminal_invalid("Malformed Slack modal private_metadata"))?;
+        let channel_id = meta
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let message_ts = meta
+            .get("message_ts")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let action_id = meta
+            .get("choice")
+            .or_else(|| meta.get("action_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("request_changes")
+            .to_string();
+        let prompt_uuid = meta
+            .get("prompt_id")
+            .and_then(Value::as_str)
+            .and_then(|s| uuid::Uuid::parse_str(s).ok())
+            .ok_or_else(|| terminal_invalid("Slack modal private_metadata omitted prompt_id"))?;
+        let note = payload_json
+            .pointer("/view/state/values/note_block/note_input/value")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(note_text) = note.as_deref()
+            && let Err(error) =
+                burn_seen_link_codes(self.identities.as_ref(), company_id, note_text).await
+        {
+            return Err(retry_storage(&error.to_string()));
+        }
+        Ok(ParsedSlackInteraction {
+            channel_id,
+            message_ts,
+            action_id,
+            prompt_id: InteractivePromptId::new(prompt_uuid),
+            note,
+            modal_request: None,
+        })
+    }
+
+    /// Opens the request-changes modal for verified linked persons without settling; returns
+    /// `None` for unlinked/non-person actors so the caller falls through to `InteractiveCallback`
+    /// (`UnlinkedActor` audit + ephemeral `response_url` hint, FXC-P01 D5/D6).
+    #[allow(clippy::too_many_arguments)]
+    async fn maybe_open_request_changes_modal(
+        &self,
+        company_id: uuid::Uuid,
+        installation_id: InstallationId,
+        actor_identity: &QualifiedIdentity,
+        prompt_id: InteractivePromptId,
+        channel_id: &str,
+        message_ts: &str,
+        modal: SlackModalRequest,
+    ) -> Option<InboundEventDecodeOutcome> {
+        match is_verified_linked_person(self.identities.as_ref(), company_id, actor_identity).await
+        {
+            Ok(false) => return None,
+            Err(error) => return Some(retry_storage(&error.to_string())),
+            Ok(true) => {}
+        }
+        let Some(trigger_id) = modal.trigger_id else {
+            return Some(terminal_invalid(
+                "Slack opens_modal interaction omitted trigger_id",
+            ));
+        };
+        let bot_token = match self
+            .credentials
+            .read_credential(&CredentialScope {
+                company_id,
+                installation_id,
+                transport: TransportKind::Slack,
+                kind: IntegrationCredentialKind::BotAccessToken,
+            })
+            .await
+        {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                return Some(terminal_invalid(
+                    "Slack installation has no stored bot token for views.open",
+                ));
+            }
+            Err(error) => return Some(retry_storage(&error.to_string())),
+        };
+        let view = render_request_changes_modal(
+            prompt_id,
+            channel_id,
+            message_ts,
+            &modal.action_id,
+            modal.choice.as_deref(),
+        );
+        Some(
+            match self.api.views_open(&bot_token, &trigger_id, &view).await {
+                Ok(()) => InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::ModalOpened),
+                Err(error) => map_views_open_error(error),
+            },
+        )
     }
 
     async fn decode_event_callback(
@@ -794,6 +854,147 @@ fn map_rejection_to_ignore(
     }
 }
 
+struct SlackModalRequest {
+    action_id: String,
+    choice: Option<String>,
+    trigger_id: Option<String>,
+}
+
+struct ParsedSlackInteraction {
+    channel_id: String,
+    message_ts: String,
+    action_id: String,
+    prompt_id: InteractivePromptId,
+    note: Option<String>,
+    modal_request: Option<SlackModalRequest>,
+}
+
+fn parse_block_action_interaction(
+    payload_json: &Value,
+) -> Result<ParsedSlackInteraction, InboundEventDecodeOutcome> {
+    let channel_id = payload_json
+        .pointer("/channel/id")
+        .or_else(|| payload_json.pointer("/container/channel_id"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let message_ts = payload_json
+        .pointer("/message/ts")
+        .or_else(|| payload_json.pointer("/container/message_ts"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let Some(action) = payload_json
+        .get("actions")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+    else {
+        return Err(InboundEventDecodeOutcome::Ignore(
+            InboundEventIgnoreReason::UnsupportedEvent,
+        ));
+    };
+    let raw_value = action
+        .get("value")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let parsed: SlackActionValue = serde_json::from_str(raw_value).map_err(|_| {
+        InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::UnsupportedEvent)
+    })?;
+    let trigger_id = payload_json
+        .get("trigger_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let modal_request = if parsed.opens_modal {
+        Some(SlackModalRequest {
+            action_id: parsed.action_id.clone(),
+            choice: parsed.choice.clone(),
+            trigger_id,
+        })
+    } else {
+        None
+    };
+    Ok(ParsedSlackInteraction {
+        channel_id,
+        message_ts,
+        action_id: parsed.choice.unwrap_or(parsed.action_id),
+        prompt_id: parsed.prompt_id,
+        note: None,
+        modal_request,
+    })
+}
+
+fn map_views_open_error(error: SlackApiError) -> InboundEventDecodeOutcome {
+    match error {
+        SlackApiError::InvalidPayload { detail, .. }
+        | SlackApiError::AuthRejected { detail, .. }
+        | SlackApiError::DestinationUnavailable { detail, .. }
+        | SlackApiError::Http(
+            ChatHttpError::PolicyRefused { detail }
+            | ChatHttpError::AuthRejected { detail, .. }
+            | ChatHttpError::DestinationUnavailable { detail, .. }
+            | ChatHttpError::ClientRejected { detail, .. },
+        ) => InboundEventDecodeOutcome::Terminal {
+            class: InboundEventErrorClass::InvalidPayload,
+            detail: InboundFailureDetail::parse(truncate_detail(&detail)).unwrap_or_else(|_| {
+                InboundFailureDetail::parse("Slack views.open refused").unwrap()
+            }),
+        },
+        SlackApiError::Http(ChatHttpError::BodyTooLarge { limit }) => {
+            InboundEventDecodeOutcome::Terminal {
+                class: InboundEventErrorClass::ProviderFault,
+                detail: InboundFailureDetail::parse(format!(
+                    "Slack views.open response exceeded {limit} bytes"
+                ))
+                .unwrap_or_else(|_| {
+                    InboundFailureDetail::parse("Slack views.open response too large").unwrap()
+                }),
+            }
+        }
+        SlackApiError::Ambiguous { detail, .. }
+        | SlackApiError::Http(ChatHttpError::Ambiguous { detail, .. }) => {
+            // A 3-second single-use `trigger_id` cannot be safely retried after an ambiguous POST.
+            InboundEventDecodeOutcome::Terminal {
+                class: InboundEventErrorClass::ProviderFault,
+                detail: InboundFailureDetail::parse(truncate_detail(&detail)).unwrap_or_else(
+                    |_| InboundFailureDetail::parse("Slack views.open ambiguous").unwrap(),
+                ),
+            }
+        }
+        SlackApiError::RateLimited { detail, .. }
+        | SlackApiError::Http(ChatHttpError::RateLimited { detail, .. }) => {
+            InboundEventDecodeOutcome::Retry {
+                class: InboundEventErrorClass::RateLimited,
+                detail: InboundFailureDetail::parse(truncate_detail(&detail)).unwrap_or_else(
+                    |_| InboundFailureDetail::parse("Slack views.open rate limited").unwrap(),
+                ),
+            }
+        }
+        SlackApiError::NotApplied { detail, .. }
+        | SlackApiError::Http(ChatHttpError::Unsent { detail, .. }) => retry_storage(&detail),
+    }
+}
+
+fn truncate_detail(detail: &str) -> String {
+    let cleaned: String = detail
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return "Slack views.open failed".into();
+    }
+    if trimmed.len() <= 500 {
+        return trimmed.to_string();
+    }
+    let mut end = 500;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].trim().to_string()
+}
+
 fn terminal_invalid(detail: &str) -> InboundEventDecodeOutcome {
     InboundEventDecodeOutcome::Terminal {
         class: InboundEventErrorClass::InvalidPayload,
@@ -816,5 +1017,124 @@ fn retry_storage(detail: &str) -> InboundEventDecodeOutcome {
             InboundFailureDetail::parse("Transient storage error decoding Slack event")
                 .expect("static")
         }),
+    }
+}
+
+#[cfg(test)]
+mod modal_error_tests {
+    use super::*;
+    use crate::entities::transport::FailureClass;
+
+    #[test]
+    fn map_views_open_error_classifies_every_http_and_slack_variant() {
+        for terminal_invalid in [
+            SlackApiError::InvalidPayload {
+                code: "expired_trigger_id".into(),
+                detail: "trigger expired".into(),
+            },
+            SlackApiError::AuthRejected {
+                code: "invalid_auth".into(),
+                detail: "bad token".into(),
+            },
+            SlackApiError::DestinationUnavailable {
+                code: "channel_not_found".into(),
+                detail: "gone".into(),
+            },
+            SlackApiError::Http(ChatHttpError::PolicyRefused {
+                detail: "policy refused".into(),
+            }),
+            SlackApiError::Http(ChatHttpError::AuthRejected {
+                status: 401,
+                detail: "unauthorized".into(),
+            }),
+            SlackApiError::Http(ChatHttpError::DestinationUnavailable {
+                status: 404,
+                detail: "not found".into(),
+            }),
+            SlackApiError::Http(ChatHttpError::ClientRejected {
+                status: 400,
+                detail: "bad request".into(),
+            }),
+        ] {
+            assert!(
+                matches!(
+                    map_views_open_error(terminal_invalid),
+                    InboundEventDecodeOutcome::Terminal {
+                        class: InboundEventErrorClass::InvalidPayload,
+                        ..
+                    }
+                ),
+                "expected Terminal(InvalidPayload)"
+            );
+        }
+
+        for terminal_fault in [
+            SlackApiError::Ambiguous {
+                class: FailureClass::ProviderFault,
+                detail: "maybe opened".into(),
+            },
+            SlackApiError::Http(ChatHttpError::Ambiguous {
+                class: FailureClass::Timeout,
+                detail: "timed out after send".into(),
+            }),
+            SlackApiError::Http(ChatHttpError::BodyTooLarge { limit: 1024 }),
+        ] {
+            assert!(
+                matches!(
+                    map_views_open_error(terminal_fault),
+                    InboundEventDecodeOutcome::Terminal {
+                        class: InboundEventErrorClass::ProviderFault,
+                        ..
+                    }
+                ),
+                "expected Terminal(ProviderFault)"
+            );
+        }
+
+        for rate_limited in [
+            SlackApiError::RateLimited {
+                retry_after: std::time::Duration::from_secs(5),
+                detail: "slow down".into(),
+            },
+            SlackApiError::Http(ChatHttpError::RateLimited {
+                retry_after: std::time::Duration::from_secs(5),
+                detail: "429".into(),
+            }),
+        ] {
+            assert!(
+                matches!(
+                    map_views_open_error(rate_limited),
+                    InboundEventDecodeOutcome::Retry {
+                        class: InboundEventErrorClass::RateLimited,
+                        ..
+                    }
+                ),
+                "expected Retry(RateLimited)"
+            );
+        }
+
+        for retryable in [
+            SlackApiError::NotApplied {
+                code: "transient".into(),
+                detail: "try again".into(),
+            },
+            SlackApiError::Http(ChatHttpError::Unsent {
+                class: FailureClass::Network,
+                detail: "connection refused".into(),
+            }),
+        ] {
+            let outcome = map_views_open_error(retryable);
+            match outcome {
+                InboundEventDecodeOutcome::Retry {
+                    class: InboundEventErrorClass::Dependency,
+                    detail,
+                } => assert!(
+                    !detail.as_str().contains("Unsent {"),
+                    "must store clean detail, not raw Debug text: {}",
+                    detail.as_str()
+                ),
+                _ => panic!("expected Retry(Dependency)"),
+            }
+        }
     }
 }

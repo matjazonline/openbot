@@ -9,9 +9,19 @@ and authenticated HTTP/MCP transports run in the application process. Production
   `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
   manifests in `src/application/integrations/manifests/definitions/` with pinned HTTPS origins,
   closed method/path rules, and per-account single-flight token renewal.
-- **Public MCP server directory & OpenAPI 3.x / GraphQL tool generation:**
-  - Optional public MCP directory listing (`MCP_DIRECTORY_URL`, disabled by default for
-    air-gapped deployments). Servers are listed only; installing one is not yet available.
+- **Public MCP server directory, external connector gateways, & OpenAPI 3.x / GraphQL tool generation:**
+  - Optional public MCP directory listing and install (`MCP_DIRECTORY_URL`, disabled by default for
+    air-gapped deployments). Unit managers and company administrators can install listed servers
+    into a managed unit (`POST /ui/integrations/mcp-directory/install`) in a disabled state with
+    zero tool grants, inspect discovered tools, and approve reviewed tools
+    (`POST /ui/integrations/mcp-connections/{connection_id}/approve-tools`, defaulting to
+    **Require approval**).
+  - Optional BYOK external connector gateway bridges (`INTEGRATION_GATEWAY_COMPOSIO_ENABLED`,
+    `INTEGRATION_GATEWAY_PIPEDREAM_ENABLED`, `INTEGRATION_GATEWAY_ACTION_URL`, all disabled by
+    default). Company administrators can connect a company gateway using a vault-stored API key,
+    import selected actions into origin-pinned HTTP operations (writes default to **Require
+    approval**), and disable & revoke both vault grants and imported operations across company
+    administrators.
   - Bounded OpenAPI/GraphQL operation generation, pinned to one HTTPS origin per company HTTP
     connection. Each operation compiles on its own; one the importer cannot compile is listed
     in the preview with the reason, and the rest import.
@@ -47,19 +57,22 @@ For a provider whose token response does not list scopes (HubSpot), the app's pa
 what it can call.
 
 A connect or secret card is never rendered from a message's text: an agent's message is shown as
-text even when it looks like a card. Card links are paths on this application, joined in Slack and
-Teams with its public origin (`APP_DOMAIN_NAME`), so no card can point anywhere else.
+text even when it looks like a card. In-app cards render only from the trusted structured
+`messages.interactive_prompt` payload written by `integration.request_connect` and
+`integration.request_secret` workflow steps (filed on the recipient's direct thread and cleared
+when a message is restricted). When external delivery is enabled (`delivery_policy != in_app_only`),
+those steps also deliver the card to the recipient's verified exclusive Slack and/or Microsoft
+Teams direct message bindings. Card links are paths on this application, joined in Slack and Teams
+with its public origin (`APP_DOMAIN_NAME`), so no card can point anywhere else.
 
 The `/ui/profile/vault/connect` and `/ui/profile/vault/request-secret` pages connect an account
 or save a secret over authenticated HTTPS. They never collect secrets inside Slack, Teams, chat
-transcripts or model context. They verify the company, app and destination binding proposal and
-desk or thread access, save the credential encrypted to the personal vault, and can resume a
-workflow parked on `integration.connected` with a non-secret event payload.
-
-**Not yet available:** no workflow step sends a connect or secret card yet. Installing a server
-from the MCP directory and external connector gateways are not reachable either; the directory
-lists servers but has no install action. Wiring these up is planned in
-`plan/fix-connections/02-gateway-bridges-mcp-directory-and-connect-cards.md`.
+transcripts or model context. When opened from a workflow card step, they enforce recipient-only
+access (`recipient_user_id`), exact matching against every pinned wait parameter (`app`,
+`destination`, `proposal_id`, `secret_key`, `correlation`), and single resume on
+`integration.connected` or `integration.secret_saved` with a strictly non-secret event payload.
+If a card wait expires before completion, the wait transitions cleanly to `expired`
+(`workflow.wait_deadline`).
 
 Connecting an account grants no company access. In an HTTP/MCP connection's
 credential-source page (or a verified binding proposal), choose the app, review the company and
@@ -94,7 +107,10 @@ Configure secrets through your deployment's secret store, not checked-in files.
 | `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_NOTION_CLIENT_ID`, `INTEGRATION_NOTION_CLIENT_SECRET` | Optional pair for `notion`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_GITHUB_CLIENT_ID`, `INTEGRATION_GITHUB_CLIENT_SECRET` | Optional pair for `github`. Both nonempty or both absent; a partial pair stops startup with an error. |
-| `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index listed in `/ui/integrations` (listing only; installing is not yet available). Omitted by default, so air-gapped deployments make no outbound catalog fetches. A fetch gives up after 5 seconds, a failure is remembered for 60 seconds, and an invalid entry is skipped. |
+| `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index listed and installable in `/ui/integrations` (installed servers remain disabled with zero tool grants until reviewed and approved). Omitted by default, so air-gapped deployments make no outbound catalog fetches. A fetch gives up after 5 seconds, a failure is remembered for 60 seconds, and an invalid entry is skipped. |
+| `INTEGRATION_GATEWAY_COMPOSIO_ENABLED`, `INTEGRATION_GATEWAY_COMPOSIO_API_KEY` | Optional Composio external connector gateway bridge. Disabled by default (air-gapped). Setting `ENABLED=true` exposes BYOK company gateway connect/import/disable in `/ui/integrations` for company administrators; supplying `API_KEY` additionally enables catalog action discovery without per-import key entry (`ENABLED=false` with a non-empty `API_KEY` fails startup). |
+| `INTEGRATION_GATEWAY_PIPEDREAM_ENABLED`, `INTEGRATION_GATEWAY_PIPEDREAM_API_KEY` | Optional Pipedream external connector gateway bridge. Disabled by default; follows the same enablement and validation rules as Composio. |
+| `INTEGRATION_GATEWAY_ACTION_URL`, `INTEGRATION_GATEWAY_ACTION_API_KEY` | Optional self-hosted/custom external action gateway bridge. `URL` must be a public HTTPS origin (validated at startup); omitting `URL` leaves the bridge disabled, and setting `API_KEY` without `URL` fails startup. |
 | `APP_DOMAIN_NAME` | Integration callback base. An explicit URL is used as supplied; otherwise local hosts use HTTP and other hosts HTTPS. Startup rejects an unsafe integration callback URL. |
 | `CREDENTIAL_ENCRYPTION_KEYS` | Comma-separated positive `version:base64-key` entries; each key must decode to 32 bytes. Empty entries, duplicate versions and invalid keys fail loading. |
 | `CREDENTIAL_ENCRYPTION_ACTIVE_VERSION` | Positive version present in that key ring; new encryption uses it. |

@@ -1049,9 +1049,7 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
             .disable_and_revoke_gateway(
                 company_a,
                 other_actor,
-                &owner(other_user),
                 conn_a.clone(),
-                &connected.grant,
                 &[TypeName::parse("salesforce.create_lead").unwrap()],
             )
             .await
@@ -1064,14 +1062,7 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
     wrong_origin_conn.origin = HttpOrigin::parse("https://api.pipedream.com").unwrap();
     assert!(
         composio
-            .disable_and_revoke_gateway(
-                company_a,
-                actor_a,
-                &owner_a,
-                wrong_origin_conn,
-                &connected.grant,
-                &[],
-            )
+            .disable_and_revoke_gateway(company_a, actor_a, wrong_origin_conn, &[])
             .await
             .is_err()
     );
@@ -1084,14 +1075,7 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
         TypeName::parse("salesforce.delete_lead").unwrap(),
     ];
     let disabled = composio
-        .disable_and_revoke_gateway(
-            company_a,
-            actor_a,
-            &owner_a,
-            conn_a,
-            &connected.grant,
-            &imported_names,
-        )
+        .disable_and_revoke_gateway(company_a, actor_a, conn_a, &imported_names)
         .await
         .expect("disable and revoke Company A gateway");
     assert!(!disabled.enabled);

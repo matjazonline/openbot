@@ -13,8 +13,12 @@ mod admission_token_tests;
 mod attention_decision_tests;
 #[path = "batch_tests.rs"]
 mod batch_tests;
+#[path = "chat_approval_card_tests.rs"]
+mod chat_approval_card_tests;
 #[path = "chat_kit_tests.rs"]
 mod chat_kit_tests;
+#[path = "chat_reply_and_placement_tests.rs"]
+mod chat_reply_and_placement_tests;
 #[path = "child_test_support.rs"]
 mod child_support;
 #[path = "decision_tests.rs"]

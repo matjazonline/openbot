@@ -249,7 +249,7 @@ pub fn watcher_detail_pane(props: &WatcherDetailProps<'_>) -> String {
     let mut seen_rows = String::new();
     if props.seen_items.is_empty() {
         seen_rows.push_str(
-            r#"<tr><td colspan="4" class="text-center text-xs opacity-60 py-3">No remembered items yet.</td></tr>"#,
+            r#"<tr><td colspan="5" class="text-center text-xs opacity-60 py-3">No remembered items yet.</td></tr>"#,
         );
     } else {
         for item in props.seen_items {
@@ -258,6 +258,15 @@ pub fn watcher_detail_pane(props: &WatcherDetailProps<'_>) -> String {
                 WatchSeenItemStatus::Reported => "badge-info",
                 WatchSeenItemStatus::Skipped => "badge-warning",
             };
+            let skipped_run_cell = item.skipped_by_run_id.map_or_else(
+                || r#"<span class="opacity-50">—</span>"#.to_owned(),
+                |run_id| {
+                    format!(
+                        r#"<a class="link link-primary font-mono text-xs" href="/ui/workflow-runs?company_id={cid}&amp;run_id={run_id}">{run_id}</a>"#,
+                        cid = company.id,
+                    )
+                },
+            );
             let reset_btn = if item.status == WatchSeenItemStatus::Skipped {
                 format!(
                     r##"<form method="post" action="/ui/triggers/watchers/{wid}/items/reset-skipped?company_id={cid}"
@@ -278,12 +287,14 @@ pub fn watcher_detail_pane(props: &WatcherDetailProps<'_>) -> String {
                 r#"<tr>
                     <td class="font-mono text-xs">{key}</td>
                     <td><span class="badge {status_cls} badge-xs">{status}</span></td>
+                    <td>{skipped_run_cell}</td>
                     <td class="font-mono text-xs">{last_seen}</td>
                     <td>{reset_btn}</td>
                 </tr>"#,
                 key = escape_html_text(&item.item_key),
                 status_cls = status_cls,
                 status = escape_html_text(item.status.as_str()),
+                skipped_run_cell = skipped_run_cell,
                 last_seen =
                     escape_html_text(&item.last_seen_at.format("%Y-%m-%d %H:%M").to_string()),
                 reset_btn = reset_btn,
@@ -384,6 +395,7 @@ pub fn watcher_detail_pane(props: &WatcherDetailProps<'_>) -> String {
                             <tr>
                                 <th>Item Key</th>
                                 <th>Status</th>
+                                <th>Skipped by Run</th>
                                 <th>Last Seen (UTC)</th>
                                 <th>Action</th>
                             </tr>

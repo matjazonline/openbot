@@ -18,8 +18,8 @@ pub use delivery::{
 };
 pub use interactivity::{
     InteractiveCallbackExecution, InteractiveCallbackOutcome, InteractiveCallbackRouter,
-    InteractiveCallbackStore, InteractivePromptDeliveryStore, NewInteractivePromptDelivery,
-    UNLINKED_ACTOR_APPROVAL_HINT,
+    InteractiveCallbackStore, InteractiveHintResponder, InteractivePromptDeliveryStore,
+    NewInteractivePromptDelivery, UNLINKED_ACTOR_APPROVAL_HINT,
 };
 pub use reconcile_worker::ChatReconcileWorker;
 

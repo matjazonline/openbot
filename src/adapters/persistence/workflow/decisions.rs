@@ -228,6 +228,16 @@ async fn park_on(
     let Some(reviewers) = Box::pin(prepare_reviewers_on(tx, preparation)).await? else {
         return unavailable(tx, scope).await;
     };
+    let chat_card = Box::pin(prepare_chat_card_on(
+        tx,
+        scope,
+        notices,
+        &activation.step,
+        &spec,
+        decision,
+        deadline,
+    ))
+    .await?;
     // Boxing keeps the compound transactional park below the stock test-thread stack budget.
     Box::pin(write_park_on(
         tx,
@@ -237,6 +247,7 @@ async fn park_on(
             deadline,
             proposal_digest: &spec.proposal_digest,
             reviewers,
+            chat_card,
         },
     ))
     .await
@@ -248,6 +259,7 @@ struct DecisionPark<'a> {
     deadline: DateTime<Utc>,
     proposal_digest: &'a str,
     reviewers: PreparedReviewers,
+    chat_card: Option<ComposedDecisionChatCard>,
 }
 
 async fn write_park_on(
@@ -260,6 +272,7 @@ async fn write_park_on(
         deadline,
         proposal_digest,
         reviewers,
+        chat_card,
     } = write;
     let followed = matches!(&reviewers, PreparedReviewers::Follow);
     let wait = Uuid::new_v4();
@@ -276,6 +289,9 @@ async fn write_park_on(
         } => {
             insert_reviewers(tx, scope.company, decision, &reviewers, &composed).await?;
         }
+    }
+    if let Some(chat_card) = &chat_card {
+        insert_chat_card_on(tx, chat_card).await?;
     }
     decision_information::refresh_on(tx, scope.company, decision).await?;
     completion_job::finish(tx, scope, completion_job::CompletionOwner::Pure).await?;
@@ -360,6 +376,266 @@ async fn prepare_reviewers_on(
         reviewers,
         composed,
     }))
+}
+
+#[derive(sqlx::FromRow)]
+struct ChatCardRunContext {
+    company_id: Uuid,
+    title: String,
+    company_label: String,
+    correlation_id: Uuid,
+    delivery_policy: String,
+    channel_id: Option<Uuid>,
+    principal_id: Option<Uuid>,
+    thread_id: Option<Uuid>,
+    root_run_id: Uuid,
+    is_room: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct SourceChatBindingRow {
+    binding_id: Uuid,
+    installation_id: Option<Uuid>,
+    transport: String,
+    external_endpoint_key: String,
+    external_conversation_kind: Option<String>,
+}
+
+async fn load_chat_card_run_context_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+) -> AppResult<ChatCardRunContext> {
+    sqlx::query_as(
+        "SELECT run.company_id, version.title, company.name AS company_label, run.correlation_id, \
+                run.delivery_policy, run.channel_id, run.principal_id, run.thread_id, \
+                budget.root_run_id, \
+                COALESCE(channel.kind = 'room', false) AS is_room \
+           FROM workflow_runs AS run \
+           JOIN workflow_versions AS version \
+             ON version.company_id = run.company_id \
+            AND version.workflow_id = run.workflow_id \
+            AND version.id = run.version_id \
+           JOIN companies AS company ON company.id = run.company_id \
+           JOIN workflow_run_budgets AS budget \
+             ON budget.company_id = run.company_id AND budget.run_id = run.id \
+           LEFT JOIN channels AS channel \
+             ON channel.company_id = run.company_id AND channel.id = run.channel_id \
+          WHERE run.company_id = $1 AND run.id = $2",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::from)
+}
+
+async fn resolve_trigger_message_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    root_run_id: Uuid,
+) -> AppResult<Option<Uuid>> {
+    if let Some(source) =
+        super::channel_call_source::enclosing_call_source_on(tx, scope.company, scope.run).await?
+    {
+        return Ok(Some(source));
+    }
+    sqlx::query_scalar(
+        "SELECT intent.message_id \
+           FROM workflow_message_intent_bindings AS outcome \
+           JOIN workflow_message_intents AS intent \
+             ON (intent.company_id, intent.id) = (outcome.company_id, outcome.intent_id) \
+          WHERE outcome.company_id = $1 AND outcome.run_id = $2 \
+          LIMIT 1",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(root_run_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::from)
+}
+
+async fn resolve_source_chat_binding_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: Uuid,
+    source_message_id: Uuid,
+    channel_id: Option<Uuid>,
+    principal_id: Option<Uuid>,
+) -> AppResult<Option<SourceChatBindingRow>> {
+    let active_select = crate::adapters::persistence::integration::active_binding_select();
+    let binding_query = format!(
+        "WITH origin AS ( \
+             SELECT mapping.company_id, mapping.binding_id \
+               FROM external_messages AS mapping \
+               JOIN channel_bindings AS binding \
+                 ON binding.company_id = mapping.company_id AND binding.id = mapping.binding_id \
+              WHERE mapping.company_id = $1 \
+                AND mapping.message_id = $2 \
+                AND binding.channel_id IS NOT DISTINCT FROM $3::uuid \
+                AND binding.principal_id IS NOT DISTINCT FROM $4::uuid \
+              ORDER BY mapping.created_at ASC, mapping.id ASC \
+              LIMIT 1 \
+         ) \
+         SELECT active.id AS binding_id, active.installation_id, active.transport, \
+                active.external_endpoint_key, active.external_conversation_kind \
+           FROM origin \
+           JOIN ({active_select}) AS active \
+             ON active.company_id = origin.company_id AND active.id = origin.binding_id \
+          WHERE active.transport IN ('slack', 'microsoft_teams', 'whatsapp')"
+    );
+    sqlx::query_as::<_, SourceChatBindingRow>(&binding_query)
+        .bind(company_id)
+        .bind(source_message_id)
+        .bind(channel_id)
+        .bind(principal_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::from)
+}
+
+/// Resolves and composes one approval card for the chat conversation that originated this
+/// `decision.human` run (FXC-P01 D1). Emits `None` for `in_app_only` runs, rooms, non-chat
+/// triggers (email, schedule, webhook, watcher, manual), or inactive chat bindings.
+async fn prepare_chat_card_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    notices: &DecisionNotices,
+    step: &StepId,
+    spec: &DecisionSpecification,
+    decision: Uuid,
+    deadline: DateTime<Utc>,
+) -> AppResult<Option<ComposedDecisionChatCard>> {
+    use crate::entities::transport::{
+        ChannelBindingId, ExternalConversationKind, ExternalEndpointKey, InstallationId,
+        PrincipalId, TransportKind,
+    };
+    use std::str::FromStr;
+
+    let ctx = load_chat_card_run_context_on(tx, scope).await?;
+    if ctx.delivery_policy == "in_app_only" || ctx.is_room {
+        return Ok(None);
+    }
+    let Some(target) =
+        AddressTarget::from_parts(ctx.channel_id, ctx.principal_id.map(PrincipalId::new))
+    else {
+        return Ok(None);
+    };
+    let Some(thread_id) = ctx.thread_id else {
+        return Ok(None);
+    };
+    let Some(source_message_id) = resolve_trigger_message_on(tx, scope, ctx.root_run_id).await?
+    else {
+        return Ok(None);
+    };
+    let Some(binding) = resolve_source_chat_binding_on(
+        tx,
+        scope.company.as_uuid(),
+        source_message_id,
+        ctx.channel_id,
+        ctx.principal_id,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let Some(installation_id) = binding.installation_id.map(InstallationId::new) else {
+        return Ok(None);
+    };
+    let transport = TransportKind::from_str(&binding.transport)
+        .map_err(|error| AppError::Internal(format!("Invalid chat binding transport: {error}")))?;
+    let binding_id = ChannelBindingId::new(binding.binding_id);
+    let external_endpoint_key = ExternalEndpointKey::parse(binding.external_endpoint_key)
+        .map_err(|error| AppError::Internal(format!("Invalid chat binding endpoint: {error}")))?;
+    let conversation_kind = binding
+        .external_conversation_kind
+        .as_deref()
+        .map(ExternalConversationKind::from_str)
+        .transpose()
+        .map_err(|error| {
+            AppError::Internal(format!("Invalid chat binding conversation_kind: {error}"))
+        })?;
+    let (mapped_thread, first_message) =
+        crate::adapters::persistence::thread::external::outbound_thread_placement_on(
+            tx,
+            ctx.company_id,
+            binding_id,
+            thread_id,
+        )
+        .await?;
+    let external_thread_key = crate::transport::derive_outbound_thread_key(
+        transport,
+        &external_endpoint_key,
+        conversation_kind,
+        mapped_thread.as_ref(),
+        first_message.as_ref(),
+    );
+
+    match notices.compose_chat_card(&DecisionChatCard {
+        company: ctx.company_id,
+        target,
+        decision,
+        proposal_digest: &spec.proposal_digest,
+        correlation: ctx.correlation_id,
+        workflow_title: &ctx.title,
+        step,
+        company_label: &ctx.company_label,
+        deadline,
+        choices: &spec.choices,
+        feedback_required: &spec.feedback_required,
+        transport,
+        installation_id,
+        binding_id,
+        external_endpoint_key,
+        external_thread_key,
+        conversation_kind,
+    }) {
+        Ok(composed) => Ok(Some(composed)),
+        Err(error) => {
+            tracing::warn!(
+                company_id = %ctx.company_id,
+                decision_id = %decision,
+                binding_id = %binding_id,
+                transport = transport.as_str(),
+                error = %error,
+                "Could not compose chat approval card; email notices still stand"
+            );
+            Ok(None)
+        }
+    }
+}
+
+async fn insert_chat_card_on(
+    tx: &mut PgConnection,
+    card: &ComposedDecisionChatCard,
+) -> AppResult<()> {
+    let crate::transport::DeliveryCreation::Created(delivery_id) =
+        crate::adapters::persistence::delivery::enqueue::insert_binding_notification_delivery_on(
+            tx,
+            &card.delivery,
+        )
+        .await?
+    else {
+        return Ok(());
+    };
+    let pending = &card.pending_prompt;
+    sqlx::query(
+        r#"INSERT INTO message_delivery_interactive_prompts (
+               delivery_id, company_id, prompt_id, binding_id, transport, prompt_kind,
+               decision_id, expected_revision, expected_artifact, external_thread_key
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"#,
+    )
+    .bind(delivery_id.as_uuid())
+    .bind(pending.company_id)
+    .bind(pending.prompt_id.as_uuid())
+    .bind(pending.binding_id.as_uuid())
+    .bind(pending.transport.as_str())
+    .bind(pending.prompt_kind.as_str())
+    .bind(pending.decision_binding.decision_id)
+    .bind(pending.decision_binding.expected_revision)
+    .bind(pending.decision_binding.expected_artifact.as_str())
+    .bind(pending.external_thread_key.as_ref().map(|k| k.as_str()))
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn insert_reviewers(

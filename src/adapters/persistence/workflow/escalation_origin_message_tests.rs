@@ -145,6 +145,7 @@ fn publisher(f: &AgentCase) -> ChannelReplyPublisher<PostgresPersistence> {
         p.clone(),
         MessagePlanner::new(
             crate::adapters::persistence::workflow::tests::approval_test_support::composer(p),
+            std::sync::Arc::new(p.clone()),
             "agents.test".into(),
         ),
     )
@@ -225,6 +226,7 @@ async fn publish_after_omission(f: &AgentCase) -> ReplyPublicationReceipt {
     };
     let plan = MessagePlanner::new(
         crate::adapters::persistence::workflow::tests::approval_test_support::composer(p),
+        std::sync::Arc::new(p.clone()),
         "agents.test".into(),
     )
     .plan(

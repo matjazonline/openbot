@@ -86,6 +86,9 @@ pub struct ThreadMessageView {
     pub restricted: bool,
     /// Saved structured output contract, independent of subsequent agent edits.
     pub response_contract: Option<super::response_contract::ResponseContract>,
+    /// Trusted structured interactive card prompt stored on `messages.interactive_prompt`
+    /// (FXC-P02 D1). Never parsed from message body text; cleared when the message is restricted.
+    pub interactive_prompt: Option<super::transport::InteractivePrompt>,
     /// `thread_messages.id` -- this message *in this thread*, and what the live stream resumes on.
     pub id: Uuid,
     /// `messages.id` -- the payload every thread association of this message shares.

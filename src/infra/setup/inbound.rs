@@ -5,12 +5,19 @@ pub(super) struct Inbound {
     pub(super) inbox: Arc<MonitoredInboundEventInbox>,
     pub(super) wakeups: InboundEventWakeups,
 }
+pub(super) struct ChatInboundDeps {
+    pub(super) slack_config: Arc<crate::adapters::protocols::slack::SlackAppConfig>,
+    pub(super) slack_api: crate::adapters::protocols::slack::SlackApiClient,
+    pub(super) whatsapp_client: crate::adapters::protocols::whatsapp::WhatsAppCloudClient,
+    pub(super) delivery_wakeups: Arc<tokio::sync::Notify>,
+}
+
 pub(super) fn build(
     f: &foundation::Foundation,
     clients: &clients::Clients,
     threads: Arc<ThreadUseCases>,
     workflow: &crate::infra::workflow::WorkflowEngine,
-    whatsapp_client: crate::adapters::protocols::whatsapp::WhatsAppCloudClient,
+    chat: ChatInboundDeps,
 ) -> anyhow::Result<Inbound> {
     // Registered for every deployment because a tenant may connect its account after startup.
     let decoders = InboundEventDecoderRegistry::new()
@@ -24,6 +31,8 @@ pub(super) fn build(
         .map_err(|error| anyhow::anyhow!("Could not register the Resend inbound decoder: {error}"))?
         .register(Arc::new(
             crate::adapters::protocols::slack::SlackInboundDecoder::new(
+                chat.slack_api.clone(),
+                f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
@@ -44,7 +53,7 @@ pub(super) fn build(
         .map_err(|error| anyhow::anyhow!("Could not register the Teams inbound decoder: {error}"))?
         .register(Arc::new(
             crate::adapters::protocols::whatsapp::WhatsAppInboundDecoder::new(
-                whatsapp_client,
+                chat.whatsapp_client,
                 f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
@@ -52,7 +61,8 @@ pub(super) fn build(
                 f.persistence.clone(),
                 f.storage.clone(),
                 threads,
-            ),
+            )
+            .with_window_store(f.persistence.clone()),
         ))
         .map_err(|error| {
             anyhow::anyhow!("Could not register the WhatsApp inbound decoder: {error}")
@@ -60,6 +70,14 @@ pub(super) fn build(
     let wakeups = InboundEventWakeups::new();
     let interactive_callbacks = Arc::new(
         crate::transport::chat_kit::InteractiveCallbackRouter::new(f.persistence.clone()),
+    );
+    let hint_responder = Arc::new(
+        crate::adapters::protocols::chat_kit::ChatInteractiveHintResponder::new(
+            chat.slack_config,
+            chat.slack_api,
+            f.persistence.clone(),
+        )
+        .with_delivery_wakeups(chat.delivery_wakeups.clone()),
     );
     let worker = Arc::new(
         InboundEventWorker::new(
@@ -69,6 +87,8 @@ pub(super) fn build(
             wakeups.clone(),
         )
         .with_interactive_callbacks(interactive_callbacks)
+        .with_interactive_hint_responder(hint_responder)
+        .with_delivery_wakeups(chat.delivery_wakeups)
         .with_monitoring(f.monitoring.clone())
         .with_intent_wakeups(workflow.intent_wakeups.clone()),
     );

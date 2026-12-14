@@ -197,6 +197,46 @@ fn workflow_registry_event_name_is_literal_and_has_one_schema() {
         compile_example(&example).err().unwrap().code,
         "registry.literal"
     );
+
+    // AC7: wait.event declaring integration.connected or integration.secret_saved with a
+    // conflicting payload_schema alongside the card step must fail with registry.event_schema.
+    for (card_step, event_name, valid_schema) in [
+        (
+            "integration.request_connect",
+            crate::application::workflow::waits::INTEGRATION_CONNECTED_EVENT,
+            crate::application::workflow::waits::integration_connect_output_schema(),
+        ),
+        (
+            "integration.request_secret",
+            crate::application::workflow::waits::INTEGRATION_SECRET_SAVED_EVENT,
+            crate::application::workflow::waits::integration_secret_output_schema(),
+        ),
+    ] {
+        let mut ok_pair = super::example(card_step).unwrap();
+        changed(&mut ok_pair, |v| {
+            v["steps"]["start"]["routes"]["success"] = json!("second");
+            v["steps"]["second"] = json!({
+                "type": "wait.event",
+                "with": {
+                    "event": { "literal": event_name },
+                    "correlation": { "literal": "corr-1" },
+                    "deadline": { "literal": "2030-01-01T00:00:00Z" },
+                    "payload_schema": { "literal": valid_schema }
+                },
+                "routes": { "success": "$end" }
+            });
+        });
+        compile_example(&ok_pair).unwrap();
+
+        let mut bad_pair = ok_pair;
+        changed(&mut bad_pair, |v| {
+            v["steps"]["second"]["with"]["payload_schema"] = json!({"literal": {"type": "string"}});
+        });
+        assert_eq!(
+            compile_example(&bad_pair).err().unwrap().code,
+            "registry.event_schema"
+        );
+    }
 }
 
 #[test]

@@ -474,6 +474,48 @@ impl SlackApiClient {
         parse_message_response(&response, Some(bot_token))
     }
 
+    /// Opens a Block Kit modal using a single-use 3-second `trigger_id` (`POST /api/views.open`,
+    /// `https://api.slack.com/methods/views.open`).
+    pub async fn views_open(
+        &self,
+        bot_token: &SecretString,
+        trigger_id: &str,
+        view: &Value,
+    ) -> Result<(), SlackApiError> {
+        let path = HttpPath::parse("/api/views.open").expect("static Slack views.open path");
+        let body = serde_json::json!({
+            "trigger_id": trigger_id,
+            "view": view,
+        });
+        let response = self.post_json(path, bot_token, body).await?;
+        check_ok_envelope(&response, Some(bot_token))
+    }
+
+    /// Posts an ephemeral message response to a verified, host-validated Slack interactivity
+    /// `response_url` (`https://api.slack.com/interactivity/handling#message_responses`).
+    pub async fn post_response_url(
+        &self,
+        origin: &HttpOrigin,
+        path: &HttpPath,
+        body: Value,
+    ) -> Result<(), SlackApiError> {
+        let capability_secret = SecretString::from(path.as_str().to_string());
+        self.http
+            .send(ChatHttpRequest {
+                origin: origin.clone(),
+                method: HttpMethod::Post,
+                path: path.clone(),
+                headers: BTreeMap::new(),
+                bearer_token: None,
+                json_body: Some(body),
+            })
+            .await
+            .map_err(|error| {
+                SlackApiError::Http(redact_http_error(error, Some(&capability_secret)))
+            })?;
+        Ok(())
+    }
+
     /// One page of a thread's replies sent at or after `oldest` (a Slack `ts`), oldest first,
     /// with the cursor for the next page when there is one.
     pub async fn conversations_replies(
@@ -738,6 +780,7 @@ fn classify_slack_error(code: &str, response: &ChatHttpResponse) -> SlackApiErro
             code: code.to_string(),
             detail: format!("Slack destination unavailable: {code}"),
         },
+        // Terminal payload and `views.open` errors (`https://api.slack.com/methods/views.open`).
         "msg_too_long"
         | "no_text"
         | "invalid_blocks"
@@ -745,7 +788,11 @@ fn classify_slack_error(code: &str, response: &ChatHttpResponse) -> SlackApiErro
         | "invalid_arguments"
         | "invalid_code"
         | "code_already_used"
-        | "bad_redirect_uri" => SlackApiError::InvalidPayload {
+        | "bad_redirect_uri"
+        | "expired_trigger_id"
+        | "invalid_trigger_id"
+        | "trigger_exchanged"
+        | "view_too_large" => SlackApiError::InvalidPayload {
             code: code.to_string(),
             detail: format!("Slack rejected payload: {code}"),
         },
@@ -855,5 +902,74 @@ mod tests {
             outcome_of("invalid_auth"),
             ProviderSendOutcome::Terminal { .. }
         ));
+    }
+
+    #[test]
+    fn slack_views_open_trigger_and_view_errors_are_terminal_invalid_payload() {
+        let response = ChatHttpResponse {
+            status: 200,
+            headers: BTreeMap::new(),
+            body: Vec::new(),
+        };
+        for code in [
+            "expired_trigger_id",
+            "invalid_trigger_id",
+            "trigger_exchanged",
+            "view_too_large",
+        ] {
+            let err = classify_slack_error(code, &response);
+            assert!(
+                matches!(err, SlackApiError::InvalidPayload { .. }),
+                "expected InvalidPayload for {code}, got {err:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn post_response_url_redacts_capability_path_on_network_and_http_errors() {
+        use crate::adapters::guarded_http::HttpDestinationPolicy;
+
+        // Bind then drop a loopback listener so the port is guaranteed unused (connection refused).
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let unused_port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let base_url = format!("http://127.0.0.1:{unused_port}");
+        let origin = HttpOrigin::parse(&base_url).unwrap();
+        let http = ChatHttpClient::new(
+            HttpDestinationPolicy::new([base_url]).expect("valid local test origin"),
+        );
+        let client = SlackApiClient::new(http, origin.clone());
+        let secret_token = "SECRET-RESPONSE-URL-CAPABILITY-987654";
+        let secret_path = HttpPath::parse(&format!("/actions/T123/456/{secret_token}")).unwrap();
+
+        let err = client
+            .post_response_url(&origin, &secret_path, serde_json::json!({"text": "hi"}))
+            .await
+            .unwrap_err();
+        let formatted = format!("{err:?}");
+        assert!(
+            !formatted.contains(secret_token),
+            "connection error must never leak response_url capability token: {formatted}"
+        );
+        assert!(
+            !formatted.contains(secret_path.as_str()),
+            "connection error must never leak response_url path: {formatted}"
+        );
+
+        // Also verify HTTP-level error redaction if a server echoes the path in its body.
+        let echoed = ChatHttpError::ClientRejected {
+            status: 400,
+            detail: format!("Bad request for {}", secret_path.as_str()),
+        };
+        let redacted = redact_http_error(
+            echoed,
+            Some(&SecretString::from(secret_path.as_str().to_string())),
+        );
+        let redacted_fmt = format!("{redacted:?}");
+        assert!(
+            !redacted_fmt.contains(secret_token),
+            "HTTP error must redact echoed response_url capability path: {redacted_fmt}"
+        );
     }
 }

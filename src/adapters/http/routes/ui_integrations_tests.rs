@@ -63,12 +63,18 @@ impl TextEmbedder for DummyEmbedder {
 }
 
 struct TestEnv {
+    persistence: Arc<PostgresPersistence>,
     config: Arc<AppConfig>,
     workflow: Arc<WorkflowServices>,
     mcp_use_cases: Arc<McpUseCases>,
     integrations: Arc<dyn IntegrationGateway>,
+    integration_bindings:
+        Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings>,
     catalog: Arc<CatalogService>,
     spec_fetcher: Arc<GuardedSpecFetcher>,
+    mcp_directory_installer: Arc<McpDirectoryInstaller>,
+    mcp_directory_configured: bool,
+    external_gateways: Arc<BTreeMap<ExternalGatewayKind, Arc<ExternalConnectorGateway>>>,
 }
 
 impl TestEnv {
@@ -116,7 +122,7 @@ impl TestEnv {
                 },
             ),
         });
-        let integrations = vault.gateway(bindings, connect, execution);
+        let integrations = vault.gateway(bindings.clone(), connect, execution);
         let knowledge = Arc::new(KnowledgeLibrary::new(
             persistence.clone(),
             Arc::new(DummyEmbedder),
@@ -135,6 +141,8 @@ impl TestEnv {
                 slots: 1,
                 knowledge,
                 http_destinations: http.clone(),
+                delivery_wakeups: None,
+                card_app_catalog: None,
             },
         )
         .expect("workflow engine");
@@ -149,14 +157,20 @@ impl TestEnv {
             FirstPartyManifestSource::builtin(),
         )]));
         let spec_fetcher = Arc::new(GuardedSpecFetcher::new(http));
+        let mcp_directory_installer = Arc::new(McpDirectoryInstaller::new(persistence.clone()));
 
         Self {
+            persistence,
             config,
             workflow: engine.services(),
             mcp_use_cases,
             integrations,
+            integration_bindings: bindings,
             catalog,
             spec_fetcher,
+            mcp_directory_installer,
+            mcp_directory_configured: false,
+            external_gateways: Arc::new(BTreeMap::new()),
         }
     }
 
@@ -170,6 +184,9 @@ impl TestEnv {
             integrations: self.integrations.clone(),
             catalog: self.catalog.clone(),
             spec_fetcher: self.spec_fetcher.clone(),
+            mcp_directory_installer: self.mcp_directory_installer.clone(),
+            mcp_directory_configured: self.mcp_directory_configured,
+            external_gateways: self.external_gateways.clone(),
             user: AuthenticatedUser { id: user_id },
         }
     }
@@ -693,4 +710,682 @@ paths:
     assert!(reload_html.contains("list_customers"));
     assert!(reload_html.contains("Owner Private Stripe"));
     assert!(!reload_html.contains(secret_sentinel));
+}
+
+struct StaticMcpDirectorySource(Vec<crate::application::integrations::catalog::CatalogEntry>);
+
+#[async_trait::async_trait]
+impl crate::application::integrations::catalog::CatalogSource for StaticMcpDirectorySource {
+    fn source_kind(&self) -> CatalogSourceKind {
+        CatalogSourceKind::McpDirectory
+    }
+
+    async fn list_entries(
+        &self,
+    ) -> crate::domain::integrations::IntegrationResult<
+        Vec<crate::application::integrations::catalog::CatalogEntry>,
+    > {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn ac1_mcp_directory_install_and_approve_tools_rbac_and_htmx_parity() {
+    use crate::application::integrations::catalog::{
+        CatalogAuthMode, CatalogConnectionKind, CatalogEntry, CatalogInstallPreview,
+    };
+    use crate::entities::mcp::{McpDiscoveredTool, McpToolName};
+
+    let _owned = own_database().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let mut env = TestEnv::build(fixture.persistence.clone(), fixture.config.clone());
+
+    let mcp_entry = CatalogEntry {
+        source_kind: CatalogSourceKind::McpDirectory,
+        entry_id: "acme-docs-mcp".into(),
+        display_name: "Acme Docs MCP".into(),
+        description: "Search internal docs".into(),
+        category: "mcp".into(),
+        auth_modes: vec![CatalogAuthMode::McpBearer],
+        capabilities: vec!["docs.search".into()],
+        verified_origin: "https://mcp.acme-docs.example".into(),
+        install_preview: CatalogInstallPreview {
+            connection_kind: CatalogConnectionKind::Mcp,
+            pinned_origins: vec!["https://mcp.acme-docs.example/sse".into()],
+            requires_tool_review: true,
+            default_enabled: false,
+            operations: Vec::new(),
+        },
+    };
+    env.catalog = Arc::new(CatalogService::new(vec![
+        Arc::new(FirstPartyManifestSource::builtin()),
+        Arc::new(StaticMcpDirectorySource(vec![mcp_entry])),
+    ]));
+
+    // Create a non-admin unit manager (department lead) in the company.
+    let ops_unit = env.persistence.test_unit(fixture.company.id, "ops").await;
+    let unit_lead = env
+        .persistence
+        .test_unit_lead(fixture.company.id, ops_unit)
+        .await;
+
+    // 1. When MCP directory is NOT configured, even managers see NO install button and POST is 404.
+    env.mcp_directory_configured = false;
+    let unconfigured_page = integrations_page(
+        env.workspace(&fixture, unit_lead),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            category: "mcp".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, unconfigured_html) = response_text(unconfigured_page).await;
+    assert!(!unconfigured_html.contains("/ui/integrations/mcp-directory/install"));
+    assert!(matches!(
+        install_mcp_directory_entry(
+            env.workspace(&fixture, unit_lead),
+            Form(InstallMcpDirectoryForm {
+                company_id: fixture.company.id,
+                entry_id: "acme-docs-mcp".into(),
+                slug: "acme-docs".into(),
+                unit_id: Some(ops_unit),
+            }),
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+
+    // 2. Enable MCP directory: plain member still sees NO install button (full page OR HTMX) and is refused.
+    env.mcp_directory_configured = true;
+    let member_page = integrations_page(
+        env.workspace(&fixture, fixture.member.id),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            category: "mcp".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, member_html) = response_text(member_page).await;
+    assert!(member_html.contains("Acme Docs MCP"));
+    assert!(!member_html.contains("/ui/integrations/mcp-directory/install"));
+
+    let member_frag = catalog_fragment(
+        env.workspace(&fixture, fixture.member.id),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            category: "mcp".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, member_frag_html) = response_text(member_frag).await;
+    assert!(!member_frag_html.contains("/ui/integrations/mcp-directory/install"));
+
+    for denied_user in [fixture.member.id, fixture.stranger.id] {
+        assert!(matches!(
+            install_mcp_directory_entry(
+                env.workspace(&fixture, denied_user),
+                Form(InstallMcpDirectoryForm {
+                    company_id: fixture.company.id,
+                    entry_id: "acme-docs-mcp".into(),
+                    slug: "denied-mcp".into(),
+                    unit_id: Some(ops_unit),
+                }),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    // 3. Unit manager (non-admin!) sees install button on BOTH full page and HTMX fragment.
+    let mgr_page = integrations_page(
+        env.workspace(&fixture, unit_lead),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            category: "mcp".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, mgr_html) = response_text(mgr_page).await;
+    assert!(mgr_html.contains("/ui/integrations/mcp-directory/install"));
+    assert!(mgr_html.contains("Install pending tool review"));
+
+    let mgr_frag = catalog_fragment(
+        env.workspace(&fixture, unit_lead),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            category: "mcp".into(),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, mgr_frag_html) = response_text(mgr_frag).await;
+    assert!(mgr_frag_html.contains("/ui/integrations/mcp-directory/install"));
+
+    // 4. Unit manager installs MCP directory server -> disabled with 0 tool_grants, redirects to review page.
+    let install_resp = install_mcp_directory_entry(
+        env.workspace(&fixture, unit_lead),
+        Form(InstallMcpDirectoryForm {
+            company_id: fixture.company.id,
+            entry_id: "acme-docs-mcp".into(),
+            slug: "acme-docs".into(),
+            unit_id: Some(ops_unit),
+        }),
+    )
+    .await
+    .expect("unit manager installs MCP directory server");
+    assert_eq!(install_resp.status(), StatusCode::SEE_OTHER);
+    let location = install_resp
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        location.starts_with(&format!(
+            "/ui/companies/{}/mcp-connections/",
+            fixture.company.id
+        )),
+        "{location}"
+    );
+    let installed_id = Uuid::parse_str(location.rsplit('/').next().unwrap()).unwrap();
+    let installed = env
+        .mcp_use_cases
+        .get(unit_lead, fixture.company.id, installed_id)
+        .await
+        .unwrap();
+    assert!(!installed.enabled, "new MCP install must start disabled");
+    assert!(installed.tool_grants.is_empty());
+    assert_eq!(installed.unit_id, Some(ops_unit));
+
+    // Simulate tool discovery populating `discovered_tools` (including one tool with an invalid
+    // workflow schema to prove validation runs BEFORE mutating connection grants or enabled state).
+    let discovered_tool = McpDiscoveredTool {
+        name: McpToolName::try_from("docs_search".to_string()).unwrap(),
+        description: "Search company docs".into(),
+        input_schema: serde_json::json!({
+            "type": "object",
+            "properties": { "q": { "type": "string" } },
+            "required": ["q"],
+            "additionalProperties": false
+        }),
+        output_schema: Some(serde_json::json!({"type": "object"})),
+    };
+    let invalid_workflow_tool = McpDiscoveredTool {
+        name: McpToolName::try_from("Invalid Tool Name!".to_string()).unwrap(),
+        description: "MCP tool name rejected by workflow TypeName::parse".into(),
+        input_schema: serde_json::json!({ "type": "object" }),
+        output_schema: None,
+    };
+    let with_tools = crate::application::use_cases::mcp::McpPersistence::update_mcp_connection(
+        env.persistence.as_ref(),
+        fixture.company.id,
+        ops_unit,
+        installed.id,
+        installed.revision,
+        crate::application::use_cases::mcp::McpConnectionWrite {
+            slug: installed.slug.clone(),
+            endpoint: installed.endpoint.clone(),
+            enabled: false,
+            auth: installed.auth.clone(),
+            discovered_tools: vec![discovered_tool, invalid_workflow_tool],
+            tool_grants: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // Unit manager sees managed MCP connection & approve-tools form on `/ui/integrations`.
+    let mgr_reload = integrations_page(
+        env.workspace(&fixture, unit_lead),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, mgr_reload_html) = response_text(mgr_reload).await;
+    assert!(mgr_reload_html.contains(&format!(
+        "/ui/integrations/mcp-connections/{}/approve-tools",
+        with_tools.id
+    )));
+    assert!(mgr_reload_html.contains("docs_search"));
+
+    // Plain member & stranger are refused from approving tools.
+    for denied_user in [fixture.member.id, fixture.stranger.id] {
+        assert!(matches!(
+            approve_mcp_tools(
+                env.workspace(&fixture, denied_user),
+                Path(with_tools.id),
+                Form(ApproveMcpToolsForm {
+                    company_id: fixture.company.id,
+                    expected_revision: with_tools.revision,
+                    tool_names: vec!["docs_search".into()],
+                    enable: Some("true".into()),
+                }),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    // Undiscovered tool name is rejected (400 BadRequest).
+    assert!(matches!(
+        approve_mcp_tools(
+            env.workspace(&fixture, unit_lead),
+            Path(with_tools.id),
+            Form(ApproveMcpToolsForm {
+                company_id: fixture.company.id,
+                expected_revision: with_tools.revision,
+                tool_names: vec!["not_discovered".into()],
+                enable: Some("true".into()),
+            }),
+        )
+        .await,
+        Err(AppError::BadRequest(_))
+    ));
+
+    // Invalid workflow tool schema in a mixed batch is rejected BEFORE mutating connection state (F2).
+    assert!(matches!(
+        approve_mcp_tools(
+            env.workspace(&fixture, unit_lead),
+            Path(with_tools.id),
+            Form(ApproveMcpToolsForm {
+                company_id: fixture.company.id,
+                expected_revision: with_tools.revision,
+                tool_names: vec!["docs_search".into(), "Invalid Tool Name!".into()],
+                enable: Some("true".into()),
+            }),
+        )
+        .await,
+        Err(AppError::BadRequest(_))
+    ));
+    let untouched = env
+        .mcp_use_cases
+        .get(unit_lead, fixture.company.id, with_tools.id)
+        .await
+        .unwrap();
+    assert!(
+        !untouched.enabled,
+        "failed approval must not enable connection"
+    );
+    assert!(
+        untouched.tool_grants.is_empty(),
+        "failed approval must not persist tool grants"
+    );
+    assert_eq!(untouched.revision, with_tools.revision);
+
+    // Unit manager approves `docs_search` and enables the connection -> defaults to approval_required=true.
+    let approve_1 = approve_mcp_tools(
+        env.workspace(&fixture, unit_lead),
+        Path(with_tools.id),
+        Form(ApproveMcpToolsForm {
+            company_id: fixture.company.id,
+            expected_revision: with_tools.revision,
+            tool_names: vec!["docs_search".into()],
+            enable: Some("true".into()),
+        }),
+    )
+    .await
+    .expect("approve discovered MCP tools");
+    assert_eq!(approve_1.status(), StatusCode::SEE_OTHER);
+
+    let after_1 = env
+        .mcp_use_cases
+        .get(unit_lead, fixture.company.id, with_tools.id)
+        .await
+        .unwrap();
+    assert!(after_1.enabled);
+    assert_eq!(after_1.tool_grants.len(), 1);
+    let reviewed = env
+        .workflow
+        .mcp_operations()
+        .reviewed_mcp_operations(
+            CompanyId::new(fixture.company.id),
+            WorkflowActor::authenticated(unit_lead).unwrap(),
+            McpOperationRead {
+                connection: after_1.id,
+                catalog_revision: after_1.revision,
+                selection: McpOperationSelection::Exact(TypeName::parse("docs_search").unwrap()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(reviewed.operations.len(), 1);
+    assert!(
+        reviewed.operations[0].operation.approval_required,
+        "approved MCP tools must default to require-approval"
+    );
+
+    // Re-approving at the new revision succeeds cleanly without 409 Conflict.
+    let approve_2 = approve_mcp_tools(
+        env.workspace(&fixture, unit_lead),
+        Path(after_1.id),
+        Form(ApproveMcpToolsForm {
+            company_id: fixture.company.id,
+            expected_revision: after_1.revision,
+            tool_names: vec!["docs_search".into()],
+            enable: Some("true".into()),
+        }),
+    )
+    .await
+    .expect("re-approve MCP tools without conflict");
+    assert_eq!(approve_2.status(), StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn ac2_external_gateway_connect_import_cross_admin_disable_and_rbac() {
+    use crate::entities::company_member::CompanyAccessRole;
+    use axum::{Json, routing::get};
+
+    let _owned = own_database().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let mut env = TestEnv::build(fixture.persistence.clone(), fixture.config.clone());
+
+    // Start a loopback mock gateway returning one read action and one write action.
+    let mock_router = Router::new().route(
+        "/api/v1/actions",
+        get(|| async {
+            Json(serde_json::json!({
+                "apps": [{
+                    "slug": "salesforce",
+                    "display_name": "Salesforce",
+                    "description": "CRM",
+                    "actions": [
+                        {
+                            "app_slug": "salesforce",
+                            "action_slug": "salesforce.list_accounts",
+                            "display_name": "List Accounts",
+                            "description": "Read accounts",
+                            "method": "GET",
+                            "path_template": "/api/v1/actions/salesforce.list_accounts/execute",
+                            "input_schema": {"type": "object", "properties": {}, "additionalProperties": false},
+                            "read_only": true
+                        },
+                        {
+                            "app_slug": "salesforce",
+                            "action_slug": "salesforce.create_lead",
+                            "display_name": "Create Lead",
+                            "description": "Create CRM lead",
+                            "method": "POST",
+                            "path_template": "/api/v1/actions/salesforce.create_lead/execute",
+                            "input_schema": {
+                                "type": "object",
+                                "properties": {"email": {"type": "string"}},
+                                "required": ["email"],
+                                "additionalProperties": false
+                            },
+                            "read_only": false
+                        }
+                    ]
+                }]
+            }))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, mock_router).await.unwrap();
+    });
+
+    // Pure-BYOK gateway (no operator-level discovery key set).
+    let composio = Arc::new(
+        ExternalConnectorGateway::for_loopback_test(
+            ExternalGatewayKind::Composio,
+            None,
+            format!("http://{addr}"),
+            None,
+            env.persistence.clone(),
+            env.integrations.clone(),
+            env.integration_bindings.clone(),
+        )
+        .unwrap(),
+    );
+    let mut gws = BTreeMap::new();
+    gws.insert(ExternalGatewayKind::Composio, composio);
+    env.external_gateways = Arc::new(gws);
+
+    // Create a non-admin unit manager AND a second company admin (Admin B).
+    let sales_unit = env.persistence.test_unit(fixture.company.id, "sales").await;
+    let unit_lead = env
+        .persistence
+        .test_unit_lead(fixture.company.id, sales_unit)
+        .await;
+    let (admin_b, _) = crate::adapters::persistence::test_support::company_person(
+        &env.persistence,
+        fixture.company.id,
+        CompanyAccessRole::Admin,
+    )
+    .await;
+
+    // 1. Plain member, unit manager (non-admin), and stranger are refused from gateway connect AND do not see gateway UI.
+    for non_admin in [fixture.member.id, unit_lead] {
+        let page = integrations_page(
+            env.workspace(&fixture, non_admin),
+            Query(CatalogPageQuery {
+                company_id: Some(fixture.company.id),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+        let (_, html) = response_text(page).await;
+        assert!(!html.contains("external-connector-gateways"));
+    }
+    for denied in [fixture.member.id, unit_lead, fixture.stranger.id] {
+        assert!(matches!(
+            connect_external_gateway(
+                env.workspace(&fixture, denied),
+                Form(ConnectGatewayForm {
+                    company_id: fixture.company.id,
+                    gateway: "composio".into(),
+                    slug: "denied-gw".into(),
+                    api_key: SecretString::from("byok-secret".to_string()),
+                }),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    // 2. Admin A (owner) sees gateway UI and connects BYOK Composio gateway.
+    let admin_page = integrations_page(
+        env.workspace(&fixture, fixture.owner.id),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, admin_html) = response_text(admin_page).await;
+    assert!(admin_html.contains("external-connector-gateways"));
+
+    let secret_key = "composio-byok-secret-do-not-echo";
+    let conn_resp = connect_external_gateway(
+        env.workspace(&fixture, fixture.owner.id),
+        Form(ConnectGatewayForm {
+            company_id: fixture.company.id,
+            gateway: "composio".into(),
+            slug: "composio-crm".into(),
+            api_key: SecretString::from(secret_key.to_string()),
+        }),
+    )
+    .await
+    .expect("Admin A connects gateway");
+    assert_eq!(conn_resp.status(), StatusCode::SEE_OTHER);
+
+    let cid = CompanyId::new(fixture.company.id);
+    let owner_actor = WorkflowActor::authenticated(fixture.owner.id).unwrap();
+    let gw_conn = env
+        .workflow
+        .http_connections()
+        .list_http(cid, owner_actor)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.slug.as_str() == "composio-crm")
+        .expect("gateway HTTP connection created");
+    assert!(gw_conn.enabled);
+
+    // Reloading `/ui/integrations` renders the gateway anchor matching the connect redirect.
+    let admin_after_connect = integrations_page(
+        env.workspace(&fixture, fixture.owner.id),
+        Query(CatalogPageQuery {
+            company_id: Some(fixture.company.id),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    let (_, admin_after_connect_html) = response_text(admin_after_connect).await;
+    assert!(
+        admin_after_connect_html.contains(&format!(r#"id="gateway-connection-{}""#, gw_conn.id)),
+        "gateway card must expose redirect anchor id"
+    );
+
+    // 3. Import: member/unit-lead/stranger refused; missing discovery key in pure-BYOK mode returns 400;
+    //    supplying BYOK discovery key imports both actions with write defaulting to approval_required=true.
+    for denied in [fixture.member.id, unit_lead, fixture.stranger.id] {
+        assert!(matches!(
+            import_gateway_actions(
+                env.workspace(&fixture, denied),
+                Path(gw_conn.id),
+                Form(ImportGatewayActionsForm {
+                    company_id: fixture.company.id,
+                    action_slugs: vec!["salesforce.create_lead".into()],
+                    action_slugs_csv: String::new(),
+                    auto_approve_slugs: Vec::new(),
+                    discovery_api_key: Some(SecretString::from(secret_key.to_string())),
+                }),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+    assert!(matches!(
+        import_gateway_actions(
+            env.workspace(&fixture, fixture.owner.id),
+            Path(gw_conn.id),
+            Form(ImportGatewayActionsForm {
+                company_id: fixture.company.id,
+                action_slugs: vec!["salesforce.create_lead".into()],
+                action_slugs_csv: String::new(),
+                auto_approve_slugs: Vec::new(),
+                discovery_api_key: None,
+            }),
+        )
+        .await,
+        Err(AppError::BadRequest(_))
+    ));
+    let import_resp = import_gateway_actions(
+        env.workspace(&fixture, fixture.owner.id),
+        Path(gw_conn.id),
+        Form(ImportGatewayActionsForm {
+            company_id: fixture.company.id,
+            action_slugs: Vec::new(),
+            action_slugs_csv: "salesforce.list_accounts, salesforce.create_lead".into(),
+            auto_approve_slugs: Vec::new(),
+            discovery_api_key: Some(SecretString::from(secret_key.to_string())),
+        }),
+    )
+    .await
+    .expect("Admin A imports gateway actions");
+    assert_eq!(import_resp.status(), StatusCode::SEE_OTHER);
+
+    let imported_rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT name, approval_required FROM workflow_http_operations \
+          WHERE company_id = $1 AND connection_id = $2 AND revoked_at IS NULL ORDER BY name ASC",
+    )
+    .bind(fixture.company.id)
+    .bind(gw_conn.id)
+    .fetch_all(env.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        imported_rows,
+        vec![
+            ("salesforce.create_lead".to_string(), true),
+            ("salesforce.list_accounts".to_string(), false),
+        ]
+    );
+
+    // 4. Disable: member/unit-lead/stranger refused; DIFFERENT company admin (Admin B!) cleanly
+    //    disables Admin A's gateway, revokes the vault grant, and revokes all imported operations!
+    for denied in [fixture.member.id, unit_lead, fixture.stranger.id] {
+        assert!(matches!(
+            disable_external_gateway(
+                env.workspace(&fixture, denied),
+                Path(gw_conn.id),
+                Form(DisableGatewayForm {
+                    company_id: fixture.company.id,
+                    expected_revision: None,
+                }),
+            )
+            .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    let disable_resp = disable_external_gateway(
+        env.workspace(&fixture, admin_b),
+        Path(gw_conn.id),
+        Form(DisableGatewayForm {
+            company_id: fixture.company.id,
+            expected_revision: None,
+        }),
+    )
+    .await
+    .expect("Admin B disables and revokes Admin A's gateway");
+    assert_eq!(disable_resp.status(), StatusCode::SEE_OTHER);
+
+    let after_disable = env
+        .workflow
+        .http_connections()
+        .list_http(cid, owner_actor)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.id == gw_conn.id)
+        .unwrap();
+    assert!(!after_disable.enabled);
+
+    let remaining_ops = env
+        .workflow
+        .http_connections()
+        .list_http_operation_names(cid, owner_actor, gw_conn.id)
+        .await
+        .unwrap();
+    assert!(
+        remaining_ops.is_empty(),
+        "all workflow_http_operations must be revoked on disable"
+    );
+
+    let enabled_grants: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM integration_use_grants \
+          WHERE host_binding = $1 AND enabled = true",
+    )
+    .bind(format!("http/{}/{}", fixture.company.id, gw_conn.id))
+    .fetch_one(env.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        enabled_grants, 0,
+        "vault use grant must be revoked even when a different admin disables the gateway"
+    );
+
+    server.abort();
 }

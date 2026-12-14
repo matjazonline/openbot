@@ -27,6 +27,66 @@ pub(super) struct ExistingExternalMessage {
     pub content_hash: Vec<u8>,
 }
 
+/// Looks up the earliest mapped `external_threads` key and, when absent, the earliest mapped
+/// `external_messages` key for `(company_id, binding_id, thread_id)` on a caller's connection.
+pub(crate) async fn outbound_thread_placement_on(
+    connection: &mut sqlx::PgConnection,
+    company_id: Uuid,
+    binding_id: ChannelBindingId,
+    thread_id: Uuid,
+) -> AppResult<(Option<ExternalThreadKey>, Option<ExternalMessageKey>)> {
+    let raw_thread: Option<String> = sqlx::query_scalar(
+        r#"SELECT mapping.external_thread_key
+           FROM external_threads AS mapping
+           WHERE mapping.company_id = $1
+             AND mapping.binding_id = $2
+             AND mapping.thread_id = $3
+           ORDER BY mapping.created_at ASC, mapping.id ASC
+           LIMIT 1"#,
+    )
+    .bind(company_id)
+    .bind(binding_id.as_uuid())
+    .bind(thread_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    let mapped_thread = raw_thread
+        .map(ExternalThreadKey::parse)
+        .transpose()
+        .map_err(|error| {
+            AppError::Internal(format!("Invalid stored external_thread_key: {error}"))
+        })?;
+    if mapped_thread.is_some() {
+        return Ok((mapped_thread, None));
+    }
+
+    let raw_msg: Option<String> = sqlx::query_scalar(
+        r#"SELECT mapping.external_message_key
+           FROM external_messages AS mapping
+           JOIN thread_messages AS association
+             ON (association.company_id, association.message_id) =
+                (mapping.company_id, mapping.message_id)
+           WHERE mapping.company_id = $1
+             AND mapping.binding_id = $2
+             AND association.thread_id = $3
+           ORDER BY association.created_at ASC, mapping.created_at ASC, mapping.id ASC
+           LIMIT 1"#,
+    )
+    .bind(company_id)
+    .bind(binding_id.as_uuid())
+    .bind(thread_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    let first_message = raw_msg
+        .map(ExternalMessageKey::parse)
+        .transpose()
+        .map_err(|error| {
+            AppError::Internal(format!("Invalid stored external_message_key: {error}"))
+        })?;
+    Ok((None, first_message))
+}
+
 /// The canonical thread a provider conversation already names on this binding, if any.
 pub(super) async fn find_external_thread(
     connection: &mut sqlx::PgConnection,
@@ -362,6 +422,16 @@ impl ExternalCorrelationStore for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
         Ok(stored.map(CanonicalMessageId::new))
+    }
+
+    async fn outbound_thread_placement(
+        &self,
+        company_id: Uuid,
+        binding_id: ChannelBindingId,
+        thread_id: Uuid,
+    ) -> AppResult<(Option<ExternalThreadKey>, Option<ExternalMessageKey>)> {
+        let mut conn = self.pool.acquire().await.map_err(AppError::from)?;
+        outbound_thread_placement_on(&mut conn, company_id, binding_id, thread_id).await
     }
 }
 

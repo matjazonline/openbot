@@ -362,6 +362,46 @@ impl GrantWriter for PostgresVault {
         Ok(())
     }
 }
+
+impl PostgresVault {
+    /// Revokes every enabled grant attached to a company host binding (e.g. when a company
+    /// administrator disables a company gateway connection). Lives inside the custody module
+    /// and never exposes account credentials or metadata.
+    pub(crate) async fn revoke_host_binding_grants(
+        &self,
+        owner_namespace: &OwnerNamespace,
+        host_scope: &HostBinding,
+        host_binding: &HostBinding,
+    ) -> IntegrationResult<u64> {
+        let mut tx = self
+            .persistence
+            .pool()
+            .begin()
+            .await
+            .map_err(storage_error)?;
+        sqlx::query("SET LOCAL lock_timeout='5s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?;
+        let updated = sqlx::query(
+            "UPDATE integration_use_grants \
+                SET enabled = false, revision = revision + 1 \
+              WHERE owner_namespace = $1 AND host_scope = $2 AND host_binding = $3 AND enabled = true",
+        )
+        .bind(owner_namespace.as_str())
+        .bind(host_scope.as_str())
+        .bind(host_binding.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(storage_error)?;
+        tx.commit().await.map_err(storage_error)?;
+        let count = updated.rows_affected();
+        if count > 0 {
+            super::observations::Event::GrantRevoked.emit();
+        }
+        Ok(count)
+    }
+}
 struct CurrentGate<'a> {
     vault: &'a PostgresVault,
     expected: &'a AuthorizedInvocation,

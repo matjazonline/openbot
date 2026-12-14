@@ -705,6 +705,24 @@ LLM cost, and admit workflow runs only on detected change (or when `emit_on_no_c
   paused** item in `/ui/work` with a manager-only link to `/ui/triggers`. After reconnecting
   credentials, use **Poll now (dry run)** on the paused watcher to verify live upstream
   connectivity and diff output with zero database mutations before clicking **Resume**.
+- **Skipping irrelevant items (`watch.skip_item`):** `ItemCollection` runs include each changed
+  item's `"content_digest": "sha256:<64 lowercase hex>"` — at top level on `PerItem` `added` and
+  `updated` runs (omitted on `removed`, preserved on `item_truncated` runs) and on each element of
+  `added` and `updated` in `Batched` runs (preserved on `items_truncated` runs; `removed` remains
+  an array of `item_key` strings). Workflows started by an `item_collection` change-watcher can call
+  `watch.skip_item` with `{item_key, content_digest}` to mark that item `skipped` in
+  `watch_seen_items` and record `skipped_by_run_id`. The compiler requires every workflow (and
+  `workflow.call` / `flow.repeat` child workflow) containing `watch.skip_item` to declare a
+  watcher-compatible `input_schema` (accepting `PerItem` or `Batched` item payloads); at runtime,
+  `watch.skip_item` fences writes to the `item_collection` watcher that started the root run
+  (stopping at cross-desk `workflow_channel_calls` boundaries), failing terminally with
+  `watch.not_watcher_run` for manual, message, schedule, webhook, or `WholeSnapshotHash` runs. If
+  the item's digest has already changed or the item is no longer tracked, `watch.skip_item` returns
+  `{skipped: false, reason: "digest_mismatch" | "item_not_found", item_key, content_digest}`
+  without failing the run. The `/ui/triggers` watcher inspector shows `skipped_by_run_id` for each
+  skipped row, and **Unskip** / **Reset all skipped** clears `skipped_by_run_id`, sets `status =
+  'seen'` with `recheck_pending = true`, and causes the very next poll to report the item again
+  (protected against concurrent in-flight poll touches).
 - **Dry runs:** each makes a live request, so a watcher may be dry-run once every `10` seconds and
   a company may have two in flight (per process). A refused source shows why; a transient failure
   shows only "The upstream could not be reached", with the detail in the server log under the

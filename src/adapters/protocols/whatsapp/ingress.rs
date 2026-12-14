@@ -41,7 +41,10 @@ use crate::{
         BoundedVec, CanonicalContent, InboundDraft, InboundEventDecodeOutcome, InboundEventDecoder,
         InboundEventRecord, InboundFailureDetail, IngressDirectives, IngressPolicyFacts,
         ReplyDelivery,
-        chat_kit::{DeliveryStatusReceiptStore, ProviderDeliveryStatus, ProviderStatusReceipt},
+        chat_kit::{
+            CustomerCareWindowStore, DeliveryStatusReceiptStore, ProviderDeliveryStatus,
+            ProviderStatusReceipt,
+        },
     },
     use_cases::{
         integration::{CredentialScope, InstallationCredentialStore, InstallationPersistence},
@@ -56,6 +59,7 @@ pub struct WhatsAppInboundDecoder {
     credentials: Arc<dyn InstallationCredentialStore>,
     bindings: Arc<dyn ChannelBindingPersistence>,
     status_receipts: Arc<dyn DeliveryStatusReceiptStore>,
+    window_store: Option<Arc<dyn CustomerCareWindowStore>>,
     storage: Option<Arc<dyn FileStorage>>,
     thread_use_cases: Arc<ThreadUseCases>,
 }
@@ -79,9 +83,15 @@ impl WhatsAppInboundDecoder {
             credentials,
             bindings,
             status_receipts,
+            window_store: None,
             storage,
             thread_use_cases,
         }
+    }
+
+    pub fn with_window_store(mut self, window_store: Arc<dyn CustomerCareWindowStore>) -> Self {
+        self.window_store = Some(window_store);
+        self
     }
 
     async fn handle_statuses(
@@ -225,7 +235,9 @@ impl WhatsAppInboundDecoder {
 
         // Interactive reply buttons / list selections map directly into `InteractiveCallback`.
         if msg_type == "interactive" {
-            return self.decode_interactive(event, installation_id, binding, &author, msg);
+            return self
+                .decode_interactive(event, installation_id, binding, &author, &e164, msg)
+                .await;
         }
 
         let (body_text, media_ref) = match extract_message_body_and_media(msg_type, msg) {
@@ -382,12 +394,13 @@ impl WhatsAppInboundDecoder {
         InboundEventDecodeOutcome::Message(Box::new(prepared.into_commit_request()))
     }
 
-    fn decode_interactive(
+    async fn decode_interactive(
         &self,
         event: &InboundEventRecord,
         installation_id: InstallationId,
         binding: &crate::entities::transport::ChannelBinding,
         actor_identity: &QualifiedIdentity,
+        e164: &str,
         msg: &Value,
     ) -> InboundEventDecodeOutcome {
         let reply_id = msg
@@ -416,6 +429,23 @@ impl WhatsAppInboundDecoder {
         let Ok(external_message_key) = ExternalMessageKey::parse(target_wamid) else {
             return terminal_invalid("Invalid WhatsApp interactive prompt wamid");
         };
+
+        // A customer interactive tap is an inbound customer message for the 24h customer-care
+        // window; advance the thread's monotonic timestamp when a valid timestamp is present.
+        if let Some(window_store) = &self.window_store
+            && let Some(observed_at) = whatsapp_sent_at(msg)
+            && let Ok(thread_key) = ExternalThreadKey::parse(e164)
+            && let Err(error) = window_store
+                .record_inbound_customer_message_at(
+                    event.company_id,
+                    binding.id,
+                    &thread_key,
+                    observed_at,
+                )
+                .await
+        {
+            return retry_storage(&error.to_string());
+        }
 
         InboundEventDecodeOutcome::InteractiveCallback(Box::new(InteractiveCallback {
             company_id: event.company_id,

@@ -39,7 +39,11 @@ async fn channel_reply_recovery_transient_composition_backs_off_and_spares_quiet
     .unwrap();
     let unavailable = ChannelReplyPublisher::new(
         f.p.clone(),
-        MessagePlanner::new(unavailable_composer(f.p.pool()).await, "agents.test".into()),
+        MessagePlanner::new(
+            unavailable_composer(f.p.pool()).await,
+            std::sync::Arc::new(f.p.clone()),
+            "agents.test".into(),
+        ),
     );
     let before = outbound_count(&f).await;
     let batch =
@@ -95,7 +99,11 @@ async fn channel_reply_recovery_reconstructed_worker_polls_without_a_wakeup() {
     let p = PostgresPersistence::new(f.p.pool().clone());
     let worker = ChannelReplyPublisher::new(
         p.clone(),
-        MessagePlanner::new(approval_test_support::composer(&p), "agents.test".into()),
+        MessagePlanner::new(
+            approval_test_support::composer(&p),
+            std::sync::Arc::new(p.clone()),
+            "agents.test".into(),
+        ),
     );
     let shutdown = CancellationToken::new();
     let token = shutdown.clone();

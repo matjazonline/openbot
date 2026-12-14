@@ -331,11 +331,30 @@ fn bounded_root_budget_and_external_kinds_never_fall_back() {
         ),
         ("wait.timer", json!({"deadline":"2030-01-01T00:00:00Z"})),
         ("wait.event", json!("event")),
+        (
+            "integration.request_connect",
+            json!({
+                "status": "connected",
+                "app": "gmail-read_only",
+                "account_id": "00000000-0000-4000-8000-000000000010",
+                "destination": "https://gmail.googleapis.com"
+            }),
+        ),
+        (
+            "integration.request_secret",
+            json!({
+                "status": "saved",
+                "key": "stripe-billing-key",
+                "app": "static-api-key",
+                "account_id": "00000000-0000-4000-8000-000000000011",
+                "destination": "https://api.stripe.com"
+            }),
+        ),
     ] {
         let bundle = build(&source(kind), DependencySnapshots::default(), vec![]);
         let report = execute(bundle, request(vec![script(1, "start", vec![output])])).unwrap();
         complete(&report);
-        if !kind.starts_with("wait.") {
+        if !kind.starts_with("wait.") && !kind.starts_with("integration.") {
             assert_eq!(report.effects.len(), 1, "{kind}");
         }
     }

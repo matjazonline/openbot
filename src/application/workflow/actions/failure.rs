@@ -45,6 +45,13 @@ pub fn marker_owned_effect_kind(kind: &str) -> bool {
             // transaction that parks the step, so an attempt without one sent nothing.
             | "memory.save"
             | "local_agent.run"
+            // FXC-P02 D1: card message, wait binding, and outbox deliveries commit atomically
+            // inside the park transaction before any provider I/O occurs.
+            | "integration.request_connect"
+            | "integration.request_secret"
+            // FXC-P03 D1: sole effect is a digest-fenced, idempotent status update on
+            // `watch_seen_items` inside a lease-fenced transaction (no external I/O).
+            | "watch.skip_item"
     )
 }
 
@@ -366,6 +373,9 @@ mod tests {
             "agent.run",
             "memory.save",
             "local_agent.run",
+            "integration.request_connect",
+            "integration.request_secret",
+            "watch.skip_item",
         ] {
             assert!(marker_owned_effect_kind(kind));
         }

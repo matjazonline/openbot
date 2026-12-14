@@ -87,6 +87,7 @@ pub(super) fn approval_runtime(
         ProtectedMessages(p.clone()),
         dispatch,
         composer(p),
+        std::sync::Arc::new(p.clone()),
         APP_DOMAIN.into(),
         lease(),
     )

@@ -68,6 +68,7 @@ pub struct BatchedWatchPollCommit {
     /// `{{last_checked_iso}}` reads (finding 03 #5).
     pub source_watermark: DateTime<Utc>,
     pub upsert_items: Vec<SeenItemUpsert>,
+    pub touch_keys: Vec<String>,
     pub remove_keys: Vec<String>,
     pub mark_baseline_seeded: bool,
     pub next_check_after_secs: i64,
@@ -87,7 +88,7 @@ pub struct WatchPollSummaryCommit {
     pub runs_admitted: i32,
     pub first_admitted_run_id: Option<RunId>,
     pub refusal_code: Option<&'static str>,
-    pub touch_items: Vec<SeenItemUpsert>,
+    pub touch_keys: Vec<String>,
     pub remove_skipped_keys: Vec<String>,
     pub next_cursor: Option<String>,
     /// The fetch start time, set exactly when every change of the poll was recorded (the rule
@@ -258,16 +259,6 @@ pub trait ChangeWatchQueue: Send + Sync {
         limit: usize,
     ) -> AppResult<HashMap<String, SeenItemRecord>>;
 
-    /// Digest-guarded skip mutation: marks `(watcher_id, item_key)` as `'skipped'` ONLY if its
-    /// stored `content_digest` still matches `content_digest` (or inserts it if absent).
-    async fn mark_item_skipped(
-        &self,
-        company_id: CompanyId,
-        watcher_id: ChangeWatcherId,
-        item_key: &str,
-        content_digest: [u8; 32],
-    ) -> AppResult<bool>;
-
     /// Fenced atomic commit for `BaselineSeeded` or `NoChange` polls (0 runs admitted).
     async fn commit_no_change_or_seed(
         &self,
@@ -357,18 +348,6 @@ impl<T: ChangeWatchQueue + ?Sized> ChangeWatchQueue for Arc<T> {
     ) -> AppResult<HashMap<String, SeenItemRecord>> {
         (**self)
             .load_all_seen_items_bounded(company_id, watcher_id, limit)
-            .await
-    }
-
-    async fn mark_item_skipped(
-        &self,
-        company_id: CompanyId,
-        watcher_id: ChangeWatcherId,
-        item_key: &str,
-        content_digest: [u8; 32],
-    ) -> AppResult<bool> {
-        (**self)
-            .mark_item_skipped(company_id, watcher_id, item_key, content_digest)
             .await
     }
 

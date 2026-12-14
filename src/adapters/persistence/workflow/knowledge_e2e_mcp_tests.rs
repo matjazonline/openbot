@@ -37,6 +37,8 @@ fn install_client(j: &mut SalesJourney, server: &mcp_fixture::McpServer) {
             slots: 1,
             knowledge: j.d.knowledge.clone(),
             http_destinations: crate::adapters::workflow_http::HttpDestinationPolicy::default(),
+            delivery_wakeups: None,
+            card_app_catalog: None,
         },
     )
     .unwrap();

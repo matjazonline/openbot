@@ -282,8 +282,16 @@ pub(super) async fn list_watcher_seen_items(
 ) -> AppResult<Vec<WatchSeenItemRow>> {
     let _ = p.fetch_authorized_watcher(scope, watcher_id).await?;
     let capped = limit.clamp(1, MAX_TRIGGER_INSPECTOR_ROWS);
-    let rows: Vec<(String, String, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT item_key, status, first_seen_at, last_seen_at \
+    #[derive(sqlx::FromRow)]
+    struct SeenItemDbRow {
+        item_key: String,
+        status: String,
+        skipped_by_run_id: Option<Uuid>,
+        first_seen_at: DateTime<Utc>,
+        last_seen_at: DateTime<Utc>,
+    }
+    let rows: Vec<SeenItemDbRow> = sqlx::query_as(
+        "SELECT item_key, status, skipped_by_run_id, first_seen_at, last_seen_at \
          FROM watch_seen_items \
          WHERE company_id = $1 AND watcher_id = $2 \
          ORDER BY (status = 'skipped') DESC, last_seen_at DESC, item_key ASC \
@@ -296,15 +304,17 @@ pub(super) async fn list_watcher_seen_items(
     .await?;
 
     rows.into_iter()
-        .map(|(item_key, status_raw, first_seen_at, last_seen_at)| {
-            let status: WatchSeenItemStatus = status_raw
+        .map(|row| {
+            let status: WatchSeenItemStatus = row
+                .status
                 .parse()
                 .map_err(|_| AppError::Database("Invalid watch_seen_items.status".into()))?;
             Ok(WatchSeenItemRow {
-                item_key,
+                item_key: row.item_key,
                 status,
-                first_seen_at,
-                last_seen_at,
+                skipped_by_run_id: row.skipped_by_run_id,
+                first_seen_at: row.first_seen_at,
+                last_seen_at: row.last_seen_at,
             })
         })
         .collect()

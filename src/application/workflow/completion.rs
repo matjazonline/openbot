@@ -51,6 +51,7 @@ pub fn is_io_kind(kind: &str) -> bool {
             | "message.send"
             | "message.reply"
             | "message.ask"
+            | "watch.skip_item"
     )
 }
 

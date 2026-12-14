@@ -109,24 +109,10 @@ pub(crate) struct McpDirectoryInstaller {
 }
 
 impl McpDirectoryInstaller {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations catalog install handler in Phase 04"
-        )
-    )]
     pub(crate) fn new(persistence: Arc<dyn McpPersistence>) -> Self {
         Self { persistence }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations catalog install handler in Phase 04"
-        )
-    )]
     pub(crate) async fn install_pending_review(
         &self,
         company_id: Uuid,
@@ -190,13 +176,6 @@ impl McpDirectoryInstaller {
             .await
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations tool approval handler in Phase 04"
-        )
-    )]
     pub(crate) async fn approve_reviewed_tools(
         &self,
         company_id: Uuid,

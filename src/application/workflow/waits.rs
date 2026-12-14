@@ -6,11 +6,47 @@ use super::{
     publication::PublishedBundle,
 };
 use crate::app_error::{AppError, AppResult};
-use crate::domain::workflow::{CompanyId, RouteSelection, RunId, WaitId};
+use crate::domain::workflow::{CompanyId, ExecutionId, RouteSelection, RunId, WaitId};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
+
+/// Run-scoped event emitted when a recipient completes a `ConnectAppCard` prompt.
+pub const INTEGRATION_CONNECTED_EVENT: &str = "integration.connected";
+/// Run-scoped event emitted when a recipient saves a credential from a `RequestSecretCard` prompt.
+pub const INTEGRATION_SECRET_SAVED_EVENT: &str = "integration.secret_saved";
+
+/// Compiled output schema of `integration.request_connect` and `integration.connected` waits.
+pub fn integration_connect_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "status": { "type": "string", "enum": ["connected"] },
+            "app": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "account_id": { "type": "string", "format": "uuid" },
+            "destination": { "type": "string", "minLength": 1, "maxLength": 2048 }
+        },
+        "required": ["status", "app", "account_id", "destination"],
+        "additionalProperties": false
+    })
+}
+
+/// Compiled output schema of `integration.request_secret` and `integration.secret_saved` waits.
+pub fn integration_secret_output_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "status": { "type": "string", "enum": ["saved"] },
+            "key": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "app": { "type": "string", "enum": ["static-bearer", "static-api-key"] },
+            "account_id": { "type": "string", "format": "uuid" },
+            "destination": { "type": "string", "minLength": 1, "maxLength": 2048 }
+        },
+        "required": ["status", "key", "app", "account_id", "destination"],
+        "additionalProperties": false
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkflowEventId(pub Uuid);
@@ -104,6 +140,43 @@ pub struct ParkedWorkflow {
     pub wait: WaitId,
     pub deadline: DateTime<Utc>,
 }
+
+/// Outcome of parking an `integration.request_connect` or `integration.request_secret` step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParkedIntegrationCard {
+    pub parked: ParkedWorkflow,
+    pub external_deliveries_enqueued: bool,
+}
+
+/// Authoritative binding row from `workflow_integration_card_waits`, pinning the sole
+/// authorized recipient and every link parameter for an integration card wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntegrationCardWaitBinding {
+    pub wait_id: WaitId,
+    pub run_id: RunId,
+    pub execution_id: ExecutionId,
+    pub recipient_user_id: Uuid,
+    pub message_id: Uuid,
+    pub prompt_id: Uuid,
+    pub event_name: String,
+    pub correlation: String,
+    pub app_id: String,
+    pub destination: String,
+    pub proposal_id: Option<Uuid>,
+    pub secret_key: Option<String>,
+    pub wait_state: String,
+}
+
+/// Lookup result for `workflow_integration_card_waits` on a `(company, run, correlation)` query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardWaitMatch {
+    /// The run has no integration-card wait rows (ordinary `wait.event` path).
+    NoneOnRun,
+    /// The run owns integration-card wait rows, but `correlation` was omitted or did not match.
+    MissingOrMismatchedCorrelation,
+    /// Exact pinned binding for `(company, run, correlation)` (including completed/expired waits).
+    Matched(Box<IntegrationCardWaitBinding>),
+}
 #[derive(Debug, Clone, PartialEq)]
 pub enum WaitProgress {
     Pending,
@@ -132,6 +205,21 @@ pub enum WaitFailureReason {
 #[async_trait]
 pub trait WorkflowWaits: Send + Sync {
     async fn park_wait(&self, scope: ActivationRequest) -> AppResult<Option<ParkedWorkflow>>;
+    /// Atomically park an `integration.request_connect` or `integration.request_secret` step,
+    /// recording the recipient-pinned card wait, canonical in-app card message, and any verified
+    /// exclusive Slack/Teams DM deliveries.
+    async fn park_integration_card(
+        &self,
+        scope: ActivationRequest,
+        notices: &super::decisions::DecisionNotices,
+    ) -> AppResult<Option<ParkedIntegrationCard>>;
+    /// Resolve the recipient-pinned `workflow_integration_card_waits` binding for `(company, run, correlation)`.
+    async fn integration_card_wait(
+        &self,
+        company: CompanyId,
+        run: RunId,
+        correlation: Option<&str>,
+    ) -> AppResult<CardWaitMatch>;
     /// Internal producer port. Never matches a human decision or a protected action
     /// (BRIEF-03.6), and authorizes no public ingress.
     async fn record_event(&self, event: WorkflowEvent) -> AppResult<EventIngress>;
@@ -212,6 +300,26 @@ pub(crate) fn prepare(
     output: Value,
 ) -> AppResult<PureCompletion> {
     specification(bundle, activation)?;
+    validate_completion(bundle, activation, output, RouteSelection::Success)
+}
+pub(crate) fn prepare_card_event(
+    bundle: &PublishedBundle,
+    activation: &ActivatedExecution,
+    output: Value,
+) -> AppResult<PureCompletion> {
+    let step = bundle
+        .compiled()
+        .graph()
+        .definition()
+        .steps
+        .get(&activation.step)
+        .ok_or_else(invalid)?;
+    if !matches!(
+        step.step_type.as_str(),
+        "integration.request_connect" | "integration.request_secret"
+    ) {
+        return Err(invalid());
+    }
     validate_completion(bundle, activation, output, RouteSelection::Success)
 }
 fn invalid() -> AppError {

@@ -8,20 +8,24 @@ pub(super) async fn plan(f: &FinalFixture, claim: ReplyPublicationClaim) -> Mess
     else {
         panic!("ready draft")
     };
-    MessagePlanner::new(approval_test_support::composer(&f.p), "agents.test".into())
-        .plan(
-            MessagePublicationIdentity {
-                company: claim.company,
-                invocation: draft.invocation,
-            },
-            &MessageArguments::Reply {
-                source: draft.source,
-                content: draft.content,
-            },
-            &draft.routes,
-        )
-        .await
-        .unwrap()
+    MessagePlanner::new(
+        approval_test_support::composer(&f.p),
+        std::sync::Arc::new(f.p.clone()),
+        "agents.test".into(),
+    )
+    .plan(
+        MessagePublicationIdentity {
+            company: claim.company,
+            invocation: draft.invocation,
+        },
+        &MessageArguments::Reply {
+            source: draft.source,
+            content: draft.content,
+        },
+        &draft.routes,
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

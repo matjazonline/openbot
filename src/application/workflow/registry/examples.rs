@@ -131,6 +131,30 @@ fn values(name: &str) -> Value {
                 "source_message":"00000000-0000-0000-0000-000000000005",
                 "deadline":deadline,"payload_schema":super::super::triggers::MessageTriggerInput::schema()})
         }
+        "integration.request_connect" => {
+            json!({
+                "app": "gmail-read_only",
+                "destination": "https://gmail.googleapis.com",
+                "recipient_user_id": "00000000-0000-4000-8000-000000000006",
+                "deadline": deadline
+            })
+        }
+        "integration.request_secret" => {
+            json!({
+                "app": "static-api-key",
+                "secret_key": "stripe-billing-key",
+                "credential_label": "Stripe Billing API Key",
+                "destination": "https://api.stripe.com",
+                "recipient_user_id": "00000000-0000-4000-8000-000000000006",
+                "deadline": deadline
+            })
+        }
+        "watch.skip_item" => {
+            json!({
+                "item_key": "item-1",
+                "content_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+            })
+        }
         "workflow.call" | "flow.repeat" => json!({"input":{"text":"hello"}}),
         "wait.event" => {
             json!({"event":"review.completed","correlation":"request-1","deadline":deadline,"payload_schema":schema})

@@ -199,6 +199,7 @@ pub struct ChangeWatchPollInspectorRow {
 pub struct WatchSeenItemRow {
     pub item_key: String,
     pub status: WatchSeenItemStatus,
+    pub skipped_by_run_id: Option<Uuid>,
     pub first_seen_at: DateTime<Utc>,
     pub last_seen_at: DateTime<Utc>,
 }

@@ -280,9 +280,11 @@ fn ui_triggers_authoring_pages_only_target_routed_paths_and_escape_hostile_html(
         refusal_code: None,
         error_detail: Some(hostile.to_owned()),
     };
+    let skipped_run_id = Uuid::new_v4();
     let seen = WatchSeenItemRow {
         item_key: format!("KEY-{hostile}"),
         status: WatchSeenItemStatus::Skipped,
+        skipped_by_run_id: Some(skipped_run_id),
         first_seen_at: now,
         last_seen_at: now,
     };
@@ -385,6 +387,12 @@ fn ui_triggers_authoring_pages_only_target_routed_paths_and_escape_hostile_html(
     assert!(
         !rendered.contains(concat!("<script>", "alert")),
         "hostile script tag leaked unescaped"
+    );
+    assert!(
+        rendered.contains(&format!(
+            "/ui/workflow-runs?company_id={company_id}&amp;run_id={skipped_run_id}"
+        )),
+        "skipped seen-item row must render skipped_by_run_id link"
     );
     for banned in ["input-bordered", "select-bordered", "textarea-bordered"] {
         assert!(!rendered.contains(banned), "banned v4 class {banned}");

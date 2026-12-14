@@ -701,33 +701,115 @@ async fn reply_target_on(
             conversation: room,
         });
     }
-    let (Some(rfc), Some(sender)) = (facts.rfc_message_id, facts.sender) else {
-        return Err(refused(
-            "only received email or internal messages can be answered",
-        ));
-    };
     if facts.direction != "inbound" || facts.audience != "external_conversation" {
         return Err(refused(
-            "only received email or internal messages can be answered",
+            "only received email, chat, or internal messages can be answered",
         ));
     }
-    let sender_inbox = address_route_on(tx, company, target)
+    if let (Some(rfc), Some(sender)) = (facts.rfc_message_id, facts.sender) {
+        let sender_inbox = address_route_on(tx, company, target)
+            .await?
+            .ok_or_else(|| refused("the source channel cannot send email"))?;
+        let relay = source_relay_on(tx, company, source, target).await?;
+        return Ok(RouteTarget::ReplyEmail {
+            source,
+            thread,
+            sender: sender_inbox,
+            recipient: EmailAddress::from(sender),
+            in_reply_to: MessageId::from(rfc),
+            references: facts
+                .references_list
+                .unwrap_or_default()
+                .into_iter()
+                .map(MessageId::from)
+                .collect(),
+            relay,
+        });
+    }
+    reply_chat_target_on(tx, company, source, thread, target).await
+}
+
+#[derive(sqlx::FromRow)]
+struct ReplyChatBindingRow {
+    binding_id: Uuid,
+    installation_id: Option<Uuid>,
+    transport: String,
+    external_endpoint_key: String,
+    external_conversation_kind: Option<String>,
+    reply_to_message_key: String,
+}
+
+async fn reply_chat_target_on(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    source: CanonicalMessageId,
+    thread: Uuid,
+    target: AddressTarget,
+) -> AppResult<RouteTarget> {
+    use crate::entities::transport::{
+        ChannelBindingId, ExternalConversationKind, ExternalEndpointKey, ExternalMessageKey,
+        InstallationId, TransportKind,
+    };
+    use std::str::FromStr;
+
+    let active_select = crate::adapters::persistence::integration::active_binding_select();
+    let query = format!(
+        "WITH origin AS ( \
+             SELECT mapping.company_id, mapping.binding_id, mapping.external_message_key \
+               FROM external_messages AS mapping \
+               JOIN channel_bindings AS binding \
+                 ON binding.company_id = mapping.company_id AND binding.id = mapping.binding_id \
+              WHERE mapping.company_id = $1 \
+                AND mapping.message_id = $2 \
+                AND binding.channel_id IS NOT DISTINCT FROM $3::uuid \
+                AND binding.principal_id IS NOT DISTINCT FROM $4::uuid \
+              ORDER BY mapping.created_at ASC, mapping.id ASC \
+              LIMIT 1 \
+         ) \
+         SELECT active.id AS binding_id, active.installation_id, active.transport, \
+                active.external_endpoint_key, active.external_conversation_kind, \
+                origin.external_message_key AS reply_to_message_key \
+           FROM origin \
+           JOIN ({active_select}) AS active \
+             ON active.company_id = origin.company_id AND active.id = origin.binding_id \
+          WHERE active.transport IN ('slack', 'microsoft_teams', 'whatsapp')"
+    );
+    let row = sqlx::query_as::<_, ReplyChatBindingRow>(&query)
+        .bind(company.as_uuid())
+        .bind(source.as_uuid())
+        .bind(target.desk_id())
+        .bind(target.principal_id().map(|id| id.as_uuid()))
+        .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| refused("the source channel cannot send email"))?;
-    let relay = source_relay_on(tx, company, source, target).await?;
-    Ok(RouteTarget::ReplyEmail {
+        .ok_or_else(|| {
+            refused("only received email, chat, or internal messages can be answered")
+        })?;
+    let installation_id = row
+        .installation_id
+        .map(InstallationId::new)
+        .ok_or_else(|| refused("the chat binding has no active installation"))?;
+    let transport = TransportKind::from_str(&row.transport)
+        .map_err(|_| refused("the chat binding has an unsupported transport"))?;
+    let external_endpoint_key = ExternalEndpointKey::parse(row.external_endpoint_key)
+        .map_err(|_| refused("the chat binding has an invalid endpoint key"))?;
+    let reply_to_message_key = ExternalMessageKey::parse(row.reply_to_message_key)
+        .map_err(|_| refused("the source chat message has an invalid provider key"))?;
+    let conversation_kind = row
+        .external_conversation_kind
+        .as_deref()
+        .map(ExternalConversationKind::from_str)
+        .transpose()
+        .map_err(|_| refused("the chat binding has an invalid conversation kind"))?;
+    Ok(RouteTarget::ReplyChat {
         source,
         thread,
-        sender: sender_inbox,
-        recipient: EmailAddress::from(sender),
-        in_reply_to: MessageId::from(rfc),
-        references: facts
-            .references_list
-            .unwrap_or_default()
-            .into_iter()
-            .map(MessageId::from)
-            .collect(),
-        relay,
+        target,
+        transport,
+        binding_id: ChannelBindingId::new(row.binding_id),
+        installation_id,
+        external_endpoint_key,
+        reply_to_message_key,
+        conversation_kind,
     })
 }
 

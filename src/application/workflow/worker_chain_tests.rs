@@ -162,6 +162,21 @@ impl WorkflowWaits for Script {
     async fn park_wait(&self, _: ActivationRequest) -> AppResult<Option<ParkedWorkflow>> {
         unscripted()
     }
+    async fn park_integration_card(
+        &self,
+        _: ActivationRequest,
+        _: &crate::application::workflow::decisions::DecisionNotices,
+    ) -> AppResult<Option<ParkedIntegrationCard>> {
+        unscripted()
+    }
+    async fn integration_card_wait(
+        &self,
+        _: crate::application::workflow::CompanyId,
+        _: crate::domain::workflow::RunId,
+        _: Option<&str>,
+    ) -> AppResult<CardWaitMatch> {
+        unscripted()
+    }
     async fn record_event(&self, _: WorkflowEvent) -> AppResult<EventIngress> {
         unscripted()
     }

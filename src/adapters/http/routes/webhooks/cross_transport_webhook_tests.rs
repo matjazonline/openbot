@@ -69,7 +69,7 @@ async fn cross_provider_webhooks_reject_unauthenticated_and_oversized_bodies_bef
         ChatHttpClient::new(HttpDestinationPolicy::default()),
         teams_cfg.clone(),
     );
-    let teams_verifier = TeamsWebhookVerifier::new(teams_cfg, teams_jwt, p.clone());
+    let teams_verifier = TeamsWebhookVerifier::new(teams_cfg, teams_jwt, p.clone(), p.clone());
 
     let wa_cfg = Arc::new(WhatsAppAppConfig::for_test(
         "https://graph.facebook.com/v21.0".into(),

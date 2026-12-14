@@ -24,6 +24,7 @@ pub struct SeenItemRecord {
     pub item_key: String,
     pub content_digest: [u8; 32],
     pub status: WatchSeenItemStatus,
+    pub recheck_pending: bool,
 }
 
 /// One `watch_seen_items` upsert produced by a poll diff.
@@ -48,6 +49,15 @@ pub struct DiffItemChange {
     pub item_key: String,
     pub content_digest: [u8; 32],
     pub payload: Value,
+}
+
+/// Typed per-item change fed to [`build_per_item_input`], enforcing by construction that
+/// `added`/`updated` items carry a `content_digest` while `removed` items omit it.
+#[derive(Debug, Clone, Copy)]
+pub enum PerItemChange<'a> {
+    Added(&'a DiffItemChange),
+    Updated(&'a DiffItemChange),
+    Removed(&'a str),
 }
 
 /// Result of diffing a `WholeSnapshotHash` watcher response.
@@ -82,13 +92,13 @@ pub enum ItemCollectionDiffOutcome {
     },
     NoChange {
         items_fetched: usize,
-        touch_items: Vec<SeenItemUpsert>,
+        touch_keys: Vec<String>,
         remove_keys: Vec<String>,
         next_cursor: Option<String>,
     },
     Heartbeat {
         items_fetched: usize,
-        touch_items: Vec<SeenItemUpsert>,
+        touch_keys: Vec<String>,
         remove_keys: Vec<String>,
         next_cursor: Option<String>,
     },
@@ -97,8 +107,9 @@ pub enum ItemCollectionDiffOutcome {
         added: Vec<DiffItemChange>,
         updated: Vec<DiffItemChange>,
         removed: Vec<String>,
-        /// Unchanged items to touch `last_seen_at` (preserving existing status such as `skipped`).
-        touch_items: Vec<SeenItemUpsert>,
+        /// Unchanged item keys whose `last_seen_at` timestamp should be touched without
+        /// overwriting concurrent `status`, `skipped_by_run_id`, or `recheck_pending` writes.
+        touch_keys: Vec<String>,
         /// Emitted removed keys + absent skipped keys to delete from `watch_seen_items` on commit.
         remove_keys: Vec<String>,
         next_cursor: Option<String>,
@@ -327,7 +338,7 @@ pub fn diff_item_collection(
     let mut current_keys = HashSet::with_capacity(items_fetched);
     let mut added = Vec::new();
     let mut updated = Vec::new();
-    let mut touch_items = Vec::new();
+    let mut touch_keys = Vec::new();
 
     for item in items {
         current_keys.insert(item.item_key.clone());
@@ -337,21 +348,17 @@ pub fn diff_item_collection(
                 content_digest: item.content_digest,
                 payload: item.payload,
             }),
-            Some(prev) if prev.content_digest != item.content_digest => {
-                // Content meaningfully changed — re-emit even if previously `Skipped`!
+            Some(prev) if prev.content_digest != item.content_digest || prev.recheck_pending => {
+                // Content meaningfully changed, or operator reset a previously skipped item -> report!
                 updated.push(DiffItemChange {
                     item_key: item.item_key,
                     content_digest: item.content_digest,
                     payload: item.payload,
                 });
             }
-            Some(prev) => {
-                // Unchanged (whether Seen, Reported, or Skipped) — preserve status & touch timestamp.
-                touch_items.push(SeenItemUpsert {
-                    item_key: item.item_key,
-                    content_digest: prev.content_digest,
-                    status: prev.status,
-                });
+            Some(_) => {
+                // Unchanged (whether Seen, Reported, or Skipped) — touch `last_seen_at` only.
+                touch_keys.push(item.item_key);
             }
         }
     }
@@ -376,14 +383,14 @@ pub fn diff_item_collection(
         if emit_on_no_change {
             return ItemCollectionDiffOutcome::Heartbeat {
                 items_fetched,
-                touch_items,
+                touch_keys,
                 remove_keys,
                 next_cursor,
             };
         }
         return ItemCollectionDiffOutcome::NoChange {
             items_fetched,
-            touch_items,
+            touch_keys,
             remove_keys,
             next_cursor,
         };
@@ -394,7 +401,7 @@ pub fn diff_item_collection(
         added,
         updated,
         removed,
-        touch_items,
+        touch_keys,
         remove_keys,
         next_cursor,
     }
@@ -462,8 +469,16 @@ pub fn build_batched_collection_input(
         "watcher_slug": watcher_slug,
         "poll_id": poll_id.to_string(),
         "polled_at": polled_at.to_rfc3339(),
-        "added": added.iter().map(|i| json!({"item_key": i.item_key, "item": i.payload})).collect::<Vec<_>>(),
-        "updated": updated.iter().map(|i| json!({"item_key": i.item_key, "item": i.payload})).collect::<Vec<_>>(),
+        "added": added.iter().map(|i| json!({
+            "item_key": i.item_key,
+            "content_digest": format_content_digest(&i.content_digest),
+            "item": i.payload,
+        })).collect::<Vec<_>>(),
+        "updated": updated.iter().map(|i| json!({
+            "item_key": i.item_key,
+            "content_digest": format_content_digest(&i.content_digest),
+            "item": i.payload,
+        })).collect::<Vec<_>>(),
         "removed": removed,
         "diff_summary": summary,
     });
@@ -498,7 +513,10 @@ pub fn build_batched_collection_input(
     let mut budget = MAX_WATCHER_DIFF_PAYLOAD_BYTES.saturating_sub(base_len);
     let mut compact_added = Vec::new();
     for item in added {
-        let entry = json!({"item_key": item.item_key});
+        let entry = json!({
+            "item_key": item.item_key,
+            "content_digest": format_content_digest(&item.content_digest),
+        });
         let cost = serde_json::to_vec(&entry)
             .map(|v| v.len() + 1)
             .unwrap_or(usize::MAX);
@@ -510,7 +528,10 @@ pub fn build_batched_collection_input(
     }
     let mut compact_updated = Vec::new();
     for item in updated {
-        let entry = json!({"item_key": item.item_key});
+        let entry = json!({
+            "item_key": item.item_key,
+            "content_digest": format_content_digest(&item.content_digest),
+        });
         let cost = serde_json::to_vec(&entry)
             .map(|v| v.len() + 1)
             .unwrap_or(usize::MAX);
@@ -562,42 +583,99 @@ pub fn build_per_item_input(
     watcher_slug: &str,
     poll_id: uuid::Uuid,
     polled_at: DateTime<Utc>,
-    change_kind: &'static str,
-    item_key: &str,
-    item_payload: Option<&Value>,
+    change: PerItemChange<'_>,
 ) -> Value {
-    let full = json!({
-        "watcher_slug": watcher_slug,
-        "poll_id": poll_id.to_string(),
-        "polled_at": polled_at.to_rfc3339(),
-        "change_kind": change_kind,
-        "item_key": item_key,
-        "item": item_payload.cloned().unwrap_or(Value::Null),
-        "diff_summary": {
+    let (change_kind, item_key, content_digest, item_payload) = match change {
+        PerItemChange::Added(item) => (
+            "added",
+            item.item_key.as_str(),
+            Some(format_content_digest(&item.content_digest)),
+            Some(&item.payload),
+        ),
+        PerItemChange::Updated(item) => (
+            "updated",
+            item.item_key.as_str(),
+            Some(format_content_digest(&item.content_digest)),
+            Some(&item.payload),
+        ),
+        PerItemChange::Removed(key) => ("removed", key, None, None),
+    };
+    let mut full = Map::new();
+    full.insert("watcher_slug".into(), json!(watcher_slug));
+    full.insert("poll_id".into(), json!(poll_id.to_string()));
+    full.insert("polled_at".into(), json!(polled_at.to_rfc3339()));
+    full.insert("change_kind".into(), json!(change_kind));
+    full.insert("item_key".into(), json!(item_key));
+    if let Some(digest) = &content_digest {
+        full.insert("content_digest".into(), json!(digest));
+    }
+    full.insert("item".into(), item_payload.cloned().unwrap_or(Value::Null));
+    full.insert(
+        "diff_summary".into(),
+        json!({
             "added": if change_kind == "added" { 1 } else { 0 },
             "updated": if change_kind == "updated" { 1 } else { 0 },
             "removed": if change_kind == "removed" { 1 } else { 0 },
-        }
-    });
+        }),
+    );
+    let full = Value::Object(full);
     if serde_json::to_vec(&full)
         .map(|v| v.len() <= MAX_WATCHER_DIFF_PAYLOAD_BYTES)
         .unwrap_or(false)
     {
         return full;
     }
-    json!({
-        "watcher_slug": watcher_slug,
-        "poll_id": poll_id.to_string(),
-        "polled_at": polled_at.to_rfc3339(),
-        "change_kind": change_kind,
-        "item_key": item_key,
-        "item_truncated": true,
-        "diff_summary": {
+    let mut truncated = Map::new();
+    truncated.insert("watcher_slug".into(), json!(watcher_slug));
+    truncated.insert("poll_id".into(), json!(poll_id.to_string()));
+    truncated.insert("polled_at".into(), json!(polled_at.to_rfc3339()));
+    truncated.insert("change_kind".into(), json!(change_kind));
+    truncated.insert("item_key".into(), json!(item_key));
+    if let Some(digest) = content_digest {
+        truncated.insert("content_digest".into(), json!(digest));
+    }
+    truncated.insert("item_truncated".into(), json!(true));
+    truncated.insert(
+        "diff_summary".into(),
+        json!({
             "added": if change_kind == "added" { 1 } else { 0 },
             "updated": if change_kind == "updated" { 1 } else { 0 },
             "removed": if change_kind == "removed" { 1 } else { 0 },
-        }
-    })
+        }),
+    );
+    Value::Object(truncated)
+}
+
+/// Format a 32-byte item content digest for workflow inputs and `watch.skip_item`.
+pub fn format_content_digest(bytes: &[u8; 32]) -> String {
+    format!("sha256:{}", hex_digest(bytes))
+}
+
+/// Parse a `"sha256:<64 lowercase hex>"` content digest string back into 32 bytes.
+pub fn parse_content_digest(raw: &str) -> Option<[u8; 32]> {
+    let hex = raw.strip_prefix("sha256:")?;
+    if hex.len() != 64 {
+        return None;
+    }
+    let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (slot, pair) in out.iter_mut().zip(pairs) {
+        let hi = decode_lower_hex_nibble(pair[0])?;
+        let lo = decode_lower_hex_nibble(pair[1])?;
+        *slot = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn decode_lower_hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
 }
 
 fn hex_digest(bytes: &[u8; 32]) -> String {
@@ -769,6 +847,7 @@ mod tests {
                             item_key: u.item_key,
                             content_digest: u.content_digest,
                             status: u.status,
+                            recheck_pending: false,
                         },
                     )
                 })
@@ -911,5 +990,109 @@ mod tests {
         );
         assert_eq!(degraded_removed["items_truncated"], json!(true));
         assert_eq!(degraded_removed["diff_summary"]["removed"], json!(5_000));
+    }
+
+    #[test]
+    fn change_diff_content_digest_format_parse_inputs_and_recheck_pending() {
+        let digest = [0xab_u8; 32];
+        let formatted = format_content_digest(&digest);
+        assert_eq!(formatted, format!("sha256:{}", "ab".repeat(32)));
+        assert_eq!(parse_content_digest(&formatted), Some(digest));
+        assert_eq!(parse_content_digest(&"ab".repeat(32)), None);
+        assert_eq!(
+            parse_content_digest(&format!("sha256:{}", "AB".repeat(32))),
+            None
+        );
+        assert_eq!(parse_content_digest("sha256:1234"), None);
+
+        let poll_id = uuid::Uuid::new_v4();
+        let now = Utc::now();
+        let item = DiffItemChange {
+            item_key: "ISS-7".into(),
+            content_digest: digest,
+            payload: json!({"id": "ISS-7", "title": "Need triage"}),
+        };
+        let per_added = build_per_item_input("watch-a", poll_id, now, PerItemChange::Added(&item));
+        assert_eq!(per_added["content_digest"], json!(formatted));
+        assert_eq!(per_added["change_kind"], json!("added"));
+
+        let huge_item = DiffItemChange {
+            item_key: "ISS-HUGE".into(),
+            content_digest: digest,
+            payload: json!({"blob": "x".repeat(MAX_WATCHER_DIFF_PAYLOAD_BYTES + 1024)}),
+        };
+        let per_truncated =
+            build_per_item_input("watch-a", poll_id, now, PerItemChange::Updated(&huge_item));
+        assert_eq!(per_truncated["item_truncated"], json!(true));
+        assert_eq!(per_truncated["content_digest"], json!(formatted));
+
+        let per_removed =
+            build_per_item_input("watch-a", poll_id, now, PerItemChange::Removed("ISS-7"));
+        assert!(per_removed.get("content_digest").is_none());
+        assert_eq!(per_removed["change_kind"], json!("removed"));
+
+        let batched = build_batched_collection_input(
+            "watch-a",
+            poll_id,
+            now,
+            std::slice::from_ref(&item),
+            std::slice::from_ref(&item),
+            &["ISS-OLD".into()],
+        );
+        assert_eq!(batched["added"][0]["content_digest"], json!(formatted));
+        assert_eq!(batched["updated"][0]["content_digest"], json!(formatted));
+        assert_eq!(batched["removed"], json!(["ISS-OLD"]));
+
+        let batched_trunc = build_batched_collection_input(
+            "watch-a",
+            poll_id,
+            now,
+            std::slice::from_ref(&huge_item),
+            &[],
+            &[],
+        );
+        assert_eq!(batched_trunc["items_truncated"], json!(true));
+        assert_eq!(
+            batched_trunc["added"][0]["content_digest"],
+            json!(formatted)
+        );
+        assert!(batched_trunc["added"][0].get("item").is_none());
+
+        // `recheck_pending: true` re-emits an otherwise unchanged item on the next poll.
+        let cfg = ItemCollectionConfig {
+            items_path: "$.issues".into(),
+            item_id_path: "$.id".into(),
+            fingerprint_paths: vec!["$.title".into()],
+            emit_mode: ChangeEmitMode::PerItem,
+            track_removals: false,
+            cursor_path: None,
+        };
+        let page = json!({"issues": [{"id": "ISS-1", "title": "Same"}]});
+        let extracted = extract_collection_items(&page, &cfg).unwrap();
+        let mut existing = HashMap::new();
+        existing.insert(
+            "ISS-1".into(),
+            SeenItemRecord {
+                item_key: "ISS-1".into(),
+                content_digest: extracted[0].content_digest,
+                status: WatchSeenItemStatus::Seen,
+                recheck_pending: true,
+            },
+        );
+        let outcome = diff_item_collection(extracted, &cfg, &existing, None, true, true, false);
+        match outcome {
+            ItemCollectionDiffOutcome::Changed {
+                added,
+                updated,
+                touch_keys,
+                ..
+            } => {
+                assert!(added.is_empty());
+                assert_eq!(updated.len(), 1);
+                assert_eq!(updated[0].item_key, "ISS-1");
+                assert!(touch_keys.is_empty());
+            }
+            other => panic!("expected Changed for recheck_pending item, got {other:?}"),
+        }
     }
 }

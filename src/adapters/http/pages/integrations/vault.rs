@@ -4,8 +4,8 @@ use super::*;
 /// Renders an in-chat `ConnectAppCard` or `RequestSecretCard` natively inside `/ui` Mailbox /
 /// Rooms as a CSP-safe server-rendered HTMX card fragment with zero inline scripts.
 ///
-/// No production caller: cards come from a trusted prompt-delivery record, never a message
-/// body (finding 02 #3). `plan/fix-connections/02` wires the trusted producer.
+/// Always invoked from the trusted structured `messages.interactive_prompt` column (never parsed
+/// from message body text, preserving finding 02 #3).
 pub fn render_chat_integration_card(prompt: &InteractivePrompt) -> String {
     let badge = match prompt.kind {
         InteractivePromptKind::ConnectAppCard => {

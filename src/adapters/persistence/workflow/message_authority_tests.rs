@@ -67,6 +67,7 @@ fn revoking(
             before_publish,
         },
         DeliveryComposer::new(renderers, Arc::new(p.clone())),
+        Arc::new(p.clone()),
         APP_DOMAIN.into(),
         lease(),
     )

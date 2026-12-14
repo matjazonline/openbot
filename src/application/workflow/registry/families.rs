@@ -65,6 +65,33 @@ impl Registration<'_> {
             }
             "ai.classify" | "agent.run" | "data.map" | "channel.no_reply" => self.schema_output(),
             "decision.rule" | "decision.human" | "decision.agent" => self.decision(),
+            "integration.request_connect" | "integration.request_secret" => self.integration_card(),
+            "watch.skip_item" => {
+                let item_key =
+                    text(crate::domain::workflow::change_watch::MAX_WATCHER_ITEM_KEY_BYTES);
+                let content_digest = json!({
+                    "type": "string",
+                    "minLength": 71,
+                    "maxLength": 71,
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                });
+                Ok(contract(
+                    json!({
+                        "item_key": item_key.clone(),
+                        "content_digest": content_digest.clone()
+                    }),
+                    &["item_key", "content_digest"],
+                    object(
+                        json!({
+                            "skipped": {"type": "boolean"},
+                            "reason": {"type": "string", "enum": ["digest_mismatch", "item_not_found"]},
+                            "item_key": item_key,
+                            "content_digest": content_digest
+                        }),
+                        &["skipped", "item_key", "content_digest"],
+                    ),
+                ))
+            }
             "wait.event" | "wait.timer" => self.wait(),
             _ => unreachable!("basic registration family"),
         }
@@ -190,6 +217,67 @@ impl Registration<'_> {
             &["event", "correlation", "deadline", "payload_schema"],
             schema,
         ))
+    }
+    fn integration_card(&mut self) -> Result<Contract, Diagnostic> {
+        self.check(InputCheck::Deadline)?;
+        let (event_name, output) = match self.name() {
+            "integration.request_connect" => (
+                super::super::waits::INTEGRATION_CONNECTED_EVENT,
+                super::super::waits::integration_connect_output_schema(),
+            ),
+            "integration.request_secret" => (
+                super::super::waits::INTEGRATION_SECRET_SAVED_EVENT,
+                super::super::waits::integration_secret_output_schema(),
+            ),
+            _ => unreachable!("integration card family"),
+        };
+        let conflicting = self.parsed.definition.steps.iter().any(|(id, step)| {
+            id != self.id
+                && step.step_type.as_str() == "wait.event"
+                && matches!(step.inputs.get("event"), Some(Binding::Literal(other)) if other.as_str() == Some(event_name))
+                && !matches!(step.inputs.get("payload_schema"), Some(Binding::Literal(other)) if *other == output)
+        });
+        if conflicting {
+            return Err(self.error(
+                "registry.event_schema",
+                "Every wait for one event name must declare the same payload_schema",
+                "app",
+            ));
+        }
+        if self.name() == "integration.request_connect" {
+            Ok(contract(
+                json!({
+                    "app": text(MAX_IDENTIFIER),
+                    "destination": text(MAX_PATH),
+                    "recipient_user_id": uuid(),
+                    "proposal_id": uuid(),
+                    "scopes": array(text(MAX_IDENTIFIER), 0, 32),
+                    "deadline": text(MAX_DEADLINE),
+                }),
+                &["app", "destination", "recipient_user_id"],
+                output,
+            ))
+        } else {
+            Ok(contract(
+                json!({
+                    "app": { "type": "string", "enum": ["static-bearer", "static-api-key"] },
+                    "secret_key": text(MAX_IDENTIFIER),
+                    "credential_label": text(256),
+                    "destination": text(MAX_PATH),
+                    "recipient_user_id": uuid(),
+                    "proposal_id": uuid(),
+                    "deadline": text(MAX_DEADLINE),
+                }),
+                &[
+                    "app",
+                    "secret_key",
+                    "credential_label",
+                    "destination",
+                    "recipient_user_id",
+                ],
+                output,
+            ))
+        }
     }
     pub(super) fn child(&mut self) -> Result<Contract, Diagnostic> {
         let control = self.parsed.controls.get(self.id).ok_or_else(|| {

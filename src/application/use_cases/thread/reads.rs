@@ -45,6 +45,7 @@ pub(crate) fn project_message(message: &mut ThreadMessageView, viewer: AccessLev
     message.body.clear();
     message.attachments.clear();
     message.response_contract = None;
+    message.interactive_prompt = None;
     message.internal_note = None;
     message.run_ids.clear();
 }

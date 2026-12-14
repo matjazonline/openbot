@@ -17,7 +17,7 @@
 //! - `POST /ui/integrations/spec/commit` — manager-only verified commit creating or updating a
 //!   company HTTP connection and persisting selected operations via [`HttpConnectionOperations`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::{
@@ -28,7 +28,7 @@ use axum::{
     routing::{get, post},
 };
 use axum_extra::extract::Form;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -39,36 +39,46 @@ use crate::{
             app_state::AppState,
             auth::{AuthError, AuthenticatedUser},
             pages::{
-                HttpConnectionSummary, IntegrationsCatalogPage, SpecImportPreviewView,
-                catalog_results_fragment, integrations_catalog_page, spec_import_error_fragment,
+                ExternalGatewaySummary, HttpConnectionSummary, IntegrationsCatalogPage,
+                McpInstallUiContext, SpecImportPreviewView, catalog_results_fragment,
+                integrations_catalog_page, spec_import_error_fragment,
                 spec_import_preview_fragment,
             },
         },
-        integrations::{owner::verified_owner, spec_import::GuardedSpecFetcher},
+        integrations::{
+            catalog::McpDirectoryInstaller,
+            gateways::{ExternalConnectorGateway, GatewayActionImport},
+            owner::verified_owner,
+            spec_import::{GuardedSpecFetcher, SpecOperationSelection},
+        },
     },
     app_error::{AppError, AppResult},
     application::{
+        agent::ActionEffect,
         integrations::{
             IntegrationGateway, StaticAccountInput,
             catalog::{
-                CatalogQuery, CatalogService, CatalogSourceKind,
+                CatalogQuery, CatalogService, CatalogSourceKind, ExternalGatewayKind,
                 mcp_directory::validate_https_public_origin,
             },
             manifests::{ConnectorAuthKind, builtin_manifests},
             spec_import::{MAX_SPEC_IMPORT_BYTES, ParsedSpecPreview, SpecFormat},
         },
+        ports::administration::ManagedUnit,
         workflow::{
             WorkflowActor,
             http::{HttpConnectionWrite, HttpOrigin},
+            mcp::{McpOperation, McpOperationRead, McpOperationSelection, McpOperationWrite},
         },
     },
     domain::{
         entities::{
             company::CompanyAccess,
-            value_objects::{EmailAddress, HttpConnectionSlug},
+            mcp::McpToolName,
+            value_objects::{EmailAddress, HttpConnectionSlug, McpConnectionSlug},
         },
         integrations::{AccountKey, AccountMetadata, AppId, IntegrationError, PageRequest},
-        workflow::CompanyId,
+        workflow::{CompanyId, TypeName},
     },
     infra::{config::AppConfig, workflow::WorkflowServices},
     use_cases::{company::CompanyUseCases, mcp::McpUseCases, user::UserUseCases},
@@ -88,6 +98,11 @@ pub(super) const WRITE_ROUTES: &[&str] = &[
     "/ui/integrations/http-connections/{connection_id}/operations/{operation_slug}/approval",
     "/ui/integrations/spec/preview",
     "/ui/integrations/spec/commit",
+    "/ui/integrations/mcp-directory/install",
+    "/ui/integrations/mcp-connections/{connection_id}/approve-tools",
+    "/ui/integrations/gateways/connect",
+    "/ui/integrations/gateways/{connection_id}/import",
+    "/ui/integrations/gateways/{connection_id}/disable",
 ];
 
 const STANDARD_BODY_LIMIT: usize = 64 * 1024;
@@ -101,6 +116,26 @@ pub fn router() -> Router<AppState> {
         .route(
             "/ui/integrations/http-connections/{connection_id}/operations/{operation_slug}/approval",
             post(toggle_operation_approval),
+        )
+        .route(
+            "/ui/integrations/mcp-directory/install",
+            post(install_mcp_directory_entry),
+        )
+        .route(
+            "/ui/integrations/mcp-connections/{connection_id}/approve-tools",
+            post(approve_mcp_tools),
+        )
+        .route(
+            "/ui/integrations/gateways/connect",
+            post(connect_external_gateway),
+        )
+        .route(
+            "/ui/integrations/gateways/{connection_id}/import",
+            post(import_gateway_actions),
+        )
+        .route(
+            "/ui/integrations/gateways/{connection_id}/disable",
+            post(disable_external_gateway),
         )
         .layer(DefaultBodyLimit::max(STANDARD_BODY_LIMIT));
 
@@ -121,6 +156,9 @@ struct IntegrationsWorkspace {
     integrations: Arc<dyn IntegrationGateway>,
     catalog: Arc<CatalogService>,
     spec_fetcher: Arc<GuardedSpecFetcher>,
+    mcp_directory_installer: Arc<McpDirectoryInstaller>,
+    mcp_directory_configured: bool,
+    external_gateways: Arc<BTreeMap<ExternalGatewayKind, Arc<ExternalConnectorGateway>>>,
     user: AuthenticatedUser,
 }
 
@@ -141,6 +179,9 @@ impl FromRequestParts<AppState> for IntegrationsWorkspace {
             integrations: state.integrations.clone(),
             catalog: state.integration_catalog.clone(),
             spec_fetcher: state.spec_fetcher.clone(),
+            mcp_directory_installer: state.mcp_directory_installer.clone(),
+            mcp_directory_configured: state.mcp_directory_configured,
+            external_gateways: state.external_gateways.clone(),
             user,
         })
     }
@@ -180,9 +221,12 @@ async fn integrations_page(
             crate::adapters::http::pages::mailbox_no_company_page(&viewer),
         ));
     };
-    let can_manage = access.membership.administers_company();
+    let can_administer = access.membership.administers_company();
     let viewer = viewer.with_company_access(&access);
     let company = access.company;
+
+    let (managed_units, default_unit) = load_mcp_unit_choices(&workspace, company.id).await?;
+    let can_install_mcp = !managed_units.is_empty();
 
     let entries = query_catalog(&workspace.catalog, &query.q, &query.category).await?;
     let connectable_apps = workspace.integrations.connectable_apps().await?;
@@ -192,11 +236,28 @@ async fn integrations_page(
         .list_accounts(&owner, PageRequest::new(None, 50)?)
         .await?;
 
-    let (http_connections, mcp_connections) = if can_manage {
-        load_company_connections(&workspace, company.id).await?
+    let http_connections = if can_administer {
+        load_http_connections(&workspace, company.id).await?
     } else {
-        (Vec::new(), Vec::new())
+        Vec::new()
     };
+    let mcp_connections = if can_install_mcp {
+        workspace
+            .mcp_use_cases
+            .list(workspace.user.id, company.id)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let configured_gateways: Vec<ExternalGatewaySummary> = workspace
+        .external_gateways
+        .values()
+        .map(|gw| ExternalGatewaySummary {
+            kind: gw.kind(),
+            origin: gw.origin().as_str().to_owned(),
+            has_discovery_key: gw.has_discovery_key(),
+        })
+        .collect();
 
     let notice_text = query.notice.as_deref().and_then(notice_message);
     let error_text = query.error.as_deref().and_then(error_message);
@@ -205,7 +266,14 @@ async fn integrations_page(
         user: &viewer,
         companies: &companies,
         company: &company,
-        can_manage,
+        can_administer,
+        mcp_install: McpInstallUiContext {
+            can_install_mcp,
+            mcp_directory_configured: workspace.mcp_directory_configured,
+            managed_units: &managed_units,
+            default_unit,
+        },
+        configured_gateways: &configured_gateways,
         query: query.q.trim(),
         category: query.category.trim(),
         entries: &entries,
@@ -232,6 +300,7 @@ async fn catalog_fragment(
     let Some(CompanyAccess { company, .. }) = access else {
         return Err(AppError::NotFound("Company not found".into()));
     };
+    let (managed_units, default_unit) = load_mcp_unit_choices(&workspace, company.id).await?;
     let entries = query_catalog(&workspace.catalog, &query.q, &query.category).await?;
     let connectable_apps = workspace.integrations.connectable_apps().await?;
     let html = catalog_results_fragment(
@@ -239,8 +308,29 @@ async fn catalog_fragment(
         query.category.trim(),
         &entries,
         &connectable_apps,
+        &McpInstallUiContext {
+            can_install_mcp: !managed_units.is_empty(),
+            mcp_directory_configured: workspace.mcp_directory_configured,
+            managed_units: &managed_units,
+            default_unit,
+        },
     );
     Ok(no_store_html(StatusCode::OK, html))
+}
+
+async fn load_mcp_unit_choices(
+    workspace: &IntegrationsWorkspace,
+    company_id: Uuid,
+) -> AppResult<(Vec<ManagedUnit>, Option<Uuid>)> {
+    match workspace
+        .mcp_use_cases
+        .unit_choices(workspace.user.id, company_id)
+        .await
+    {
+        Ok(choices) => Ok(choices),
+        Err(AppError::NotFound(_)) => Ok((Vec::new(), None)),
+        Err(err) => Err(err),
+    }
 }
 
 #[derive(Deserialize)]
@@ -560,11 +650,17 @@ async fn spec_commit(
         ));
     }
 
-    let chosen: Vec<_> = preview
-        .operations
-        .into_iter()
-        .filter(|op| selected_set.contains(op.operation_slug.as_str()))
-        .collect();
+    let mut chosen = Vec::new();
+    for op in preview.operations {
+        if selected_set.contains(op.operation_slug.as_str()) {
+            let validated = SpecOperationSelection {
+                operation: op,
+                requires_approval_override: None,
+            }
+            .into_validated_operation()?;
+            chosen.push(validated);
+        }
+    }
     if chosen.is_empty() {
         return Err(AppError::BadRequest(
             "None of the selected operations matched the verified specification".into(),
@@ -601,6 +697,425 @@ async fn spec_commit(
 
     Ok(no_store_redirect(&format!(
         "/ui/integrations?company_id={}&notice=spec_imported",
+        company.id
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallMcpDirectoryForm {
+    company_id: Uuid,
+    entry_id: String,
+    #[serde(default)]
+    slug: String,
+    #[serde(default, deserialize_with = "super::deserialize_empty_string_as_none")]
+    unit_id: Option<Uuid>,
+}
+
+async fn install_mcp_directory_entry(
+    workspace: IntegrationsWorkspace,
+    Form(form): Form<InstallMcpDirectoryForm>,
+) -> AppResult<Response> {
+    let (_, access) = load_readable_company(
+        &workspace.company_use_cases,
+        workspace.user.id,
+        Some(form.company_id),
+    )
+    .await?;
+    let Some(CompanyAccess { company, .. }) = access else {
+        return Err(AppError::NotFound("Company not found".into()));
+    };
+    let (units, default_unit) = workspace
+        .mcp_use_cases
+        .unit_choices(workspace.user.id, company.id)
+        .await?;
+    if units.is_empty() {
+        return Err(AppError::NotFound("Company not found".into()));
+    }
+    if !workspace.mcp_directory_configured {
+        return Err(AppError::NotFound("MCP directory is not configured".into()));
+    }
+    let target_unit = match form.unit_id {
+        Some(requested) => {
+            if !units.iter().any(|u| u.id.as_uuid() == requested) {
+                return Err(AppError::NotFound("Unit not found".into()));
+            }
+            requested
+        }
+        None => default_unit
+            .or_else(|| units.first().map(|u| u.id.as_uuid()))
+            .ok_or_else(|| AppError::NotFound("Unit not found".into()))?,
+    };
+    let entry_id = form.entry_id.trim();
+    if entry_id.is_empty() {
+        return Err(AppError::BadRequest(
+            "MCP directory entry is required".into(),
+        ));
+    }
+    let entry = workspace
+        .catalog
+        .get(CatalogSourceKind::McpDirectory, entry_id)
+        .await
+        .map_err(|err| match err {
+            IntegrationError::NotFound => {
+                AppError::NotFound("MCP directory entry not found".into())
+            }
+            other => AppError::from(other),
+        })?;
+
+    let raw_slug = form.slug.trim();
+    let slug = McpConnectionSlug::from(if raw_slug.is_empty() {
+        entry.entry_id.clone()
+    } else {
+        raw_slug.to_owned()
+    });
+    let created = workspace
+        .mcp_directory_installer
+        .install_pending_review(company.id, target_unit, slug, &entry, Vec::new())
+        .await?;
+    Ok(no_store_redirect(&format!(
+        "/ui/companies/{}/mcp-connections/{}",
+        company.id, created.id
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApproveMcpToolsForm {
+    company_id: Uuid,
+    expected_revision: i64,
+    #[serde(default)]
+    tool_names: Vec<String>,
+    #[serde(default)]
+    enable: Option<String>,
+}
+
+async fn approve_mcp_tools(
+    workspace: IntegrationsWorkspace,
+    Path(connection_id): Path<Uuid>,
+    Form(form): Form<ApproveMcpToolsForm>,
+) -> AppResult<Response> {
+    let current = workspace
+        .mcp_use_cases
+        .get(workspace.user.id, form.company_id, connection_id)
+        .await?;
+    if current.revision != form.expected_revision {
+        return Err(AppError::Conflict(
+            "MCP connection changed; reload and try again".into(),
+        ));
+    }
+    let cid = CompanyId::new(form.company_id);
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let unit_id = current
+        .unit_id
+        .ok_or_else(|| AppError::BadRequest("MCP connection has no owning unit".into()))?;
+    let mut approved_tools = Vec::new();
+    let mut validated_tools = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in &form.tool_names {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || !seen.insert(trimmed.to_owned()) {
+            continue;
+        }
+        let Some(discovered) = current
+            .discovered_tools
+            .iter()
+            .find(|tool| tool.name.as_str() == trimmed)
+        else {
+            return Err(AppError::BadRequest(format!(
+                "Tool '{trimmed}' is not in the connection's discovered tools"
+            )));
+        };
+        let tool_name = McpToolName::try_from(trimmed.to_owned()).map_err(AppError::BadRequest)?;
+        let typed_name = TypeName::parse(tool_name.as_str())
+            .map_err(|_| AppError::BadRequest(format!("Invalid MCP tool name '{trimmed}'")))?;
+        // Validate the workflow review operation before mutating connection grants or enabled state.
+        let _ = McpOperation::review(cid, discovered, ActionEffect::Write, true, 1)?;
+        approved_tools.push(tool_name.clone());
+        validated_tools.push((tool_name, typed_name));
+    }
+    let enable = form
+        .enable
+        .as_deref()
+        .is_some_and(|v| matches!(v.trim(), "true" | "1" | "on"));
+    let updated = workspace
+        .mcp_directory_installer
+        .approve_reviewed_tools(form.company_id, unit_id, &current, approved_tools, enable)
+        .await?;
+
+    for (tool_name, typed_name) in validated_tools {
+        let Some(discovered) = updated
+            .discovered_tools
+            .iter()
+            .find(|tool| tool.name == tool_name)
+        else {
+            continue;
+        };
+        let mut previous = workspace
+            .workflow
+            .mcp_operations()
+            .reviewed_mcp_operations(
+                cid,
+                actor,
+                McpOperationRead {
+                    connection: updated.id,
+                    catalog_revision: updated.revision,
+                    selection: McpOperationSelection::Exact(typed_name),
+                },
+            )
+            .await?
+            .operations;
+        let (expected_version, policy_revision) = match previous.pop() {
+            Some(prev) => (
+                Some(prev.version),
+                prev.operation
+                    .tool
+                    .policy
+                    .policy_revision
+                    .checked_add(1)
+                    .ok_or_else(|| AppError::BadRequest("Invalid MCP policy revision".into()))?,
+            ),
+            None => (None, 1),
+        };
+        let operation =
+            McpOperation::review(cid, discovered, ActionEffect::Write, true, policy_revision)?;
+        workspace
+            .workflow
+            .mcp_operations()
+            .register_mcp_operation(
+                cid,
+                actor,
+                McpOperationWrite {
+                    connection: updated.id,
+                    catalog_revision: updated.revision,
+                    expected_version,
+                    operation,
+                },
+            )
+            .await?;
+    }
+
+    Ok(no_store_redirect(&format!(
+        "/ui/integrations?company_id={}&notice=mcp_tools_approved",
+        form.company_id
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectGatewayForm {
+    company_id: Uuid,
+    gateway: String,
+    slug: String,
+    api_key: SecretString,
+}
+
+fn parse_gateway_kind(raw: &str) -> AppResult<ExternalGatewayKind> {
+    match raw.trim() {
+        "composio" => Ok(ExternalGatewayKind::Composio),
+        "pipedream" => Ok(ExternalGatewayKind::Pipedream),
+        "action_gateway" => Ok(ExternalGatewayKind::ActionGateway),
+        _ => Err(AppError::BadRequest("Unsupported external gateway".into())),
+    }
+}
+
+async fn connect_external_gateway(
+    workspace: IntegrationsWorkspace,
+    Form(form): Form<ConnectGatewayForm>,
+) -> AppResult<Response> {
+    let (_, access) = load_managed_company(
+        &workspace.company_use_cases,
+        workspace.user.id,
+        Some(form.company_id),
+    )
+    .await?;
+    let Some(CompanyAccess { company, .. }) = access else {
+        return Err(AppError::NotFound("Company not found".into()));
+    };
+    let kind = parse_gateway_kind(&form.gateway)?;
+    let gw = workspace
+        .external_gateways
+        .get(&kind)
+        .ok_or_else(|| AppError::NotFound("External gateway is not configured".into()))?;
+    if form.api_key.expose_secret().trim().is_empty() {
+        return Err(AppError::BadRequest("Gateway API key is required".into()));
+    }
+    let slug = HttpConnectionSlug::parse(form.slug.trim())
+        .map_err(|e| AppError::BadRequest(format!("Invalid connection slug: {e}")))?;
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let owner = verified_owner(&workspace.user);
+    let connected = gw
+        .connect_company_gateway(
+            CompanyId::new(company.id),
+            actor,
+            owner,
+            None,
+            slug,
+            form.api_key,
+        )
+        .await?;
+    Ok(no_store_redirect(&format!(
+        "/ui/integrations?company_id={}&notice=gateway_connected#gateway-connection-{}",
+        company.id, connected.connection.id
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportGatewayActionsForm {
+    company_id: Uuid,
+    #[serde(default)]
+    action_slugs: Vec<String>,
+    #[serde(default)]
+    action_slugs_csv: String,
+    #[serde(default)]
+    auto_approve_slugs: Vec<String>,
+    #[serde(default)]
+    discovery_api_key: Option<SecretString>,
+}
+
+async fn import_gateway_actions(
+    workspace: IntegrationsWorkspace,
+    Path(connection_id): Path<Uuid>,
+    Form(form): Form<ImportGatewayActionsForm>,
+) -> AppResult<Response> {
+    let (_, access) = load_managed_company(
+        &workspace.company_use_cases,
+        workspace.user.id,
+        Some(form.company_id),
+    )
+    .await?;
+    let Some(CompanyAccess { company, .. }) = access else {
+        return Err(AppError::NotFound("Company not found".into()));
+    };
+    let cid = CompanyId::new(company.id);
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let conn = workspace
+        .workflow
+        .http_connections()
+        .list_http(cid, actor)
+        .await?
+        .into_iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| AppError::NotFound("Gateway connection not found".into()))?;
+    let gw = workspace
+        .external_gateways
+        .values()
+        .find(|g| g.origin().as_str() == conn.origin.as_str())
+        .ok_or_else(|| AppError::NotFound("Configured gateway not found for connection".into()))?;
+
+    let mut requested: BTreeSet<String> = form
+        .action_slugs
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for piece in form.action_slugs_csv.split(',') {
+        let trimmed = piece.trim();
+        if !trimmed.is_empty() {
+            requested.insert(trimmed.to_owned());
+        }
+    }
+    if requested.is_empty() {
+        return Err(AppError::BadRequest(
+            "Select at least one gateway action slug to import".into(),
+        ));
+    }
+    let key_override = form
+        .discovery_api_key
+        .filter(|k| !k.expose_secret().trim().is_empty());
+    if key_override.is_none() && !gw.has_discovery_key() {
+        return Err(AppError::BadRequest(
+            "Provide a gateway API key or configure the gateway discovery API key".into(),
+        ));
+    }
+    let discovered = gw.discover_raw_actions(key_override.as_ref()).await?;
+    let auto_approve: BTreeSet<String> = form
+        .auto_approve_slugs
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut seen_slugs = BTreeSet::new();
+    let selections: Vec<GatewayActionImport> = discovered
+        .into_iter()
+        .filter(|action| {
+            requested.contains(&action.action_slug) && seen_slugs.insert(action.action_slug.clone())
+        })
+        .map(|action| {
+            let admin_auto_approve = auto_approve.contains(&action.action_slug);
+            GatewayActionImport {
+                action,
+                admin_auto_approve,
+            }
+        })
+        .collect();
+    if selections.len() != requested.len() {
+        return Err(AppError::BadRequest(
+            "One or more selected action slugs were not found in gateway discovery".into(),
+        ));
+    }
+    gw.import_selected_actions(cid, actor, conn, &selections)
+        .await?;
+    Ok(no_store_redirect(&format!(
+        "/ui/integrations?company_id={}&notice=gateway_actions_imported",
+        company.id
+    )))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisableGatewayForm {
+    company_id: Uuid,
+    #[serde(default, deserialize_with = "super::deserialize_empty_string_as_none")]
+    expected_revision: Option<i64>,
+}
+
+async fn disable_external_gateway(
+    workspace: IntegrationsWorkspace,
+    Path(connection_id): Path<Uuid>,
+    Form(form): Form<DisableGatewayForm>,
+) -> AppResult<Response> {
+    let (_, access) = load_managed_company(
+        &workspace.company_use_cases,
+        workspace.user.id,
+        Some(form.company_id),
+    )
+    .await?;
+    let Some(CompanyAccess { company, .. }) = access else {
+        return Err(AppError::NotFound("Company not found".into()));
+    };
+    let cid = CompanyId::new(company.id);
+    let actor = WorkflowActor::authenticated(workspace.user.id)?;
+    let conn = workspace
+        .workflow
+        .http_connections()
+        .list_http(cid, actor)
+        .await?
+        .into_iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| AppError::NotFound("Gateway connection not found".into()))?;
+    if let Some(expected) = form.expected_revision
+        && conn.revision != expected
+    {
+        return Err(AppError::Conflict(
+            "Gateway connection changed; reload and try again".into(),
+        ));
+    }
+    let gw = workspace
+        .external_gateways
+        .values()
+        .find(|g| g.origin().as_str() == conn.origin.as_str())
+        .ok_or_else(|| AppError::NotFound("Configured gateway not found for connection".into()))?;
+    let ops = workspace
+        .workflow
+        .http_connections()
+        .list_http_operation_names(cid, actor, conn.id)
+        .await?;
+    gw.disable_and_revoke_gateway(cid, actor, conn, &ops)
+        .await?;
+    Ok(no_store_redirect(&format!(
+        "/ui/integrations?company_id={}&notice=gateway_disabled",
         company.id
     )))
 }
@@ -742,13 +1257,10 @@ async fn query_catalog(
         })
 }
 
-async fn load_company_connections(
+async fn load_http_connections(
     workspace: &IntegrationsWorkspace,
     company_id: Uuid,
-) -> AppResult<(
-    Vec<HttpConnectionSummary>,
-    Vec<crate::domain::entities::mcp::CompanyMcpConnection>,
-)> {
+) -> AppResult<Vec<HttpConnectionSummary>> {
     let actor = WorkflowActor::authenticated(workspace.user.id)?;
     let cid = CompanyId::new(company_id);
     let http_conns = workspace
@@ -763,16 +1275,21 @@ async fn load_company_connections(
             .http_connection_operations()
             .list_spec_operations(cid, actor, conn.id)
             .await?;
+        let gateway_operations = workspace
+            .workflow
+            .http_connections()
+            .list_http_operation_names(cid, actor, conn.id)
+            .await?
+            .into_iter()
+            .map(|n| n.as_str().to_owned())
+            .collect();
         summaries.push(HttpConnectionSummary {
             connection: conn,
             operations,
+            gateway_operations,
         });
     }
-    let mcp_conns = workspace
-        .mcp_use_cases
-        .list(workspace.user.id, company_id)
-        .await?;
-    Ok((summaries, mcp_conns))
+    Ok(summaries)
 }
 
 fn notice_message(code: &str) -> Option<&'static str> {
@@ -780,6 +1297,10 @@ fn notice_message(code: &str) -> Option<&'static str> {
         "static_saved" => Some("Credential saved encrypted in your personal vault."),
         "approval_updated" => Some("Operation approval setting updated."),
         "spec_imported" => Some("Selected OpenAPI/GraphQL operations imported."),
+        "mcp_tools_approved" => Some("Approved MCP tools saved with Require approval default."),
+        "gateway_connected" => Some("External connector gateway connected via personal vault."),
+        "gateway_actions_imported" => Some("Selected gateway actions imported."),
+        "gateway_disabled" => Some("External connector gateway disabled and access revoked."),
         _ => None,
     }
 }

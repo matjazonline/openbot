@@ -201,7 +201,9 @@ pub(super) async fn reset_watcher_skipped_items(
     let affected = if let Some(key) = item_key.map(str::trim).filter(|k| !k.is_empty()) {
         sqlx::query(
             "UPDATE watch_seen_items \
-             SET status = 'seen' \
+             SET status = 'seen', \
+                 skipped_by_run_id = NULL, \
+                 recheck_pending = true \
              WHERE company_id = $1 AND watcher_id = $2 \
                AND item_key = $3 AND status = 'skipped'",
         )
@@ -214,7 +216,9 @@ pub(super) async fn reset_watcher_skipped_items(
     } else {
         sqlx::query(
             "UPDATE watch_seen_items \
-             SET status = 'seen' \
+             SET status = 'seen', \
+                 skipped_by_run_id = NULL, \
+                 recheck_pending = true \
              WHERE company_id = $1 AND watcher_id = $2 AND status = 'skipped'",
         )
         .bind(scope.company_id.as_uuid())

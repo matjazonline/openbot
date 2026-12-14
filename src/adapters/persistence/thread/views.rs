@@ -33,7 +33,10 @@ use crate::{
             AgentHistoryMessage, AuthorView, EmailReplyContext, ExternalMessageRef,
             MessageAuditView, THREAD_HISTORY_LIMIT, ThreadMessageView,
         },
-        transport::{ChannelBindingId, ExternalMessageKey, PrincipalId, TransportKind},
+        transport::{
+            ChannelBindingId, ExternalMessageKey, InteractivePrompt, InteractivePromptKind,
+            PrincipalId, TransportKind,
+        },
         value_objects::{EmailAddress, MessageId},
     },
 };
@@ -91,10 +94,43 @@ fn transport_kind(value: &str) -> AppResult<TransportKind> {
         .map_err(|error| AppError::Internal(format!("Stored identity is unusable: {error}")))
 }
 
+fn decode_interactive_prompt(
+    message_id: CanonicalMessageId,
+    raw: Option<Value>,
+) -> Option<InteractivePrompt> {
+    let raw = raw?;
+    match serde_json::from_value::<InteractivePrompt>(raw) {
+        Ok(prompt)
+            if matches!(
+                prompt.kind,
+                InteractivePromptKind::ConnectAppCard | InteractivePromptKind::RequestSecretCard
+            ) && prompt.validate().is_ok() =>
+        {
+            Some(prompt)
+        }
+        Ok(_) => {
+            tracing::warn!(
+                message_id = %message_id.as_uuid(),
+                "Ignoring invalid or unsupported messages.interactive_prompt payload"
+            );
+            None
+        }
+        Err(error) => {
+            tracing::warn!(
+                message_id = %message_id.as_uuid(),
+                error = %error,
+                "Ignoring malformed messages.interactive_prompt payload"
+            );
+            None
+        }
+    }
+}
+
 #[derive(sqlx::FromRow, Debug)]
 struct ThreadMessageDb {
     access_level: i16,
     response_contract: Option<Value>,
+    interactive_prompt: Option<Value>,
     id: Uuid,
     canonical_id: Uuid,
     company_id: Uuid,
@@ -148,6 +184,10 @@ impl ThreadMessageDb {
             response_contract: decode_response_contract(
                 CanonicalMessageId::new(self.canonical_id),
                 self.response_contract,
+            ),
+            interactive_prompt: decode_interactive_prompt(
+                CanonicalMessageId::new(self.canonical_id),
+                self.interactive_prompt,
             ),
             id: self.id,
             canonical_id: CanonicalMessageId::new(self.canonical_id),
@@ -255,6 +295,7 @@ fn thread_message_select() -> String {
 {AUTHOR_COLUMNS},
            message.subject,
            message.clean_text_body, message.structured_response->'contract' AS response_contract,
+           message.interactive_prompt,
            message.attachments,
            message.direction,
            message.role,
@@ -289,7 +330,7 @@ pub(super) async fn list_thread_messages(
 ) -> AppResult<Vec<ThreadMessageView>> {
     let select = thread_message_select();
     let query = format!(
-        r#"SELECT recent.response_contract, recent.id, recent.canonical_id, recent.company_id,
+        r#"SELECT recent.response_contract, recent.interactive_prompt, recent.id, recent.canonical_id, recent.company_id,
                    recent.thread_id, recent.author_principal_id, recent.author_label,
                    recent.author_transport, recent.author_subject, recent.subject,
                    recent.clean_text_body, recent.attachments, recent.direction, recent.role,

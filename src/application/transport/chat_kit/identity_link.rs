@@ -11,9 +11,12 @@ use uuid::Uuid;
 use crate::{
     app_error::{AppError, AppResult},
     application::ports::participant::{LinkCodeRedemption, ParticipantIdentityLinker},
-    entities::transport::{
-        IDENTITY_LINK_CODE_TTL_SECS, IdentityLinkCode, InboundEventIgnoreReason, InstallationId,
-        QualifiedIdentity,
+    entities::{
+        participant::PrincipalKind,
+        transport::{
+            IDENTITY_LINK_CODE_TTL_SECS, IdentityLinkCode, InboundEventIgnoreReason,
+            InstallationId, QualifiedIdentity,
+        },
     },
 };
 
@@ -105,4 +108,20 @@ pub async fn burn_seen_link_codes(
         linker.burn_exposed_link_codes(company_id, &[text]).await?;
     }
     Ok(())
+}
+
+/// Returns `true` iff `identity` is a `verified` external identity linked to a `person` principal
+/// backed by a real user account — matching the authoritative predicate in `settle_callback`.
+pub async fn is_verified_linked_person(
+    linker: &dyn ParticipantIdentityLinker,
+    company_id: Uuid,
+    identity: &QualifiedIdentity,
+) -> AppResult<bool> {
+    let found = linker
+        .find_verified_principal_for_identity(company_id, identity)
+        .await?;
+    Ok(matches!(
+        found,
+        Some((principal, _)) if principal.kind == PrincipalKind::Person && principal.user_id.is_some()
+    ))
 }

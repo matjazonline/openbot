@@ -458,29 +458,64 @@ async fn change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lr
         .unwrap();
     assert_eq!(runs2, 0);
 
-    // Mark `item-1` as `skipped` using its exact digest; prove a stale digest is rejected!
+    // Mark `item-1` as `skipped` using the shared transactional helper; prove stale digest is refused!
     let item1_digest = canonical_json_digest(&json!({"$.title": "Alpha", "$.status": "open"}), &[]);
-    assert!(
-        !p.mark_item_skipped(
+    let skip_run = match admission(&p)
+        .admit(AdmitWorkflowRequest {
+            company_id: fixture.target.company,
+            actor: fixture.target.actor,
+            association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+            trigger: TriggerRef::new(
+                fixture.target.company,
+                TriggerId::new(Uuid::new_v4()),
+                TriggerSource::Manual,
+            )
+            .unwrap(),
+            correlation_id: CorrelationId::new(),
+            binding_id: binding,
+            idempotency_key: IdempotencyKey::parse("cw-skip-seed").unwrap(),
+            input: json!({}),
+            rerun_of: None,
+            history_session: None,
+            delivery_policy: DeliveryPolicy::InAppOnly,
+            expected_binding_revision: None,
+            admission_claim: None,
+        })
+        .await
+        .unwrap()
+    {
+        AdmissionResult::Created(run_id) | AdmissionResult::Replayed(run_id) => run_id,
+        other => panic!("expected admitted run for skip test, got {other:?}"),
+    };
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        super::change_watchers::mark_item_skipped_on(
+            &mut tx,
             fixture.target.company,
             ChangeWatcherId::new(watcher_id),
             "item-1",
             [9u8; 32],
+            skip_run,
         )
         .await
         .unwrap(),
+        crate::application::workflow::watch_skip::SkipItemOutcome::DigestMismatch,
         "stale digest must NOT overwrite newer seen item"
     );
-    assert!(
-        p.mark_item_skipped(
+    assert_eq!(
+        super::change_watchers::mark_item_skipped_on(
+            &mut tx,
             fixture.target.company,
             ChangeWatcherId::new(watcher_id),
             "item-1",
             item1_digest,
+            skip_run,
         )
         .await
-        .unwrap()
+        .unwrap(),
+        crate::application::workflow::watch_skip::SkipItemOutcome::Skipped
     );
+    tx.commit().await.unwrap();
 
     // Poll 3: `item-1` unchanged (skipped), `item-2` updated, `item-3` & `item-4` added -> 1 run with exact diff!
     server.set_body(json!({
@@ -1054,6 +1089,7 @@ async fn change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_
                         next_cursor: None,
                         source_watermark: chrono::Utc::now(),
                         upsert_items: Vec::new(),
+                        touch_keys: Vec::new(),
                         remove_keys: Vec::new(),
                         mark_baseline_seeded: true,
                         next_check_after_secs: 300,

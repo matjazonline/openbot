@@ -235,16 +235,23 @@ impl ChatHttpClient {
         let response = match outgoing.send().await {
             Ok(resp) => resp,
             Err(error) => {
-                let redacted = redact_text(&error.to_string(), request.bearer_token.as_ref());
+                let is_connect = error.is_connect();
+                let is_timeout = error.is_timeout();
+                // Strip the URL before formatting so capability-bearing paths (such as Slack's
+                // interactivity `response_url`) never appear in error strings or logs.
+                let redacted = redact_text(
+                    &error.without_url().to_string(),
+                    request.bearer_token.as_ref(),
+                );
                 // A connection that was never established (refused, unreachable, TLS handshake)
                 // carried no request: retry it. Anything after that may have reached the provider.
-                if error.is_connect() {
+                if is_connect {
                     return Err(ChatHttpError::Unsent {
                         class: FailureClass::Network,
                         detail: format!("Chat provider connection failed: {redacted}"),
                     });
                 }
-                let class = if error.is_timeout() {
+                let class = if is_timeout {
                     FailureClass::Timeout
                 } else {
                     FailureClass::Network

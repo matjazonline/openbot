@@ -13,7 +13,7 @@ use crate::{
         InteractivePromptDelivery, InteractivePromptId, InteractivePromptKind, PrincipalId,
         TransportKind,
     },
-    transport::ExecutionLease,
+    transport::{ExecutionLease, InboundEventRecord},
 };
 
 /// Ephemeral hint returned when an unlinked external provider user clicks an approval button.
@@ -129,6 +129,18 @@ pub trait InteractiveCallbackStore: Send + Sync {
         expected_installation_id: Option<InstallationId>,
         fence: Option<&ExecutionLease<InboundEventId>>,
     ) -> AppResult<InteractiveCallbackExecution>;
+}
+
+/// Transport-specific best-effort delivery of ephemeral unlinked-actor hints (e.g., Slack
+/// `response_url` ephemeral message or WhatsApp in-window reply). Never settles a decision.
+#[async_trait]
+pub trait InteractiveHintResponder: Send + Sync {
+    async fn send_unlinked_actor_hint(
+        &self,
+        event: &InboundEventRecord,
+        callback: &InteractiveCallback,
+        hint: &'static str,
+    ) -> AppResult<()>;
 }
 
 /// Transport-neutral router validating and settling normalized interactive callbacks.

@@ -46,6 +46,7 @@ use crate::application::workflow::schedule_admission::{
     ScheduleMaterializer, ScheduleMaterializerWorker, ScheduleRunNow, ScheduleWorkerId,
 };
 use crate::application::workflow::templates::{TemplateCatalogue, TemplateCopyService};
+use crate::application::workflow::watch_skip::WatchSkipRuntime;
 use crate::application::workflow::worker::{WorkflowHandler, WorkflowWorker};
 use crate::application::workflow::{LifecycleAuthorizer, WorkflowAuthorization, WorkflowService};
 use crate::domain::monitoring::MonitoringService;
@@ -145,6 +146,7 @@ pub struct ProductionHandler {
     mcp: Arc<McpRuntime>,
     message: Arc<MessageRuntime>,
     history: WorkflowHistoryRuntime<PostgresPersistence>,
+    watch_skip: WatchSkipRuntime<PostgresPersistence>,
     /// Present only while the memory service is configured.
     memory: Option<crate::application::workflow::memory::MemoryStepRuntime<PostgresPersistence>>,
     local_agent: crate::application::local_agents::workflow::LocalAgentHandler<
@@ -160,12 +162,13 @@ impl ProductionHandler {
         if let Some(memory) = self.memory.as_ref().filter(|memory| memory.supports(kind)) {
             return Some(memory);
         }
-        let handlers: [&dyn WorkflowHandler; 6] = [
+        let handlers: [&dyn WorkflowHandler; 7] = [
             &self.agent,
             self.http.as_ref(),
             self.mcp.as_ref(),
             self.message.as_ref(),
             &self.history,
+            &self.watch_skip,
             &self.local_agent,
         ];
         handlers.into_iter().find(|handler| handler.supports(kind))
@@ -222,6 +225,9 @@ pub struct WorkflowEngineSetup<'a> {
     pub slots: usize,
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     pub http_destinations: HttpDestinationPolicy,
+    pub delivery_wakeups: Option<Arc<Notify>>,
+    pub card_app_catalog:
+        Option<Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>>,
 }
 
 struct ToolRuntimes {
@@ -323,6 +329,7 @@ fn compose_handler(
         mcp: tools.mcp,
         message: tools.message,
         history: WorkflowHistoryRuntime::new(persistence.clone()),
+        watch_skip: WatchSkipRuntime::new(persistence.clone()),
         memory: None,
         local_agent: crate::application::local_agents::workflow::LocalAgentHandler::new(
             crate::adapters::persistence::workflow::local_agents::PostgresLocalAgentWorkflow::new(
@@ -341,11 +348,17 @@ impl WorkflowEngine {
         setup: WorkflowEngineSetup<'_>,
     ) -> anyhow::Result<Self> {
         let lease = LeasePolicy::new(LEASE).map_err(anyhow::Error::msg)?;
-        let notices = DecisionNotices::new(
+        let mut notices = DecisionNotices::new(
             setup.composer.clone(),
             &setup.config.public_base_url(),
             &setup.config.app_domain_name,
         );
+        if let Some(catalog) = setup.card_app_catalog.clone() {
+            notices = notices.with_app_catalog(catalog);
+        }
+        if let Some(wakeups) = setup.delivery_wakeups.clone() {
+            notices = notices.with_delivery_wakeups(wakeups);
+        }
         let persistence = persistence
             .with_channel_reply_notices(notices.clone())
             .with_app_domain(&setup.config.app_domain_name);
@@ -360,7 +373,11 @@ impl WorkflowEngine {
         let reply_publisher = Arc::new(
             ChannelReplyPublisher::new(
                 persistence.clone(),
-                MessagePlanner::new(setup.composer.clone(), setup.config.app_domain_name.clone()),
+                MessagePlanner::new(
+                    setup.composer.clone(),
+                    Arc::new(persistence.clone()),
+                    setup.config.app_domain_name.clone(),
+                ),
             )
             .with_monitoring(setup.monitoring.clone()),
         );
@@ -799,6 +816,8 @@ impl WorkflowEngine {
                 slots: 1,
                 knowledge,
                 http_destinations: HttpDestinationPolicy::default(),
+                delivery_wakeups: None,
+                card_app_catalog: None,
             },
         )
         .unwrap()

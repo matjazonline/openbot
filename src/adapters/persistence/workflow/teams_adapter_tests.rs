@@ -857,6 +857,7 @@ async fn teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse
         config.clone(),
         TeamsJwtVerifier::new(http, config.clone()),
         persistence.clone(),
+        persistence.clone(),
     );
 
     let now = Utc::now();
@@ -1084,6 +1085,7 @@ async fn teams_ingress_jwt_verification_tenant_pinning_service_url_and_pre_parse
         no_app_config.clone(),
         TeamsJwtVerifier::new(test_chat_http_for(&base_url), no_app_config),
         persistence.clone(),
+        persistence.clone(),
     );
     let unrelated_bot_jwt = sign_test_jwt(
         TEST_RSA_DER_B64_1,
@@ -1299,6 +1301,7 @@ async fn teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_
     let verifier = TeamsWebhookVerifier::new(
         config.clone(),
         TeamsJwtVerifier::new(http, config.clone()),
+        persistence.clone(),
         persistence.clone(),
     );
 
@@ -1744,6 +1747,7 @@ async fn teams_adaptive_card_execute_settles_human_decision_updates_card_and_rej
     let verifier = TeamsWebhookVerifier::new(
         config.clone(),
         TeamsJwtVerifier::new(http, config.clone()),
+        persistence.clone(),
         persistence.clone(),
     );
 

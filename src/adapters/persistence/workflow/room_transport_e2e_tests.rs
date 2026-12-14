@@ -1354,6 +1354,7 @@ async fn room_transport_the_planner_never_plans_a_room_email_in_app() {
         .unwrap();
     let planner = MessagePlanner::new(
         DeliveryComposer::new(Arc::new(renderers), Arc::new(d.p().clone())),
+        Arc::new(d.p().clone()),
         APP_DOMAIN.into(),
     );
     let source = crate::entities::message::CanonicalMessageId::new(Uuid::new_v4());

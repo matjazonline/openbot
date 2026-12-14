@@ -30,6 +30,7 @@ async fn channel_reply_hitl_prompt_approval_notice_stays_private_and_then_parks_
         s.p().clone(),
         dispatch,
         composer(s.p()),
+        std::sync::Arc::new(s.p().clone()),
         "agents.test".into(),
         lease(),
     );

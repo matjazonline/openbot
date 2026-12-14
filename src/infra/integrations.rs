@@ -2,7 +2,8 @@ use crate::{
     adapters::{
         guarded_http::HttpDestinationPolicy,
         integrations::{
-            catalog::GuardedMcpDirectoryFetcher,
+            catalog::{GuardedMcpDirectoryFetcher, McpDirectoryInstaller},
+            gateways::ExternalConnectorGateway,
             oauth_engine::{OAuthClientCredentials, OAuthHttpClient, manifest_registration},
             oauth_state::SignedConnectState,
             spec_import::GuardedSpecFetcher,
@@ -15,7 +16,7 @@ use crate::{
     application::{
         integrations::{
             catalog::{
-                CatalogService, FirstPartyManifestSource,
+                CatalogService, CatalogSource, ExternalGatewayKind, FirstPartyManifestSource,
                 mcp_directory::{DEFAULT_MCP_DIRECTORY_CACHE_TTL, McpDirectorySource},
             },
             connect::ConnectService,
@@ -26,22 +27,51 @@ use crate::{
         use_cases::integration_binding::IntegrationBindings,
     },
     domain::integrations::*,
-    infra::config::{AppConfig, GoogleOAuthConfig, IntegrationOAuthConfig, McpDirectoryConfig},
+    infra::config::{
+        AppConfig, ExternalGatewaysConfig, GoogleOAuthConfig, IntegrationOAuthConfig,
+        McpDirectoryConfig,
+    },
 };
 use secrecy::SecretString;
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
+struct StaticAppCatalog(BTreeMap<String, String>);
+
+impl crate::application::workflow::decisions::IntegrationCardAppCatalog for StaticAppCatalog {
+    fn resolve_connect_app(&self, app_slug: &str) -> Option<String> {
+        self.0.get(app_slug).cloned()
+    }
+}
+
 pub(super) struct IntegrationServices {
     pub gateway: Arc<dyn IntegrationGateway>,
     pub bindings: Arc<dyn IntegrationBindings>,
     pub discovery: Arc<dyn crate::application::use_cases::mcp::McpIntegrationDiscovery>,
     pub catalog: Arc<CatalogService>,
     pub spec_fetcher: Arc<GuardedSpecFetcher>,
+    pub mcp_directory_installer: Arc<McpDirectoryInstaller>,
+    pub mcp_directory_configured: bool,
+    pub external_gateways: Arc<BTreeMap<ExternalGatewayKind, Arc<ExternalConnectorGateway>>>,
+    pub card_app_catalog:
+        Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>,
 }
 pub(super) fn gateway(
     p: &PostgresPersistence,
     c: &AppConfig,
     mcp: Arc<dyn crate::application::services::mcp_client::McpClient>,
     memory_url: Option<&str>,
+) -> anyhow::Result<IntegrationServices> {
+    let mcp_directory_config = McpDirectoryConfig::from_env();
+    let gateways_config = ExternalGatewaysConfig::from_env()?;
+    gateway_with_config(p, c, mcp, memory_url, mcp_directory_config, gateways_config)
+}
+
+pub(super) fn gateway_with_config(
+    p: &PostgresPersistence,
+    c: &AppConfig,
+    mcp: Arc<dyn crate::application::services::mcp_client::McpClient>,
+    memory_url: Option<&str>,
+    mcp_directory_config: McpDirectoryConfig,
+    gateways_config: ExternalGatewaysConfig,
 ) -> anyhow::Result<IntegrationServices> {
     // No integration call may reach the memory service either (phase 05 E5).
     let http = match memory_url {
@@ -69,22 +99,44 @@ pub(super) fn gateway(
         }),
     });
     let spec_fetcher = Arc::new(GuardedSpecFetcher::new(http.clone()));
-    let mcp_directory_config = McpDirectoryConfig::from_env();
+    let mcp_directory_configured = mcp_directory_config.index_url.is_some();
     let mcp_directory_source = McpDirectorySource::new(
         mcp_directory_config.index_url,
         Arc::new(GuardedMcpDirectoryFetcher::new(http.clone())),
         DEFAULT_MCP_DIRECTORY_CACHE_TTL,
     );
-    let catalog = Arc::new(CatalogService::new(vec![
-        Arc::new(FirstPartyManifestSource::builtin()),
-        Arc::new(mcp_directory_source),
-    ]));
+    let mut app_names: BTreeMap<String, String> = BTreeMap::new();
+    if let Ok(manifests) = builtin_manifests() {
+        for manifest in manifests {
+            if let Ok(apps) = manifest.apps() {
+                for app in apps {
+                    app_names.insert(app.id, app.display_name);
+                }
+            }
+        }
+    }
+    for app in registry.binding_apps() {
+        let slug = app.id.as_str().to_owned();
+        app_names
+            .entry(slug.clone())
+            .or_insert_with(|| match slug.as_str() {
+                "static-bearer" => "Bearer Token".to_owned(),
+                "static-api-key" => "API Key".to_owned(),
+                _ => slug,
+            });
+    }
+    let card_app_catalog: Arc<
+        dyn crate::application::workflow::decisions::IntegrationCardAppCatalog,
+    > = Arc::new(StaticAppCatalog(app_names));
     let execution = Arc::new(
         crate::application::integrations::execute::AuthenticatedExecution {
             registry,
             credentials: Arc::new(vault.clone()),
             transports: Arc::new(
-                crate::adapters::integrations::execution::IntegrationTransports { http, mcp },
+                crate::adapters::integrations::execution::IntegrationTransports {
+                    http: http.clone(),
+                    mcp,
+                },
             ),
         },
     );
@@ -93,12 +145,40 @@ pub(super) fn gateway(
         vault,
         gateway: gateway.clone(),
     });
+    let persistence_arc = Arc::new(p.clone());
+    let mcp_directory_installer = Arc::new(McpDirectoryInstaller::new(persistence_arc.clone()));
+    let mut catalog_sources: Vec<Arc<dyn CatalogSource>> = vec![
+        Arc::new(FirstPartyManifestSource::builtin()),
+        Arc::new(mcp_directory_source),
+    ];
+    let mut external_gateways = BTreeMap::new();
+    for entry in gateways_config.entries {
+        let gw = Arc::new(
+            ExternalConnectorGateway::new(
+                entry.kind,
+                entry.custom_origin.as_deref(),
+                http.clone(),
+                entry.api_key,
+                persistence_arc.clone(),
+                gateway.clone(),
+                bindings.clone(),
+            )
+            .map_err(|err| anyhow::anyhow!("Invalid external gateway configuration: {err}"))?,
+        );
+        catalog_sources.push(gw.clone());
+        external_gateways.insert(entry.kind, gw);
+    }
+    let catalog = Arc::new(CatalogService::new(catalog_sources));
     Ok(IntegrationServices {
         gateway,
         bindings,
         discovery,
         catalog,
         spec_fetcher,
+        mcp_directory_installer,
+        mcp_directory_configured,
+        external_gateways: Arc::new(external_gateways),
+        card_app_catalog,
     })
 }
 
@@ -373,5 +453,87 @@ mod tests {
             );
         }
         assert!(IntegrationOAuthConfig::from_lookup(|_| None).is_ok());
+    }
+
+    #[tokio::test]
+    async fn integration_composition_wires_mcp_installer_and_configured_gateways() {
+        let Some(pool) = crate::adapters::persistence::test_support::test_pool().await else {
+            return;
+        };
+        let p = PostgresPersistence::with_credential_cipher(
+            pool,
+            crate::adapters::persistence::credentials::CredentialCipher::for_test(),
+        );
+        let mut config = AppConfig::for_test();
+        config.app_domain_name = "https://app.openbot.test".into();
+        let mcp_client: Arc<dyn crate::services::mcp_client::McpClient> =
+            Arc::new(crate::adapters::mcp::HttpMcpClient::new(
+                crate::adapters::mcp::policy::EndpointPolicy::default(),
+            ));
+
+        // 1. Air-gapped default: zero external gateways, MCP directory not configured.
+        let air_gapped = gateway_with_config(
+            &p,
+            &config,
+            mcp_client.clone(),
+            None,
+            McpDirectoryConfig::default(),
+            ExternalGatewaysConfig::default(),
+        )
+        .expect("air-gapped composition");
+        assert!(!air_gapped.mcp_directory_configured);
+        assert!(air_gapped.external_gateways.is_empty());
+
+        // 2. Configured MCP directory + Composio & ActionGateway: all wired in composition.
+        let configured = gateway_with_config(
+            &p,
+            &config,
+            mcp_client,
+            None,
+            McpDirectoryConfig {
+                index_url: Some("https://mcp.openbot.example/index.json".into()),
+            },
+            ExternalGatewaysConfig::from_lookup(|k| match k {
+                "INTEGRATION_GATEWAY_COMPOSIO_ENABLED" => Some("true".into()),
+                "INTEGRATION_GATEWAY_ACTION_URL" => {
+                    Some("https://actions.acme-cloud.example".into())
+                }
+                _ => None,
+            })
+            .unwrap(),
+        )
+        .expect("configured composition");
+        assert!(configured.mcp_directory_configured);
+        assert_eq!(configured.external_gateways.len(), 2);
+        assert!(
+            configured
+                .external_gateways
+                .contains_key(&ExternalGatewayKind::Composio)
+        );
+        assert!(
+            configured
+                .external_gateways
+                .contains_key(&ExternalGatewayKind::ActionGateway)
+        );
+        // Verify McpDirectoryInstaller, card_app_catalog, and registered card steps (AC3).
+        let _installer: Arc<McpDirectoryInstaller> = configured.mcp_directory_installer;
+        assert!(
+            configured
+                .card_app_catalog
+                .resolve_connect_app("gmail-read_only")
+                .is_some()
+        );
+        assert!(
+            configured
+                .card_app_catalog
+                .resolve_connect_app("nonexistent-app-slug")
+                .is_none()
+        );
+        assert!(
+            crate::application::workflow::registry::TYPES.contains(&"integration.request_connect")
+        );
+        assert!(
+            crate::application::workflow::registry::TYPES.contains(&"integration.request_secret")
+        );
     }
 }

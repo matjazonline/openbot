@@ -18,7 +18,11 @@ mod views;
 pub(super) fn publisher(f: &FinalFixture) -> ChannelReplyPublisher<PostgresPersistence> {
     ChannelReplyPublisher::new(
         f.p.clone(),
-        MessagePlanner::new(approval_test_support::composer(&f.p), "agents.test".into()),
+        MessagePlanner::new(
+            approval_test_support::composer(&f.p),
+            std::sync::Arc::new(f.p.clone()),
+            "agents.test".into(),
+        ),
     )
 }
 

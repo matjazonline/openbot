@@ -190,23 +190,28 @@ impl TransportRenderer for TeamsRenderer {
             .as_ref()
             .map(|k| k.as_str().to_string())
             .unwrap_or_else(|| ctx.external_endpoint_key.as_str().to_string());
-        let reply_to_id = ctx
-            .reply_to_message_key
-            .as_ref()
-            .map(|k| k.as_str().to_string());
+        let reply_to_id = ctx.reply_to_message_key.as_ref().map(|k| {
+            crate::transport::strip_teams_personal_prefix(&conversation_id, k.as_str()).to_string()
+        });
         let personal = ctx.conversation_kind
             == Some(crate::entities::transport::ExternalConversationKind::DirectMessage);
 
         if let Some(refresh) = &ctx.card_refresh {
             let card = render_settled_adaptive_card(refresh);
+            let target_conversation_id = refresh
+                .external_thread_key
+                .as_ref()
+                .map(|k| k.as_str().to_string())
+                .unwrap_or(conversation_id);
+            let activity_id = crate::transport::strip_teams_personal_prefix(
+                &target_conversation_id,
+                refresh.external_message_key.as_str(),
+            )
+            .to_string();
             let wire = TeamsWirePayload::UpdateActivity {
                 installation_id: ctx.installation_id,
-                conversation_id: refresh
-                    .external_thread_key
-                    .as_ref()
-                    .map(|k| k.as_str().to_string())
-                    .unwrap_or(conversation_id),
-                activity_id: refresh.external_message_key.as_str().to_string(),
+                conversation_id: target_conversation_id,
+                activity_id,
                 summary_text: refresh.settled_summary.clone(),
                 card,
             };
@@ -411,10 +416,15 @@ impl TeamsEgressClient {
                 .map(|k| k.as_str().to_string())
                 .unwrap_or_else(|| binding.external_endpoint_key.as_str().to_string());
             let card = render_settled_adaptive_card(&refresh);
+            let activity_id = crate::transport::strip_teams_personal_prefix(
+                &conversation_id,
+                refresh.external_message_key.as_str(),
+            )
+            .to_string();
             return Ok(TeamsWirePayload::UpdateActivity {
                 installation_id,
                 conversation_id,
-                activity_id: refresh.external_message_key.as_str().to_string(),
+                activity_id,
                 summary_text: refresh.settled_summary,
                 card,
             });

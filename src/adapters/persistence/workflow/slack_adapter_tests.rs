@@ -1146,7 +1146,7 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     }
     let (origin_str, origin, server) = start_mock_slack(mock).await;
     let signing_secret = "ing-secret-123";
-    let (service, _, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
+    let (service, api, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
     let now = Utc::now();
     let (_, state) = service.begin_install(company_id, owner_id, now).unwrap();
     let inst = service
@@ -1217,6 +1217,8 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     let guard = WebhookAdmissionGuard::new(p.clone(), InboundEventWakeups::new(), monitor);
     let threads = thread_use_cases(&p);
     let decoder = Arc::new(SlackInboundDecoder::new(
+        api.clone(),
+        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -2005,7 +2007,7 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
             .unwrap(),
     );
     let composer = DeliveryComposer::new(renderers, p.clone());
-    let egress_client = SlackEgressClient::new(api, p.clone(), p.clone());
+    let egress_client = SlackEgressClient::new(api.clone(), p.clone(), p.clone());
     let engine = Arc::new(ChatDeliveryEngine::new(
         egress_client,
         Arc::new(ChatRateLimiter::default()),
@@ -2108,6 +2110,8 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
+                api.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -2288,7 +2292,7 @@ async fn slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed() {
     .await;
     let (origin_str, origin, server) = start_mock_slack(mock).await;
     let signing_secret = "link-secret-123";
-    let (service, _, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
+    let (service, api, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
     let now = Utc::now();
     let (_, state) = service.begin_install(company_id, owner_id, now).unwrap();
     let inst = service
@@ -2320,6 +2324,8 @@ async fn slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed() {
         Arc::new(InMemoryMonitor::new()),
     );
     let decoder = Arc::new(SlackInboundDecoder::new(
+        api.clone(),
+        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),

@@ -31,7 +31,10 @@ use crate::{
         INBOUND_EVENT_LEASE_SECONDS, InboundEventDecodeOutcome, InboundEventDecoderRegistry,
         InboundEventFailure, InboundEventQueue, InboundEventRecord, InboundEventTransition,
         InboundFailureDetail, InboundMessageCommitter, InboundRetentionPolicy, WorkerId,
-        chat_kit::{InteractiveCallbackExecution, InteractiveCallbackRouter},
+        chat_kit::{
+            InteractiveCallbackExecution, InteractiveCallbackOutcome, InteractiveCallbackRouter,
+            InteractiveHintResponder,
+        },
     },
 };
 
@@ -79,6 +82,7 @@ pub struct InboundEventWorker {
     committer: Arc<dyn InboundMessageCommitter>,
     decoders: Arc<InboundEventDecoderRegistry>,
     interactive_callbacks: Option<Arc<InteractiveCallbackRouter>>,
+    interactive_hint_responder: Option<Arc<dyn InteractiveHintResponder>>,
     monitoring: Option<Arc<dyn MonitoringService>>,
     wakeups: InboundEventWakeups,
     /// Woken after a commit wrote workflow admission intents (p08 D1.4.8) or settled a decision.
@@ -100,6 +104,7 @@ impl InboundEventWorker {
             committer,
             decoders,
             interactive_callbacks: None,
+            interactive_hint_responder: None,
             monitoring: None,
             wakeups,
             intent_wakeups: None,
@@ -110,6 +115,14 @@ impl InboundEventWorker {
 
     pub fn with_interactive_callbacks(mut self, router: Arc<InteractiveCallbackRouter>) -> Self {
         self.interactive_callbacks = Some(router);
+        self
+    }
+
+    pub fn with_interactive_hint_responder(
+        mut self,
+        responder: Arc<dyn InteractiveHintResponder>,
+    ) -> Self {
+        self.interactive_hint_responder = Some(responder);
         self
     }
 
@@ -332,6 +345,19 @@ impl InboundEventWorker {
                     .await
                 {
                     Ok(InteractiveCallbackExecution::Completed(outcome)) => {
+                        if let InteractiveCallbackOutcome::UnlinkedActor { hint } = &outcome
+                            && let Some(responder) = &self.interactive_hint_responder
+                            && let Err(error) = responder
+                                .send_unlinked_actor_hint(event, &callback, hint)
+                                .await
+                        {
+                            warn!(
+                                event_id = %event.id,
+                                transport = event.transport.as_str(),
+                                error = %error,
+                                "Failed to deliver unlinked-actor approval hint"
+                            );
+                        }
                         if outcome.wakes_workflow()
                             && let Some(wakeups) = &self.intent_wakeups
                         {

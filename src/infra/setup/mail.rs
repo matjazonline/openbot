@@ -48,6 +48,7 @@ pub(super) fn workflow(
     clients: &clients::Clients,
     mail: &Mail,
     memory: Option<&crate::infra::memory_config::MemoryServiceConfig>,
+    delivery_wakeups: Arc<tokio::sync::Notify>,
 ) -> anyhow::Result<Arc<crate::infra::workflow::WorkflowEngine>> {
     let engine = crate::infra::workflow::WorkflowEngine::new(
         (*f.persistence).clone(),
@@ -68,6 +69,8 @@ pub(super) fn workflow(
                     .reserving(&config.base_url)?,
                 None => crate::adapters::workflow_http::HttpDestinationPolicy::default(),
             },
+            delivery_wakeups: Some(delivery_wakeups),
+            card_app_catalog: Some(clients.card_app_catalog.clone()),
         },
     )?
     .with_jev_assets(Arc::new(

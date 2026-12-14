@@ -5,6 +5,23 @@ use super::*;
 pub struct HttpConnectionSummary {
     pub connection: HttpConnection,
     pub operations: Vec<GeneratedConnectionOperation>,
+    pub gateway_operations: Vec<String>,
+}
+
+/// Manager-scoped MCP directory install context shared identically by the full page and HTMX
+/// catalog search fragment.
+pub struct McpInstallUiContext<'a> {
+    pub can_install_mcp: bool,
+    pub mcp_directory_configured: bool,
+    pub managed_units: &'a [ManagedUnit],
+    pub default_unit: Option<Uuid>,
+}
+
+/// Summary of one deployment-configured external connector gateway.
+pub struct ExternalGatewaySummary {
+    pub kind: ExternalGatewayKind,
+    pub origin: String,
+    pub has_discovery_key: bool,
 }
 
 /// View model for `GET /ui/integrations`.
@@ -12,7 +29,9 @@ pub struct IntegrationsCatalogPage<'a> {
     pub user: &'a MailboxUser<'a>,
     pub companies: &'a [Company],
     pub company: &'a Company,
-    pub can_manage: bool,
+    pub can_administer: bool,
+    pub mcp_install: McpInstallUiContext<'a>,
+    pub configured_gateways: &'a [ExternalGatewaySummary],
     pub query: &'a str,
     pub category: &'a str,
     pub entries: &'a [CatalogEntry],
@@ -54,9 +73,13 @@ pub fn integrations_catalog_content(page: &IntegrationsCatalogPage<'_>) -> Strin
     let company_id = page.company.id;
     let company_name = escape_html_text(&page.company.name);
 
-    let subtitle = if page.can_manage {
+    let subtitle = if page.can_administer {
         format!(
-            "Browse first-party SaaS connectors, MCP directories, and custom OpenAPI/GraphQL imports for <strong>{company_name}</strong>."
+            "Browse first-party SaaS connectors, MCP directories, external gateways, and custom OpenAPI/GraphQL imports for <strong>{company_name}</strong>."
+        )
+    } else if page.mcp_install.can_install_mcp {
+        format!(
+            "Connect your private SaaS accounts or install and review MCP servers for your managed units in <strong>{company_name}</strong>."
         )
     } else {
         format!(
@@ -123,25 +146,34 @@ pub fn integrations_catalog_content(page: &IntegrationsCatalogPage<'_>) -> Strin
         page.category,
         page.entries,
         page.connectable_apps,
+        &page.mcp_install,
     );
 
     // 2. Personal Vault accounts (strictly scoped to signed-in user)
     render_personal_accounts_section(&mut out, page.personal_accounts);
 
-    // 3. Manager-only company HTTP & MCP connections, operation approval toggles, and OpenAPI/GraphQL wizard
-    if page.can_manage {
-        render_company_connections_section(
-            &mut out,
-            company_id,
-            page.http_connections,
-            page.mcp_connections,
-        );
+    // 3. Managed MCP connections (visible to unit managers AND company admins)
+    if page.mcp_install.can_install_mcp {
+        render_mcp_connections_section(&mut out, company_id, page.mcp_connections);
+    }
+
+    // 4. Company-admin-only HTTP connections, external gateways, and OpenAPI/GraphQL wizard
+    if page.can_administer {
+        render_company_connections_section(&mut out, company_id, page.http_connections);
+        if !page.configured_gateways.is_empty() {
+            render_external_gateways_section(
+                &mut out,
+                company_id,
+                page.configured_gateways,
+                page.http_connections,
+            );
+        }
         render_spec_import_wizard(&mut out, company_id, page.http_connections);
     } else {
         out.push_str(
             r##"<section id="company-connections-readonly" class="rounded-box border border-base-300 p-5 space-y-2">
   <h2 class="text-lg font-semibold">Company Connections &amp; Governance</h2>
-  <p class="text-sm opacity-70">Only company administrators can register company HTTP/MCP connections, import OpenAPI or GraphQL specifications, or change per-operation approval defaults.</p>
+  <p class="text-sm opacity-70">Only company administrators can connect external gateways, register company HTTP connections, import OpenAPI or GraphQL specifications, or change per-operation approval defaults.</p>
 </section>"##,
         );
     }
@@ -157,6 +189,7 @@ pub(super) fn render_catalog_section(
     category: &str,
     entries: &[CatalogEntry],
     connectable_apps: &[ConnectApp],
+    mcp_install: &McpInstallUiContext<'_>,
 ) {
     let _ = write!(
         out,
@@ -206,6 +239,7 @@ pub(super) fn render_catalog_section(
         category,
         entries,
         connectable_apps,
+        mcp_install,
     ));
     out.push_str("</section>");
 }
@@ -216,6 +250,7 @@ pub fn catalog_results_fragment(
     category: &str,
     entries: &[CatalogEntry],
     connectable_apps: &[ConnectApp],
+    mcp_install: &McpInstallUiContext<'_>,
 ) -> String {
     let mut out = String::with_capacity(4096);
     let configured_oauth: BTreeSet<&str> =
@@ -240,7 +275,7 @@ pub fn catalog_results_fragment(
         );
     } else {
         for entry in entries {
-            render_catalog_entry_card(&mut out, company_id, entry, &configured_oauth);
+            render_catalog_entry_card(&mut out, company_id, entry, &configured_oauth, mcp_install);
         }
     }
 
@@ -253,6 +288,7 @@ pub(super) fn render_catalog_entry_card(
     company_id: Uuid,
     entry: &CatalogEntry,
     configured_oauth: &BTreeSet<&str>,
+    mcp_install: &McpInstallUiContext<'_>,
 ) {
     let source_badge = match entry.source_kind {
         CatalogSourceKind::FirstPartyManifest => "First-party",
@@ -372,6 +408,53 @@ pub(super) fn render_catalog_entry_card(
             origin_attr = escape_html_attr(&entry.verified_origin),
             origin_text = escape_html_text(&entry.verified_origin),
             default_key = escape_html_attr(&default_key),
+        );
+    } else if entry.source_kind == CatalogSourceKind::McpDirectory
+        && mcp_install.can_install_mcp
+        && mcp_install.mcp_directory_configured
+    {
+        let default_slug = sanitize_key(&entry.entry_id);
+        let _ = write!(
+            out,
+            r##"<form method="post" action="/ui/integrations/mcp-directory/install" hx-disabled-elt="find button" class="rounded-box border border-base-300 bg-base-200 p-3 space-y-2">
+  <input type="hidden" name="company_id" value="{company_id}">
+  <input type="hidden" name="entry_id" value="{entry_id_attr}">
+  <label class="block text-xs">Connection slug<input class="input input-sm w-full" name="slug" value="{slug_attr}" maxlength="64" required></label>"##,
+            entry_id_attr = escape_html_attr(&entry.entry_id),
+            slug_attr = escape_html_attr(&default_slug),
+        );
+        if mcp_install.managed_units.len() > 1 {
+            out.push_str(
+                r##"<label class="block text-xs">Unit<select class="select select-sm w-full" name="unit_id">"##,
+            );
+            for unit in mcp_install.managed_units {
+                let unit_uuid = unit.id.as_uuid();
+                let selected = if mcp_install.default_unit == Some(unit_uuid) {
+                    " selected"
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    out,
+                    r##"<option value="{id}"{selected}>{name}</option>"##,
+                    id = unit_uuid,
+                    name = escape_html_text(&unit.name),
+                );
+            }
+            out.push_str("</select></label>");
+        } else if let Some(unit_id) = mcp_install
+            .default_unit
+            .or_else(|| mcp_install.managed_units.first().map(|u| u.id.as_uuid()))
+        {
+            let _ = write!(
+                out,
+                r##"<input type="hidden" name="unit_id" value="{unit_id}">"##
+            );
+        }
+        out.push_str(
+            r##"<p class="text-xs opacity-70">Installs disabled with zero tool grants. Review discovered tools before enabling.</p>
+  <button class="btn btn-primary btn-sm" type="submit">Install pending tool review</button>
+</form>"##,
         );
     }
 

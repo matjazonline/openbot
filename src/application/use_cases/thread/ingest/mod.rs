@@ -367,9 +367,23 @@ impl ThreadUseCases {
                 )));
             }
         };
+        let existing_thread_id =
+            prepared
+                .channels
+                .first()
+                .and_then(|channel| match channel.target {
+                    crate::transport::ThreadTarget::Existing(id) => Some(id),
+                    crate::transport::ThreadTarget::Create { .. } => None,
+                });
         let mut plan = CommitPlan::build(&draft, &resolved, prepared, reply_delivery, origin)?;
         let mirror_deliveries = self
-            .plan_binding_mirrors(binding, &draft, plan.content(), &resolved)
+            .plan_binding_mirrors(
+                binding,
+                &draft,
+                plan.content(),
+                &resolved,
+                existing_thread_id,
+            )
             .await?;
         if !mirror_deliveries.is_empty() {
             plan.set_deliveries(mirror_deliveries);
@@ -422,6 +436,7 @@ impl ThreadUseCases {
         draft: &InboundDraft,
         canonical_content: &crate::transport::CanonicalContent,
         resolved: &routing::ResolvedAddresses,
+        existing_thread_id: Option<Uuid>,
     ) -> AppResult<Vec<crate::transport::NewDelivery>> {
         use crate::entities::{
             message::{CanonicalMessageId, MessageAudience},
@@ -481,21 +496,42 @@ impl ThreadUseCases {
                     let Some(installation_id) = dest_binding.installation_id else {
                         continue;
                     };
+                    let conversation_kind = dest_binding
+                        .access_grant
+                        .as_ref()
+                        .map(|grant| grant.external_conversation_kind);
+                    let external_thread_key = match existing_thread_id {
+                        Some(thread_id) => {
+                            let (mapped_thread, first_message) = self
+                                .correlation_store
+                                .outbound_thread_placement(
+                                    resolved.company.id,
+                                    dest_binding.id,
+                                    thread_id,
+                                )
+                                .await?;
+                            crate::transport::derive_outbound_thread_key(
+                                dest_binding.transport,
+                                &dest_binding.external_endpoint_key,
+                                conversation_kind,
+                                mapped_thread.as_ref(),
+                                first_message.as_ref(),
+                            )
+                        }
+                        None => None,
+                    };
                     (
                         DeliveryContext::Chat(Box::new(ChatDeliveryContext {
                             transport: dest_binding.transport,
                             installation_id,
                             binding_id: dest_binding.id,
                             external_endpoint_key: dest_binding.external_endpoint_key.clone(),
-                            external_thread_key: None,
+                            external_thread_key,
                             reply_to_message_key: None,
                             interactive_prompt: None,
                             card_refresh: None,
                             author_label: Some(author_label.clone()),
-                            conversation_kind: dest_binding
-                                .access_grant
-                                .as_ref()
-                                .map(|grant| grant.external_conversation_kind),
+                            conversation_kind,
                         })),
                         None,
                     )

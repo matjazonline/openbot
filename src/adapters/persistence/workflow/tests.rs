@@ -45,6 +45,8 @@ mod message_tests;
 mod run_schema_tests;
 #[path = "schedule_tests.rs"]
 mod schedule_tests;
+#[path = "watch_skip_tests.rs"]
+mod watch_skip_tests;
 #[path = "webhook_deliveries_tests.rs"]
 mod webhook_deliveries_tests;
 #[path = "webhook_delivery_fixes_tests.rs"]

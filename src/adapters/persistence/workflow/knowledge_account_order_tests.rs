@@ -90,7 +90,14 @@ fn gated_runtime(setup: &Setup) -> PreparedGate {
         );
     let prepared = gate.prepared.clone();
     let resume = gate.resume.clone();
-    let runtime = MessageActions::new(gate, dispatch, composer(p), APP_DOMAIN.into(), lease());
+    let runtime = MessageActions::new(
+        gate,
+        dispatch,
+        composer(p),
+        Arc::new(p.clone()),
+        APP_DOMAIN.into(),
+        lease(),
+    );
     PreparedGate {
         runtime,
         prepared,

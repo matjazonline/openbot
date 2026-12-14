@@ -1,6 +1,8 @@
 //! Plan only the final-response accounts consumed by this actual wait continuation.
 use super::*;
-use crate::application::workflow::{actions::ActionScope, batch::PureCompletion};
+use crate::application::workflow::{
+    actions::ActionScope, batch::PureCompletion, waits::prepare_card_event,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Accounts {
@@ -255,14 +257,15 @@ pub(super) fn prepare_wake(
             None,
         ),
         Wake::Event(event) => {
-            let question = bundle.compiled().graph().definition().steps[&activation.step]
+            let step_type = bundle.compiled().graph().definition().steps[&activation.step]
                 .step_type
-                .as_str()
-                == "message.ask";
-            let prepared = if question {
-                prepare_io(bundle, activation, event.payload)
-            } else {
-                prepare(bundle, activation, event.payload)
+                .as_str();
+            let prepared = match step_type {
+                "message.ask" => prepare_io(bundle, activation, event.payload),
+                "integration.request_connect" | "integration.request_secret" => {
+                    prepare_card_event(bundle, activation, event.payload)
+                }
+                _ => prepare(bundle, activation, event.payload),
             };
             (prepared, Some(event.id))
         }

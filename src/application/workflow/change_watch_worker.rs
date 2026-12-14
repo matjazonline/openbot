@@ -16,9 +16,9 @@ use uuid::Uuid;
 use crate::application::app_error::AppResult;
 use crate::application::transport::WorkerId;
 use crate::application::workflow::change_diff::{
-    ItemCollectionDiffOutcome, SeenItemUpsert, SnapshotDiffOutcome, build_batched_collection_input,
-    build_per_item_input, build_snapshot_workflow_input, diff_item_collection, diff_whole_snapshot,
-    extract_collection_items, extract_cursor,
+    ItemCollectionDiffOutcome, PerItemChange, SeenItemUpsert, SnapshotDiffOutcome,
+    build_batched_collection_input, build_per_item_input, build_snapshot_workflow_input,
+    diff_item_collection, diff_whole_snapshot, extract_collection_items, extract_cursor,
 };
 use crate::application::workflow::change_watch::{
     BatchedWatchPollCommit, CHANGE_WATCH_BATCH, CHANGE_WATCH_HEARTBEAT, CHANGE_WATCH_LEASE,
@@ -570,6 +570,7 @@ where
                             next_cursor,
                             source_watermark: now,
                             upsert_items: Vec::new(),
+                            touch_keys: Vec::new(),
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: true,
                             next_check_after_secs,
@@ -607,6 +608,7 @@ where
                             next_cursor,
                             source_watermark: now,
                             upsert_items: Vec::new(),
+                            touch_keys: Vec::new(),
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: false,
                             next_check_after_secs,
@@ -643,6 +645,7 @@ where
                     next_cursor,
                     source_watermark: now,
                     upsert_items: Vec::new(),
+                    touch_keys: Vec::new(),
                     remove_keys: Vec::new(),
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
                     next_check_after_secs,
@@ -673,6 +676,7 @@ where
                     next_cursor,
                     source_watermark: now,
                     upsert_items: Vec::new(),
+                    touch_keys: Vec::new(),
                     remove_keys: Vec::new(),
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
                     next_check_after_secs,
@@ -764,6 +768,7 @@ where
                             next_cursor,
                             source_watermark: now,
                             upsert_items,
+                            touch_keys: Vec::new(),
                             remove_keys: Vec::new(),
                             mark_baseline_seeded: true,
                             next_check_after_secs,
@@ -783,7 +788,7 @@ where
             }
             ItemCollectionDiffOutcome::NoChange {
                 items_fetched,
-                touch_items,
+                touch_keys,
                 remove_keys,
                 next_cursor,
             } => {
@@ -802,7 +807,8 @@ where
                             snapshot_digest: None,
                             next_cursor,
                             source_watermark: now,
-                            upsert_items: touch_items,
+                            upsert_items: Vec::new(),
+                            touch_keys,
                             remove_keys,
                             mark_baseline_seeded: false,
                             next_check_after_secs,
@@ -818,7 +824,7 @@ where
             }
             ItemCollectionDiffOutcome::Heartbeat {
                 items_fetched,
-                touch_items,
+                touch_keys,
                 remove_keys,
                 next_cursor,
             } => {
@@ -840,7 +846,8 @@ where
                     snapshot_digest: None,
                     next_cursor,
                     source_watermark: now,
-                    upsert_items: touch_items,
+                    upsert_items: Vec::new(),
+                    touch_keys,
                     remove_keys,
                     mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
                     next_check_after_secs,
@@ -852,7 +859,7 @@ where
                 added,
                 updated,
                 removed,
-                touch_items,
+                touch_keys,
                 remove_keys,
                 next_cursor,
             } => match cfg.emit_mode {
@@ -865,7 +872,7 @@ where
                         &updated,
                         &removed,
                     );
-                    let mut upsert_items = touch_items;
+                    let mut upsert_items = Vec::with_capacity(added.len() + updated.len());
                     for item in &added {
                         upsert_items.push(SeenItemUpsert {
                             item_key: item.item_key.clone(),
@@ -891,6 +898,7 @@ where
                         next_cursor,
                         source_watermark: now,
                         upsert_items,
+                        touch_keys,
                         remove_keys,
                         mark_baseline_seeded: watcher.baseline_seeded_at.is_none(),
                         next_check_after_secs,
@@ -905,21 +913,16 @@ where
                         .filter(|k| !removed_set.contains(k.as_str()))
                         .collect();
 
-                    enum PerItemAction<'a> {
-                        Added(&'a crate::application::workflow::change_diff::DiffItemChange),
-                        Updated(&'a crate::application::workflow::change_diff::DiffItemChange),
-                        Removed(&'a str),
-                    }
                     let mut actions =
                         Vec::with_capacity(added.len() + updated.len() + removed.len());
                     for item in &added {
-                        actions.push(PerItemAction::Added(item));
+                        actions.push(PerItemChange::Added(item));
                     }
                     for item in &updated {
-                        actions.push(PerItemAction::Updated(item));
+                        actions.push(PerItemChange::Updated(item));
                     }
                     for key in &removed {
-                        actions.push(PerItemAction::Removed(key.as_str()));
+                        actions.push(PerItemChange::Removed(key.as_str()));
                     }
 
                     let cap = usize::try_from(watcher.max_runs_per_poll.max(1)).unwrap_or(10);
@@ -930,16 +933,10 @@ where
                     let mut had_transient = false;
 
                     for (run_idx, action) in actions.into_iter().take(cap).enumerate() {
-                        let (input, delta) = match action {
-                            PerItemAction::Added(item) => (
-                                build_per_item_input(
-                                    watcher.slug.as_str(),
-                                    poll_id,
-                                    now,
-                                    "added",
-                                    &item.item_key,
-                                    Some(&item.payload),
-                                ),
+                        let input =
+                            build_per_item_input(watcher.slug.as_str(), poll_id, now, action);
+                        let delta = match action {
+                            PerItemChange::Added(item) | PerItemChange::Updated(item) => {
                                 ChangeWatcherSettlement::PerItemDelta {
                                     upsert_item: Some(SeenItemUpsert {
                                         item_key: item.item_key.clone(),
@@ -947,40 +944,12 @@ where
                                         status: WatchSeenItemStatus::Reported,
                                     }),
                                     remove_key: None,
-                                },
-                            ),
-                            PerItemAction::Updated(item) => (
-                                build_per_item_input(
-                                    watcher.slug.as_str(),
-                                    poll_id,
-                                    now,
-                                    "updated",
-                                    &item.item_key,
-                                    Some(&item.payload),
-                                ),
-                                ChangeWatcherSettlement::PerItemDelta {
-                                    upsert_item: Some(SeenItemUpsert {
-                                        item_key: item.item_key.clone(),
-                                        content_digest: item.content_digest,
-                                        status: WatchSeenItemStatus::Reported,
-                                    }),
-                                    remove_key: None,
-                                },
-                            ),
-                            PerItemAction::Removed(key) => (
-                                build_per_item_input(
-                                    watcher.slug.as_str(),
-                                    poll_id,
-                                    now,
-                                    "removed",
-                                    key,
-                                    None,
-                                ),
-                                ChangeWatcherSettlement::PerItemDelta {
-                                    upsert_item: None,
-                                    remove_key: Some(key.to_owned()),
-                                },
-                            ),
+                                }
+                            }
+                            PerItemChange::Removed(key) => ChangeWatcherSettlement::PerItemDelta {
+                                upsert_item: None,
+                                remove_key: Some(key.to_owned()),
+                            },
                         };
 
                         // F1: distinct deterministic firing_id per run avoids SourceKey collisions!
@@ -1090,7 +1059,7 @@ where
                                 runs_admitted,
                                 first_admitted_run_id: first_run_id,
                                 refusal_code: last_refusal_code,
-                                touch_items,
+                                touch_keys,
                                 remove_skipped_keys,
                                 next_cursor: advance_cursor,
                                 source_watermark: records_everything.then_some(now),
@@ -1368,15 +1337,6 @@ mod tests {
         ) -> AppResult<HashMap<String, crate::application::workflow::change_diff::SeenItemRecord>>
         {
             Ok(HashMap::new())
-        }
-        async fn mark_item_skipped(
-            &self,
-            _company_id: CompanyId,
-            _watcher_id: ChangeWatcherId,
-            _item_key: &str,
-            _content_digest: [u8; 32],
-        ) -> AppResult<bool> {
-            Ok(true)
         }
         async fn commit_no_change_or_seed(
             &self,

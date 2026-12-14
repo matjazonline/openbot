@@ -336,7 +336,7 @@ async fn direct_reply_real_ingress_pure_completion_and_competing_publishers_keep
     let composer = DeliveryComposer::new(renderers, Arc::new(f.s.p().clone()));
     let publisher = ChannelReplyPublisher::new(
         f.s.p().clone(),
-        MessagePlanner::new(composer, DOMAIN.into()),
+        MessagePlanner::new(composer, Arc::new(f.s.p().clone()), DOMAIN.into()),
     );
     let (a, b) = tokio::join!(
         publisher.publish_claim(claims[0]),

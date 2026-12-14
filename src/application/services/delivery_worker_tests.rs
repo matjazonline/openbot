@@ -407,6 +407,7 @@ struct ScriptedQueue {
     lease_lost_on_renew: Mutex<bool>,
     renewal_errors: Mutex<bool>,
     renewals: Mutex<usize>,
+    claims: Mutex<usize>,
     /// How many completions leave the delivery `sending`, i.e. with more parts to go.
     parts_still_sending: Mutex<usize>,
 }
@@ -429,6 +430,7 @@ impl DeliveryQueue for ScriptedQueue {
         _lease_for: Duration,
         _limit: i64,
     ) -> AppResult<Vec<ClaimedDelivery>> {
+        *self.claims.lock().unwrap() += 1;
         Ok(Vec::new())
     }
 
@@ -570,4 +572,38 @@ fn a_creation_says_whether_it_queued_anything() {
     assert!(DeliveryCreation::Created(id).was_created());
     assert!(!DeliveryCreation::Absorbed(id).was_created());
     assert_eq!(DeliveryCreation::Absorbed(id).delivery_id(), id);
+}
+
+#[tokio::test]
+async fn delivery_worker_wakes_immediately_on_shared_notify() {
+    let queue = Arc::new(ScriptedQueue::default());
+    let registry = Arc::new(TransportRegistry::new());
+    let wakeups = Arc::new(tokio::sync::Notify::new());
+    let worker =
+        Arc::new(DeliveryWorker::new(queue.clone(), registry).with_wakeups(wakeups.clone()));
+    let (shutdown_tx, shutdown_rx) = broadcast::channel(1);
+
+    let handle = tokio::spawn(async move {
+        worker.run(shutdown_rx).await;
+    });
+
+    // Wait briefly for the first idle poll to finish and enter the sleep/notify select.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let claims_before = *queue.claims.lock().unwrap();
+    assert!(claims_before >= 1);
+
+    // Notify must wake the worker well before POLL_INTERVAL (2s).
+    wakeups.notify_one();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let claims_after = *queue.claims.lock().unwrap();
+    assert!(
+        claims_after > claims_before,
+        "notify_one must wake the worker before the idle poll interval"
+    );
+
+    let _ = shutdown_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), handle)
+        .await
+        .expect("worker shuts down cleanly")
+        .unwrap();
 }

@@ -272,7 +272,25 @@ where
                 let notices = self.notices.ok_or_else(|| {
                     crate::app_error::AppError::Internal("Decision notices unavailable".into())
                 })?;
-                self.port.park_decision(scope, notices).await?
+                let parked = self.port.park_decision(scope, notices).await?;
+                if parked.is_some() {
+                    notices.notify_delivery_wakeup();
+                }
+                parked
+            }
+            "integration.request_connect" | "integration.request_secret"
+                if self.notices.is_some() =>
+            {
+                let notices = self.notices.ok_or_else(|| {
+                    crate::app_error::AppError::Internal("Decision notices unavailable".into())
+                })?;
+                let parked = self.port.park_integration_card(scope, notices).await?;
+                if let Some(ref card) = parked
+                    && card.external_deliveries_enqueued
+                {
+                    notices.notify_delivery_wakeup();
+                }
+                parked.map(|card| card.parked)
             }
             _ if is_io_kind(&kind.0) && self.handler.supports(&kind) => {
                 return self.execute_io(scope, &kind, shutdown).await;

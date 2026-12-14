@@ -37,7 +37,9 @@ pub fn step_accounting(kind: &str) -> StepAccounting {
         | "channel.hand_off" | "wait.timer" => StepAccounting::Pure,
         "context.history" | "memory.load" => StepAccounting::RaisingRead,
         "agent.run" | "ai.classify" | "decision.agent" => StepAccounting::ModelStep,
-        "message.send" | "message.reply" | "memory.save" => StepAccounting::Receipt,
+        "message.send" | "message.reply" | "memory.save" | "watch.skip_item" => {
+            StepAccounting::Receipt
+        }
         "workflow.call" | "flow.repeat" => StepAccounting::ChildControl,
         "decision.human" => StepAccounting::HumanDecision,
         "message.ask" => StepAccounting::HumanReply,

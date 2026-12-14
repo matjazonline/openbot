@@ -1861,7 +1861,7 @@ CREATE FUNCTION public.valid_inbound_event_error_class(class text) RETURNS boole
 
 CREATE FUNCTION public.valid_inbound_event_ignore_reason(reason text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text]));
+    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text]));
 
 
 --
@@ -3323,6 +3323,15 @@ BEGIN
         RAISE EXCEPTION 'workflow user destination requires a delivery unless its run is in-app only'
             USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_message_destination_in_app_guard';
     END IF;
+    -- An email reply delivery carries recipient_address; a chat reply delivery carries NULL recipient_address (FXC-P01 D3).
+    IF NEW.kind='reply' AND NEW.delivery_id IS NOT NULL AND NOT EXISTS(
+        SELECT 1 FROM public.message_deliveries AS delivery
+        WHERE delivery.company_id=NEW.company_id AND delivery.id=NEW.delivery_id
+          AND (delivery.transport='email') = (NEW.recipient_address IS NOT NULL)
+    ) THEN
+        RAISE EXCEPTION 'workflow reply delivery recipient_address must match email vs chat transport'
+            USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_message_destination_in_app_guard';
+    END IF;
     RETURN NEW;
 END $$;
 
@@ -4261,6 +4270,7 @@ CREATE TABLE public.messages (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     audience text NOT NULL,
     structured_response jsonb,
+    interactive_prompt jsonb,
     -- Agent and system rows carry the producing run's exactness; human rows carry none, since
     -- their exactness is derived from the role when read (phase 05 E3).
     content_exact boolean,
@@ -4268,6 +4278,7 @@ CREATE TABLE public.messages (
     CONSTRAINT messages_audience_check CHECK ((audience = ANY (ARRAY['external_conversation'::text, 'internal_only'::text]))),
     CONSTRAINT messages_content_hash_check CHECK ((octet_length(content_hash) = 32)),
     CONSTRAINT messages_direction_check CHECK ((direction = ANY (ARRAY['inbound'::text, 'outbound'::text]))),
+    CONSTRAINT messages_interactive_prompt_check CHECK (((interactive_prompt IS NULL) OR ((jsonb_typeof(interactive_prompt) = 'object'::text) AND ((interactive_prompt ->> 'kind'::text) = ANY (ARRAY['connect_app_card'::text, 'request_secret_card'::text])) AND (octet_length((interactive_prompt)::text) <= 16384)))),
     CONSTRAINT messages_role_check CHECK ((role = ANY (ARRAY['human'::text, 'agent'::text, 'system'::text]))),
     CONSTRAINT messages_structured_response_body CHECK (((structured_response IS NULL) OR COALESCE(((jsonb_typeof(structured_response) = 'object'::text) AND ((structured_response ->> 'body'::text) = clean_text_body) AND (((structured_response -> 'contract'::text) ->> 'version'::text) = '1'::text) AND (length((structured_response ->> 'fingerprint'::text)) = 64)), false))),
     CONSTRAINT messages_subject_check CHECK ((octet_length(subject) <= 2048)),
@@ -5832,7 +5843,7 @@ CREATE TABLE public.workflow_message_destinations (
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     in_app boolean GENERATED ALWAYS AS ((delivery_id IS NULL)) STORED,
     CONSTRAINT workflow_message_destinations_address_target_check CHECK (num_nonnulls(channel_id, target_principal_id) = 1),
-    CONSTRAINT workflow_message_destinations_check CHECK ((((kind = 'channel'::text) AND (delivery_id IS NULL) AND (principal_id IS NULL) AND (recipient_address IS NULL)) OR ((kind = 'user'::text) AND (principal_id IS NOT NULL) AND ((delivery_id IS NULL) = (recipient_address IS NULL))) OR ((kind = 'reply'::text) AND (principal_id IS NULL) AND ((delivery_id IS NULL) = (recipient_address IS NULL))))),
+    CONSTRAINT workflow_message_destinations_check CHECK ((((kind = 'channel'::text) AND (delivery_id IS NULL) AND (principal_id IS NULL) AND (recipient_address IS NULL)) OR ((kind = 'user'::text) AND (principal_id IS NOT NULL) AND ((delivery_id IS NULL) = (recipient_address IS NULL))) OR ((kind = 'reply'::text) AND (principal_id IS NULL) AND ((recipient_address IS NULL) OR (delivery_id IS NOT NULL))))),
     CONSTRAINT workflow_message_destinations_kind_check CHECK ((kind = ANY (ARRAY['channel'::text, 'user'::text, 'reply'::text]))),
     CONSTRAINT workflow_message_destinations_ordinal_check CHECK (((ordinal >= 0) AND (ordinal <= 19))),
     CONSTRAINT workflow_message_destinations_target_check CHECK ((((kind = 'channel'::text) AND (destination_channel_id = channel_id) AND (destination_user_id IS NULL) AND (replied_message_id IS NULL)) OR ((kind = 'user'::text) AND (destination_user_id IS NOT NULL) AND (destination_channel_id IS NULL) AND (replied_message_id IS NULL)) OR ((kind = 'reply'::text) AND (replied_message_id IS NOT NULL) AND (destination_channel_id IS NULL) AND (destination_user_id IS NULL)))),
@@ -6759,6 +6770,14 @@ ALTER TABLE ONLY public.internal_notes
 
 ALTER TABLE ONLY public.message_deliveries
     ADD CONSTRAINT message_deliveries_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: message_deliveries message_deliveries_company_id_dest_transport_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.message_deliveries
+    ADD CONSTRAINT message_deliveries_company_id_dest_transport_key UNIQUE (company_id, id, destination_binding_id, transport);
 
 
 --
@@ -13536,7 +13555,7 @@ CREATE TABLE public.channel_reply_proposals (
     fields jsonb CHECK (fields IS NULL OR (jsonb_typeof(fields)='object' AND octet_length(fields::text)<=262144)),
     route_snapshot jsonb NOT NULL CHECK (jsonb_typeof(route_snapshot)='object' AND octet_length(route_snapshot::text)<=16384
         AND jsonb_typeof(route_snapshot->'targets')='array' AND jsonb_array_length(route_snapshot->'targets')=1
-        AND (route_snapshot->'targets'->0->>'kind') IN ('reply_email','reply_internal','room_reply_email')),
+        AND (route_snapshot->'targets'->0->>'kind') IN ('reply_email','reply_chat','reply_internal','room_reply_email')),
     recipients jsonb NOT NULL CHECK (jsonb_typeof(recipients)='array' AND jsonb_array_length(recipients) BETWEEN 1 AND 20
         AND octet_length(recipients::text)<=16384),
     approval_policy jsonb CHECK (public.valid_channel_reply_approval(approval_policy)),
@@ -13884,7 +13903,30 @@ BEGIN
                         -- people only; the sender identity's principal moves on an email change.
                         WHERE source.company_id=context.company_id AND source.id=context.message_id
                             AND source.direction='inbound' AND source.audience='external_conversation'
-                            AND source.role='human')))
+                            AND source.role='human'))
+                -- A desk/agent chat reply to a message received via Slack, Teams or WhatsApp (FXC-P01 D3).
+                OR (NEW.route_snapshot->'targets'->0->>'kind'='reply_chat'
+                    AND NOT EXISTS(SELECT 1 FROM public.channels AS room
+                        WHERE room.company_id=context.company_id AND room.id=context.channel_id AND room.kind='room')
+                    AND NEW.route_snapshot->'targets'->0->'target'=public.address_target_json(context.channel_id,context.principal_id)
+                    AND NEW.route_snapshot->'targets'->0->>'transport' IN ('slack','microsoft_teams','whatsapp')
+                    AND EXISTS(SELECT 1 FROM public.channel_bindings AS binding
+                        WHERE binding.company_id=context.company_id
+                          AND binding.id=(NEW.route_snapshot->'targets'->0->>'binding_id')::uuid
+                          AND binding.transport=NEW.route_snapshot->'targets'->0->>'transport'
+                          AND binding.installation_id=(NEW.route_snapshot->'targets'->0->>'installation_id')::uuid
+                          AND binding.external_endpoint_key=NEW.route_snapshot->'targets'->0->>'external_endpoint_key'
+                          AND binding.external_conversation_kind IS NOT DISTINCT FROM NULLIF(NEW.route_snapshot->'targets'->0->>'conversation_kind','')
+                          AND binding.channel_id IS NOT DISTINCT FROM context.channel_id
+                          AND binding.principal_id IS NOT DISTINCT FROM context.principal_id)
+                    AND EXISTS(SELECT 1 FROM public.external_messages AS mapped
+                        WHERE mapped.company_id=context.company_id
+                          AND mapped.binding_id=(NEW.route_snapshot->'targets'->0->>'binding_id')::uuid
+                          AND mapped.message_id=context.message_id
+                          AND mapped.external_message_key=NEW.route_snapshot->'targets'->0->>'reply_to_message_key')
+                    AND EXISTS(SELECT 1 FROM public.messages AS source
+                        WHERE source.company_id=context.company_id AND source.id=context.message_id
+                          AND source.direction='inbound' AND source.audience='external_conversation')))
             AND NEW.approval_policy IS NOT DISTINCT FROM context.approval_policy
             AND ((NEW.approval_policy IS NULL AND action.policy_decision='unevaluated' AND run.state='succeeded'
                     AND EXISTS(SELECT 1 FROM public.channel_reply_decisions WHERE company_id=NEW.company_id AND run_id=NEW.run_id AND proposal_id=NEW.id))
@@ -13965,7 +14007,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
                     AND other_delivery.id IS DISTINCT FROM published_delivery)
             AND ((published_delivery IS NULL AND message.audience='internal_only'
                     AND (proposal.route_snapshot->'targets'->0->>'kind'='reply_internal'
-                        OR (proposal.route_snapshot->'targets'->0->>'kind'='reply_email' AND context.delivery_policy='in_app_only')))
+                        OR (proposal.route_snapshot->'targets'->0->>'kind' IN ('reply_email','reply_chat') AND context.delivery_policy='in_app_only')))
                 OR (published_delivery IS NOT NULL AND proposal.route_snapshot->'targets'->0->>'kind' IN ('reply_email','room_reply_email')
                     AND context.delivery_policy='deliver' AND message.audience='external_conversation'
                     AND delivery.message_id=message.id AND delivery.channel_id IS NOT DISTINCT FROM context.channel_id AND delivery.principal_id IS NOT DISTINCT FROM context.principal_id
@@ -13975,7 +14017,22 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
                     AND EXISTS(SELECT 1 FROM public.message_delivery_parts WHERE company_id=tenant AND delivery_id=published_delivery)
                     AND NOT EXISTS(SELECT 1 FROM public.message_delivery_parts WHERE company_id=tenant AND delivery_id=published_delivery
                         AND (status<>'prepared' OR attempt_count<>0 OR request_started_at IS NOT NULL OR provider_message_key IS NOT NULL
-                            OR payload->>'transport'<>'email'))))
+                            OR payload->>'transport'<>'email')))
+                OR (published_delivery IS NOT NULL AND proposal.route_snapshot->'targets'->0->>'kind'='reply_chat'
+                    AND context.delivery_policy='deliver' AND message.audience='external_conversation'
+                    AND delivery.message_id=message.id AND delivery.channel_id IS NOT DISTINCT FROM context.channel_id AND delivery.principal_id IS NOT DISTINCT FROM context.principal_id
+                    AND delivery.correlation_id=run.correlation_id
+                    AND delivery.transport=proposal.route_snapshot->'targets'->0->>'transport'
+                    AND delivery.transport IN ('slack','microsoft_teams','whatsapp')
+                    AND delivery.source_binding_id=(proposal.route_snapshot->'targets'->0->>'binding_id')::uuid
+                    AND delivery.destination_binding_id=(proposal.route_snapshot->'targets'->0->>'binding_id')::uuid
+                    AND delivery.external_destination IS NULL
+                    AND delivery.purpose='workflow_reply'
+                    AND delivery.status='pending' AND delivery.attempt_count=0
+                    AND EXISTS(SELECT 1 FROM public.message_delivery_parts WHERE company_id=tenant AND delivery_id=published_delivery)
+                    AND NOT EXISTS(SELECT 1 FROM public.message_delivery_parts WHERE company_id=tenant AND delivery_id=published_delivery
+                        AND (status<>'prepared' OR attempt_count<>0 OR request_started_at IS NOT NULL OR provider_message_key IS NOT NULL
+                            OR payload->>'transport'<>proposal.route_snapshot->'targets'->0->>'transport'))))
     )
 $$;
 
@@ -23193,6 +23250,34 @@ CREATE INDEX interactive_prompt_deliveries_company_decision_idx
     ON public.interactive_prompt_deliveries (company_id, decision_id)
     WHERE (decision_id IS NOT NULL);
 
+CREATE TABLE public.message_delivery_interactive_prompts (
+    delivery_id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    prompt_id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    transport text NOT NULL,
+    prompt_kind text NOT NULL,
+    decision_id uuid,
+    expected_revision bigint,
+    expected_artifact text,
+    external_thread_key text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT message_delivery_interactive_prompts_pkey PRIMARY KEY (delivery_id),
+    CONSTRAINT message_delivery_interactive_prompts_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text]))),
+    CONSTRAINT message_delivery_interactive_prompts_kind_check CHECK ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text, 'connect_app_card'::text, 'request_secret_card'::text]))),
+    CONSTRAINT message_delivery_interactive_prompts_decision_binding_check CHECK (
+        ((prompt_kind = ANY (ARRAY['human_decision'::text, 'action_approval'::text])) = (decision_id IS NOT NULL))
+        AND ((decision_id IS NULL) = (expected_revision IS NULL))
+        AND ((decision_id IS NULL) = (expected_artifact IS NULL))
+        AND ((expected_revision IS NULL) OR (expected_revision > 0))
+        AND ((expected_artifact IS NULL) OR (expected_artifact ~ '^[0-9a-f]{64}$'::text))
+    ),
+    CONSTRAINT message_delivery_interactive_prompts_thread_key_check CHECK (((external_thread_key IS NULL) OR ((btrim(external_thread_key) <> ''::text) AND (octet_length(external_thread_key) <= 998)))),
+    CONSTRAINT message_delivery_interactive_prompts_delivery_fk FOREIGN KEY (company_id, delivery_id, binding_id, transport) REFERENCES public.message_deliveries(company_id, id, destination_binding_id, transport) ON DELETE CASCADE,
+    CONSTRAINT message_delivery_interactive_prompts_binding_fk FOREIGN KEY (company_id, binding_id, transport) REFERENCES public.channel_bindings(company_id, id, transport) ON DELETE CASCADE,
+    CONSTRAINT message_delivery_interactive_prompts_decision_fk FOREIGN KEY (company_id, decision_id) REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE public.interactive_callback_audits (
     id uuid NOT NULL,
     company_id uuid NOT NULL,
@@ -23602,6 +23687,8 @@ CREATE TABLE public.watch_seen_items (
     item_key text NOT NULL,
     content_digest bytea NOT NULL,
     status text DEFAULT 'seen'::text NOT NULL,
+    skipped_by_run_id uuid,
+    recheck_pending boolean DEFAULT false NOT NULL,
     first_seen_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     last_seen_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT watch_seen_items_pkey PRIMARY KEY (company_id, watcher_id, item_key),
@@ -23615,7 +23702,14 @@ CREATE TABLE public.watch_seen_items (
     CONSTRAINT watch_seen_items_status_check CHECK (
         status = ANY (ARRAY['seen'::text, 'reported'::text, 'skipped'::text])
     ),
-    CONSTRAINT watch_seen_items_watcher_fk FOREIGN KEY (company_id, watcher_id) REFERENCES public.workflow_change_watchers(company_id, id) ON DELETE CASCADE
+    CONSTRAINT watch_seen_items_skipped_by_run_check CHECK (
+        (status = 'skipped'::text) OR (skipped_by_run_id IS NULL)
+    ),
+    CONSTRAINT watch_seen_items_recheck_pending_check CHECK (
+        (NOT recheck_pending) OR (status = 'seen'::text)
+    ),
+    CONSTRAINT watch_seen_items_watcher_fk FOREIGN KEY (company_id, watcher_id) REFERENCES public.workflow_change_watchers(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT watch_seen_items_skipped_by_run_fk FOREIGN KEY (company_id, skipped_by_run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (skipped_by_run_id)
 );
 
 CREATE INDEX watch_seen_items_lru_idx
@@ -23682,3 +23776,46 @@ CREATE TABLE public.workflow_change_watch_polls (
 
 CREATE INDEX workflow_change_watch_polls_history_idx
     ON public.workflow_change_watch_polls (company_id, watcher_id, polled_at DESC, id DESC);
+
+CREATE TABLE public.workflow_integration_card_waits (
+    company_id uuid NOT NULL,
+    wait_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    recipient_user_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    prompt_id uuid NOT NULL,
+    event_name text NOT NULL,
+    correlation text NOT NULL,
+    app_id text NOT NULL,
+    destination text NOT NULL,
+    proposal_id uuid,
+    secret_key text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT workflow_integration_card_waits_pkey PRIMARY KEY (company_id, wait_id),
+    CONSTRAINT workflow_integration_card_waits_run_correlation_key UNIQUE (company_id, run_id, correlation),
+    CONSTRAINT workflow_integration_card_waits_event_name_check CHECK (
+        event_name = ANY (ARRAY['integration.connected'::text, 'integration.secret_saved'::text])
+    ),
+    CONSTRAINT workflow_integration_card_waits_secret_key_check CHECK (
+        (event_name = 'integration.secret_saved'::text) = (secret_key IS NOT NULL)
+    ),
+    CONSTRAINT workflow_integration_card_waits_correlation_check CHECK (
+        (btrim(correlation) <> ''::text) AND (octet_length(correlation) <= 256)
+    ),
+    CONSTRAINT workflow_integration_card_waits_app_id_check CHECK (
+        (btrim(app_id) <> ''::text) AND (octet_length(app_id) <= 128)
+    ),
+    CONSTRAINT workflow_integration_card_waits_destination_check CHECK (
+        (btrim(destination) <> ''::text) AND (octet_length(destination) <= 2048)
+    ),
+    CONSTRAINT workflow_integration_card_waits_wait_fk FOREIGN KEY (company_id, run_id, execution_id, wait_id)
+        REFERENCES public.workflow_waits(company_id, run_id, execution_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_integration_card_waits_message_fk FOREIGN KEY (company_id, message_id)
+        REFERENCES public.messages(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_integration_card_waits_recipient_fk FOREIGN KEY (recipient_user_id)
+        REFERENCES public.users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX workflow_integration_card_waits_run_idx
+    ON public.workflow_integration_card_waits (company_id, run_id);

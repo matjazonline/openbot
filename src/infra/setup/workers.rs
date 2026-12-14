@@ -17,6 +17,7 @@ pub(super) struct Components {
     pub(super) transports: Arc<TransportRegistry>,
     pub(super) inbound: Arc<InboundEventWorker>,
     pub(super) reconcile_probers: Vec<Arc<dyn crate::transport::chat_kit::UnknownPartProber>>,
+    pub(super) delivery_wakeups: Arc<tokio::sync::Notify>,
 }
 pub(super) fn build(
     f: &foundation::Foundation,
@@ -30,6 +31,7 @@ pub(super) fn build(
     ));
     let deliveries = Arc::new(
         crate::services::delivery_worker::DeliveryWorker::new(f.persistence.clone(), c.transports)
+            .with_wakeups(c.delivery_wakeups)
             .with_monitoring(f.monitoring.clone()),
     );
     let reconcile = Arc::new(crate::transport::chat_kit::ChatReconcileWorker::new(

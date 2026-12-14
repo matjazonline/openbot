@@ -792,6 +792,7 @@ pub(super) async fn publish_all(s: &CallSetup) -> usize {
         s.p().clone(),
         crate::application::workflow::message::MessagePlanner::new(
             super::super::approval_test_support::composer(s.p()),
+            std::sync::Arc::new(s.p().clone()),
             "agents.test".into(),
         ),
     );

@@ -35,6 +35,7 @@ pub enum CapabilityRequirement {
     EventWait,
     TimerWait,
     ChildInvoke,
+    WatchStateWrite,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ExecutionConstraints {
@@ -74,6 +75,10 @@ pub(super) fn constraints(name: &str) -> ExecutionConstraints {
         ),
         "decision.human" => (DurableSuspension, vec![HumanReview]),
         "wait.event" => (DurableSuspension, vec![EventWait]),
+        "integration.request_connect" | "integration.request_secret" => {
+            (DurableSuspension, vec![MessageSend, EventWait])
+        }
+        "watch.skip_item" => (DurableWrite, vec![WatchStateWrite]),
         "wait.timer" => (DurableSuspension, vec![TimerWait]),
         "workflow.call" | "flow.repeat" => (ChildControl, vec![ChildInvoke]),
         _ => unreachable!("checked registration"),

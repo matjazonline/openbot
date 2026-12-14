@@ -117,6 +117,17 @@ pub trait ExternalCorrelationStore: Send + Sync {
         binding_id: ChannelBindingId,
         message_key: &ExternalMessageKey,
     ) -> AppResult<Option<CanonicalMessageId>>;
+
+    /// Looks up the earliest mapped external thread key (from `external_threads`) and, when
+    /// absent, the earliest mapped provider message key (from `external_messages` joined to
+    /// `thread_messages`) for `(company_id, binding_id, thread_id)`, feeding
+    /// [`crate::transport::derive_outbound_thread_key`].
+    async fn outbound_thread_placement(
+        &self,
+        company_id: Uuid,
+        binding_id: ChannelBindingId,
+        thread_id: Uuid,
+    ) -> AppResult<(Option<ExternalThreadKey>, Option<ExternalMessageKey>)>;
 }
 
 /// Pure binding and policy fan-out: which destinations one message is owed.

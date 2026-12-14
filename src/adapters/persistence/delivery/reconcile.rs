@@ -13,7 +13,7 @@ use crate::{
     app_error::{AppError, AppResult},
     entities::transport::{
         ChannelBindingId, DeliveryId, DeliveryPartId, DeliveryPartStatus, DeliveryStatus,
-        FailureClass, aggregate_parent_status, cancelled_parent_status,
+        ExternalMessageKey, FailureClass, aggregate_parent_status, cancelled_parent_status,
     },
     transport::chat_kit::{
         ChatDeliveryReconciler, ChatReconcileOutcome, ChatReconcileQueue, ChatReconcileSettlement,
@@ -33,6 +33,7 @@ struct LockedDelivery {
 #[derive(sqlx::FromRow)]
 struct LockedPart {
     id: Uuid,
+    part_index: i32,
     status: String,
     reconcile_attempts: i32,
     reconcile_lease_owner: Option<Uuid>,
@@ -87,7 +88,7 @@ impl ChatDeliveryReconciler for PostgresPersistence {
         }
 
         let parts: Vec<LockedPart> = sqlx::query_as(
-            r#"SELECT id, status, reconcile_attempts, reconcile_lease_owner,
+            r#"SELECT id, part_index, status, reconcile_attempts, reconcile_lease_owner,
                       COALESCE(reconcile_lease_until > clock_timestamp(), false) AS lease_live
                  FROM message_delivery_parts
                 WHERE company_id = $1 AND delivery_id = $2
@@ -121,7 +122,7 @@ impl ChatDeliveryReconciler for PostgresPersistence {
 
         let (new_part_status, part_class, part_detail, settlement) = match outcome {
             ChatReconcileOutcome::ConfirmedDelivered { provider_key } => {
-                sqlx::query(
+                let stored_key: Option<String> = sqlx::query_scalar(
                     r#"UPDATE message_delivery_parts
                           SET status = 'delivered',
                               provider_message_key = COALESCE($3, provider_message_key),
@@ -129,17 +130,37 @@ impl ChatDeliveryReconciler for PostgresPersistence {
                               last_error_class = NULL,
                               last_error_detail = NULL,
                               updated_at = CURRENT_TIMESTAMP
-                        WHERE company_id = $1 AND id = $2"#,
+                        WHERE company_id = $1 AND id = $2
+                    RETURNING provider_message_key"#,
                 )
                 .bind(company_id)
                 .bind(part_id.as_uuid())
                 .bind(provider_key.as_ref().map(|k| k.as_str()))
-                .execute(&mut *tx)
+                .fetch_one(&mut *tx)
                 .await
                 .map_err(AppError::from)?;
 
-                if let Some(key) = provider_key.as_ref() {
+                let effective_key = match provider_key {
+                    Some(key) => Some(key),
+                    None => stored_key
+                        .map(ExternalMessageKey::parse)
+                        .transpose()
+                        .map_err(|error| {
+                            AppError::Internal(format!(
+                                "Invalid stored provider_message_key: {error}"
+                            ))
+                        })?,
+                };
+                if let Some(key) = effective_key.as_ref() {
                     super::queue::map_delivered_key_on(&mut tx, delivery_id.as_uuid(), key).await?;
+                    if target_part.part_index == 0 {
+                        super::queue::record_prompt_delivery_on(
+                            &mut tx,
+                            delivery_id.as_uuid(),
+                            key,
+                        )
+                        .await?;
+                    }
                 }
 
                 (

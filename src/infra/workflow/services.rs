@@ -316,6 +316,18 @@ impl WorkflowServices {
         &self.persistence
     }
 
+    /// Resolves the recipient-pinned `workflow_integration_card_waits` row for `(company, run, correlation)`.
+    pub async fn integration_card_wait(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        run: crate::domain::workflow::RunId,
+        correlation: Option<&str>,
+    ) -> crate::app_error::AppResult<crate::application::workflow::waits::CardWaitMatch> {
+        self.waits()
+            .integration_card_wait(company, run, correlation)
+            .await
+    }
+
     /// Authorizes an authenticated user to emit an integration-card resume event for a parked
     /// workflow run, checking company membership, desk/room/thread visibility, and company-admin
     /// privilege for company-scoped runs.

@@ -792,11 +792,14 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
         p.clone(),
+        p.clone(),
     );
 
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
+                slack_api.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1384,7 +1387,7 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
             .register(
                 Arc::new(SlackRenderer::new()),
                 Arc::new(ChatDeliveryEngine::new(
-                    SlackEgressClient::new(slack_api, p.clone(), p.clone()),
+                    SlackEgressClient::new(slack_api.clone(), p.clone(), p.clone()),
                     Arc::new(ChatRateLimiter::new(fast_policy, fast_policy)),
                 )),
             )
@@ -1405,6 +1408,8 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
+                slack_api.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1431,6 +1436,7 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
     let teams_verifier = TeamsWebhookVerifier::new(
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
+        p.clone(),
         p.clone(),
     );
 
@@ -1777,7 +1783,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     let slack_secret_a = "slack-deployment-signing-secret";
     let slack_secret_b = slack_secret_a;
     let slack_cfg_no_global = slack_config_for(&base_url, Some(slack_secret_a));
-    let (_, slack_svc) = make_slack_service(&p, http.clone(), slack_cfg_no_global.clone());
+    let (slack_api, slack_svc) = make_slack_service(&p, http.clone(), slack_cfg_no_global.clone());
     let slack_a = install_slack_fixture(&p, company_a, "T_TENANT_A", owner_a).await;
     let slack_b = install_slack_fixture(&p, company_b, "T_TENANT_B", owner_b).await;
     mock.register_private_slack_channel("G_TENANT_A", "priv-a")
@@ -1913,6 +1919,8 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
+                slack_api.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1958,6 +1966,7 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
     let teams_verifier = TeamsWebhookVerifier::new(
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
+        p.clone(),
         p.clone(),
     );
     let wa_verifier = WhatsAppWebhookVerifier::new(wa_cfg_no_global, p.clone(), p.clone());
@@ -2424,6 +2433,7 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
         teams_cfg.clone(),
         TeamsJwtVerifier::new(http, teams_cfg),
         p.clone(),
+        p.clone(),
     );
     let wa_verifier = WhatsAppWebhookVerifier::new(wa_cfg, p.clone(), p.clone());
     let now = Utc::now();
@@ -2587,6 +2597,8 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
+                slack_api.clone(),
+                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),

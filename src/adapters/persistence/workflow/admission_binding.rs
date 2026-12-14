@@ -66,6 +66,19 @@ impl SourceKey {
         }
     }
 
+    /// The owning change-watcher of a stored change-watch key (none for any other source).
+    pub(super) fn change_watcher(stored: &str) -> Option<ChangeWatcherId> {
+        let source: Value = serde_json::from_str(stored.strip_prefix("v1:")?).ok()?;
+        match source.as_array().map(Vec::as_slice) {
+            Some([kind, watcher_id, poll_id]) if kind == "change_watch" => {
+                let watcher = Uuid::parse_str(watcher_id.as_str()?).ok()?;
+                let _poll = Uuid::parse_str(poll_id.as_str()?).ok()?;
+                Some(ChangeWatcherId::new(watcher))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether a stored key is a person's manual start (not a message, schedule or child).
     /// Anything unreadable is not (fail closed).
     pub(super) fn is_manual(stored: &str) -> bool {

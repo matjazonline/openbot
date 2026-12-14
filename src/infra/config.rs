@@ -393,6 +393,112 @@ impl McpDirectoryConfig {
     }
 }
 
+/// Configuration for one optional external connector gateway bridge.
+#[derive(Debug, Clone)]
+pub struct ExternalGatewayEntryConfig {
+    pub kind: crate::application::integrations::catalog::ExternalGatewayKind,
+    pub custom_origin: Option<String>,
+    pub api_key: Option<secrecy::SecretString>,
+}
+
+/// Optional deployment-level external connector gateway configuration.
+///
+/// Air-gapped deployments omit all gateway variables; zero gateways are registered and zero
+/// outbound discovery requests occur.
+#[derive(Debug, Clone, Default)]
+pub struct ExternalGatewaysConfig {
+    pub entries: Vec<ExternalGatewayEntryConfig>,
+}
+
+impl ExternalGatewaysConfig {
+    pub fn from_env() -> anyhow::Result<Self> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    pub fn from_lookup<F>(lookup: F) -> anyhow::Result<Self>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        use crate::application::integrations::catalog::ExternalGatewayKind;
+
+        let non_empty = |name: &str| {
+            lookup(name)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let parse_toggle = |name: &str| -> anyhow::Result<Option<bool>> {
+            let Some(raw) = non_empty(name) else {
+                return Ok(None);
+            };
+            match raw.to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" => Ok(Some(true)),
+                "false" | "0" | "no" => Ok(Some(false)),
+                _ => anyhow::bail!("{name} must be a boolean (true/false/1/0)"),
+            }
+        };
+
+        let mut entries = Vec::new();
+        for (kind, enabled_var, key_var) in [
+            (
+                ExternalGatewayKind::Composio,
+                "INTEGRATION_GATEWAY_COMPOSIO_ENABLED",
+                "INTEGRATION_GATEWAY_COMPOSIO_API_KEY",
+            ),
+            (
+                ExternalGatewayKind::Pipedream,
+                "INTEGRATION_GATEWAY_PIPEDREAM_ENABLED",
+                "INTEGRATION_GATEWAY_PIPEDREAM_API_KEY",
+            ),
+        ] {
+            let toggle = parse_toggle(enabled_var)?;
+            let api_key = non_empty(key_var).map(secrecy::SecretString::from);
+            match (toggle, api_key) {
+                (Some(false), Some(_)) => {
+                    anyhow::bail!("{key_var} cannot be set when {enabled_var}=false");
+                }
+                (Some(true), key) | (None, key @ Some(_)) => {
+                    entries.push(ExternalGatewayEntryConfig {
+                        kind,
+                        custom_origin: None,
+                        api_key: key,
+                    });
+                }
+                (Some(false), None) | (None, None) => {}
+            }
+        }
+
+        let action_url = non_empty("INTEGRATION_GATEWAY_ACTION_URL");
+        let action_key =
+            non_empty("INTEGRATION_GATEWAY_ACTION_API_KEY").map(secrecy::SecretString::from);
+        match (action_url, action_key) {
+            (None, Some(_)) => {
+                anyhow::bail!(
+                    "INTEGRATION_GATEWAY_ACTION_API_KEY requires INTEGRATION_GATEWAY_ACTION_URL"
+                );
+            }
+            (Some(url), key) => {
+                crate::adapters::integrations::gateways::pinned_gateway_origin(
+                    ExternalGatewayKind::ActionGateway,
+                    Some(&url),
+                )
+                .map_err(|_| {
+                    anyhow::anyhow!(
+                        "INTEGRATION_GATEWAY_ACTION_URL must be a valid public HTTPS origin"
+                    )
+                })?;
+                entries.push(ExternalGatewayEntryConfig {
+                    kind: ExternalGatewayKind::ActionGateway,
+                    custom_origin: Some(url),
+                    api_key: key,
+                });
+            }
+            (None, None) => {}
+        }
+
+        Ok(Self { entries })
+    }
+}
+
 /// The Google Cloud Storage bucket uploads are written to.
 ///
 /// One value rather than three loose `Option<String>`s on [`AppConfig`], because a bucket without
@@ -913,5 +1019,72 @@ mod tests {
 
         assert!(!is_local_domain("example.com"));
         assert!(!is_local_domain("mail.example.com"));
+    }
+
+    #[test]
+    fn external_gateways_config_is_air_gapped_by_default_and_validates_inputs() {
+        use crate::application::integrations::catalog::ExternalGatewayKind;
+        use std::collections::HashMap;
+
+        let empty = ExternalGatewaysConfig::from_lookup(|_| None).unwrap();
+        assert!(empty.entries.is_empty());
+
+        let valid_map: HashMap<&str, &str> = [
+            ("INTEGRATION_GATEWAY_COMPOSIO_ENABLED", "true"),
+            ("INTEGRATION_GATEWAY_PIPEDREAM_API_KEY", "pd-key"),
+            (
+                "INTEGRATION_GATEWAY_ACTION_URL",
+                "https://actions.acme-cloud.example",
+            ),
+            ("INTEGRATION_GATEWAY_ACTION_API_KEY", "ag-key"),
+        ]
+        .into_iter()
+        .collect();
+        let valid =
+            ExternalGatewaysConfig::from_lookup(|k| valid_map.get(k).map(|v| (*v).to_owned()))
+                .unwrap();
+        assert_eq!(valid.entries.len(), 3);
+        assert_eq!(valid.entries[0].kind, ExternalGatewayKind::Composio);
+        assert!(valid.entries[0].api_key.is_none());
+        assert_eq!(valid.entries[1].kind, ExternalGatewayKind::Pipedream);
+        assert!(valid.entries[1].api_key.is_some());
+        assert_eq!(valid.entries[2].kind, ExternalGatewayKind::ActionGateway);
+        assert_eq!(
+            valid.entries[2].custom_origin.as_deref(),
+            Some("https://actions.acme-cloud.example")
+        );
+
+        // Contradictory toggle + key fails startup.
+        assert!(
+            ExternalGatewaysConfig::from_lookup(|k| match k {
+                "INTEGRATION_GATEWAY_COMPOSIO_ENABLED" => Some("false".into()),
+                "INTEGRATION_GATEWAY_COMPOSIO_API_KEY" => Some("secret".into()),
+                _ => None,
+            })
+            .is_err()
+        );
+
+        // Action Gateway API key without URL fails startup.
+        assert!(
+            ExternalGatewaysConfig::from_lookup(|k| {
+                (k == "INTEGRATION_GATEWAY_ACTION_API_KEY").then(|| "ag-key".into())
+            })
+            .is_err()
+        );
+
+        // Non-HTTPS or private-IP Action Gateway URL fails startup.
+        for bad_url in [
+            "http://actions.acme-cloud.example",
+            "https://127.0.0.1/gateway",
+            "https://10.0.0.5",
+        ] {
+            assert!(
+                ExternalGatewaysConfig::from_lookup(|k| {
+                    (k == "INTEGRATION_GATEWAY_ACTION_URL").then(|| bad_url.to_owned())
+                })
+                .is_err(),
+                "expected {bad_url} to fail validation"
+            );
+        }
     }
 }

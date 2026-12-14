@@ -232,6 +232,14 @@ pub trait HttpConnections: Send + Sync {
         revision: i64,
         name: TypeName,
     ) -> AppResult<HttpConnection>;
+    /// Lists the active (`revoked_at IS NULL`) `workflow_http_operations` names registered on
+    /// `connection_id` (used e.g. when disabling and revoking a company external gateway).
+    async fn list_http_operation_names(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+    ) -> AppResult<Vec<TypeName>>;
 }
 
 /// Compiles a specification for import onto a connection. An operation whose name a built-in

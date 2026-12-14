@@ -6,7 +6,7 @@
 //! the [`ThreadPersistence`] port that ties the three together.
 
 mod email_metadata;
-mod external;
+pub(in crate::adapters::persistence) mod external;
 mod inbound;
 #[cfg(test)]
 pub(crate) use inbound::commit_error as inbound_commit_error;

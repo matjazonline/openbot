@@ -18,13 +18,14 @@ impl<P, D> MessageActions<P, D> {
         persistence: P,
         dispatch: D,
         composer: DeliveryComposer,
+        correlation: std::sync::Arc<dyn crate::application::transport::ExternalCorrelationStore>,
         app_domain_name: String,
         lease: LeasePolicy,
     ) -> Self {
         Self {
             persistence,
             dispatch,
-            planner: MessagePlanner::new(composer, app_domain_name),
+            planner: MessagePlanner::new(composer, correlation, app_domain_name),
             lease,
         }
     }

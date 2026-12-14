@@ -170,13 +170,6 @@ impl GuardedSpecFetcher {
 }
 
 /// Admin selection for importing one parsed OpenAPI/GraphQL operation onto a company connection.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Wired into /ui/integrations OpenAPI/GraphQL import wizard in Phase 04"
-    )
-)]
 #[derive(Debug, Clone)]
 pub(crate) struct SpecOperationSelection {
     pub operation: GeneratedConnectionOperation,
@@ -186,13 +179,6 @@ pub(crate) struct SpecOperationSelection {
 }
 
 impl SpecOperationSelection {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations OpenAPI/GraphQL import wizard in Phase 04"
-        )
-    )]
     pub(crate) fn into_validated_operation(mut self) -> AppResult<GeneratedConnectionOperation> {
         if let Some(override_flag) = self.requires_approval_override {
             self.operation.requires_approval = override_flag;

@@ -454,6 +454,35 @@ impl HttpConnections for PostgresPersistence {
         tx.commit().await?;
         Ok(result)
     }
+    async fn list_http_operation_names(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        connection_id: Uuid,
+    ) -> AppResult<Vec<TypeName>> {
+        let mut tx = begin_http(self).await?;
+        super::super::unit_resources::authorize_resource_on(
+            &mut tx,
+            actor,
+            company,
+            crate::application::ports::unit_resources::UnitResourceKind::HttpConnection,
+            connection_id,
+        )
+        .await?;
+        let raw: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM workflow_http_operations \
+              WHERE company_id = $1 AND connection_id = $2 AND revoked_at IS NULL \
+              ORDER BY name ASC",
+        )
+        .bind(company.as_uuid())
+        .bind(connection_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        raw.into_iter()
+            .map(|name| TypeName::parse(&name).map_err(|_| invalid()))
+            .collect()
+    }
 }
 
 #[derive(sqlx::FromRow)]

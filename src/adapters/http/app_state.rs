@@ -44,6 +44,15 @@ pub struct AppState {
     pub integrations: Arc<dyn crate::application::integrations::IntegrationGateway>,
     pub integration_catalog: Arc<crate::application::integrations::catalog::CatalogService>,
     pub spec_fetcher: Arc<crate::adapters::integrations::spec_import::GuardedSpecFetcher>,
+    pub(crate) mcp_directory_installer:
+        Arc<crate::adapters::integrations::catalog::McpDirectoryInstaller>,
+    pub mcp_directory_configured: bool,
+    pub(crate) external_gateways: Arc<
+        std::collections::BTreeMap<
+            crate::application::integrations::catalog::ExternalGatewayKind,
+            Arc<crate::adapters::integrations::gateways::ExternalConnectorGateway>,
+        >,
+    >,
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     pub auth_admission: Arc<AuthAdmission>,
     /// Workflow commands and read models, without worker handlers or spawn capability.

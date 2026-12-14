@@ -262,10 +262,41 @@ update of previously accepted content.
 
 The application computes explicit delivery intents from a versioned policy matrix. For ordinary
 ingress this includes every eligible active binding except the source binding, plus direct
-destinations required by the command. An agent reply is a direct delivery to its source binding and
-may additionally mirror to other policy-eligible active bindings. Quiet/context-only messages,
-system notes, approvals, schedules, outreach, replies, and mirrors each have an explicit policy
-entry; role or direction heuristics do not silently make a new category deliverable.
+destinations required by the command. An agent or workflow reply answers its originating binding:
+email-origin turns use `RouteTarget::ReplyEmail`, and non-room Slack, Microsoft Teams, or WhatsApp
+turns use `RouteTarget::ReplyChat` (holding only immutable source-route facts so the frozen
+`route_snapshot` remains stable across publication and delivery admission). Delivering chat replies
+re-check the binding's live active status at publication and at every `begin_part`, fail closed to
+`AccessLevel::PUBLIC` in `knowledge_message.sql`, publish in-app only when `delivery_policy` is
+`in_app_only`, and enforce WhatsApp's 24-hour customer-care window before any outbound HTTP call
+(dead-lettering with `WindowExpiredTemplateRequired` and zero HTTP requests when expired without an
+approved template). Quiet/context-only messages, system notes, approvals, schedules, outreach,
+replies, and mirrors each have an explicit policy entry; role or direction heuristics do not
+silently make a new category deliverable.
+
+Outbound chat placement is shared across agent replies, approval cards, and cross-transport mirrors
+(`ExternalCorrelationStore::outbound_thread_placement` + `derive_outbound_thread_key`): Slack posts
+carry `thread_ts` from the destination binding's mapped thread or first mapped message; Teams
+channel posts address `{channel_id};messageid={root}` while Teams personal chats stay flat and strip
+their exact `teams-personal:{conversation_id}:` prefix before setting `replyToId` or refreshing an
+activity via `PUT`; WhatsApp posts address the customer's normalized E.164 `wa_id`. When no prior
+mapping exists yet on a mirror destination binding (for example before a root mirror has finished
+delivering), the mirror posts top-level.
+
+For `decision.human` steps on delivering, non-room runs triggered by a bound chat message (both
+synchronous and follow-role reviewers), `park_decision` enqueues one binding notification card on
+the originating chat binding alongside `message_delivery_interactive_prompts`. The card links to the
+decision page (`{public_base_url}/ui/workflow-decisions/{id}`) and never embeds `proposal` payload
+text; runs started by email, schedules, in rooms, or under `in_app_only` emit no chat cards. Only
+when part `0` is confirmed delivered (`complete_part` or `settle_unknown_part` `ConfirmedDelivered`)
+does persistence write `interactive_prompt_deliveries`. Clicking a Slack `request_changes` button
+(`opens_modal: true`) opens a modal via `views.open` for verified linked `person` accounts
+(`modal_opened` ignore reason; terminal `views.open` codes dead-letter on attempt 1; submitted notes
+and Teams `openbot_note` values burn exposed identity link codes at decode time). Unlinked or
+non-person clicks never settle decisions or open modals and receive a transport-appropriate hint:
+an ephemeral POST to a strictly host-validated Slack `response_url`, a synchronous Teams `invoke`
+response message (with malformed `from.aadObjectId` rejected `400 Bad Request`), or a durable
+WhatsApp `SendText` reply gated by `CustomerCareWindowGuard` and woken via shared `delivery_wakeups`.
 
 A mirror is someone else's words, so it always says whose (finding 01 #4). A verified member shows
 as `Name (member, via Slack)`; anyone else shows the identity the provider authenticated, with any

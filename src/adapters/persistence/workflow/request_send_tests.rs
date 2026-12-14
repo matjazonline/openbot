@@ -84,6 +84,7 @@ async fn request_relay_system_send_rechecks_the_rule_at_publication() {
     let routes = p.message_routes(&request, &arguments).await.unwrap();
     let plan = MessagePlanner::new(
         crate::adapters::persistence::workflow::tests::approval_test_support::composer(p),
+        std::sync::Arc::new(p.clone()),
         APP_DOMAIN.into(),
     )
     .plan(

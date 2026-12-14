@@ -1918,6 +1918,7 @@ fn mailbox_message_view(thread_id: Uuid, body: &str) -> ThreadMessageView {
         restricted: false,
         access_level: crate::entities::access_level::AccessLevel::PUBLIC,
         response_contract: None,
+        interactive_prompt: None,
         id: Uuid::new_v4(),
         canonical_id: CanonicalMessageId::random(),
         thread_id,

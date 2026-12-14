@@ -155,16 +155,28 @@ fn workflow_registry_each_type_validates_dynamic_required_inputs() {
             "local_agent.run" => ("profile_id", json!(3)),
             "tool.call" | "mcp.call" => ("arguments", json!({"key":3})),
             "message.send" | "message.reply" | "message.ask" => ("content", json!({"body":true})),
+            "watch.skip_item" => ("content_digest", json!("not-a-digest")),
             "workflow.call" | "flow.repeat" => ("input", json!({"text":3})),
             _ => ("deadline", json!("bad")),
         };
+        let input_key = if name == "watch.skip_item" {
+            "content_digest"
+        } else {
+            "value"
+        };
         changed(&mut example, |v| {
-            v["input_schema"] =
-                json!({"type":"object","properties":{"value":true},"required":["value"]});
-            v["steps"]["start"]["with"][field] = json!({"ref":"/input/value"});
+            v["input_schema"] = json!({
+                "type": "object",
+                "properties": {input_key: true},
+                "required": [input_key]
+            });
+            v["steps"]["start"]["with"][field] = json!({"ref": format!("/input/{input_key}")});
         });
         let compiled = compile_example(&example).unwrap();
-        assert!(prepare(&compiled, &json!({"value":bad})).is_err(), "{name}");
+        assert!(
+            prepare(&compiled, &json!({input_key: bad})).is_err(),
+            "{name}"
+        );
     }
 }
 #[test]

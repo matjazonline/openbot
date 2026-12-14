@@ -344,6 +344,21 @@ pub enum RouteTarget {
         references: Vec<MessageId>,
         relay: Option<SourceRelay>,
     },
+    /// A desk or agent reply to an inbound message received on Slack, Microsoft Teams, or WhatsApp
+    /// (FXC-P01 D3). Carries only immutable source-route facts; outbound `external_thread_key` is
+    /// resolved at planning time via `ExternalCorrelationStore::outbound_thread_placement` so the
+    /// frozen `route_snapshot` remains stable across publication and delivery admission.
+    ReplyChat {
+        source: CanonicalMessageId,
+        thread: Uuid,
+        target: crate::entities::address::AddressTarget,
+        transport: crate::entities::transport::TransportKind,
+        binding_id: crate::entities::transport::ChannelBindingId,
+        installation_id: crate::entities::transport::InstallationId,
+        external_endpoint_key: crate::entities::transport::ExternalEndpointKey,
+        reply_to_message_key: crate::entities::transport::ExternalMessageKey,
+        conversation_kind: Option<crate::entities::transport::ExternalConversationKind>,
+    },
     ReplyInternal {
         source: CanonicalMessageId,
         thread: Uuid,
@@ -383,6 +398,13 @@ pub enum RouteCheck {
         source: CanonicalMessageId,
         thread: Uuid,
         target: crate::entities::address::AddressTarget,
+    },
+    ChatSource {
+        source: CanonicalMessageId,
+        thread: Uuid,
+        target: crate::entities::address::AddressTarget,
+        binding_id: crate::entities::transport::ChannelBindingId,
+        transport: crate::entities::transport::TransportKind,
     },
 }
 

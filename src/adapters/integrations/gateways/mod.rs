@@ -173,17 +173,12 @@ pub struct GatewayActionImport {
 }
 
 /// Persisted company-scoped gateway connection plus its vault account and confirmed use grant.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Wired into /ui/integrations gateway connect route in Phase 04"
-    )
-)]
 #[derive(Debug, Clone)]
 pub(crate) struct ConnectedExternalGateway {
     pub connection: HttpConnection,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub account: ConnectedAccount,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub grant: UseGrant,
 }
 
@@ -245,13 +240,6 @@ pub(crate) struct ExternalConnectorGateway {
 }
 
 impl ExternalConnectorGateway {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations catalog & gateway setup in Phase 04"
-        )
-    )]
     pub(crate) fn new(
         gateway: ExternalGatewayKind,
         custom_origin: Option<&str>,
@@ -321,12 +309,22 @@ impl ExternalConnectorGateway {
         }
     }
 
-    /// Discovers apps and actions from the configured external gateway using `guarded_http`.
-    /// Returns an empty list when no gateway API key is configured (zero vendor lock-in).
-    pub(crate) async fn discover_actions(&self) -> IntegrationResult<Vec<CatalogEntry>> {
-        let Some(api_key) = &self.api_key else {
-            return Ok(Vec::new());
-        };
+    pub(crate) fn kind(&self) -> ExternalGatewayKind {
+        self.gateway
+    }
+
+    pub(crate) fn origin(&self) -> &HttpOrigin {
+        &self.origin
+    }
+
+    pub(crate) fn has_discovery_key(&self) -> bool {
+        self.api_key.is_some()
+    }
+
+    async fn fetch_discovery_payload(
+        &self,
+        api_key: &SecretString,
+    ) -> IntegrationResult<GatewayDiscoveryResponse> {
         #[cfg(test)]
         let transport_origin = self
             .scripted_transport_origin
@@ -351,8 +349,41 @@ impl ExternalConnectorGateway {
             .get("body")
             .cloned()
             .ok_or(IntegrationError::Invalid)?;
-        let parsed: GatewayDiscoveryResponse =
-            serde_json::from_value(body).map_err(|_| IntegrationError::Invalid)?;
+        serde_json::from_value(body).map_err(|_| IntegrationError::Invalid)
+    }
+
+    /// Discovers raw validated actions from the configured external gateway using either a
+    /// caller-supplied BYOK discovery key or the deployment-configured discovery key.
+    pub(crate) async fn discover_raw_actions(
+        &self,
+        api_key_override: Option<&SecretString>,
+    ) -> IntegrationResult<Vec<ExternalGatewayAction>> {
+        let Some(api_key) = api_key_override.or(self.api_key.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let parsed = self.fetch_discovery_payload(api_key).await?;
+        let mut actions = Vec::new();
+        for app in parsed.apps {
+            let slug = app.slug.trim();
+            if slug.is_empty() || slug.len() > 64 {
+                continue;
+            }
+            for action in app.actions {
+                if action.validate().is_ok() {
+                    actions.push(action);
+                }
+            }
+        }
+        Ok(actions)
+    }
+
+    /// Discovers apps and actions from the configured external gateway using `guarded_http`.
+    /// Returns an empty list when no gateway API key is configured (zero vendor lock-in).
+    pub(crate) async fn discover_actions(&self) -> IntegrationResult<Vec<CatalogEntry>> {
+        let Some(api_key) = &self.api_key else {
+            return Ok(Vec::new());
+        };
+        let parsed = self.fetch_discovery_payload(api_key).await?;
         let mut entries = Vec::with_capacity(parsed.apps.len());
         for app in parsed.apps {
             let slug = app.slug.trim();
@@ -408,13 +439,6 @@ impl ExternalConnectorGateway {
     ///    `static-bearer` for Pipedream / Action Gateway `Bearer`).
     /// 3. Proposes and confirms an explicit `IntegrationBindings` grant binding the vault account
     ///    to the company connection so all dispatches route through `LocalIntegrationGateway`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations gateway connect route in Phase 04"
-        )
-    )]
     pub(crate) async fn connect_company_gateway(
         &self,
         company: CompanyId,
@@ -508,13 +532,6 @@ impl ExternalConnectorGateway {
     /// Imports admin-selected gateway actions as executable `workflow_http_operations` on the
     /// company's gateway connection. Any non-read action defaults to `approval_required = true`
     /// unless `admin_auto_approve` is explicitly `true`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations gateway import route in Phase 04"
-        )
-    )]
     pub(crate) async fn import_selected_actions(
         &self,
         company: CompanyId,
@@ -563,22 +580,14 @@ impl ExternalConnectorGateway {
     }
 
     /// Fail-closed gateway removal: verifies origin ownership, disables the connection FIRST,
-    /// revokes the vault use grant, and revokes every imported operation so subsequent dispatches
-    /// fail closed even if a later cleanup step is interrupted.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Wired into /ui/integrations gateway disable route in Phase 04"
-        )
-    )]
+    /// revokes the company binding's vault use grant(s) through the custody module, and revokes
+    /// every imported operation so subsequent dispatches fail closed even if a later cleanup step
+    /// is interrupted. Callable by any company administrator.
     pub(crate) async fn disable_and_revoke_gateway(
         &self,
         company: CompanyId,
         actor: WorkflowActor,
-        owner: &VerifiedOwner,
         mut connection: HttpConnection,
-        grant: &UseGrant,
         imported_operations: &[TypeName],
     ) -> AppResult<HttpConnection> {
         if connection.origin.as_str() != self.origin.as_str() {
@@ -591,8 +600,17 @@ impl ExternalConnectorGateway {
             .connections
             .set_http_enabled(company, actor, connection.id, connection.revision, false)
             .await?;
-        self.vault_gateway
-            .revoke_use_grant(owner, grant.id, grant.revision)
+        let revoked_grants = self
+            .bindings
+            .revoke_company_binding_grants(
+                company.as_uuid(),
+                actor.user_id(),
+                crate::application::use_cases::integration_binding::BindingTarget {
+                    company: company.as_uuid(),
+                    connection: connection.id,
+                    kind: BindingKind::Http,
+                },
+            )
             .await?;
         for name in imported_operations {
             connection = self
@@ -613,8 +631,8 @@ impl ExternalConnectorGateway {
             gateway = self.gateway.as_str(),
             connection_id = %connection.id,
             connection_slug = connection.slug.as_str(),
-            grant_id = %grant.id.as_uuid(),
-            "Disabled external connector gateway, revoked vault grant, and revoked all imported operations"
+            revoked_grants,
+            "Disabled external connector gateway, revoked vault grants, and revoked all imported operations"
         );
         Ok(connection)
     }

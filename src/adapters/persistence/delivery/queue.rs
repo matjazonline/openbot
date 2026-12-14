@@ -283,7 +283,7 @@ impl DeliveryQueue for PostgresPersistence {
             return Ok(DeliveryOutcome::LeaseLost);
         }
 
-        let updated = sqlx::query(&format!(
+        let part_index: Option<i32> = sqlx::query_scalar(&format!(
             r#"UPDATE message_delivery_parts AS part
                   SET status = $5,
                       provider_message_key = COALESCE($6, part.provider_message_key),
@@ -295,7 +295,8 @@ impl DeliveryQueue for PostgresPersistence {
                  FROM message_deliveries AS delivery
                 WHERE part.id = $1 AND part.delivery_id = delivery.id
                   AND part.status = '{sending_part}'
-                  AND {own_fence}"#,
+                  AND {own_fence}
+            RETURNING part.part_index"#,
             delivered_part = DeliveryPartStatus::Delivered.as_str(),
             sending_part = DeliveryPartStatus::Sending.as_str(),
             own_fence = own_fence_sql(),
@@ -313,23 +314,26 @@ impl DeliveryQueue for PostgresPersistence {
         )
         .bind(transition.class.map(|class| class.as_str()))
         .bind(transition.detail.as_ref().map(|detail| detail.as_str()))
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(AppError::from)?;
 
-        if updated.rows_affected() != 1 {
+        let Some(part_index) = part_index else {
             // Either this run no longer owns the delivery, the part is not one of its own, or the
             // part already took its first outcome: a duplicate callback changes nothing.
             // Rolled back rather than partially applied: the replacement execution owns the
             // outcome now, and this run's provider call is that execution's problem to reconcile.
             tx.rollback().await.map_err(AppError::from)?;
             return Ok(DeliveryOutcome::LeaseLost);
-        }
+        };
 
         if transition.status == DeliveryPartStatus::Delivered
             && let Some(key) = transition.provider_key.as_ref()
         {
             map_delivered_key_on(&mut tx, result.fence.row.as_uuid(), key).await?;
+            if part_index == 0 {
+                record_prompt_delivery_on(&mut tx, result.fence.row.as_uuid(), key).await?;
+            }
         }
 
         let outcome = match held {
@@ -636,6 +640,35 @@ pub(super) async fn map_delivered_key_on(
            ON CONFLICT (binding_id, external_message_key) DO NOTHING"#,
     )
     .bind(Uuid::new_v4())
+    .bind(delivery_id)
+    .bind(key.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    Ok(())
+}
+
+/// Records the `interactive_prompt_deliveries` row for an interactive card delivery when its first
+/// part transitions to `delivered`, in the same transaction as `map_delivered_key_on`. A delivery
+/// with no pending prompt row is a no-op; `DO NOTHING` prevents overwriting an already-settled row.
+pub(super) async fn record_prompt_delivery_on(
+    tx: &mut Transaction<'_, Postgres>,
+    delivery_id: Uuid,
+    key: &ExternalMessageKey,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"INSERT INTO interactive_prompt_deliveries (
+               company_id, prompt_id, binding_id, transport, prompt_kind,
+               decision_id, expected_revision, expected_artifact,
+               external_thread_key, external_message_key, status
+           )
+           SELECT pending.company_id, pending.prompt_id, pending.binding_id, pending.transport,
+                  pending.prompt_kind, pending.decision_id, pending.expected_revision,
+                  pending.expected_artifact, pending.external_thread_key, $2, 'active'
+             FROM message_delivery_interactive_prompts AS pending
+            WHERE pending.delivery_id = $1
+           ON CONFLICT (company_id, prompt_id, binding_id) DO NOTHING"#,
+    )
     .bind(delivery_id)
     .bind(key.as_str())
     .execute(&mut **tx)

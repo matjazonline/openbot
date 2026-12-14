@@ -35,14 +35,19 @@ use crate::{
                 VerifiedWebhookEvent, WebhookAdmissionGuard, WebhookRejection, WebhookVerifier,
             },
         },
-        protocols::teams::{TeamsAppConfig, TeamsJwtVerifier, canonical_teams_tenant_id},
+        protocols::teams::{
+            TeamsAppConfig, TeamsJwtVerifier, canonical_teams_tenant_id,
+            ingress::extract_aad_identity,
+        },
     },
+    application::ports::participant::ParticipantIdentityLinker,
     entities::{
         correlation::CorrelationId,
         transport::{ExternalEventKey, ExternalTenantKey, TransportKind},
     },
     transport::{
         AuthenticatedInboundEvent, InboundContentType, InboundEventPayload, SafeHeaderFacts,
+        chat_kit::{UNLINKED_ACTOR_APPROVAL_HINT, identity_link::is_verified_linked_person},
     },
     use_cases::integration::InstallationPersistence,
 };
@@ -56,6 +61,7 @@ pub struct TeamsWebhookVerifier {
     config: Arc<TeamsAppConfig>,
     jwt_verifier: TeamsJwtVerifier,
     installations: Arc<dyn InstallationPersistence>,
+    identities: Arc<dyn ParticipantIdentityLinker>,
 }
 
 impl TeamsWebhookVerifier {
@@ -63,11 +69,13 @@ impl TeamsWebhookVerifier {
         config: Arc<TeamsAppConfig>,
         jwt_verifier: TeamsJwtVerifier,
         installations: Arc<dyn InstallationPersistence>,
+        identities: Arc<dyn ParticipantIdentityLinker>,
     ) -> Self {
         Self {
             config,
             jwt_verifier,
             installations,
+            identities,
         }
     }
 }
@@ -204,11 +212,24 @@ impl WebhookVerifier for TeamsWebhookVerifier {
             && activity.get("name").and_then(Value::as_str) == Some("adaptiveCard/action")
         {
             // Universal Actions read the invoke response; an empty body shows the clicker an
-            // error even though the click was recorded (finding 01 #12).
-            return Ok(VerifiedWebhookEvent::AdmitThenRespond(
-                event,
-                card_action_acknowledgement(),
-            ));
+            // error even though the click was recorded (finding 01 #12). Show the unlinked-actor
+            // hint only to the clicker when their Entra identity is not linked to a verified
+            // person principal (FXC-P01 D5); settlement authority stays in `settle_callback`.
+            let actor_identity = extract_aad_identity(&tenant_id, &activity)
+                .map_err(|_| WebhookRejection::bad_request("invalid_actor_identity"))?;
+            let linked = is_verified_linked_person(
+                self.identities.as_ref(),
+                installation.company_id,
+                &actor_identity,
+            )
+            .await
+            .map_err(|_| WebhookRejection::unavailable("identity_lookup_error"))?;
+            let response = if linked {
+                card_action_acknowledgement()
+            } else {
+                card_action_message(UNLINKED_ACTOR_APPROVAL_HINT)
+            };
+            return Ok(VerifiedWebhookEvent::AdmitThenRespond(event, response));
         }
         Ok(VerifiedWebhookEvent::Admit(event))
     }
@@ -217,12 +238,16 @@ impl WebhookVerifier for TeamsWebhookVerifier {
 /// The invoke response for a stored `adaptiveCard/action`: settlement happens in the inbound
 /// worker, and the refreshed card follows as a separate update.
 fn card_action_acknowledgement() -> Response {
+    card_action_message("Your response was recorded.")
+}
+
+fn card_action_message(text: &str) -> Response {
     (
         StatusCode::OK,
         Json(json!({
             "statusCode": 200,
             "type": "application/vnd.microsoft.activity.message",
-            "value": "Your response was recorded.",
+            "value": text,
         })),
     )
         .into_response()
@@ -268,6 +293,7 @@ async fn receive_messages(
         state.teams_config.clone(),
         state.teams_jwt_verifier.clone(),
         state.integration_installations.clone(),
+        state.participant_identities.clone(),
     );
     guard.admit(&verifier, &headers, body).await
 }

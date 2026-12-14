@@ -64,6 +64,7 @@ struct SeenItemRow {
     item_key: String,
     content_digest: Vec<u8>,
     status: String,
+    recheck_pending: bool,
 }
 
 fn parse_digest32(raw: Vec<u8>) -> AppResult<[u8; 32]> {
@@ -79,6 +80,7 @@ fn parse_seen_row(row: SeenItemRow) -> AppResult<SeenItemRecord> {
         item_key: row.item_key,
         content_digest,
         status,
+        recheck_pending: row.recheck_pending,
     })
 }
 
@@ -98,13 +100,28 @@ async fn upsert_seen_items_on(
         .collect();
     let statuses: Vec<&str> = items.iter().map(|item| item.status.as_str()).collect();
 
+    // Preserve a concurrent `watch.skip_item` on the exact same digest while clearing
+    // `skipped_by_run_id` and `recheck_pending` whenever a newer digest arrives or a reset item
+    // (`status = 'seen'`) is re-reported (`FXC-P03-D3`).
     sqlx::query(
-        "INSERT INTO watch_seen_items (company_id, watcher_id, item_key, content_digest, status, first_seen_at, last_seen_at) \
-         SELECT $1, $2, incoming.item_key, incoming.content_digest, incoming.status, clock_timestamp(), clock_timestamp() \
+        "INSERT INTO watch_seen_items (company_id, watcher_id, item_key, content_digest, status, skipped_by_run_id, recheck_pending, first_seen_at, last_seen_at) \
+         SELECT $1, $2, incoming.item_key, incoming.content_digest, incoming.status, NULL, false, clock_timestamp(), clock_timestamp() \
          FROM UNNEST($3::text[], $4::bytea[], $5::text[]) AS incoming(item_key, content_digest, status) \
          ON CONFLICT (company_id, watcher_id, item_key) DO UPDATE \
          SET content_digest = EXCLUDED.content_digest, \
-             status = EXCLUDED.status, \
+             status = CASE \
+                 WHEN watch_seen_items.status = 'skipped' \
+                  AND watch_seen_items.content_digest = EXCLUDED.content_digest \
+                 THEN 'skipped' \
+                 ELSE EXCLUDED.status \
+             END, \
+             skipped_by_run_id = CASE \
+                 WHEN watch_seen_items.status = 'skipped' \
+                  AND watch_seen_items.content_digest = EXCLUDED.content_digest \
+                 THEN watch_seen_items.skipped_by_run_id \
+                 ELSE NULL \
+             END, \
+             recheck_pending = false, \
              last_seen_at = clock_timestamp()",
     )
     .bind(company_id.as_uuid())
@@ -115,6 +132,86 @@ async fn upsert_seen_items_on(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Touch ONLY `last_seen_at` for unchanged items so an in-flight poll commit can never clobber a
+/// concurrent `reset_watcher_skipped_items` or `watch.skip_item` mutation (`FXC-P03-G1-F1`).
+async fn touch_seen_items_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: CompanyId,
+    watcher_id: Uuid,
+    keys: &[String],
+) -> AppResult<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE watch_seen_items \
+         SET last_seen_at = clock_timestamp() \
+         WHERE company_id = $1 AND watcher_id = $2 AND item_key = ANY($3)",
+    )
+    .bind(company_id.as_uuid())
+    .bind(watcher_id)
+    .bind(keys)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Single shared transactional digest-fenced skip mutation used by `watch.skip_item`
+/// (`FXC-P03-G1-F2`): never inserts synthetic rows and never overwrites a newer digest.
+pub(super) async fn mark_item_skipped_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: CompanyId,
+    watcher_id: ChangeWatcherId,
+    item_key: &str,
+    content_digest: [u8; 32],
+    skipped_by_run_id: RunId,
+) -> AppResult<crate::application::workflow::watch_skip::SkipItemOutcome> {
+    use crate::application::workflow::watch_skip::SkipItemOutcome;
+
+    let existing: Option<(Vec<u8>,)> = sqlx::query_as(
+        "SELECT content_digest \
+         FROM watch_seen_items \
+         WHERE company_id = $1 AND watcher_id = $2 AND item_key = $3 \
+         FOR UPDATE",
+    )
+    .bind(company_id.as_uuid())
+    .bind(watcher_id.as_uuid())
+    .bind(item_key)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some((stored_digest,)) = existing else {
+        return Ok(SkipItemOutcome::ItemNotFound);
+    };
+    if stored_digest.as_slice() != content_digest.as_slice() {
+        return Ok(SkipItemOutcome::DigestMismatch);
+    }
+
+    let updated = sqlx::query(
+        "UPDATE watch_seen_items \
+         SET status = 'skipped', \
+             skipped_by_run_id = $4, \
+             recheck_pending = false, \
+             last_seen_at = clock_timestamp() \
+         WHERE company_id = $1 AND watcher_id = $2 AND item_key = $3 \
+           AND content_digest = $5",
+    )
+    .bind(company_id.as_uuid())
+    .bind(watcher_id.as_uuid())
+    .bind(item_key)
+    .bind(skipped_by_run_id.as_uuid())
+    .bind(content_digest.as_slice())
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+
+    Ok(if updated == 1 {
+        SkipItemOutcome::Skipped
+    } else {
+        SkipItemOutcome::DigestMismatch
+    })
 }
 
 async fn delete_seen_items_on(
@@ -289,6 +386,7 @@ pub(super) async fn settle_admitted_on(
             }
 
             upsert_seen_items_on(tx, company_id, fence.watcher_id, &commit.upsert_items).await?;
+            touch_seen_items_on(tx, company_id, fence.watcher_id, &commit.touch_keys).await?;
             delete_seen_items_on(tx, company_id, fence.watcher_id, &commit.remove_keys).await?;
             prune_seen_items_on(tx, company_id, fence.watcher_id).await?;
             insert_poll_row_on(
@@ -685,7 +783,7 @@ impl ChangeWatchQueue for PostgresPersistence {
             return Ok(HashMap::new());
         }
         let rows = sqlx::query_as::<_, SeenItemRow>(
-            "SELECT item_key, content_digest, status \
+            "SELECT item_key, content_digest, status, recheck_pending \
              FROM watch_seen_items \
              WHERE company_id = $1 AND watcher_id = $2 AND item_key = ANY($3)",
         )
@@ -710,7 +808,7 @@ impl ChangeWatchQueue for PostgresPersistence {
     ) -> AppResult<HashMap<String, SeenItemRecord>> {
         let query_limit = i64::try_from(limit.saturating_add(1)).unwrap_or(5_001);
         let rows = sqlx::query_as::<_, SeenItemRow>(
-            "SELECT item_key, content_digest, status \
+            "SELECT item_key, content_digest, status, recheck_pending \
              FROM watch_seen_items \
              WHERE company_id = $1 AND watcher_id = $2 \
              ORDER BY item_key ASC \
@@ -732,33 +830,6 @@ impl ChangeWatchQueue for PostgresPersistence {
             map.insert(record.item_key.clone(), record);
         }
         Ok(map)
-    }
-
-    async fn mark_item_skipped(
-        &self,
-        company_id: CompanyId,
-        watcher_id: ChangeWatcherId,
-        item_key: &str,
-        content_digest: [u8; 32],
-    ) -> AppResult<bool> {
-        // F4: digest-guarded skip mutation so a stale workflow run cannot suppress a newer digest!
-        let updated = sqlx::query(
-            "INSERT INTO watch_seen_items \
-             (company_id, watcher_id, item_key, content_digest, status, first_seen_at, last_seen_at) \
-             VALUES ($1, $2, $3, $4, 'skipped', clock_timestamp(), clock_timestamp()) \
-             ON CONFLICT (company_id, watcher_id, item_key) DO UPDATE \
-             SET status = 'skipped', \
-                 last_seen_at = clock_timestamp() \
-             WHERE watch_seen_items.content_digest = EXCLUDED.content_digest",
-        )
-        .bind(company_id.as_uuid())
-        .bind(watcher_id.as_uuid())
-        .bind(item_key)
-        .bind(content_digest.as_slice())
-        .execute(&self.pool)
-        .await?
-        .rows_affected();
-        Ok(updated == 1)
     }
 
     async fn commit_no_change_or_seed(
@@ -812,6 +883,13 @@ impl ChangeWatchQueue for PostgresPersistence {
             company_id,
             lease.watcher_id.as_uuid(),
             &commit.upsert_items,
+        )
+        .await?;
+        touch_seen_items_on(
+            &mut tx,
+            company_id,
+            lease.watcher_id.as_uuid(),
+            &commit.touch_keys,
         )
         .await?;
         delete_seen_items_on(
@@ -890,11 +968,11 @@ impl ChangeWatchQueue for PostgresPersistence {
             return Ok(false);
         }
 
-        upsert_seen_items_on(
+        touch_seen_items_on(
             &mut tx,
             company_id,
             lease.watcher_id.as_uuid(),
-            &summary.touch_items,
+            &summary.touch_keys,
         )
         .await?;
         delete_seen_items_on(

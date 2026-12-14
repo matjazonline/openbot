@@ -82,6 +82,8 @@ stored_enum! {
         IdentityLinked => "identity_linked",
         /// A 1:1 message that was a link code whose redemption was refused; the code is burned.
         IdentityLinkRefused => "identity_link_refused",
+        /// A Slack interactive button click opened a modal (`views.open`) without settling.
+        ModalOpened => "modal_opened",
     }
 }
 

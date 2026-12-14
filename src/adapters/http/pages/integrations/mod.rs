@@ -18,11 +18,12 @@ use crate::{
     application::{
         integrations::{
             ConnectApp,
-            catalog::{CatalogAuthMode, CatalogEntry, CatalogSourceKind},
+            catalog::{CatalogAuthMode, CatalogEntry, CatalogSourceKind, ExternalGatewayKind},
             spec_import::{
                 GeneratedConnectionOperation, ParsedSpecPreview, SkippedOperation, SpecFormat,
             },
         },
+        ports::administration::ManagedUnit,
         workflow::http::HttpConnection,
     },
     domain::{

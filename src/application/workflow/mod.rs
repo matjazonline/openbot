@@ -79,6 +79,7 @@ pub mod triggers;
 pub mod triggers_admin;
 pub mod waits;
 pub mod wakeups;
+pub mod watch_skip;
 pub mod watcher_dry_run_limit;
 pub mod webhook_trigger;
 pub mod webhook_trigger_worker;

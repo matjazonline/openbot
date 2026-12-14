@@ -1102,6 +1102,7 @@ fn thread_message_view(message: &Message) -> ThreadMessageView {
         restricted: false,
         access_level: message.access_level,
         response_contract: message.response_contract.clone(),
+        interactive_prompt: None,
         id: message.id,
         canonical_id: message.canonical_id,
         thread_id: message.thread_id,
@@ -1564,6 +1565,15 @@ impl ExternalCorrelationStore for InMemoryIngress {
         Ok(self
             .threads
             .message_for_key(self.target_of(binding_id), message_key.as_str()))
+    }
+
+    async fn outbound_thread_placement(
+        &self,
+        _company_id: Uuid,
+        _binding_id: ChannelBindingId,
+        _thread_id: Uuid,
+    ) -> AppResult<(Option<ExternalThreadKey>, Option<ExternalMessageKey>)> {
+        Ok((None, None))
     }
 }
 

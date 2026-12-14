@@ -67,7 +67,14 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
     let memory = memory_service_startup(&foundation).await?;
     let clients = clients::build(&foundation, memory.as_ref())?;
     let mail = mail::build(&foundation)?;
-    let workflow = mail::workflow(&foundation, &clients, &mail, memory.as_ref())?;
+    let delivery_wakeups = Arc::new(tokio::sync::Notify::new());
+    let workflow = mail::workflow(
+        &foundation,
+        &clients,
+        &mail,
+        memory.as_ref(),
+        delivery_wakeups.clone(),
+    )?;
     let threads = mail::threads(&foundation, &mail, &workflow);
     let slack_config = Arc::new(crate::adapters::protocols::slack::SlackAppConfig::from_env(
         &foundation.config.app_domain_name,
@@ -143,7 +150,7 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
         &clients,
         &mail,
         threads.clone(),
-        slack_api,
+        slack_api.clone(),
         teams_client,
         whatsapp_client.clone(),
     )?;
@@ -152,7 +159,12 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
         &clients,
         threads.clone(),
         &workflow,
-        whatsapp_client,
+        inbound::ChatInboundDeps {
+            slack_config: slack_config.clone(),
+            slack_api,
+            whatsapp_client,
+            delivery_wakeups: delivery_wakeups.clone(),
+        },
     )?;
     let cases = accounts::build(&foundation, &workflow.services())?;
     let workers = workers::build(
@@ -164,6 +176,7 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             transports: transports.clone(),
             inbound: inbound.worker,
             reconcile_probers,
+            delivery_wakeups,
         },
     )?;
     let http = http_state(
@@ -293,6 +306,9 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         integration_bindings: c.clients.integration_bindings,
         integration_catalog: c.clients.integration_catalog,
         spec_fetcher: c.clients.spec_fetcher,
+        mcp_directory_installer: c.clients.mcp_directory_installer,
+        mcp_directory_configured: c.clients.mcp_directory_configured,
+        external_gateways: c.clients.external_gateways,
         knowledge: f.knowledge,
         auth_admission: Arc::new(crate::adapters::http::auth_admission::AuthAdmission::from_env()?),
         workflow: c.workflow,

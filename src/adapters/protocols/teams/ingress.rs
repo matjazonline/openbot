@@ -160,6 +160,12 @@ impl TeamsInboundDecoder {
             .openbot_note
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty());
+        if let Some(note_text) = note.as_deref()
+            && let Err(error) =
+                burn_seen_link_codes(self.identities.as_ref(), event.company_id, note_text).await
+        {
+            return retry_storage(&error.to_string());
+        }
 
         InboundEventDecodeOutcome::InteractiveCallback(Box::new(InteractiveCallback {
             company_id: event.company_id,
@@ -619,7 +625,7 @@ fn normalize_mention_to_slug(raw: &str) -> String {
 /// Extracts immutable `from.aadObjectId` as the `QualifiedIdentity` subject, qualified by the
 /// pinned Microsoft 365 tenant namespace. Never falls back to mutable display names (`from.name`),
 /// email claims, or channel-scoped `from.id`.
-fn extract_aad_identity(
+pub(crate) fn extract_aad_identity(
     tenant_id: &str,
     activity: &Value,
 ) -> Result<QualifiedIdentity, &'static str> {

@@ -6,6 +6,17 @@ pub(super) struct Clients {
         Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings>,
     pub(super) integration_catalog: Arc<crate::application::integrations::catalog::CatalogService>,
     pub(super) spec_fetcher: Arc<crate::adapters::integrations::spec_import::GuardedSpecFetcher>,
+    pub(super) mcp_directory_installer:
+        Arc<crate::adapters::integrations::catalog::McpDirectoryInstaller>,
+    pub(super) mcp_directory_configured: bool,
+    pub(super) external_gateways: Arc<
+        std::collections::BTreeMap<
+            crate::application::integrations::catalog::ExternalGatewayKind,
+            Arc<crate::adapters::integrations::gateways::ExternalConnectorGateway>,
+        >,
+    >,
+    pub(super) card_app_catalog:
+        Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>,
     pub(super) mcp: Arc<dyn crate::services::mcp_client::McpClient>,
     pub(super) mcp_use_cases: Arc<crate::use_cases::mcp::McpUseCases>,
     pub(super) resend: Arc<CompanyResendApiClients>,
@@ -50,6 +61,10 @@ pub(super) fn build(
         integration_bindings: services.bindings,
         integration_catalog: services.catalog,
         spec_fetcher: services.spec_fetcher,
+        mcp_directory_installer: services.mcp_directory_installer,
+        mcp_directory_configured: services.mcp_directory_configured,
+        external_gateways: services.external_gateways,
+        card_app_catalog: services.card_app_catalog,
         mcp,
         mcp_use_cases,
         resend,

@@ -4,12 +4,14 @@ use crate::application::ports::thread::{
     MessageCorrelation, MessageParticipantWrite, qualified_email_identity,
 };
 use crate::application::transport::{
-    DeliveryComposer, DeliveryContext, DeliveryPurpose, DeliveryRequest, EmailDeliveryContext,
-    EmailRelayTrace, EmailThreading,
+    ChatDeliveryContext, DeliveryComposer, DeliveryContext, DeliveryPurpose, DeliveryRequest,
+    EmailDeliveryContext, EmailRelayTrace, EmailThreading, ExternalCorrelationStore,
+    derive_outbound_thread_key,
 };
 use crate::domain::workflow::ActionInvocationId;
 use crate::entities::channel::Channel;
 use crate::entities::message::{MessageDirection, MessageParticipantKind, ThreadEntryKind};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy)]
 pub struct MessagePublicationIdentity {
@@ -22,13 +24,19 @@ struct MessageDomain(String);
 /// Explicit actions and channel finals use the same routing and rendering rules.
 pub struct MessagePlanner {
     composer: DeliveryComposer,
+    correlation: Arc<dyn ExternalCorrelationStore>,
     mail_domain: MessageDomain,
 }
 
 impl MessagePlanner {
-    pub fn new(composer: DeliveryComposer, mail_domain: String) -> Self {
+    pub fn new(
+        composer: DeliveryComposer,
+        correlation: Arc<dyn ExternalCorrelationStore>,
+        mail_domain: String,
+    ) -> Self {
         Self {
             composer,
+            correlation,
             mail_domain: MessageDomain(mail_domain),
         }
     }
@@ -65,6 +73,17 @@ impl MessagePlanner {
                     target,
                     conversation,
                 } => plan_internal_reply(*source, *thread, *target, *conversation, content, routes),
+                RouteTarget::ReplyChat { .. } => {
+                    self.plan_chat(
+                        identity,
+                        (kind, destination_id),
+                        target,
+                        content,
+                        routes,
+                        &source_key,
+                    )
+                    .await?
+                }
                 // Chosen only for a delivering run (09R-P05-D2 D2.3): never planned in-app.
                 RouteTarget::RoomReplyEmail { .. }
                     if routes.delivery_policy
@@ -146,6 +165,125 @@ impl MessagePlanner {
             principal_id: email.principal,
             recipient: Some(email.recipient),
             check: email.check,
+        })
+    }
+
+    async fn plan_chat(
+        &self,
+        identity: MessagePublicationIdentity,
+        (kind, destination_id): (DestinationKind, Uuid),
+        route_target: &RouteTarget,
+        content: &CanonicalContent,
+        routes: &MessageRoutes,
+        source_key: &str,
+    ) -> AppResult<PlannedDestination> {
+        let RouteTarget::ReplyChat {
+            source,
+            thread,
+            target,
+            transport,
+            binding_id,
+            installation_id,
+            external_endpoint_key,
+            reply_to_message_key,
+            conversation_kind,
+        } = route_target
+        else {
+            return Err(invalid_message());
+        };
+        let check = RouteCheck::ChatSource {
+            source: *source,
+            thread: *thread,
+            target: *target,
+            binding_id: *binding_id,
+            transport: *transport,
+        };
+        if routes.delivery_policy == crate::application::workflow::DeliveryPolicy::InAppOnly {
+            let message = MessageWrite::internal(
+                *thread,
+                routes.author.message_author(),
+                content.subject().to_string(),
+                content.body_text().to_string(),
+                MessageDirection::Outbound,
+                routes.author.role(),
+                routes.correlation_id,
+            )
+            .with_entry_kind(ThreadEntryKind::Conversation);
+            return Ok(PlannedDestination {
+                kind,
+                destination_id,
+                new_thread: None,
+                target: *target,
+                thread_id: *thread,
+                message,
+                delivery: None,
+                principal_id: None,
+                recipient: None,
+                check,
+            });
+        }
+
+        let (mapped_thread, first_message) = self
+            .correlation
+            .outbound_thread_placement(identity.company.as_uuid(), *binding_id, *thread)
+            .await?;
+        let external_thread_key = derive_outbound_thread_key(
+            *transport,
+            external_endpoint_key,
+            *conversation_kind,
+            mapped_thread.as_ref(),
+            first_message.as_ref(),
+        );
+        let message_id = CanonicalMessageId::random();
+        let composed = self
+            .composer
+            .compose(DeliveryRequest {
+                company_id: identity.company.as_uuid(),
+                target: *target,
+                message_id,
+                correlation_id: routes.correlation_id,
+                purpose: DeliveryPurpose::WorkflowReply,
+                source_key: source_key.to_string(),
+                content,
+                context: DeliveryContext::Chat(Box::new(ChatDeliveryContext {
+                    transport: *transport,
+                    installation_id: *installation_id,
+                    binding_id: *binding_id,
+                    external_endpoint_key: external_endpoint_key.clone(),
+                    external_thread_key,
+                    reply_to_message_key: Some(reply_to_message_key.clone()),
+                    interactive_prompt: None,
+                    card_refresh: None,
+                    author_label: None,
+                    conversation_kind: *conversation_kind,
+                })),
+            })
+            .await?;
+        let message = MessageWrite {
+            id: message_id,
+            ..MessageWrite::internal(
+                *thread,
+                routes.author.message_author(),
+                content.subject().to_string(),
+                content.body_text().to_string(),
+                MessageDirection::Outbound,
+                routes.author.role(),
+                routes.correlation_id,
+            )
+        }
+        .external_conversation()
+        .with_correlation(MessageCorrelation::Internal);
+        Ok(PlannedDestination {
+            kind,
+            destination_id,
+            new_thread: None,
+            target: *target,
+            thread_id: *thread,
+            message,
+            delivery: Some(composed.delivery),
+            principal_id: None,
+            recipient: None,
+            check,
         })
     }
 }
@@ -296,9 +434,9 @@ impl EmailPlan {
                     target: sender.target,
                 },
             }),
-            RouteTarget::Channel { .. } | RouteTarget::ReplyInternal { .. } => {
-                Err(invalid_message())
-            }
+            RouteTarget::Channel { .. }
+            | RouteTarget::ReplyInternal { .. }
+            | RouteTarget::ReplyChat { .. } => Err(invalid_message()),
         }
     }
 }

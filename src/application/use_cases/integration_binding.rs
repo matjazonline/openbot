@@ -69,6 +69,15 @@ pub trait IntegrationBindings: Send + Sync {
         account: AccountId,
         authorization: AuthorizationRevision,
     ) -> AppResult<UseGrant>;
+    /// Company-administrator revocation of all active vault use grants bound to a company
+    /// connection, allowing any company admin to disable & revoke a connection without inspecting
+    /// another user's private vault accounts.
+    async fn revoke_company_binding_grants(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        target: BindingTarget,
+    ) -> AppResult<u64>;
 }
 
 #[derive(Clone, Copy, Deserialize)]

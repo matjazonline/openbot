@@ -83,7 +83,7 @@ source, compiled representation and hash atomically.
 
 ## Registered contracts and authoring help
 
-`registry::TYPES` is the exact 19-name set. `registry::example(type_name)` returns
+`registry::TYPES` is the exact 28-name set. `registry::example(type_name)` returns
 valid v1 source plus illustrative caller facts; `registry::authoring_help` compiles
 a supplied example and returns its specialized input/output schemas, literal-only
 fields, routes/control, constraints, notes and source. Required and optional input
@@ -112,6 +112,7 @@ for **resolved values**; every `with` field still needs a binding wrapper.
 | `flow.repeat` | `input` | Same pins plus top-level `max_iterations`; result `{result, rounds}` |
 | `wait.event` | `event`, `correlation`, `deadline`, literal `payload_schema` | Direct schema-validated payload |
 | `wait.timer` | `deadline` | Result `{deadline}` |
+| `watch.skip_item` | `item_key`, `content_digest` (`sha256:<64 hex>`) | Result `{skipped, reason?, item_key, content_digest}`; marks the item `skipped` in the owning `item_collection` change-watcher's memory when the digest still matches (change-watcher workflows only) |
 
 Decisions derive eligible names from `routes.choices`; there are no fixed
 approve/reject names. A required human feedback choice needs nonempty feedback.
