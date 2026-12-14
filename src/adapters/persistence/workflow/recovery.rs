@@ -342,6 +342,12 @@ async fn route_failure(
                 None,
             )
             .await?;
+            if completion.state == RunState::Failed {
+                // Authored final_error: $end routes bypass escalations::run_failed_on so the
+                // escalation ladder stays suppressed, but the thread still gets its failure note.
+                // Box off the recovery async stack to keep the 2 MiB thread-stack budget.
+                Box::pin(super::run_failure_note::file_on(db, scope, failure.code())).await?;
+            }
             true
         } else {
             false
@@ -355,6 +361,7 @@ async fn route_failure(
 pub(super) async fn route_pending_failure(
     db: &mut PgConnection,
     scope: ActivationRequest,
+    failure_code: &FailureCode,
 ) -> AppResult<bool> {
     let run=sqlx::query_as::<_,Snapshot>("SELECT binding_id,max_steps,deadline,clock_timestamp() AS now FROM workflow_runs WHERE company_id=$1 AND id=$2")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_one(&mut *db).await?;
@@ -377,12 +384,8 @@ pub(super) async fn route_pending_failure(
     .fetch_one(&mut *db)
     .await?;
     let step = StepId::parse(step).map_err(|_| invalid())?;
-    let failure = StepFailure::new(
-        FailureClass::Terminal,
-        FailureCode::parse("workflow.pending_failure").map_err(|_| invalid())?,
-        None,
-    )
-    .map_err(|_| invalid())?;
+    let failure = StepFailure::new(FailureClass::Terminal, failure_code.clone(), None)
+        .map_err(|_| invalid())?;
     route_failure(
         db,
         scope,

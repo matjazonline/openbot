@@ -3,6 +3,7 @@
 pub mod canonical;
 pub mod document;
 pub mod export;
+pub mod model_format;
 pub mod operation;
 pub mod parse;
 pub mod plan;

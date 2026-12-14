@@ -1,0 +1,23 @@
+# Phase p03 Handoff
+
+- **Phase ID**: `p03`
+- **Workflow**: `implement-neon-reviewed-2-4`
+- **Status**: `accepted in phase` (`ABD-P03-B1-R2` PASS)
+- **Record root**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/phases/p03/docs`
+- **Authoritative records**: `TASK.md`, `REVIEW.md` (owned by B), `agent-review-notes.md` (owned by B), `agent-review-findings.md` (owned by B)
+- **Conversation IDs & settings**:
+  - Root / Author (A): `75de420e-595a-45e4-97db-0babcafec1bf` (Gemini 4 Neon (High))
+  - Reviewer (B): `e1920aa9-e3c5-4d98-a893-07579b7f9748` (Gemini 4 Neon (High), `ABD-P03-B1-R1`)
+- **Worktree / branch**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`, `main`
+- **Starting commit / review base / HEAD**: `72906233e222efa00880cb93fe84410e3c025032`
+- **Preserved pre-existing changes**: accepted Phase `p01` (`ABD-P01-B1-R1`, digest `15570f9475ae03953d4782338a6a727c51306889b43785f40c424297543d1248`) and Phase `p02` (`ABD-P02-B1-R2`, digest `4fe81b646c2c61985e85c3ed9270ede194e58838c260f4f2fde6da1362c778b3`)
+- **Frozen digest (`ABD-P03-B1-R2`)**: `5b6055390c4753a94bd169faa92caf0658c7a26c3494262129ab898072ca233b` (supersedes `ABD-P03-B1-R1` digest `8a26d5977fbce67d49ff4ecca80fb734739bff6a5202b8e41058de1d5ff3e467`)
+- **Exact exclusions**: `plan/agent-builder-debugging/COORDINATION.md`, `plan/agent-builder-debugging/phases/p01/docs`, `plan/agent-builder-debugging/phases/p02/docs`, `plan/agent-builder-debugging/phases/p03/docs`
+- **Coordination**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/COORDINATION.md` rev `1` (pinned in `logs/coordination-rev1.md`; `ABD-PW001..003 / r1` acknowledged; no cross-phase notices)
+- **Prerequisites**: `p02` accepted in phase (`ABD-P02-B1-R2`)
+- **Resources**: temporary DBs `open_bots_run_diagnostics_p03` and `open_bots_run_diagnostics_p03_r2` (both dropped)
+- **Accepted work**: Phase `p03` (`ABD-P03-B1-R2` PASS, digest `5b6055390c4753a94bd169faa92caf0658c7a26c3494262129ab898072ca233b`)
+- **Unfinished work**: Phase `p04` (`04-failure-note-in-thread.md`) and final full-suite gate (`./scripts/check.sh`, `./scripts/stack-budget.sh`)
+- **Open findings**: none (`ABD-P03-B1-F1..F4` all verified fixed in `ABD-P03-B1-R2`)
+- **Authorizations**: user invoked `/implement-neon-reviewed-2-4 plan/agent-builder-debugging`; no commit/push authorization
+- **Next action**: Begin Phase `p04` (`04-failure-note-in-thread.md`).

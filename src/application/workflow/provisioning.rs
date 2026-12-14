@@ -67,6 +67,18 @@ const MAX_REFUSAL_MESSAGE: usize = 2000;
 /// What the model is told `list_company_agents` returns (01DEP-P03-D10).
 pub const LIST_COMPANY_AGENTS_DESCRIPTION: &str = "List the company's agents and the models a new agent may use. Each agent names the departments it belongs to, with the roles it holds there: a department's members are the agents that list it. Pass department (a slug) to list only its members and role holders. An agent's address names its direct principal inbox; shared desks are created separately.";
 
+/// What the model is told `read_unit_blueprint` does (agent-builder-debugging p01).
+pub const READ_UNIT_BLUEPRINT_DESCRIPTION: &str = "Read a unit within or below this run's unit as a blueprint document, together with what is available to it (models, skills, connections, templates, procedures, roles and capabilities). If the response returns too_large, read the named child units one at a time.";
+
+/// What the model is told `plan_blueprint` expects, including the compact document outline and a
+/// valid example formatted from `application::blueprint::model_format` (agent-builder-debugging p01).
+pub static PLAN_BLUEPRINT_DESCRIPTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(
+    crate::application::blueprint::model_format::plan_blueprint_description,
+);
+
+/// What the model is told `apply_blueprint` does (agent-builder-debugging p01).
+pub const APPLY_BLUEPRINT_DESCRIPTION: &str = "Propose applying a blueprint document and its exact plan_digest from plan_blueprint to a target unit within or below this run's unit. Parks for a person to approve that exact plan and applies it as that person.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProvisioningKind {
     ListAgents,
@@ -134,6 +146,7 @@ pub fn is_reserved_tool_name(name: &str) -> bool {
         || crate::application::workflow::memory_tools::is_builtin_memory_tool(name)
         || crate::application::workflow::channel_call::is_builtin_channel_call_tool(name)
         || crate::application::workflow::goal_status::is_builtin_goal_status_tool(name)
+        || crate::application::workflow::run_diagnostics::is_builtin_run_diagnostics_tool(name)
         || crate::application::workflow::escalation::tools::EscalationTool::parse(name).is_some()
         || name == crate::application::local_agents::workflow::KIND
 }

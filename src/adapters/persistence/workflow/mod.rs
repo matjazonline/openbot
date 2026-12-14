@@ -120,6 +120,7 @@ mod room_reply;
 pub(crate) mod room_turns;
 pub(in crate::adapters::persistence) mod row_locks;
 mod rows;
+mod run_failure_note;
 mod run_provenance;
 mod run_view_calls;
 mod run_views;
@@ -228,3 +229,4 @@ mod reviewer_resolution;
 mod approval_accounts;
 
 mod decision_information;
+mod run_diagnostics;

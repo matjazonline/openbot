@@ -279,6 +279,7 @@ async fn library_builder_copy_keeps_its_grants_on_an_explicit_model() {
             crate::application::workflow::provisioning::READ_UNIT_BLUEPRINT,
             crate::application::workflow::provisioning::PLAN_BLUEPRINT,
             crate::application::workflow::provisioning::APPLY_BLUEPRINT,
+            crate::application::workflow::run_diagnostics::READ_RUN_DIAGNOSTICS,
         ]
     );
     // Holding `apply_blueprint`, the copy's own workflow parks its applies for the copier.

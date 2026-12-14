@@ -18,6 +18,8 @@ use uuid::Uuid;
 
 /// The most of each kind of record one step lists.
 pub const MAX_STEP_ITEMS: i64 = 50;
+/// Each tool call's serialized `arguments` and `result` are cut to this many bytes in SQL.
+pub const MAX_TOOL_CALL_FIELD_BYTES: usize = 4 * 1024;
 
 /// Where a runtime child run came from (WF-C002): its parent run and the execution that
 /// started it, the `flow.repeat` round, or the saved model call of a workflow tool (WF-C003).
@@ -146,6 +148,37 @@ pub struct Attempt {
     pub retry_safety: Option<String>,
 }
 
+/// One tool call recorded in a step's harness checkpoint (`turns[].calls[]` joined to
+/// `invocations[]` by `invocation_id`), oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ToolCallEntry {
+    /// 0-based model turn index within the step's checkpoint.
+    pub turn: i32,
+    /// 0-based call ordinal within that turn.
+    pub ordinal: i32,
+    pub tool_id: String,
+    /// Invocation state (`prepared`, `ready`, `completed`, `failed`, `indeterminate`, or
+    /// `pending` when a saved turn call has no invocation entry yet).
+    pub state: String,
+    /// Serialized JSON of the call arguments, cut at [`MAX_TOOL_CALL_FIELD_BYTES`].
+    pub arguments: String,
+    pub arguments_truncated: bool,
+    /// Serialized JSON of the invocation result, cut at [`MAX_TOOL_CALL_FIELD_BYTES`].
+    pub result: Option<String>,
+    pub result_truncated: bool,
+    /// Structured error code/message extracted from `result.error` in SQL when present, even if
+    /// `result` was cut at the field bound.
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+}
+
+/// Bounded trail of tool calls executed inside one agent step, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+pub struct ToolCallTrail {
+    pub calls: Vec<ToolCallEntry>,
+    pub truncated: bool,
+}
+
 /// Safe immutable metadata; never includes instructions, schemas or raw parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectedToolSummary {
@@ -226,9 +259,11 @@ pub struct StepView {
     pub receipts: Vec<Receipt>,
     pub attempts: Vec<Attempt>,
     pub children: Vec<ChildRun>,
+    /// This execution's harness tool call trail, oldest first, empty when payload-restricted.
+    pub tool_calls: ToolCallTrail,
     /// This execution's `channel.call`s, newest first.
     pub channel_calls: super::channel_call_views::ChannelCallPage,
-    /// Any of the lists was cut at [`MAX_STEP_ITEMS`].
+    /// Any of the lists was cut at [`MAX_STEP_ITEMS`] or a tool call payload was cut.
     pub truncated: bool,
 }
 
@@ -319,6 +354,7 @@ impl StepView {
         self.model_calls.clear();
         self.receipts.clear();
         self.attempts.clear();
+        self.tool_calls = ToolCallTrail::default();
         self.truncated = false;
     }
 }

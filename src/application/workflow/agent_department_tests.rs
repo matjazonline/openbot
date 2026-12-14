@@ -266,3 +266,79 @@ fn department_directory_tool_description_names_departments_and_desks() {
         "string"
     );
 }
+
+#[test]
+fn builder_blueprint_format_tool_declarations_and_trusted_snapshots() {
+    use crate::application::agent::ResolvedAgentTool;
+    use crate::application::workflow::provisioning::{
+        APPLY_BLUEPRINT, APPLY_BLUEPRINT_DESCRIPTION, PLAN_BLUEPRINT, PLAN_BLUEPRINT_DESCRIPTION,
+        ProvisioningKind, READ_UNIT_BLUEPRINT, READ_UNIT_BLUEPRINT_DESCRIPTION,
+        builtin_provisioning_snapshot, is_trusted_provisioning_snapshot,
+    };
+    use crate::entities::agent_capability::{
+        AgentBindingId, AgentBindingSource, AgentBuiltinTool, AgentToolAlias, AgentToolBinding,
+    };
+
+    let cases = [
+        (
+            ProvisioningKind::ReadUnitBlueprint,
+            AgentBuiltinTool::ReadUnitBlueprint,
+            READ_UNIT_BLUEPRINT,
+            READ_UNIT_BLUEPRINT_DESCRIPTION,
+        ),
+        (
+            ProvisioningKind::PlanBlueprint,
+            AgentBuiltinTool::PlanBlueprint,
+            PLAN_BLUEPRINT,
+            PLAN_BLUEPRINT_DESCRIPTION.as_str(),
+        ),
+        (
+            ProvisioningKind::ApplyBlueprint,
+            AgentBuiltinTool::ApplyBlueprint,
+            APPLY_BLUEPRINT,
+            APPLY_BLUEPRINT_DESCRIPTION,
+        ),
+    ];
+
+    let mut definition = definition();
+    let mut targets = Vec::new();
+    for (index, (kind, builtin, name, _)) in cases.iter().enumerate() {
+        let snapshot = builtin_provisioning_snapshot(company(), *kind).unwrap();
+        assert!(
+            is_trusted_provisioning_snapshot(&snapshot).unwrap(),
+            "{name} snapshot must remain trusted"
+        );
+        definition.tools.push(ResolvedAgentTool {
+            unit_id: None,
+            binding: AgentToolBinding {
+                id: AgentBindingId::new(Uuid::from_u128(200 + index as u128)),
+                alias: AgentToolAlias::parse(name).unwrap(),
+                source: AgentBindingSource::Builtin { tool: *builtin },
+            },
+            input_schema: snapshot.contract.input_schema.clone(),
+            output_schema: snapshot.contract.output_schema.clone(),
+            policy: snapshot.policy.clone(),
+            approval_required: kind.requires_approval(),
+        });
+        targets.push(AgentToolTarget::Provisioning {
+            name: snapshot.contract.name,
+        });
+    }
+
+    let prepared = PreparedAgent::new(
+        resolved(definition).unwrap(),
+        &inputs(),
+        PreparedStep::AgentRun { targets },
+    )
+    .unwrap();
+
+    for (tool, (_, _, name, expected)) in prepared.tools().iter().zip(cases.iter()) {
+        let declaration = tool.declaration();
+        assert_eq!(declaration.name.as_str(), *name);
+        assert_eq!(declaration.description, *expected);
+        assert!(
+            !declaration.description.starts_with("Workflow tool "),
+            "{name} fell back to generic description"
+        );
+    }
+}

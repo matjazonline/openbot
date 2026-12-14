@@ -1,0 +1,24 @@
+# Phase p01 Handoff
+
+- **Phase ID**: `p01`
+- **Workflow**: `implement-neon-reviewed-2-4`
+- **Status**: `accepted in phase` (`ABD-P01-B1-R1` PASS)
+- **Record root**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/phases/p01/docs`
+- **Authoritative records**: `TASK.md`, `REVIEW.md` (owned by B), `agent-review-notes.md` (owned by B), `agent-review-findings.md` (owned by B)
+- **Conversation IDs & settings**:
+  - Root / Author (A): `75de420e-595a-45e4-97db-0babcafec1bf` (Gemini 4 Neon (High))
+  - Reviewer (B): `0cd04c56-c9c3-4c5f-a71e-45fb72b4b8a9` (`Model: "inherit"`, Gemini 4 Neon (High))
+- **Worktree / branch**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`, `main`
+- **Starting commit / review base / HEAD**: `72906233e222efa00880cb93fe84410e3c025032`
+- **Preserved pre-existing changes**: none
+- **Frozen digest (`ABD-P01-B1-R1`)**: `15570f9475ae03953d4782338a6a727c51306889b43785f40c424297543d1248`
+- **Exact exclusions**: `plan/agent-builder-debugging/COORDINATION.md`, `plan/agent-builder-debugging/phases/p01/docs`
+- **Coordination**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/COORDINATION.md` rev `1` (pinned in `logs/coordination-rev1.md`; `ABD-PW001..003 / r1` acknowledged; no cross-phase notices)
+- **Prerequisites**: none
+- **Owned paths / contracts**: `src/application/blueprint/model_format.rs`, `src/application/blueprint/mod.rs`, `src/application/blueprint/parse.rs`, `src/application/workflow/provisioning.rs`, `src/application/workflow/agent_context.rs`, `src/application/workflow/agent_department_tests.rs`, `src/application/use_cases/builtin_agent_library.rs`, `src/adapters/persistence/blueprint_plan_tests.rs`
+- **Resources**: temporary DB `open_bots_builder_format_p01` (already dropped)
+- **Accepted work**: Full Phase `p01` (`ABD-P01-B1-R1` PASS for digest `15570f9475ae03953d4782338a6a727c51306889b43785f40c424297543d1248`; optional suggestion `ABD-P01-B1-F1` deferred; `P01-MANUAL` unexercised)
+- **Unfinished work**: None for `p01` (pending final full-suite gate after `p02`–`p04`)
+- **Open findings**: `ABD-P01-B1-F1` (Low, optional suggestion — non-blocking)
+- **Authorizations**: user invoked `/implement-neon-reviewed-2-4 plan/agent-builder-debugging`; no commit/push authorization
+- **Next action**: Start Phase `p02` (`02-step-tool-calls.md`); Reviewer `0cd04c56-c9c3-4c5f-a71e-45fb72b4b8a9` stopped cleanly.

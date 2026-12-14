@@ -533,6 +533,16 @@ impl RunViews for PostgresPersistence {
         let Some(row) = row else {
             return Ok(None);
         };
+        let initial_levels = crate::adapters::persistence::view_visibility::run_levels_on(
+            self.pool(),
+            company,
+            viewer,
+            &[run.as_uuid()],
+        )
+        .await?;
+        let Some(initial_visibility) = initial_levels.get(&run.as_uuid()).copied() else {
+            return Ok(None);
+        };
         let (model_calls, calls_cut) = step_listed::<ModelCallRow, _>(
             self.step_rows(MODEL_CALLS_SQL, company, run, execution)
                 .await?,
@@ -558,6 +568,23 @@ impl RunViews for PostgresPersistence {
                 &child_call_keys(&children),
             )
             .await?;
+        let tool_calls = if initial_visibility.is_visible() {
+            self.step_tool_calls(
+                company,
+                run,
+                execution,
+                MAX_STEP_ITEMS,
+                MAX_TOOL_CALL_FIELD_BYTES,
+            )
+            .await?
+        } else {
+            ToolCallTrail::default()
+        };
+        let tool_calls_cut = tool_calls.truncated
+            || tool_calls
+                .calls
+                .iter()
+                .any(|entry| entry.arguments_truncated || entry.result_truncated);
         let mut view = StepView {
             agent,
             calls,
@@ -577,10 +604,11 @@ impl RunViews for PostgresPersistence {
             receipts,
             attempts,
             children,
+            tool_calls,
             channel_calls: self
                 .channel_call_page(company, run, viewer, Some(execution), MAX_STEP_ITEMS)
                 .await?,
-            truncated: calls_cut || receipts_cut || attempts_cut || children_cut,
+            truncated: calls_cut || receipts_cut || attempts_cut || children_cut || tool_calls_cut,
         };
         let levels = crate::adapters::persistence::view_visibility::run_levels_on(
             self.pool(),

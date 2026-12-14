@@ -121,6 +121,7 @@ async fn autonomous_agent_authoring_catalog_builtin_choices_do_not_offer_builder
             "message.reply",
             "message.send",
             "read_escalation",
+            "read_run_diagnostics",
             "respond_to_escalation",
             "search_knowledge"
         ]

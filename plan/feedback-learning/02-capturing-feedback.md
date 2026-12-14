@@ -111,7 +111,7 @@ answered an outside correspondent. Nothing is analysed or applied yet.
    - It records the step key and failure code.
    - The last tool error is included only when it is at or below the signal's level.
 2. This shares its insertion point with
-   [agent-builder-debugging 04](../agent-builder-debugging/04-failure-note-in-thread.md). Whichever
+   [agent-builder-debugging 04](../.archive/agent-builder-debugging/04-failure-note-in-thread.md). Whichever
    lands second integrates into the same transaction.
 
 ## Focused checks

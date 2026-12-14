@@ -187,12 +187,16 @@ async fn channel_call_views_caller_and_child() {
     assert!(child_page.contains("data-called-by"));
     assert!(child_page.contains(&run_link(scope.run)));
     // The call section never shows the request; the child's own input panel is its input.
-    for (name, html) in [("caller", &caller_page), ("step", &step_page)] {
-        assert!(
-            !html.contains(SECRET),
-            "the {name} page shows argument text"
-        );
-    }
+    // On the step page, Phase p02's "Tool calls" section intentionally shows tool arguments to
+    // authorized viewers, so verify the `Calls` row itself still excludes argument text.
+    assert!(
+        !caller_page.contains(SECRET),
+        "the caller page shows argument text"
+    );
+    assert!(
+        !call_row(&step_page, record.call_id).contains(SECRET),
+        "the step page Calls section shows argument text"
+    );
     let called_by = &child_page[child_page.find("data-called-by").unwrap()..];
     assert!(!called_by[..called_by.find("</p>").unwrap()].contains(SECRET));
     // The child succeeds: its answer is ready and not yet consumed.

@@ -101,6 +101,26 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
             retry_safety: Some("safe".into()),
         }],
         children: Vec::new(),
+        tool_calls: crate::application::workflow::run_views::ToolCallTrail {
+            calls: vec![crate::application::workflow::run_views::ToolCallEntry {
+                turn: 0,
+                ordinal: 0,
+                tool_id: format!("plan_blueprint:{hostile}"),
+                state: "completed".into(),
+                arguments: serde_json::to_string(&json!({"target": hostile})).unwrap(),
+                arguments_truncated: false,
+                result: Some(
+                    serde_json::to_string(&json!({
+                        "error": {"code": "blueprint.invalid", "message": hostile}
+                    }))
+                    .unwrap(),
+                ),
+                result_truncated: false,
+                error_code: Some("blueprint.invalid".into()),
+                error_message: Some(hostile.clone()),
+            }],
+            truncated: false,
+        },
         truncated: false,
     };
     let body = pages::run_step_body(&pages::StepBodyView {
@@ -114,6 +134,7 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
         "{body}"
     );
     assert!(body.contains("Action receipts") && body.contains("accepted"));
+    assert!(body.contains("Tool calls") && body.contains("blueprint.invalid"));
     assert!(body.contains("Agent selected for this step"));
     assert!(body.contains("tools lookup; skills none"));
     assert!(body.contains("Diagnostics: worker attempts"));

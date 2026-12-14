@@ -101,6 +101,23 @@ impl PreparedTool {
                 {
                     super::super::provisioning::LIST_COMPANY_AGENTS_DESCRIPTION.into()
                 }
+                AgentToolTarget::Provisioning { name }
+                    if name.as_str() == super::super::provisioning::READ_UNIT_BLUEPRINT =>
+                {
+                    super::super::provisioning::READ_UNIT_BLUEPRINT_DESCRIPTION.into()
+                }
+                AgentToolTarget::Provisioning { name }
+                    if name.as_str() == super::super::provisioning::PLAN_BLUEPRINT =>
+                {
+                    super::super::provisioning::PLAN_BLUEPRINT_DESCRIPTION
+                        .as_str()
+                        .into()
+                }
+                AgentToolTarget::Provisioning { name }
+                    if name.as_str() == super::super::provisioning::APPLY_BLUEPRINT =>
+                {
+                    super::super::provisioning::APPLY_BLUEPRINT_DESCRIPTION.into()
+                }
                 AgentToolTarget::Memory { tool } => tool.description().into(),
                 AgentToolTarget::Escalation { tool } => tool.description().into(),
                 AgentToolTarget::ChannelCall { desks } => format!(
@@ -109,6 +126,9 @@ impl PreparedTool {
                     desks.render()
                 ),
                 AgentToolTarget::GoalStatus => super::super::goal_status::DESCRIPTION.into(),
+                AgentToolTarget::RunDiagnostics => {
+                    super::super::run_diagnostics::DESCRIPTION.into()
+                }
                 _ => format!("Workflow tool {}", self.name),
             },
             parameters: self.input_schema.clone(),

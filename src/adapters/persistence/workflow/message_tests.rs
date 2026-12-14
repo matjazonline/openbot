@@ -59,6 +59,10 @@ mod recovery_tests;
 mod request_level_tests;
 #[path = "request_send_tests.rs"]
 mod request_send_tests;
+#[path = "run_diagnostics_tests.rs"]
+mod run_diagnostics_tests;
+#[path = "run_failure_note_tests.rs"]
+mod run_failure_note_tests;
 #[path = "workflow_message_sender_tests.rs"]
 mod sender_tests;
 #[path = "message_sql_tests.rs"]

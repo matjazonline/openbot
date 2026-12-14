@@ -772,6 +772,9 @@ mod control_tests;
 #[path = "harness_owner_tests.rs"]
 mod harness_owner_tests;
 
+#[path = "run_step_tool_calls_tests.rs"]
+mod run_step_tool_calls_tests;
+
 /// A genuine retryable failed I/O run for read-model and timestamp fixtures.
 pub(super) async fn retryable_fixture() -> (AdmissionFixture, ActivationRequest) {
     let (f, scope) = fixture().await;

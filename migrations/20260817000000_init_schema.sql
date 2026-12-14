@@ -12761,7 +12761,7 @@ CREATE TABLE public.agent_capability_bindings (
         (kind='builtin' AND builtin IS NOT NULL AND builtin IN ('message_send','message_reply','list_company_agents','create_agent','create_desk_for_agent',
             'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel_call',
-            'goal_status')
+            'goal_status','read_run_diagnostics')
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=1)
         OR (kind='http' AND http_connection_id IS NOT NULL AND operation_name IS NOT NULL
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=2)
@@ -12773,7 +12773,7 @@ CREATE TABLE public.agent_capability_bindings (
         NOT (alias LIKE 'message.%' OR alias IN ('list_company_agents','create_agent','create_desk_for_agent',
             'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel.call',
-            'goal.status'))
+            'goal.status','read_run_diagnostics'))
         OR (kind='builtin' AND alias=CASE builtin WHEN 'message_send' THEN 'message.send' WHEN 'message_reply' THEN 'message.reply'
             WHEN 'channel_call' THEN 'channel.call' WHEN 'goal_status' THEN 'goal.status' ELSE builtin END))
 );

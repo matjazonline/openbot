@@ -51,6 +51,8 @@ pub struct AgentActionTools {
     /// without it a frozen `channel.call` fails closed.
     channel_call: Option<Arc<dyn ChannelCallDispatch>>,
     goal_status: Option<Arc<dyn crate::application::workflow::goal_status::GoalStatusDispatch>>,
+    run_diagnostics:
+        Option<Arc<dyn crate::application::workflow::run_diagnostics::RunDiagnosticsDispatch>>,
 }
 impl AgentActionTools {
     pub fn new(http: Arc<HttpRuntime>, mcp: Arc<McpRuntime>, message: Arc<MessageRuntime>) -> Self {
@@ -65,6 +67,7 @@ impl AgentActionTools {
             memory: None,
             channel_call: None,
             goal_status: None,
+            run_diagnostics: None,
         }
     }
     pub fn with_goal_status(
@@ -72,6 +75,15 @@ impl AgentActionTools {
         goal_status: Arc<dyn crate::application::workflow::goal_status::GoalStatusDispatch>,
     ) -> Self {
         self.goal_status = Some(goal_status);
+        self
+    }
+    pub fn with_run_diagnostics(
+        mut self,
+        run_diagnostics: Arc<
+            dyn crate::application::workflow::run_diagnostics::RunDiagnosticsDispatch,
+        >,
+    ) -> Self {
+        self.run_diagnostics = Some(run_diagnostics);
         self
     }
     pub fn with_channel_calls(mut self, channel_call: Arc<dyn ChannelCallDispatch>) -> Self {
@@ -120,6 +132,7 @@ enum ToolInvocation {
     Memory(Box<MemoryToolCall>),
     ChannelCall(Box<ChannelCallToolCall>),
     GoalStatus(Box<crate::application::workflow::goal_status::GoalStatusToolCall>),
+    RunDiagnostics(Box<crate::application::workflow::run_diagnostics::RunDiagnosticsToolCall>),
 }
 fn invocation(
     tool: &PreparedTool,
@@ -196,6 +209,12 @@ fn invocation(
         }
         AgentToolTarget::GoalStatus => ToolInvocation::GoalStatus(Box::new(
             crate::application::workflow::goal_status::GoalStatusToolCall {
+                origin: tool.origin,
+                arguments,
+            },
+        )),
+        AgentToolTarget::RunDiagnostics => ToolInvocation::RunDiagnostics(Box::new(
+            crate::application::workflow::run_diagnostics::RunDiagnosticsToolCall {
                 origin: tool.origin,
                 arguments,
             },
@@ -282,6 +301,14 @@ impl AgentToolDispatch for AgentActionTools {
                         )
                     })?;
                     Box::pin(goal_status.goal_status(fence, *call)).await
+                }
+                ToolInvocation::RunDiagnostics(call) => {
+                    let run_diagnostics = self.run_diagnostics.as_ref().ok_or_else(|| {
+                        AppError::ServiceUnavailable(
+                            "read_run_diagnostics is unavailable to this worker".into(),
+                        )
+                    })?;
+                    Box::pin(run_diagnostics.read_run_diagnostics(fence, *call)).await
                 }
             }
         }

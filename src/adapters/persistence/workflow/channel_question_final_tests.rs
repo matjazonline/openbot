@@ -137,7 +137,14 @@ async fn channel_reply_final_approval_question_rejection_publishes_no_final() {
     assert_eq!(f.state().await["run"], "failed");
     assert!(f.state().await["decision"].is_null());
     let canonical: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM messages WHERE company_id=$1 AND direction='outbound'",
+        "SELECT count(*) FROM messages AS message \
+          WHERE message.company_id=$1 AND message.direction='outbound' \
+            AND NOT EXISTS ( \
+                SELECT 1 FROM thread_messages AS entry \
+                 WHERE entry.company_id=message.company_id \
+                   AND entry.message_id=message.id \
+                   AND entry.entry_kind='system_event' \
+            )",
     )
     .bind(f.scope.company.as_uuid())
     .fetch_one(f.p.pool())
@@ -146,5 +153,16 @@ async fn channel_reply_final_approval_question_rejection_publishes_no_final() {
     assert_eq!(
         canonical, 1,
         "only the declared question, never a private notice or final reply"
+    );
+    let failure_notes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM thread_messages WHERE company_id=$1 AND entry_kind='system_event'",
+    )
+    .bind(f.scope.company.as_uuid())
+    .fetch_one(f.p.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        failure_notes, 1,
+        "the failed root run leaves one system_event failure note in its thread"
     );
 }

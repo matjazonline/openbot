@@ -275,6 +275,9 @@ fn builtin(company: CompanyId, tool: AgentBuiltinTool) -> AppResult<ToolSnapshot
         AgentBuiltinTool::GoalStatus => {
             crate::application::workflow::goal_status::builtin_goal_status_snapshot(company)
         }
+        AgentBuiltinTool::ReadRunDiagnostics => {
+            crate::application::workflow::run_diagnostics::builtin_run_diagnostics_snapshot(company)
+        }
     }
 }
 

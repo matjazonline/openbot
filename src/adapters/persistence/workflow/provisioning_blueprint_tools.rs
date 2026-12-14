@@ -156,7 +156,7 @@ async fn reach_on(
 
 /// The run's own unit: its base scope row with write access (T4, verified against
 /// `run_scopes::insert_units_on`: only the own unit gets a write row).
-pub(super) async fn run_unit_on(
+pub(in crate::adapters::persistence::workflow) async fn run_unit_on(
     db: &mut PgConnection,
     scope: ActionScope,
 ) -> AppResult<Option<DepartmentId>> {

@@ -1,0 +1,24 @@
+# Phase p02 Handoff
+
+- **Phase ID**: `p02`
+- **Workflow**: `implement-neon-reviewed-2-4`
+- **Status**: `accepted in phase` (`ABD-P02-B1-R2` PASS)
+- **Record root**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/phases/p02/docs`
+- **Authoritative records**: `TASK.md`, `REVIEW.md` (owned by B), `agent-review-notes.md` (owned by B), `agent-review-findings.md` (owned by B)
+- **Conversation IDs & settings**:
+  - Root / Author (A): `75de420e-595a-45e4-97db-0babcafec1bf` (Gemini 4 Neon (High))
+  - Reviewer (B): `5dfd6a1c-9e7d-400b-8540-026e8d3a1f16` (`Model: "inherit"`, Gemini 4 Neon (High))
+- **Worktree / branch**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`, `main`
+- **Starting commit / review base / HEAD**: `72906233e222efa00880cb93fe84410e3c025032`
+- **Preserved pre-existing changes**: accepted Phase `p01` working-tree edits (`ABD-P01-B1-R1` PASS, digest `15570f9475ae03953d4782338a6a727c51306889b43785f40c424297543d1248`)
+- **Frozen digest (`ABD-P02-B1-R2`)**: `4fe81b646c2c61985e85c3ed9270ede194e58838c260f4f2fde6da1362c778b3` (prior `ABD-P02-B1-R1`: `3323239785830c834907da98149e2242c257e8695f79c390f501930e3433f869`)
+- **Exact exclusions**: `plan/agent-builder-debugging/COORDINATION.md`, `plan/agent-builder-debugging/phases/p01/docs`, `plan/agent-builder-debugging/phases/p02/docs`
+- **Coordination**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/COORDINATION.md` rev `1` (pinned in `logs/coordination-rev1.md`; `ABD-PW001..003 / r1` acknowledged; no cross-phase notices)
+- **Prerequisites**: `p01` accepted in phase (`ABD-P01-B1-R1`)
+- **Owned paths / contracts**: `src/application/workflow/run_views.rs`, `src/adapters/persistence/workflow/run_view_calls.rs`, `src/adapters/persistence/workflow/run_views.rs`, `src/adapters/http/pages/workflow_runs/step.rs`, `src/adapters/http/routes/workflows/ui/runs/pages_tests.rs`, `src/adapters/persistence/workflow/run_step_tool_calls_tests.rs`, `src/adapters/persistence/workflow/lease_tests.rs`
+- **Resources**: temporary DB `open_bots_step_tool_calls_p02` (already dropped)
+- **Accepted work**: Full Phase `p02` (`ABD-P02-B1-R2` PASS for digest `4fe81b646c2c61985e85c3ed9270ede194e58838c260f4f2fde6da1362c778b3`; `ABD-P02-B1-F1` and `ABD-P02-B1-F2` resolved; `P02-MANUAL` unexercised)
+- **Unfinished work**: None for `p02` (pending final full-suite gate after `p03`–`p04`)
+- **Open findings**: none
+- **Authorizations**: user invoked `/implement-neon-reviewed-2-4 plan/agent-builder-debugging`; no commit/push authorization
+- **Next action**: Start Phase `p03` (`03-run-diagnostics-tool.md`); Reviewer `5dfd6a1c-9e7d-400b-8540-026e8d3a1f16` stopped cleanly.

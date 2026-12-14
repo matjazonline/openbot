@@ -106,6 +106,8 @@ pub enum ToolKind<'a> {
     ChannelCall,
     /// The name-only, exactly verified read-only `goal.status` built-in (Plan08 03D.4).
     GoalStatus,
+    /// The name-only, exactly verified read-only `read_run_diagnostics` built-in.
+    RunDiagnostics,
     /// A tool reached through one of the workflow's resource slots (MCP or slot-bound HTTP).
     Slot(&'a ResourceName),
     /// A company HTTP operation registered by name.
@@ -171,6 +173,13 @@ impl ToolSnapshot {
             )
         {
             return ToolKind::GoalStatus;
+        }
+        if self.contract.connection.is_none()
+            && crate::application::workflow::run_diagnostics::is_builtin_run_diagnostics_tool(
+                self.contract.name.as_str(),
+            )
+        {
+            return ToolKind::RunDiagnostics;
         }
         match &self.contract.connection {
             Some(slot) => ToolKind::Slot(slot),

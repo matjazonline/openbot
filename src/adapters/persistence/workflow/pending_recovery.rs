@@ -120,7 +120,7 @@ pub(super) async fn settle(
                 | PendingFailure::ResponseStepUnowned
                 | PendingFailure::HandOffInvalid
         ) {
-        route(db, scope).await?
+        route(db, scope, &failure).await?
     } else {
         false
     };
@@ -151,13 +151,19 @@ pub(super) async fn settle(
     Ok(())
 }
 
-async fn route(db: &mut PgConnection, scope: ActivationRequest) -> AppResult<bool> {
+async fn route(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    failure: &PendingFailure,
+) -> AppResult<bool> {
     let activated: bool = sqlx::query_scalar("SELECT activated_at IS NOT NULL FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).fetch_one(&mut *db).await?;
     if !activated {
         return Ok(false);
     }
-    recovery::route_pending_failure(db, scope).await
+    let code =
+        crate::domain::workflow::FailureCode::parse(failure.code()).map_err(|_| invalid())?;
+    recovery::route_pending_failure(db, scope, &code).await
 }
 
 async fn unknown_effect(db: &mut PgConnection, scope: ActivationRequest) -> AppResult<bool> {

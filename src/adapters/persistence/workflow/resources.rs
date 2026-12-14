@@ -253,6 +253,10 @@ pub(super) async fn check_readiness(
                 authority::builtin_goal_status_tool(tool)?;
                 continue;
             }
+            ToolKind::RunDiagnostics => {
+                authority::builtin_run_diagnostics_tool(tool)?;
+                continue;
+            }
             ToolKind::Memory => {
                 authority::builtin_memory_tool(tx, tool, super::workflow_tools::ToolCheck::Run)
                     .await?;

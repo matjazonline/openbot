@@ -2,7 +2,9 @@
 //! with and that agent's frozen tools and skills, its model calls, action receipts and child
 //! runs, and the worker attempts under a diagnostics disclosure.
 use super::*;
-use crate::application::workflow::run_views::StepView;
+use crate::application::workflow::run_views::{
+    MAX_STEP_ITEMS, MAX_TOOL_CALL_FIELD_BYTES, StepView, ToolCallEntry, ToolCallTrail,
+};
 
 pub struct StepBodyView<'a> {
     pub company_id: Uuid,
@@ -90,6 +92,9 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
                 r#"<p class="text-xs opacity-70">No output committed.</p>"#.to_owned()
             }),
     ));
+    if !step.tool_calls.calls.is_empty() {
+        parts.push(section("Tool calls", tool_calls_section(&step.tool_calls)));
+    }
     if !step.model_calls.is_empty() {
         let rows: String = step
             .model_calls
@@ -194,10 +199,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
         ));
     }
     if step.truncated {
-        parts.push(
-            r#"<p class="text-xs opacity-70">Some lists here are cut at 50 entries.</p>"#
-                .to_owned(),
-        );
+        parts.push(truncation_footer(step));
     }
     parts.push(super::calls::channel_calls(
         company_id,
@@ -206,4 +208,108 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
         view.calls,
     ));
     format!(r#"<div class="space-y-3">{}</div>"#, parts.join(""))
+}
+
+fn truncation_footer(step: &StepView) -> String {
+    let payload_cut = step
+        .tool_calls
+        .calls
+        .iter()
+        .any(|call| call.arguments_truncated || call.result_truncated);
+    let max_items = MAX_STEP_ITEMS as usize;
+    let payload_kib = MAX_TOOL_CALL_FIELD_BYTES / 1024;
+    let other_list_at_cap = step.model_calls.len() >= max_items
+        || step.receipts.len() >= max_items
+        || step.attempts.len() >= max_items
+        || step.children.len() >= max_items;
+    let message = match (payload_cut, step.tool_calls.truncated, other_list_at_cap) {
+        (false, _, _) => format!("Some lists here are cut at {MAX_STEP_ITEMS} entries."),
+        (true, false, false) => {
+            format!("Some tool call payloads here are cut at {payload_kib} KiB.")
+        }
+        (true, true, _) => format!(
+            "Some lists (at {MAX_STEP_ITEMS} entries) and tool call payloads (at {payload_kib} KiB) here are cut."
+        ),
+        (true, false, true) => format!(
+            "Some tool call payloads (at {payload_kib} KiB) or lists (at {MAX_STEP_ITEMS} entries) here are cut."
+        ),
+    };
+    format!(r#"<p class="text-xs opacity-70">{message}</p>"#)
+}
+
+fn tool_calls_section(trail: &ToolCallTrail) -> String {
+    let rows: String = trail.calls.iter().map(tool_call_row).collect();
+    let cut_note = if trail.truncated {
+        format!(r#"<p class="text-xs opacity-70">Tool calls cut at {MAX_STEP_ITEMS} entries.</p>"#)
+    } else {
+        String::new()
+    };
+    format!(r#"<ul class="space-y-2">{rows}</ul>{cut_note}"#)
+}
+
+fn tool_call_row(call: &ToolCallEntry) -> String {
+    let error_line = match (call.error_code.as_deref(), call.error_message.as_deref()) {
+        (Some(code), Some(message)) => format!(
+            r#"<p class="font-mono text-xs text-error">{}: {}</p>"#,
+            escape_html_text(code),
+            escape_html_text(message),
+        ),
+        (Some(code), None) => format!(
+            r#"<p class="font-mono text-xs text-error">{}</p>"#,
+            escape_html_text(code),
+        ),
+        (None, Some(message)) => format!(
+            r#"<p class="font-mono text-xs text-error">{}</p>"#,
+            escape_html_text(message),
+        ),
+        (None, None) => String::new(),
+    };
+    let args_label = if call.arguments_truncated {
+        "Arguments (prefix)"
+    } else {
+        "Arguments"
+    };
+    let args_disclosure = format!(
+        r#"<details><summary class="cursor-pointer text-xs opacity-80">{args_label}</summary>{}</details>"#,
+        json_text_preview(&call.arguments, call.arguments_truncated),
+    );
+    let result_part = match call.result.as_deref() {
+        Some(result) => {
+            let result_label = if call.result_truncated {
+                "Result (prefix)"
+            } else {
+                "Result"
+            };
+            format!(
+                r#"<details><summary class="cursor-pointer text-xs opacity-80">{result_label}</summary>{}</details>"#,
+                json_text_preview(result, call.result_truncated),
+            )
+        }
+        None => r#"<p class="text-xs opacity-70">No result recorded yet.</p>"#.to_owned(),
+    };
+    format!(
+        r#"<li class="space-y-1 rounded-box border border-base-300 p-2"><p class="text-xs"><span class="opacity-70">Turn {turn} · #{ordinal}</span> <span class="font-mono font-semibold">{tool}</span> <span class="badge badge-xs badge-ghost">{state}</span></p>{error_line}{args_disclosure}{result_part}</li>"#,
+        turn = call.turn + 1,
+        ordinal = call.ordinal + 1,
+        tool = escape_html_text(&call.tool_id),
+        state = escape_html_text(&call.state),
+    )
+}
+
+fn json_text_preview(raw: &str, truncated: bool) -> String {
+    if !truncated && let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+        return json_preview(&value);
+    }
+    let note = if truncated {
+        format!(
+            r#"<p class="text-xs opacity-70">Prefix shown (cut at {} KiB).</p>"#,
+            MAX_TOOL_CALL_FIELD_BYTES / 1024
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<pre class="max-h-96 overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">{}</pre>{note}"#,
+        escape_html_text(raw),
+    )
 }

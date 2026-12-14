@@ -92,6 +92,8 @@ pub enum AgentBuiltinTool {
     ChannelCall,
     /// Read the status of the goal the run serves (Plan08 03D.4).
     GoalStatus,
+    /// Read diagnostics and tool call trails for a run in this unit or below it.
+    ReadRunDiagnostics,
     /// A unit's blueprint and what a document under it may reference (plan 10 05A).
     ReadUnitBlueprint,
     /// Plan a blueprint document with an agent's origin (plan 10 05A).
@@ -116,6 +118,7 @@ impl AgentBuiltinTool {
             Self::RespondToEscalation => "respond_to_escalation",
             Self::ChannelCall => "channel.call",
             Self::GoalStatus => "goal.status",
+            Self::ReadRunDiagnostics => "read_run_diagnostics",
             Self::ReadUnitBlueprint => "read_unit_blueprint",
             Self::PlanBlueprint => "plan_blueprint",
             Self::ApplyBlueprint => "apply_blueprint",
@@ -137,6 +140,7 @@ impl AgentBuiltinTool {
             "respond_to_escalation" => Some(Self::RespondToEscalation),
             "channel.call" => Some(Self::ChannelCall),
             "goal.status" => Some(Self::GoalStatus),
+            "read_run_diagnostics" => Some(Self::ReadRunDiagnostics),
             "read_unit_blueprint" => Some(Self::ReadUnitBlueprint),
             "plan_blueprint" => Some(Self::PlanBlueprint),
             "apply_blueprint" => Some(Self::ApplyBlueprint),

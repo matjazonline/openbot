@@ -94,6 +94,11 @@ pub fn agent_action_target(
                         "goal.status is a direct read, not an action".into(),
                     ));
                 }
+                crate::entities::agent_capability::AgentBuiltinTool::ReadRunDiagnostics => {
+                    return Err(AppError::BadRequest(
+                        "read_run_diagnostics is a direct read, not an action".into(),
+                    ));
+                }
             })?,
         },
         AgentBindingSource::Workflow { .. } => {

@@ -103,6 +103,8 @@ pub(super) async fn run_failed_on(
     scope: crate::application::workflow::activation::ActivationRequest,
     reason: &FailureCode,
 ) -> AppResult<()> {
+    // Box thread-message insertion off the lease-worker/recovery async stack to keep the 2 MiB budget.
+    Box::pin(super::run_failure_note::file_on(db, scope, reason)).await?;
     if super::escalation_handling::run_failed_on(db, scope).await? {
         return Ok(());
     }

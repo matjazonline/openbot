@@ -280,6 +280,8 @@ pub(super) fn builtins(memory_enabled: bool) -> AppResult<AgentToolPage> {
         // Opt-in; useful to a goal's lead or sponsor, and refused at call time for anyone else
         // (Plan08 03D.4).
         AgentBuiltinTool::GoalStatus,
+        // Opt-in; reads diagnostics for runs in this run's unit or below it.
+        AgentBuiltinTool::ReadRunDiagnostics,
     ]
     .into_iter()
     .chain(memory.into_iter().filter(|_| memory_enabled))

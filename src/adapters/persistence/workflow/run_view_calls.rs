@@ -6,6 +6,7 @@ use crate::application::workflow::channel_call_views::{
     CallPhaseFacts, CallRunState, CallWait, ChannelCallItem, ChannelCallOrigin, ChannelCallPage,
     STALLED_AFTER_SECONDS, StoredCallResult, call_phase,
 };
+use crate::application::workflow::run_views::{ToolCallEntry, ToolCallTrail};
 use chrono::{DateTime, Utc};
 
 /// A job of `execution` that has not progressed: `processing` past its lease, or `pending`
@@ -245,4 +246,200 @@ impl PostgresPersistence {
             caller_manifest: row.agent_manifest_id,
         }))
     }
+
+    /// Bounded tool call trail for one execution from `task_harness_runs.checkpoint`, oldest
+    /// first. Cuts `arguments` and `result` in SQL so large checkpoints never leave the database
+    /// whole; callers must verify content visibility before calling.
+    pub(in crate::adapters::persistence::workflow) async fn step_tool_calls(
+        &self,
+        company: CompanyId,
+        run: RunId,
+        execution: Uuid,
+        limit: i64,
+        max_field_bytes: usize,
+    ) -> AppResult<ToolCallTrail> {
+        let mut conn = self.pool().acquire().await?;
+        step_tool_calls_on(&mut conn, company, run, execution, limit, max_field_bytes).await
+    }
+}
+
+/// Bounded tool call trail for one execution from `task_harness_runs.checkpoint` on an existing
+/// connection or transaction, shared by `step_view` (`p02`) and `read_run_diagnostics` (`p03`).
+pub(in crate::adapters::persistence::workflow) async fn step_tool_calls_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    execution: Uuid,
+    limit: i64,
+    max_field_bytes: usize,
+) -> AppResult<ToolCallTrail> {
+    #[cfg(test)]
+    record_step_tool_calls_query(execution);
+    let max_chars = i32::try_from(max_field_bytes).map_err(|_| invalid())?;
+    let rows: Vec<ToolCallRow> = sqlx::query_as(STEP_TOOL_CALLS_SQL)
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .bind(execution)
+        .bind(max_chars)
+        .bind(limit + 1)
+        .fetch_all(db)
+        .await?;
+    let limit = usize::try_from(limit).map_err(|_| invalid())?;
+    let truncated = rows.len() > limit;
+    let calls = rows
+        .into_iter()
+        .take(limit)
+        .map(|row| row.into_entry(max_field_bytes))
+        .collect();
+    Ok(ToolCallTrail { calls, truncated })
+}
+
+const STEP_TOOL_CALLS_SQL: &str = "\
+WITH latest_harness AS (
+    SELECT harness.checkpoint
+      FROM task_harness_runs AS harness
+     WHERE harness.company_id = $1
+       AND harness.workflow_run_id = $2
+       AND harness.workflow_execution_id = $3
+     ORDER BY harness.created_at DESC, harness.id DESC
+     LIMIT 1
+),
+invocations AS (
+    SELECT invocation.value->'call'->>'invocation_id' AS invocation_id,
+           invocation.value->>'state' AS state,
+           CASE
+               WHEN invocation.value->'result' IS NULL
+                 OR jsonb_typeof(invocation.value->'result') = 'null'
+               THEN NULL
+               ELSE invocation.value->'result'
+           END AS result_json
+      FROM latest_harness AS latest
+      CROSS JOIN LATERAL jsonb_array_elements(
+          COALESCE(latest.checkpoint->'invocations', '[]'::jsonb)
+      ) AS invocation(value)
+),
+calls AS (
+    SELECT (turn.ordinality - 1)::integer AS turn,
+           (call.ordinality - 1)::integer AS ordinal,
+           COALESCE(call.value->>'tool_id', '') AS tool_id,
+           COALESCE(invocation.state, 'pending') AS state,
+           COALESCE(call.value->'arguments', 'null'::jsonb)::text AS arguments_text,
+           CASE
+               WHEN invocation.result_json IS NULL THEN NULL
+               ELSE invocation.result_json::text
+           END AS result_text,
+           CASE
+               WHEN jsonb_typeof(invocation.result_json->'error') = 'object'
+               THEN left(invocation.result_json->'error'->>'code', 128)
+               ELSE NULL
+           END AS error_code,
+           CASE
+               WHEN jsonb_typeof(invocation.result_json->'error') = 'object'
+               THEN left(invocation.result_json->'error'->>'message', 512)
+               ELSE NULL
+           END AS error_message
+      FROM latest_harness AS latest
+      CROSS JOIN LATERAL jsonb_array_elements(
+          COALESCE(latest.checkpoint->'turns', '[]'::jsonb)
+      ) WITH ORDINALITY AS turn(value, ordinality)
+      CROSS JOIN LATERAL jsonb_array_elements(
+          COALESCE(turn.value->'calls', '[]'::jsonb)
+      ) WITH ORDINALITY AS call(value, ordinality)
+      LEFT JOIN invocations AS invocation
+        ON invocation.invocation_id = call.value->>'invocation_id'
+)
+SELECT call.turn,
+       call.ordinal,
+       call.tool_id,
+       call.state,
+       left(call.arguments_text, $4) AS arguments,
+       octet_length(call.arguments_text) > $4 AS arguments_truncated,
+       CASE
+           WHEN call.result_text IS NULL THEN NULL
+           ELSE left(call.result_text, $4)
+       END AS result,
+       CASE
+           WHEN call.result_text IS NULL THEN false
+           ELSE octet_length(call.result_text) > $4
+       END AS result_truncated,
+       call.error_code,
+       call.error_message
+  FROM calls AS call
+ ORDER BY call.turn ASC, call.ordinal ASC
+ LIMIT $5";
+
+#[derive(sqlx::FromRow)]
+struct ToolCallRow {
+    turn: i32,
+    ordinal: i32,
+    tool_id: String,
+    state: String,
+    arguments: String,
+    arguments_truncated: bool,
+    result: Option<String>,
+    result_truncated: bool,
+    error_code: Option<String>,
+    error_message: Option<String>,
+}
+
+impl ToolCallRow {
+    fn into_entry(mut self, max_field_bytes: usize) -> ToolCallEntry {
+        let args_cut = truncate_utf8_bytes(&mut self.arguments, max_field_bytes);
+        let result_cut = self
+            .result
+            .as_mut()
+            .is_some_and(|text| truncate_utf8_bytes(text, max_field_bytes));
+        ToolCallEntry {
+            turn: self.turn,
+            ordinal: self.ordinal,
+            tool_id: self.tool_id,
+            state: self.state,
+            arguments: self.arguments,
+            arguments_truncated: self.arguments_truncated || args_cut,
+            result: self.result,
+            result_truncated: self.result_truncated || result_cut,
+            error_code: self.error_code,
+            error_message: self.error_message,
+        }
+    }
+}
+
+fn truncate_utf8_bytes(text: &mut String, max_bytes: usize) -> bool {
+    if text.len() <= max_bytes {
+        return false;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    true
+}
+
+#[cfg(test)]
+static STEP_TOOL_CALLS_QUERIES: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<Uuid, usize>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn record_step_tool_calls_query(execution: Uuid) {
+    *STEP_TOOL_CALLS_QUERIES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(execution)
+        .or_insert(0) += 1;
+}
+
+#[cfg(test)]
+pub(in crate::adapters::persistence::workflow) fn step_tool_calls_query_count(
+    execution: Uuid,
+) -> usize {
+    STEP_TOOL_CALLS_QUERIES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .get(&execution)
+        .copied()
+        .unwrap_or(0)
 }

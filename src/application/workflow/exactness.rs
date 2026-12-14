@@ -109,7 +109,7 @@ pub enum ToolAccounting {
 
 pub fn tool_accounting(target: &AgentToolTarget) -> ToolAccounting {
     match target {
-        AgentToolTarget::Knowledge => ToolAccounting::RaisingRead,
+        AgentToolTarget::Knowledge | AgentToolTarget::RunDiagnostics => ToolAccounting::RaisingRead,
         // Reads raise in their observing transaction; a save returns only its intent receipt.
         AgentToolTarget::Memory { tool } => match tool {
             crate::application::workflow::memory_tools::MemoryTool::Save => ToolAccounting::Receipt,

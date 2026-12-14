@@ -19,6 +19,7 @@ pub(in crate::adapters::persistence) use blueprint::{
 #[path = "provisioning_blueprint_tools.rs"]
 mod blueprint_tools;
 pub use blueprint_tools::PostgresBlueprintProposals;
+pub(in crate::adapters::persistence::workflow) use blueprint_tools::run_unit_on;
 #[path = "provisioning_builder.rs"]
 mod builder;
 #[path = "provisioning_department.rs"]

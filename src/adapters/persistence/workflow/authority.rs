@@ -195,6 +195,7 @@ pub(super) async fn supported_publication(
                 ToolKind::Memory => builtin_memory_tool(tx, tool, check).await?,
                 ToolKind::ChannelCall => builtin_channel_call_tool(tool)?,
                 ToolKind::GoalStatus => builtin_goal_status_tool(tool)?,
+                ToolKind::RunDiagnostics => builtin_run_diagnostics_tool(tool)?,
                 ToolKind::Http => {
                     http::registered_on(
                         tx,
@@ -265,6 +266,14 @@ pub(super) fn builtin_channel_call_tool(tool: &ToolSnapshot) -> AppResult<()> {
 
 pub(super) fn builtin_goal_status_tool(tool: &ToolSnapshot) -> AppResult<()> {
     if crate::application::workflow::goal_status::is_trusted_goal_status_snapshot(tool)? {
+        Ok(())
+    } else {
+        Err(missing())
+    }
+}
+
+pub(super) fn builtin_run_diagnostics_tool(tool: &ToolSnapshot) -> AppResult<()> {
+    if crate::application::workflow::run_diagnostics::is_trusted_run_diagnostics_snapshot(tool)? {
         Ok(())
     } else {
         Err(missing())

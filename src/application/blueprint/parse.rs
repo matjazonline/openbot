@@ -156,7 +156,11 @@ pub fn parse(source: &[u8], encoding: Encoding) -> AppResult<Blueprint> {
 fn typed_error<E: std::fmt::Display>(error: serde_path_to_error::Error<E>) -> AppError {
     let path = error.path().to_string();
     let path = if path == "." { "$".to_owned() } else { path };
-    invalid(&path, error.inner())
+    let inner = error.inner().to_string();
+    match super::model_format::shape_hint(&path, &inner) {
+        Some(hint) => invalid(&path, format!("{inner}; expected {hint}")),
+        None => invalid(&path, inner),
+    }
 }
 
 /// Bound object and array nesting without recursion, before any recursive parse runs. Strings
@@ -999,7 +1003,10 @@ fn validate_bindings(bindings: &[BindingSpec], path: &str, totals: &mut Totals) 
         if forms.iter().filter(|stated| **stated).count() != 1 {
             return Err(invalid(
                 &at,
-                "exactly one of `responder`, `template` and `procedure`",
+                format!(
+                    "exactly one of `responder`, `template` and `procedure`; expected {}",
+                    super::model_format::BINDING_SHAPE
+                ),
             ));
         }
         let key = match binding.form() {

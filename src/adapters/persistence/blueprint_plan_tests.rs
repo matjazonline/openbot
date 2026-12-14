@@ -331,3 +331,59 @@ async fn blueprint_plan_references_refuses_an_archived_target_and_reads_only_sta
     assert_eq!(restore.operations.len(), 1);
     assert_eq!(restore.operations[0]["op"], "restore_unit");
 }
+
+#[tokio::test]
+async fn builder_blueprint_format_example_plans_with_no_refusals() {
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let root = f.root_id().await;
+    super::blueprint_apply::ready_model(&f, root).await;
+
+    let example = crate::application::blueprint::model_format::EXAMPLE_DOCUMENT;
+    assert!(
+        crate::application::workflow::provisioning::PLAN_BLUEPRINT_DESCRIPTION.contains(example)
+    );
+
+    // Plans cleanly through the real DB-backed preview path.
+    let planned = preview(&f, root, example, Encoding::Json).await.unwrap();
+    assert_eq!(planned.refusals, Vec::new(), "{:?}", planned.refusals);
+    let ops: Vec<&str> = planned
+        .operations
+        .iter()
+        .filter_map(|op| op["op"].as_str())
+        .collect();
+    assert!(ops.contains(&"create_unit"), "{ops:?}");
+    assert!(ops.contains(&"create_agent"), "{ops:?}");
+    assert!(ops.contains(&"create_desk"), "{ops:?}");
+    assert!(ops.contains(&"create_binding"), "{ops:?}");
+    assert!(planned.plan_digest.is_some());
+
+    // Also plans cleanly under agent origin (the path Agent Builder's plan_blueprint uses).
+    let parsed =
+        crate::application::blueprint::parse::parse(example.as_bytes(), Encoding::Json).unwrap();
+    let deployment =
+        crate::adapters::persistence::test_support::provisioning_templates().blueprint();
+    let inputs = crate::application::ports::blueprint::BlueprintReads::plan_inputs(
+        &f.persistence,
+        crate::domain::workflow::CompanyId::new(f.company),
+        root,
+        &crate::application::blueprint::plan::names(&parsed),
+        f.owner,
+        &deployment,
+    )
+    .await
+    .unwrap();
+    let agent_origin = crate::application::blueprint::operation::Origin::Agent {
+        own_unit: root,
+        selected_agents: Default::default(),
+    };
+    let outcome = crate::application::blueprint::plan::plan(
+        &parsed,
+        &inputs,
+        &agent_origin,
+        &deployment.catalogue,
+    )
+    .unwrap();
+    assert!(outcome.is_ok(), "agent-origin refusals: {outcome:?}");
+}

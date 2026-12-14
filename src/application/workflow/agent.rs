@@ -85,6 +85,9 @@ pub enum AgentToolTarget {
     /// `goal.status` (Plan08 03D.4): a read of the run's own goal; dispatched without
     /// ActionService.
     GoalStatus,
+    /// `read_run_diagnostics`: read diagnostics and tool call trails for a run in this run's unit
+    /// or below it; dispatched directly with reach and knowledge-level consumption checks.
+    RunDiagnostics,
 }
 
 impl AgentToolTarget {
@@ -124,6 +127,7 @@ impl AgentToolTarget {
                 desks: Default::default(),
             },
             AgentBuiltinTool::GoalStatus => Self::GoalStatus,
+            AgentBuiltinTool::ReadRunDiagnostics => Self::RunDiagnostics,
         })
     }
 }
@@ -563,6 +567,10 @@ fn prepared_tool(
         (AgentToolTarget::GoalStatus, AgentBindingSource::Builtin { tool }) => {
             *tool == crate::entities::agent_capability::AgentBuiltinTool::GoalStatus
                 && snapshot.contract.name.as_str() == super::goal_status::GOAL_STATUS
+        }
+        (AgentToolTarget::RunDiagnostics, AgentBindingSource::Builtin { tool }) => {
+            *tool == crate::entities::agent_capability::AgentBuiltinTool::ReadRunDiagnostics
+                && snapshot.contract.name.as_str() == super::run_diagnostics::READ_RUN_DIAGNOSTICS
         }
         (AgentToolTarget::Memory { tool: memory }, AgentBindingSource::Builtin { tool }) => {
             memory.builtin() == *tool && memory.name() == snapshot.contract.name.as_str()

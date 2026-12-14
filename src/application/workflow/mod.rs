@@ -63,6 +63,8 @@ pub(crate) mod reviewer_assignment;
 pub mod reviewers;
 pub mod roles;
 pub mod room_turns;
+pub mod run_diagnostics;
+pub mod run_failure_note;
 pub mod run_views;
 pub mod sample;
 pub mod sample_capture;

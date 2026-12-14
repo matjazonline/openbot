@@ -1,0 +1,23 @@
+# Phase p04 Handoff
+
+- **Phase ID**: `p04`
+- **Workflow**: `implement-neon-reviewed-2-4`
+- **Status**: `accepted` (`ABD-P04-B1-R2` PASS, `ABD-FINAL-R1` PASS)
+- **Record root**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/phases/p04/docs`
+- **Authoritative records**: `TASK.md`, `REVIEW.md` (owned by B), `agent-review-notes.md` (owned by B), `agent-review-findings.md` (owned by B)
+- **Conversation IDs & settings**:
+  - Root / Author (A): `75de420e-595a-45e4-97db-0babcafec1bf` (Gemini 4 Neon (High))
+  - Reviewer (B): `3c5184b4-0e9a-4947-a0de-8ec8e4150866` (Gemini 4 Neon (High), `ABD-P04-B1-R1`)
+- **Worktree / branch**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`, `main`
+- **Starting commit / review base / HEAD**: `72906233e222efa00880cb93fe84410e3c025032`
+- **Preserved pre-existing changes**: accepted Phases `p01` (`ABD-P01-B1-R1`), `p02` (`ABD-P02-B1-R2`), and `p03` (`ABD-P03-B1-R2`, digest `5b6055390c4753a94bd169faa92caf0658c7a26c3494262129ab898072ca233b`)
+- **Frozen digest (`ABD-P04-B1-R2`)**: `099e02cf0af514835b190f843acd4cd09fa2bdd3ce3b3bbb2bc9f2ef410c82c3` (supersedes `ABD-P04-B1-R1` digest `00f7bd48ee9aadd62c8f6597e95e967e145f372085f79546619c38ca256f781e`)
+- **Exact exclusions**: `plan/agent-builder-debugging/COORDINATION.md`, `plan/agent-builder-debugging/phases/p01/docs`, `plan/agent-builder-debugging/phases/p02/docs`, `plan/agent-builder-debugging/phases/p03/docs`, `plan/agent-builder-debugging/phases/p04/docs`
+- **Coordination**: `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/agent-builder-debugging/COORDINATION.md` rev `1` (pinned in `logs/coordination-rev1.md`; `ABD-PW001..003 / r1` acknowledged; no cross-phase notices)
+- **Prerequisites**: Phases `p01`, `p02`, `p03` accepted in phase
+- **Resources**: temporary DBs `open_bots_failure_note_p04` and `open_bots_failure_note_p04_r2` (both dropped)
+- **Accepted work**: Phases `p01` (`ABD-P01-B1-R1`), `p02` (`ABD-P02-B1-R2`), `p03` (`ABD-P03-B1-R2`), `p04` (`ABD-P04-B1-R2`), and combined final integration (`ABD-FINAL-R1` PASS, digest `69003ea7a4d1e0b21cad23acaaada4aa8b630baf9cc80f4383d2557e8febb46c`)
+- **Unfinished work**: none (no commit/push performed; awaiting user authorization)
+- **Open findings**: none
+- **Authorizations**: user invoked `/implement-neon-reviewed-2-4 plan/agent-builder-debugging`; no commit/push authorization
+- **Next action**: Ready for user review/commit.
