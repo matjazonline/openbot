@@ -16,14 +16,20 @@ Depends on Steps [01](01-sandbox-runtime-port-and-isolation-contract.md) through
 
 Add integration suites under `src/adapters/sandbox/` and `src/adapters/persistence/workflow/`:
 
-1. **Container & egress escape tests:**
+1. **Container, east-west, & egress escape tests:**
    - Inside a real Docker sandbox (CI required), verify: non-root UID, read-only rootfs outside
      `/workspace` and `/tmp`, blocked access to `127.0.0.1`, RFC1918 subnets, and
-     `169.254.169.254`, blocked symlink traversal (`../../etc/passwd`) in `computer.file`, and
-     cgroup memory/PID enforcement.
-2. **Multi-tenant & access-level isolation tests:**
+     `169.254.169.254`, blocked east-west traffic between two concurrently running sandboxes,
+     blocked symlink traversal (`../../etc/passwd`) in `computer.file`, and cgroup memory/PID/disk
+     enforcement.
+2. **Multi-tenant isolation, runtime guard, & BYO-VM runner tests:**
+   - Multi-company provisioning on a shared plain-`runc` Docker host is refused unless `gvisor` /
+     `kata` / `microvm` or a company-owned `ByoRunner` is configured.
    - Company B cannot view, stream, take control of, or execute steps against Company A's
-     `SandboxComputer`.
+     `SandboxComputer` or paired `SandboxRunner`.
+   - Full BYO-VM runner lifecycle: pair over outbound WSS -> execute `computer.browser` /
+     `computer.shell` + live stream -> revoke runner token -> immediate disconnect and dispatch
+     rejection.
    - A low-access-level agent/user cannot attach to a high-access-level department computer or
      download its `ObjectStore` screenshots.
 3. **Full `"Needs you"` & `"Teach a task"` end-to-end journey:**
@@ -37,8 +43,10 @@ Add integration suites under `src/adapters/sandbox/` and `src/adapters/persisten
 
 ## Batch 05B — Operational runbook, resource sizing, and final full-suite gate
 
-- Document sandbox sizing, Docker/Kubernetes setup, egress allowlist defaults, and incident
-  teardown procedures in `docs/deploy.md` (naming only real `src/infra/config.rs` env vars).
+- Document sandbox sizing, multi-tenant host isolation requirements (why shared plain `runc` is
+  blocked across companies, how to enable `--runtime=runsc`/Kata/MicroVMs, and how companies pair
+  and revoke **BYO-VM runners**), egress allowlist defaults, and incident teardown procedures in
+  `docs/deploy.md` (naming only real `src/infra/config.rs` env vars).
 - Update `README.md` to clarify the boundary between in-process Rig reasoning and sandboxed
   `computer.*` execution.
 - Refresh Trail index (`trail build`) if needed and run `trail check`.

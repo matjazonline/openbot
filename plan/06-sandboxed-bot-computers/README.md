@@ -28,12 +28,15 @@ dispatched across a pluggable **`SandboxProvider` port**:
 Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
   ──> ActionService (marker-first, leased, approval-gated, budgeted)
   ──> SandboxComputerService (src/application/sandbox/)
-        ├── SandboxProvider port (pluggable drivers: Docker | Kubernetes Pod | MicroVM / Remote API)
-        │     └── Isolated Sandbox Container/VM (non-root, seccomp, no host network, egress proxy)
-        │           ├── Browser Controller (CDP / Playwright daemon inside sandbox)
-        │           ├── Shell & File Executor (bounded stdout/stderr, timeout, resource cgroups)
-        │           ├── Credential Injector (origin-locked autofill/env injection, never sent to LLM)
-        │           └── Authenticated Display Streamer (short-lived token proxy for live view/takeover)
+        ├── SandboxProvider port (pluggable drivers):
+        │     ├── BYO-VM Company Runner (company-hosted VM paired over outbound WSS/mTLS)
+        │     ├── Managed Isolated Runtime (MicroVM: Firecracker/Kata/Fly | K8s Pod + gVisor/Kata)
+        │     └── Hardened Docker (dev / single-tenant / or local backend inside a BYO-VM or with gVisor/Kata)
+        │           └── Isolated Sandbox (non-root, seccomp, per-sandbox netns/no east-west, egress proxy)
+        │                 ├── Browser Controller (CDP / Playwright daemon inside sandbox)
+        │                 ├── Shell & File Executor (bounded stdout/stderr, timeout, resource cgroups + disk cap)
+        │                 ├── Credential Injector (origin-locked autofill/env injection, never sent to LLM)
+        │                 └── Authenticated Display Streamer (short-lived token proxy for live view/takeover)
         ├── ObjectStore (src/adapters/storage/) for bounded screenshots, downloads, and artifacts
         ├── Parked Run Takeover Gate (extends wait.event + /ui/work "Needs you" item)
         └── Skill Recorder -> Draft Skill / Procedure (reuses skill_library + plan/builder-workflow gate)
@@ -56,21 +59,29 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
   storage pipeline already proven in production.
 - **Reuses `skill_library` & `plan/builder-workflow`:** "Teach a task" recordings produce a draft
   skill or draft procedure that passes through the existing human review gate before publication.
-- **Distinct from `integrations/cloudroom-plugin`:** Cloudroom bridges a customer's *existing*
-  local developer machine over outbound WSS; Sandbox Computers are company-scoped, ephemeral or
-  managed isolated execution environments controlled by OpenBots with strict egress/resource
-  boundaries.
+- **Distinct from `integrations/cloudroom-plugin`:** Cloudroom bridges an interactive developer
+  workstation/local agent over outbound WSS; Sandbox Computers are controlled, hardened execution
+  environments with OpenBots' browser/shell/file/live-viewer/egress contract—either hosted in
+  strongly isolated managed runtimes (MicroVM/gVisor) or on a company's own dedicated VM paired via
+  the **BYO-VM Company Runner** (`ByoRunner` driver).
 
 ## Non-negotiable invariants
 
-1. **Zero host escape or privilege escalation.** Sandbox containers/VMs run non-root with dropped
-   Linux capabilities, read-only rootfs (writable workspace volume only), `no-new-privileges`,
-   PID/CPU/memory/disk cgroup limits, and zero access to host Docker sockets, host filesystem, or
-   OpenBots database/secrets.
-2. **Strict network egress isolation.** Every sandbox routes outbound HTTP/HTTPS through a
-   per-company egress proxy enforcing RFC1918/loopback/cloud-metadata (`169.254.169.254`) blocks
-   and optional company domain allowlists. Eval sandbox companies (Plan 01) cannot spawn or wake
-   live network-enabled sandboxes.
+1. **True multi-tenant isolation — never share a plain `runc` kernel across companies.** Plain
+   Docker (`runc`) shares the host Linux kernel and is allowed **only** for local development,
+   single-tenant self-hosting, or as the container backend inside a company's own dedicated BYO-VM.
+   Multi-company deployments MUST use either **per-company BYO-VM runners** (each company hosts its
+   own VM paired over outbound WSS/mTLS) or a **kernel/hardware-isolated runtime** (Firecracker /
+   Kata MicroVMs or gVisor `runsc`); the server refuses multi-company provisioning on shared plain
+   `runc`. Every sandbox also runs non-root with dropped Linux capabilities, read-only rootfs
+   (writable `/workspace` only), `no-new-privileges`, PID/CPU/memory/disk limits, and zero access to
+   host Docker sockets, host filesystem, or OpenBots database/secrets.
+2. **Strict network & east-west isolation.** Every sandbox gets a dedicated per-sandbox internal
+   network (or `icc=false` with zero container-to-container routing) so sandboxes cannot reach each
+   other east-west, and routes outbound HTTP/HTTPS solely through a per-company egress proxy
+   enforcing RFC1918/loopback/cloud-metadata (`169.254.169.254`) blocks and optional company domain
+   allowlists (with explicit opt-in CIDR rules only on a company's own BYO-VM when reaching internal
+   portals). Eval sandbox companies (Plan 01) cannot spawn or wake live network-enabled sandboxes.
 3. **Never bypass anti-bot/CAPTCHA gates automatically.** When a browser session encounters a
    CAPTCHA, MFA prompt, or human-verification gate, the agent must pause and request human takeover
    (`Needs you`) so a real human operator completes it in the visible viewer; automated solving or
@@ -87,11 +98,11 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
 
 | Step | Deliverable | Depends on |
 | --- | --- | --- |
-| [01 — Sandbox runtime port and isolation contract](01-sandbox-runtime-port-and-isolation-contract.md) | `SandboxProvider` port, `sandbox_computers` schema & lifecycle state machine, egress-proxy & cgroup isolation, Docker local driver + Kubernetes/MicroVM driver interface | Existing `ActionService`, `ObjectStore`, `guarded_http` |
+| [01 — Sandbox runtime port and isolation contract](01-sandbox-runtime-port-and-isolation-contract.md) | `SandboxProvider` port, `sandbox_computers` & `sandbox_runners` schema, multi-tenant runtime guard (blocks shared plain `runc`), per-sandbox network/egress-proxy & cgroup/disk isolation, Docker driver (`runc` dev/BYO + `runsc`/Kata), and **BYO-VM Company Runner** (outbound WSS pairing + tunnel) | Existing `ActionService`, `ObjectStore`, `guarded_http` |
 | [02 — Browser, shell, and file workflow steps](02-browser-shell-and-file-workflow-steps.md) | Durable `computer.browser`, `computer.shell`, `computer.file` workflow actions, bounded artifact capture to `ObjectStore`, origin-pinned vault secret injection | 01 (and optional Plan 05 vault origins) |
 | [03 — Live viewer and human takeover gates](03-live-viewer-and-human-takeover-gates.md) | RBAC-scoped live screen viewer proxy, exclusive `Take control` lease, `"Needs you"` parked-run pause/resume integrated with `/ui/work` and `wait.event` | 01–02 |
 | [04 — Teach-by-watching skill recorder](04-teach-by-watching-skill-recorder.md) | Opt-in browser/shell demonstration recorder with `Protected Input` masking, draft skill/procedure synthesizer routed through existing authoring review gates | 02–03 and `skill_library` |
-| [05 — Integration, verification, and operations](05-integration-verification-and-operations.md) | Network/egress escape tests, multi-tenant isolation, competing-operator takeover races, secret-redaction proofs, operator runbook, final full CI gate | 01–04 |
+| [05 — Integration, verification, and operations](05-integration-verification-and-operations.md) | Network/egress & east-west escape tests, multi-tenant runtime guard & BYO-VM runner pairing/revocation tests, competing-operator takeover races, secret-redaction proofs, operator runbook, final full CI gate | 01–04 |
 
 ## Verification contract
 
