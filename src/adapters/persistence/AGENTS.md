@@ -98,6 +98,11 @@ LOCKED`, deterministic ordering, and a bounded limit. Queue claims are intention
 than tenant-scoped. Do not add tenant filtering to worker claims unless the worker architecture is
 being deliberately redesigned.
 
+Hold `lock_fence` only to recheck and write, because it locks the company row. Every lease claim
+and renewal in that company then waits. Do bulk reads before taking the fence and recheck what
+they depend on under it, as `knowledge_checkpoint.rs` does. Run diagnostics read whole
+checkpoints under the fence and timed out on the large runs they exist for.
+
 For remote resources, the execution fence must survive deletion of its owning row. Transactionally
 set durable desired state to `absent`, detach the lifecycle row, and enqueue reconciliation before
 deleting the owner. Provisioning completion must match the current generation and desired state;

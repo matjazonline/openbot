@@ -125,6 +125,11 @@ skipped by the others: Blueprint trigger import bypassed the UI's checks that wa
 apply bypassed the connection cap. A preview runs the checks its commit will run, so a plan that
 previews cleanly does not fail at apply.
 
+A copy of configuration that carries authority must either be rewritten by every writer of its
+source, in the same transaction, or not be made at all. Authority-carrying configuration includes
+approvers, run-as and resources. Room member bindings snapshot their direct binding's
+`approvers`, so a reviewer removed from the direct binding stayed an approver in every room.
+
 # Prove "every" by searching, not by following one path
 
 A change that relies on something holding everywhere needs the whole list. Examples: every writer
@@ -236,13 +241,23 @@ An admission bound also states what can hold its slots and for how long: a permi
 untimed body read lets slow clients hold every slot. Hot paths do not scan whole tables, and list
 views do not load full payloads.
 
+A bounded window over a history keeps the end its reader needs and reports what it cut. For a
+failure, that is the newest end, including the failing step. Every cut on one path drops from the
+same end: run diagnostics kept the oldest 50 executions while their byte trimmer dropped the
+oldest.
+
 # Claims need proof; labels need enforcement
 
 - Accept a claim of control over an external identity, tenant, account or installation only with
   proof that the claimant controls it. An unproven first claim must not lock out the real owner.
 - Check a declared classification against the thing it describes: read-only, capability tier,
   scope bundle or operation kind against the GraphQL document, the granted scopes or the path
-  rule. A label that nothing verifies looks like a control and is not one.
+  rule. A label that nothing verifies looks like a control and is not one. Accept a `read_only`
+  label only for GET and HEAD, as an allowlist; gateway imports trusted it on a POST.
+- A new reader of data people already see through the UI applies the visibility rule the UI
+  applies, for the person the work is done for. That covers agent tools, reports and exports.
+  Tenant scope, unit reach and knowledge level are not conversation visibility:
+  `read_run_diagnostics` handed one person another person's private agent thread.
 - A check made on a value holds only for that value. Re-reading it afterwards needs the check
   again; otherwise use the checked copy. The change-watcher re-read its connection after DNS
   pinning and never checked the new origin.

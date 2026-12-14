@@ -18,6 +18,14 @@ Mailbox-specific inline style overrides do not reach the second set unless expli
 Use theme tokens in both shells, including JavaScript-generated controls and fragments. Check
 which shell a page renders through before styling it.
 
+# A control that decides where content goes is read at submit time
+
+Some controls decide where a form's content goes or who sees it: reply vs. internal note,
+deliver, recipients. Read such a control from the control itself in `htmx:configRequest`, give it
+`autocomplete="off"`, and re-apply its UI state on `pageshow` and `htmx:afterSwap`. Do not mirror
+it into separate client state. The browser restores a checkbox but not a `dataset`, so a restored
+"Internal note" toggle would post a private note as a reply.
+
 # Every user action needs visible progress feedback
 
 When an interaction starts work that does not finish immediately, the UI must visibly acknowledge

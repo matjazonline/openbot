@@ -26,6 +26,12 @@ attempt. Document unavoidable at-least-once delivery and preserve the stable out
 Fire-and-forget is not acceptable for bounces, stop notices, confirmation messages, or any other
 notification whose loss changes user-visible behavior; enqueue it durably.
 
+A user submit that spans several ports, such as create account → confirm → record event →
+resume, is idempotent per logical operation. A retry after any partial failure must converge:
+use lookup-or-update, not a plain insert. The submit checks the parked state before its first side
+effect, on POST as well as GET. A secret card died with a 409 on every retry, and a submit against
+a cancelled card still saved.
+
 # Losing ownership cancels the real work
 
 Wrap the work itself in cancellation. Do not spawn an inner agent future and then lease only the
@@ -65,6 +71,10 @@ new URL, query or target) resets the state derived from the old one.
 Any parked state such as approval, quorum, or scheduled materialization needs a deadline, a
 sweeper, and a terminal transition. Pending queries must claim with a lease/backoff or exclude
 failed rows so a fixed set of poison records cannot monopolize a batch and hot-spin the poll loop.
+A sweeper that filters out a variant of a state names the reconciler that owns that variant.
+Tests drive each variant to a terminal state. The chat sweep skipped workflow-owned
+`outcome_unknown` parts, and the workflow evidence path could only address email, so ambiguous
+chat replies stayed unknown forever.
 
 A full claim batch justifies the worker's `MoreWaiting`/zero-delay decision only when persistence
 has transitioned those rows out of the claimable set. Failed or unchanged rows are not evidence of
@@ -78,3 +88,8 @@ Delimit inbound content from system instructions and label it as untrusted. Tool
 the security boundary: select an approver by an explicit deterministic policy, propagate directory
 lookup errors, and fail closed on malformed approval configuration. A phrase blocklist or optional
 LLM guardrail may be defense in depth, never the authorization decision.
+
+Output meant for reviewers, such as approval cards, decision links and internal titles, goes only
+to conversations whose readers are reviewers. Decide this from the stored conversation kind, not
+from where the trigger arrived: cards went to WhatsApp customers. A tool that reads other runs or
+other people's conversations is granted by a human, never by an agent through `create_agent`.

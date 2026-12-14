@@ -210,6 +210,13 @@ async fn run_credential_rotation() -> anyhow::Result<()> {
 /// Every file carrying the "No backward compatibility" note, logged at startup.
 const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/fix-doop.md",
+    "plan/fix-review-14-12-26/README.md",
+    "plan/fix-review-14-12-26/01-run-diagnostics-and-failure-note.md",
+    "plan/fix-review-14-12-26/02-chat-approval-cards-and-replies.md",
+    "plan/fix-review-14-12-26/03-integration-cards-and-gateways.md",
+    "plan/fix-review-14-12-26/04-rooms-and-thread-composer.md",
+    "plan/fix-review-14-12-26/05-attribution-crm-for-bizi44.md",
+    "plan/fix-review-14-12-26/06-sandbox-plan-06-gaps.md",
     "plan/.archive/agent-builder-debugging/README.md",
     "plan/.archive/agent-builder-debugging/01-blueprint-format-for-the-model.md",
     "plan/.archive/agent-builder-debugging/02-step-tool-calls.md",
