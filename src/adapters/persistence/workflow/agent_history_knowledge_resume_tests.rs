@@ -43,6 +43,7 @@ async fn approve(f: &mut SearchFixture) {
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();

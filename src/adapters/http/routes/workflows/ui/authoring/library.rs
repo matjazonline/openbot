@@ -27,11 +27,21 @@ pub(super) async fn workspace(
     } else {
         match selected {
             Some(workflow) => {
+                let review_note = match (query.note_decision_id, query.note_index) {
+                    (Some(decision_id), Some(note_idx)) => {
+                        load_structural_note(&ui, company_id, workflow, decision_id, note_idx)
+                            .await?
+                    }
+                    _ => None,
+                };
                 ui.pane_html(
                     company_id,
                     workflow,
                     pages::WorkflowTab::parse(query.tab.as_deref()),
-                    EditorState::default(),
+                    EditorState {
+                        review_note,
+                        ..Default::default()
+                    },
                 )
                 .await?
             }
@@ -243,4 +253,110 @@ pub(super) async fn catalogue(
         ui.engine.step_catalogue(),
         &references,
     )))
+}
+
+/// Loads a viewer-authorized structural note opened via `Open draft` from a learning review
+/// decision (`05` Batch E, `FBL-P05-G1-F4`). Requires decision read access, `!payload_restricted`,
+/// and exact `workflow_id` match. A decision the viewer cannot see shows no note; any other
+/// failure propagates rather than silently dropping the note.
+async fn load_structural_note(
+    ui: &Ui,
+    company_id: Uuid,
+    workflow: Uuid,
+    decision_id: Uuid,
+    note_index: usize,
+) -> AppResult<Option<String>> {
+    let actor = ui.actor()?;
+    let view = match ui
+        .engine
+        .decisions()
+        .read_decision(
+            super::company(company_id),
+            actor,
+            crate::application::workflow::decisions::DecisionId(decision_id),
+        )
+        .await
+    {
+        Ok(view) => view,
+        Err(AppError::NotFound(_) | AppError::Forbidden(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if view.payload_restricted {
+        return Ok(None);
+    }
+    Ok(structural_note_text(&view.proposal, workflow, note_index))
+}
+
+/// The note at `note_index` of a learning-review proposal, only when it targets `workflow`.
+fn structural_note_text(
+    proposal: &serde_json::Value,
+    workflow: Uuid,
+    note_index: usize,
+) -> Option<String> {
+    if proposal.get("kind").and_then(serde_json::Value::as_str) != Some("learning_review") {
+        return None;
+    }
+    let note = proposal
+        .get("notes")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|arr| arr.get(note_index))?;
+    let obj = note.as_object()?;
+    let target_wf = obj
+        .get("workflow_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())?;
+    if target_wf != workflow {
+        return None;
+    }
+    let text = obj.get("text").and_then(serde_json::Value::as_str)?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    match obj
+        .get("step_key")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(step_key) => Some(format!("[Step: {step_key}] {text}")),
+        None => Some(text.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod structural_note_tests {
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::structural_note_text;
+
+    #[test]
+    fn open_draft_note_shows_only_a_learning_review_note_for_this_workflow() {
+        let workflow = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let proposal = json!({
+            "kind": "learning_review",
+            "notes": [
+                {"workflow_id": workflow.to_string(), "step_key": "triage", "text": " Add a refund label. "},
+                {"workflow_id": other.to_string(), "text": "Elsewhere"},
+                {"workflow_id": workflow.to_string(), "text": "   "},
+                "plain string note",
+            ],
+        });
+        assert_eq!(
+            structural_note_text(&proposal, workflow, 0).as_deref(),
+            Some("[Step: triage] Add a refund label.")
+        );
+        // Another workflow's note, an empty note, a non-object note and an out-of-range index
+        // all show nothing.
+        assert_eq!(structural_note_text(&proposal, workflow, 1), None);
+        assert_eq!(structural_note_text(&proposal, other, 0), None);
+        assert_eq!(structural_note_text(&proposal, workflow, 2), None);
+        assert_eq!(structural_note_text(&proposal, workflow, 3), None);
+        assert_eq!(structural_note_text(&proposal, workflow, 9), None);
+        // Only a learning-review decision carries Open draft notes.
+        let mut other_kind = proposal.clone();
+        other_kind["kind"] = json!("blueprint_plan");
+        assert_eq!(structural_note_text(&other_kind, workflow, 0), None);
+    }
 }

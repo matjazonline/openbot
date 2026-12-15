@@ -138,14 +138,20 @@ impl Journey {
     }
 
     pub async fn edit_skill(&self, instructions: &str) {
-        SkillManagementPersistence::update_company(
+        let current = SkillManagementPersistence::get_company(
             &self.f.persistence,
             self.scope.company.as_uuid(),
-            self.f
-                .persistence
-                .test_root_unit(self.scope.company.as_uuid())
-                .await,
             self.skill.id,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        SkillManagementPersistence::update_company(
+            &self.f.persistence,
+            self.scope.actor.user_id(),
+            self.scope.company.as_uuid(),
+            self.skill.id,
+            current.current_revision_id,
             SkillWrite {
                 files: None,
                 slug: self.skill.slug.as_str().into(),

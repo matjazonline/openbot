@@ -473,8 +473,19 @@ async fn unit_resource_selection_agent_publish_form_shows_the_out_of_reach_refus
     };
     let billing = f.f.persistence.test_unit(f.f.company.id, "billing").await;
     let skill = Uuid::new_v4();
-    sqlx::query("INSERT INTO skills(id,company_id,slug,name,description,instructions,created_by,required_tools,unit_id) VALUES($1,$2,'billing-policy','Billing','Billing policy','Bill politely.','{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}','{}',$3)")
-        .bind(skill).bind(f.f.company.id).bind(billing).execute(f.f.persistence.pool()).await.unwrap();
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        f.f.persistence.pool(),
+        skill,
+        f.f.company.id,
+        billing,
+        "billing-policy",
+        "Billing",
+        "Billing policy",
+        "Bill politely.",
+        serde_json::json!([]),
+        &[],
+    )
+    .await;
     sqlx::query(
         "INSERT INTO agent_skills(company_id,agent_id,skill_id,position) VALUES($1,$2,$3,0)",
     )

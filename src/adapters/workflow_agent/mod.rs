@@ -53,6 +53,8 @@ pub struct AgentActionTools {
     goal_status: Option<Arc<dyn crate::application::workflow::goal_status::GoalStatusDispatch>>,
     run_diagnostics:
         Option<Arc<dyn crate::application::workflow::run_diagnostics::RunDiagnosticsDispatch>>,
+    propose_learning:
+        Option<Arc<dyn crate::application::workflow::learning_tools::ProposeLearningDispatch>>,
 }
 impl AgentActionTools {
     pub fn new(http: Arc<HttpRuntime>, mcp: Arc<McpRuntime>, message: Arc<MessageRuntime>) -> Self {
@@ -68,7 +70,17 @@ impl AgentActionTools {
             channel_call: None,
             goal_status: None,
             run_diagnostics: None,
+            propose_learning: None,
         }
+    }
+    pub fn with_propose_learning(
+        mut self,
+        propose_learning: Arc<
+            dyn crate::application::workflow::learning_tools::ProposeLearningDispatch,
+        >,
+    ) -> Self {
+        self.propose_learning = Some(propose_learning);
+        self
     }
     pub fn with_goal_status(
         mut self,
@@ -133,15 +145,24 @@ enum ToolInvocation {
     ChannelCall(Box<ChannelCallToolCall>),
     GoalStatus(Box<crate::application::workflow::goal_status::GoalStatusToolCall>),
     RunDiagnostics(Box<crate::application::workflow::run_diagnostics::RunDiagnosticsToolCall>),
+    ProposeLearning(Box<crate::application::workflow::learning_tools::ProposeLearningToolCall>),
 }
 fn invocation(
     tool: &PreparedTool,
     call: ModelToolCallId,
     arguments: Value,
 ) -> AppResult<ToolInvocation> {
+    if matches!(tool.target, AgentToolTarget::ReadSkill) {
+        return Err(AppError::BadRequest(
+            "read_skill is handled directly from frozen preparation".into(),
+        ));
+    }
+    let origin = tool
+        .origin
+        .ok_or_else(|| AppError::BadRequest("Agent tool is missing binding origin".into()))?;
     Ok(match &tool.target {
         AgentToolTarget::Http { connection } => ToolInvocation::Http(Box::new(HttpToolCall {
-            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+            origin: crate::application::agent::ToolCallOrigin::Agent(origin),
             connection: *connection,
             operation: tool.name.clone(),
             arguments,
@@ -150,14 +171,14 @@ fn invocation(
         AgentToolTarget::Mcp { connection } => ToolInvocation::Mcp(Box::new(McpToolCall {
             target: McpToolTarget::Agent {
                 connection: *connection,
-                origin: tool.origin,
+                origin,
             },
             tool: tool.name.clone(),
             arguments,
             call,
         })),
         AgentToolTarget::Workflow { pin } => ToolInvocation::Workflow(Box::new(WorkflowToolCall {
-            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+            origin: crate::application::agent::ToolCallOrigin::Agent(origin),
             name: tool.name.clone(),
             pin: pin.clone(),
             call: ToolCallId::new(
@@ -168,7 +189,7 @@ fn invocation(
         })),
         AgentToolTarget::Provisioning { .. } => {
             ToolInvocation::Provisioning(Box::new(ProvisioningToolCall {
-                origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+                origin: crate::application::agent::ToolCallOrigin::Agent(origin),
                 kind: tool
                     .provisioning_kind()
                     .ok_or_else(|| AppError::BadRequest("Unknown provisioning tool".into()))?,
@@ -178,14 +199,14 @@ fn invocation(
         }
         AgentToolTarget::Escalation { tool: kind } => {
             ToolInvocation::Escalation(Box::new(EscalationToolCall {
-                origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+                origin: crate::application::agent::ToolCallOrigin::Agent(origin),
                 kind: *kind,
                 arguments,
                 call,
             }))
         }
         AgentToolTarget::Message { .. } => ToolInvocation::Message(Box::new(MessageToolCall {
-            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+            origin: crate::application::agent::ToolCallOrigin::Agent(origin),
             kind: tool
                 .message_kind()
                 .ok_or_else(|| AppError::BadRequest("Unknown message tool".into()))?,
@@ -193,13 +214,13 @@ fn invocation(
             call,
         })),
         AgentToolTarget::Knowledge => ToolInvocation::Knowledge(Box::new(KnowledgeToolCall {
-            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+            origin: crate::application::agent::ToolCallOrigin::Agent(origin),
             call,
             arguments,
         })),
         AgentToolTarget::ChannelCall { .. } => {
             ToolInvocation::ChannelCall(Box::new(ChannelCallToolCall {
-                origin: tool.origin,
+                origin,
                 call: ToolCallId::new(
                     uuid::Uuid::parse_str(call.as_str())
                         .map_err(|_| AppError::BadRequest("Invalid tool call".into()))?,
@@ -208,25 +229,30 @@ fn invocation(
             }))
         }
         AgentToolTarget::GoalStatus => ToolInvocation::GoalStatus(Box::new(
-            crate::application::workflow::goal_status::GoalStatusToolCall {
-                origin: tool.origin,
+            crate::application::workflow::goal_status::GoalStatusToolCall { origin, arguments },
+        )),
+        AgentToolTarget::ProposeLearning => ToolInvocation::ProposeLearning(Box::new(
+            crate::application::workflow::learning_tools::ProposeLearningToolCall {
+                origin,
+                call,
                 arguments,
             },
         )),
         AgentToolTarget::RunDiagnostics => ToolInvocation::RunDiagnostics(Box::new(
             crate::application::workflow::run_diagnostics::RunDiagnosticsToolCall {
-                origin: tool.origin,
+                origin,
                 arguments,
             },
         )),
         AgentToolTarget::Memory { tool: memory } => {
             ToolInvocation::Memory(Box::new(MemoryToolCall {
-                origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+                origin: crate::application::agent::ToolCallOrigin::Agent(origin),
                 tool: *memory,
                 call,
                 arguments,
             }))
         }
+        AgentToolTarget::ReadSkill => unreachable!("checked above"),
     })
 }
 #[async_trait]
@@ -309,6 +335,14 @@ impl AgentToolDispatch for AgentActionTools {
                         )
                     })?;
                     Box::pin(run_diagnostics.read_run_diagnostics(fence, *call)).await
+                }
+                ToolInvocation::ProposeLearning(call) => {
+                    let propose_learning = self.propose_learning.as_ref().ok_or_else(|| {
+                        AppError::ServiceUnavailable(
+                            "propose_learning is unavailable to this worker".into(),
+                        )
+                    })?;
+                    Box::pin(propose_learning.propose_learning(fence, *call)).await
                 }
             }
         }

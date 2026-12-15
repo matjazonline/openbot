@@ -67,6 +67,10 @@ impl Fixture {
             )),
             departments: reads.0,
             attention: reads.1,
+            learning: Some(Arc::new(
+                crate::application::learning::LearningUseCases::new(shared),
+            )),
+            skills: None,
             config: crate::adapters::http::routes::ui::stream_tests::test_config(),
             user,
         }
@@ -155,6 +159,7 @@ impl Fixture {
                 command_key: &key,
                 http: &[],
                 mcp: &[],
+                practice_moves: &[],
             },
         )
         .await
@@ -292,6 +297,8 @@ async fn the_sidebar_pages_through_every_draft() {
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await
@@ -668,6 +675,8 @@ async fn run_board_view_filter_workflow_pages_link_to_the_board() {
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await
@@ -685,6 +694,138 @@ async fn run_board_view_filter_workflow_pages_link_to_the_board() {
         )),
         "{page}"
     );
+}
+
+#[tokio::test]
+async fn learning_workflow_tab_renders_learnings_and_orphans() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let workflow = Uuid::new_v4();
+    let source = format!(
+        "version: 1\nname: Learnings Tab\nkey: wf-{workflow}\nsteps:\n  draft:\n    type: agent.run\n    with:\n      agent: assistant\n      prompt: hi\n    routes:\n      success: $end\n"
+    );
+    f.draft(workflow, "Learnings Tab", &source).await;
+    let luc = crate::application::learning::LearningUseCases::new(Arc::new(f.persistence.clone()));
+    luc.add_manual(
+        f.owner,
+        CompanyId::new(f.company),
+        crate::application::learning::AddLearning {
+            scope: crate::entities::learning::LearningScope::Step {
+                workflow_id: WorkflowId::new(workflow),
+                step_key: "draft".into(),
+            },
+            kind: crate::entities::learning::LearningKind::Rule,
+            text: "Use concise bullet points".into(),
+            label: None,
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+        },
+    )
+    .await
+    .unwrap();
+    luc.add_manual(
+        f.owner,
+        CompanyId::new(f.company),
+        crate::application::learning::AddLearning {
+            scope: crate::entities::learning::LearningScope::Step {
+                workflow_id: WorkflowId::new(workflow),
+                step_key: "removed_step".into(),
+            },
+            kind: crate::entities::learning::LearningKind::Rule,
+            text: "Legacy step note".into(),
+            label: None,
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+        },
+    )
+    .await
+    .unwrap();
+
+    let Html(page) = workspace(
+        f.ui(f.owner),
+        Query(WorkspaceQuery {
+            company_id: Some(f.company),
+            workflow_id: Some(workflow),
+            tab: Some("learnings".into()),
+            new: None,
+            tools: None,
+            note_decision_id: None,
+            note_index: None,
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(page.contains("Use concise bullet points"), "{page}");
+    assert!(page.contains("Orphaned step learnings"), "{page}");
+    assert!(page.contains("removed_step"), "{page}");
+}
+
+/// Browser fixture for `scripts/tests/learning-browser.mjs` (`plan/feedback-learning` 06): the
+/// validated publish preview of a draft that renames the workflow's only model step, so the step's
+/// learning is listed under "Steps or labels removed in this version" with a move choice.
+#[tokio::test]
+#[ignore = "writes browser fixtures; run by scripts/check-support.sh"]
+async fn dump_learning_publish_browser_fixtures() {
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("LEARNING_BROWSER_FIXTURES").expect("set LEARNING_BROWSER_FIXTURES"),
+    );
+    std::fs::create_dir_all(&directory).unwrap();
+    let Some(f) = Fixture::new().await else {
+        panic!("browser fixtures need the test database");
+    };
+    let agent = f.agent("Assistant", "assistant").await;
+    f.publish_agent(agent).await;
+    let workflow = Uuid::new_v4();
+    let original = example("agent.run", workflow);
+    let step = original["entry"].as_str().unwrap().to_owned();
+    f.draft(workflow, "Newsletter", &original.to_string()).await;
+    crate::application::learning::LearningUseCases::new(Arc::new(f.persistence.clone()))
+        .add_manual(
+            f.owner,
+            CompanyId::new(f.company),
+            crate::application::learning::AddLearning {
+                scope: crate::entities::learning::LearningScope::Step {
+                    workflow_id: WorkflowId::new(workflow),
+                    step_key: step.clone(),
+                },
+                kind: crate::entities::learning::LearningKind::Rule,
+                text: "Keep subject lines under 60 characters.".into(),
+                label: None,
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            },
+        )
+        .await
+        .unwrap();
+    let mut renamed = original.clone();
+    let body = renamed["steps"]
+        .as_object_mut()
+        .unwrap()
+        .remove(&step)
+        .unwrap();
+    renamed["steps"]["compose"] = body;
+    renamed["entry"] = json!("compose");
+    let source = renamed.to_string();
+    let pane = f
+        .save(
+            workflow,
+            &[
+                ("expected_revision", "1"),
+                ("title", "Newsletter"),
+                ("source", &source),
+                ("intent", "validate"),
+            ],
+        )
+        .await
+        .unwrap();
+    assert!(
+        pane.contains(r#"id="publish-disappearing-practices""#),
+        "{pane}"
+    );
+    std::fs::write(
+        directory.join("publish.html"),
+        pages::base_layout("Publish", &format!("<main>{pane}</main>")),
+    )
+    .unwrap();
+    std::fs::write(directory.join("publish-step.txt"), &step).unwrap();
 }
 
 #[path = "reviewer_picker_tests.rs"]

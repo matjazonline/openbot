@@ -117,6 +117,10 @@ impl CompanyWorkflowDraft {
             }),
         }
     }
+    pub(crate) fn with_title(mut self, title: String) -> Self {
+        self.title = title;
+        self
+    }
     pub fn company(&self) -> CompanyId {
         self.company
     }

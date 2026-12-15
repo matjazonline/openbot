@@ -1,0 +1,34 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/dev/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 41s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 7 tests
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_races_skill_edit_refused_whole ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_races_manual_retire_refused_whole ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_manual_fold_and_cap_link ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_publish_moves_retires_label_missing_and_orphan_restoration ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_effectiveness_counts_idle_and_review_view ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_retires_absorbed_and_writes_one_revision ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping' (114410947) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:760:21:
+run 83e048de-1957-46e6-b0b9-8455c632fc2f reached unexpected terminal state 'failed' (expected ["succeeded"]); execs = [("handle_step", None), ("classify_step", Some(String("sev1")))]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 6111 filtered out; finished in 12.85s
+
+error: test failed, to rerun pass `--lib`
+exit=101

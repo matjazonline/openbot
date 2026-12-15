@@ -99,6 +99,17 @@ pub fn agent_action_target(
                         "read_run_diagnostics is a direct read, not an action".into(),
                     ));
                 }
+                crate::entities::agent_capability::AgentBuiltinTool::ProposeLearning => {
+                    return Err(AppError::BadRequest(
+                        "propose_learning commits through the learning checkpoint, not an action"
+                            .into(),
+                    ));
+                }
+                crate::entities::agent_capability::AgentBuiltinTool::ReadSkill => {
+                    return Err(AppError::BadRequest(
+                        "read_skill reads frozen step skills directly, not an action".into(),
+                    ));
+                }
             })?,
         },
         AgentBindingSource::Workflow { .. } => {

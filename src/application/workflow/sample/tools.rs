@@ -144,6 +144,7 @@ impl Session {
             | ToolKind::Knowledge
             | ToolKind::GoalStatus
             | ToolKind::RunDiagnostics
+            | ToolKind::Learning
             | ToolKind::Memory
             | ToolKind::Slot(_)
             | ToolKind::Http => {

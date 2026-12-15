@@ -92,6 +92,7 @@ async fn review(d: &Deployment, source_message: Uuid) {
         choice: "approve".into(),
         feedback: "Wording checked".into(),
         data: json!({"body":"Exact accepted response"}),
+        teach: None,
     };
     let mut stale = command.clone();
     stale.expected_artifact = "0".repeat(64);

@@ -353,6 +353,7 @@ impl Workspace {
             editable,
             units: &units,
             default_unit,
+            detail: pages::SkillDetailPanels::default(),
         });
         Ok(pages::company_edit_pane(&pages::CompanyEditPane {
             company,

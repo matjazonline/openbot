@@ -116,6 +116,7 @@ impl FollowFixture {
             choice: view.choices[0].clone(),
             feedback: String::new(),
             data: json!(null),
+            teach: None,
         }
     }
 }

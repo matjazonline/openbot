@@ -54,6 +54,7 @@ pub struct AppState {
         >,
     >,
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
+    pub learning_use_cases: Arc<crate::application::learning::LearningUseCases>,
     pub auth_admission: Arc<AuthAdmission>,
     /// Workflow commands and read models, without worker handlers or spawn capability.
     pub workflow: Arc<crate::infra::workflow::WorkflowServices>,
@@ -257,6 +258,12 @@ impl FromRef<AppState> for Arc<AgentUseCases> {
 impl FromRef<AppState> for Arc<SkillUseCases> {
     fn from_ref(app_state: &AppState) -> Self {
         app_state.skill_use_cases.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<crate::application::learning::LearningUseCases> {
+    fn from_ref(app_state: &AppState) -> Self {
+        app_state.learning_use_cases.clone()
     }
 }
 

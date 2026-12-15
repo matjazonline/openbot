@@ -389,6 +389,7 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
 
                 {schedules_html}
                 {chat_mirror_html}
+                {learning_html}
                 {workflows_html}
             </div>
         </section>
@@ -416,6 +417,15 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
                 &format!("/ui/channels/{channel_id}/chat-mirror?company_id={company_id}"),
                 "Loading the email copies of chat messages…",
                 "The email copies of chat messages could not be loaded.",
+            )
+        },
+        learning_html = if pane.channel.is_room() {
+            String::new()
+        } else {
+            super::lazy_card(
+                &format!("/ui/channels/{channel_id}/learning?company_id={company_id}"),
+                "Loading learning settings…",
+                "Learning settings could not be loaded.",
             )
         },
         workflows_html = super::lazy_card(

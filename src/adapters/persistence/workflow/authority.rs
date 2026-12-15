@@ -130,6 +130,47 @@ pub(in crate::adapters::persistence) async fn authorize_person_with_locks(
     })
 }
 
+/// Non-locking MVCC person-authority read for read-only management overviews (no `FOR NO KEY UPDATE`
+/// or `FOR SHARE` row locks).
+pub(in crate::adapters::persistence) async fn authorize_person_read_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+) -> AppResult<crate::entities::access_level::LevelActor> {
+    use crate::adapters::persistence::participant::{membership_from_db, reader_level};
+    use crate::entities::access_level::LevelActor;
+    let owner: Uuid = sqlx::query_scalar("SELECT user_id FROM companies WHERE id = $1")
+        .bind(company.as_uuid())
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(missing)?;
+    #[derive(sqlx::FromRow)]
+    struct MemberAuthority {
+        role: String,
+        access_level: i16,
+    }
+    let facts = sqlx::query_as::<_, MemberAuthority>(
+        "SELECT facts.role, facts.access_level::smallint AS access_level FROM department_members AS member \
+         JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
+         JOIN principals AS principal ON principal.company_id=member.company_id AND principal.user_id=member.root_user_id \
+         WHERE member.company_id=$1 AND member.root_user_id=$2 AND principal.kind='person'",
+    )
+    .bind(company.as_uuid())
+    .bind(actor.user_id())
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(missing)?;
+    let membership = membership_from_db(Some(&facts.role))?;
+    if membership.is_owner() != (owner == actor.user_id()) {
+        return Err(invalid());
+    }
+    let access_level = reader_level(actor.user_id(), membership, Some(facts.access_level))?;
+    Ok(LevelActor {
+        membership,
+        access_level,
+    })
+}
+
 /// Built-in messaging has no registration: a snapshot naming it must be exactly the trusted
 /// built-in, and its current authority is the company's (04.11-D2 §1.6). `false` for every
 /// other tool, which keeps its registration or approval check.
@@ -196,6 +237,7 @@ pub(super) async fn supported_publication(
                 ToolKind::ChannelCall => builtin_channel_call_tool(tool)?,
                 ToolKind::GoalStatus => builtin_goal_status_tool(tool)?,
                 ToolKind::RunDiagnostics => builtin_run_diagnostics_tool(tool)?,
+                ToolKind::Learning => builtin_propose_learning_tool(tool)?,
                 ToolKind::Http => {
                     http::registered_on(
                         tx,
@@ -274,6 +316,14 @@ pub(super) fn builtin_goal_status_tool(tool: &ToolSnapshot) -> AppResult<()> {
 
 pub(super) fn builtin_run_diagnostics_tool(tool: &ToolSnapshot) -> AppResult<()> {
     if crate::application::workflow::run_diagnostics::is_trusted_run_diagnostics_snapshot(tool)? {
+        Ok(())
+    } else {
+        Err(missing())
+    }
+}
+
+pub(super) fn builtin_propose_learning_tool(tool: &ToolSnapshot) -> AppResult<()> {
+    if crate::application::workflow::learning_tools::is_trusted_propose_learning_snapshot(tool)? {
         Ok(())
     } else {
         Err(missing())

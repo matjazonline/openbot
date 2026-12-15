@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "round": "FBL-P06-B1-R2",
+  "artifact": "5f5eb0f3a2bd414ddbad0bb5bbade4ef0fd92a674063bb57020a6e9e3e02682a",
+  "checks": [
+    {
+      "criteria": [
+        "F4 gather prefetch; gather/apply consumers"
+      ],
+      "command": "cargo test --lib -- learning_fold_ learning_pass_ learning_e2e_ learning_review_",
+      "fixture": "ephemeral DB open_bots_learning_p06 (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-db-gather.txt",
+          "sha256": "c4feb9f9a9ad4434222a1ccc5e7dd50d223fe97205abd7c7f04c74c47775d081"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-fmt-diff.txt",
+          "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "clippy"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-clippy.txt",
+          "sha256": "f0607fcb97c032370789cb0e318397f6bd591478f10bc0fe934417b342dcf8ca"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "source modules"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-source-modules.txt",
+          "sha256": "6fa91fefee86b394687a29eaece94693bf519ebf7b751bb080445c7e84d9f8bc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "repository gates incl. docs"
+      ],
+      "command": "check-runner, workflow-sample-boundary, integration-boundary, check-integration-docs, transport-boundary (+fixture, real rg), check-css",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-check-runner.txt",
+          "sha256": "7e9edd9f75ecccb5ad21878797669477ac4aa2dac4696bcbb712bb0d177100ed"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-workflow-sample-boundary.txt",
+          "sha256": "0c73292235e79132c110389897e8d6331a506f409804e936b3fc1fb57e32a52e"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-integration-boundary.txt",
+          "sha256": "c7c5248e45afed0d59049f67b5eed06feec809ea3e3e191a655fbebfde5981fd"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-integration-docs.txt",
+          "sha256": "ad73caddade7543c42d4f1de93fe5b7ab00c3bcaf6cafe94fc9806fa6185319d"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-transport-boundary.txt",
+          "sha256": "a7229303f4accb4191752ad96069656b329d8390485d98c6e3068b5caa2cca0f"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-transport-boundary-fixture.txt",
+          "sha256": "be5d2b3f4dfc73f8b93778a718fa9f7b0244bef4d175dcd47eab786b7f7e2592"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-check-css.txt",
+          "sha256": "57c29be234a67ad616e92f689f5cf179b9e57f4d05275e424b0a017622670ea6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "release gate check.sh / stack-budget.sh"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "runs on the accepted artifact after this recheck"
+    }
+  ]
+}

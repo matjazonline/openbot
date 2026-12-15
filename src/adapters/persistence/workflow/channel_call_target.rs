@@ -659,7 +659,9 @@ pub(super) async fn desk_listing_on(
         super::channel_call_source::enclosing_call_source_on(tx, scope.company, scope.run)
             .await?
             .is_some();
-    if !in_call && answers_external_on(tx, scope).await? {
+    if !in_call
+        && super::external_audience::answers_external_on(tx, scope.company, scope.run).await?
+    {
         return Ok(DeskListing::External);
     }
     // Public desks the agent may call from this run, as `call_allowance_on` reads it.
@@ -709,31 +711,4 @@ pub(super) async fn desk_listing_on(
     let unjudged = (askable as usize).saturating_sub(candidates.len());
     let callable = desks.len() + unjudged;
     Ok(DeskListing::listed(desks, callable))
-}
-
-/// Whether the run can answer an external correspondent (gate AWC-P05-D1 F9): its root's trigger
-/// message, its own or its root's thread, or its input's source message is not internal-only.
-async fn answers_external_on(db: &mut PgConnection, scope: ActivationRequest) -> AppResult<bool> {
-    Ok(sqlx::query_scalar(
-        "WITH tree AS ( \
-           SELECT run.id, run.thread_id, run.input FROM workflow_runs AS run \
-           WHERE run.company_id=$1 AND run.id IN ($2, \
-             (SELECT budget.root_run_id FROM workflow_run_budgets AS budget WHERE budget.company_id=$1 AND budget.run_id=$2))) \
-         SELECT EXISTS(SELECT 1 FROM tree \
-             JOIN workflow_message_intent_bindings AS outcome ON outcome.company_id=$1 AND outcome.run_id=tree.id \
-             JOIN workflow_message_intents AS intent ON intent.company_id=outcome.company_id AND intent.id=outcome.intent_id \
-             JOIN messages AS message ON message.company_id=intent.company_id AND message.id=intent.message_id \
-             WHERE message.audience <> 'internal_only') \
-           OR EXISTS(SELECT 1 FROM tree \
-             JOIN thread_messages AS filed ON filed.company_id=$1 AND filed.thread_id=tree.thread_id \
-             JOIN messages AS message ON message.company_id=filed.company_id AND message.id=filed.message_id \
-             WHERE message.audience <> 'internal_only') \
-           OR EXISTS(SELECT 1 FROM tree JOIN messages AS message \
-             ON message.company_id=$1 AND message.id::text = tree.input->>'source_message' \
-             WHERE message.audience <> 'internal_only')",
-    )
-    .bind(scope.company.as_uuid())
-    .bind(scope.run.as_uuid())
-    .fetch_one(db)
-    .await?)
 }

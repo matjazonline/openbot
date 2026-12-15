@@ -114,6 +114,7 @@ pub(super) async fn run_failed_on(
     if suppressed {
         return Ok(());
     }
+    super::learning_signals::capture_run_failure_on(db, scope, reason.as_str()).await?;
     let case: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO workflow_escalation_cases \
          (company_id,id,source_kind,run_id,execution_id,binding_id,binding_revision, \

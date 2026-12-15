@@ -282,6 +282,9 @@ pub(super) fn builtins(memory_enabled: bool) -> AppResult<AgentToolPage> {
         AgentBuiltinTool::GoalStatus,
         // Opt-in; reads diagnostics for runs in this run's unit or below it.
         AgentBuiltinTool::ReadRunDiagnostics,
+        // Opt-in; offered at runtime only on desks whose effective learning mode is not `off`
+        // (`plan/feedback-learning` 02 Batch C).
+        AgentBuiltinTool::ProposeLearning,
     ]
     .into_iter()
     .chain(memory.into_iter().filter(|_| memory_enabled))

@@ -35,9 +35,9 @@ pub fn step_accounting(kind: &str) -> StepAccounting {
         // `data.url` only constructs a URL from inputs (no request), like `data.map`.
         "data.map" | "data.url" | "decision.rule" | "channel.no_reply" | "channel.deny"
         | "channel.hand_off" | "wait.timer" => StepAccounting::Pure,
-        "context.history" | "memory.load" => StepAccounting::RaisingRead,
+        "context.history" | "memory.load" | "learning.gather" => StepAccounting::RaisingRead,
         "agent.run" | "ai.classify" | "decision.agent" => StepAccounting::ModelStep,
-        "message.send" | "message.reply" | "memory.save" | "watch.skip_item" => {
+        "message.send" | "message.reply" | "memory.save" | "watch.skip_item" | "learning.apply" => {
             StepAccounting::Receipt
         }
         "workflow.call" | "flow.repeat" => StepAccounting::ChildControl,
@@ -115,12 +115,16 @@ pub fn tool_accounting(target: &AgentToolTarget) -> ToolAccounting {
             crate::application::workflow::memory_tools::MemoryTool::Save => ToolAccounting::Receipt,
             _ => ToolAccounting::RaisingRead,
         },
-        AgentToolTarget::Message { .. } => ToolAccounting::Receipt,
+        AgentToolTarget::Message { .. } | AgentToolTarget::ProposeLearning => {
+            ToolAccounting::Receipt
+        }
         // A goal's status is company work metadata (counts, states, names), exact at 0 like
-        // company configuration (gate 08G-P03-D2 D2.4: no content).
+        // company configuration (gate 08G-P03-D2 D2.4: no content). `read_skill` reads only
+        // frozen trusted skill instructions already held in the step preparation.
         AgentToolTarget::Provisioning { .. }
         | AgentToolTarget::Escalation { .. }
-        | AgentToolTarget::GoalStatus => ToolAccounting::Configuration,
+        | AgentToolTarget::GoalStatus
+        | AgentToolTarget::ReadSkill => ToolAccounting::Configuration,
         AgentToolTarget::Workflow { .. } | AgentToolTarget::ChannelCall { .. } => {
             ToolAccounting::ChildControl
         }

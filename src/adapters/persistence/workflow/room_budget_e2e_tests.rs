@@ -369,8 +369,19 @@ async fn room_resources_an_agent_resource_the_room_cannot_reach_refuses_the_turn
     let billing = d.p().test_unit(company, "billing").await;
     let support = d.p().test_unit(company, "support").await;
     let skill = Uuid::new_v4();
-    sqlx::query("INSERT INTO skills(id,company_id,slug,name,description,instructions,created_by,required_tools,unit_id) VALUES($1,$2,'escalation','Escalation','Escalation policy','Escalate politely.','{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}','{}',$3)")
-        .bind(skill).bind(company).bind(billing).execute(d.p().pool()).await.unwrap();
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        d.p().pool(),
+        skill,
+        company,
+        billing,
+        "escalation",
+        "Escalation",
+        "Escalation policy",
+        "Escalate politely.",
+        json!([]),
+        &[],
+    )
+    .await;
     sqlx::query(
         "INSERT INTO agent_skills(company_id,agent_id,skill_id,position) VALUES($1,$2,$3,0)",
     )

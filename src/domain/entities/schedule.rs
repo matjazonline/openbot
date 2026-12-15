@@ -124,6 +124,10 @@ pub struct ChannelSchedule {
     /// Why the last trigger did not launch, cleared by the next one that does.
     #[serde(default)]
     pub last_error: Option<String>,
+    /// When set, this schedule is owned by a department's feedback-learning pass and must be
+    /// managed from that department's Learning section (`plan/feedback-learning/03` Batch B #6).
+    #[serde(default)]
+    pub learning_department_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -283,6 +287,7 @@ mod tests {
             last_run_at: None,
             next_run_at: None,
             last_error: None,
+            learning_department_id: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         };

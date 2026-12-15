@@ -92,9 +92,11 @@ pub(super) struct VersionRow {
     template_origin: Option<Value>,
     bundle: Vec<u8>,
     content_hash: String,
+    practice_moves: Value,
 }
 pub(super) const VERSION_COLUMNS: &str = "company_id, workflow_id, id, draft_revision, \
-    command_key, actor_id, title, description, source, template_origin, bundle, content_hash";
+    command_key, actor_id, title, description, source, template_origin, bundle, content_hash, \
+    practice_moves";
 impl VersionRow {
     pub fn restore(self) -> AppResult<PublishedCommand> {
         let bundle = restore_bundle(
@@ -122,6 +124,8 @@ impl VersionRow {
         }
         .restore()?
         .draft;
+        let practice_moves: Vec<crate::application::workflow::lifecycle::PracticeMove> =
+            serde_json::from_value(self.practice_moves).map_err(|_| invalid())?;
         Ok(PublishedCommand {
             request: PublishDraft {
                 target: DefinitionTarget {
@@ -132,6 +136,7 @@ impl VersionRow {
                 expected: draft.revision(),
                 version: VersionId::new(self.id),
                 key: IdempotencyKey::parse(self.command_key).map_err(|_| invalid())?,
+                practice_moves,
             },
             draft,
             bundle,

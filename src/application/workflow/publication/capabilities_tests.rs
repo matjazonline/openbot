@@ -8,7 +8,10 @@ fn skill(name_: &str, id: u128, required: Vec<TypeName>) -> SkillSnapshot {
         files: Vec::new(),
         company_id: company(),
         skill_id: Uuid::from_u128(id),
+        revision_id: Uuid::from_u128(id + 1000),
+        revision_number: 1,
         name: name(name_),
+        display_name: name_.into(),
         instructions: format!("{name_} instructions"),
         required_tools: required,
     }

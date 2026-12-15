@@ -2331,6 +2331,7 @@ async fn ac4_card_dead_letter_reconcile_and_composite_fk() {
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();

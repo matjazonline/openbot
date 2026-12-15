@@ -42,5 +42,6 @@ pub(super) async fn command(
         choice: choice.into(),
         feedback: String::new(),
         data: serde_json::json!({}),
+        teach: None,
     }
 }

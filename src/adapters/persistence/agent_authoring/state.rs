@@ -14,7 +14,7 @@ async fn skills(
     db: &mut PgConnection,
     scope: AgentPublicationScope,
 ) -> AppResult<Vec<AgentAuthoringSkill>> {
-    let rows:Vec<SkillRow>=sqlx::query_as("SELECT skill.id,selection.assignment_id,skill.name,skill.description,skill.required_tools FROM agent_skills AS selection JOIN skills AS skill ON skill.company_id=selection.company_id AND skill.id=selection.skill_id WHERE selection.company_id=$1 AND selection.agent_id=$2 ORDER BY selection.position LIMIT 17")
+    let rows:Vec<SkillRow>=sqlx::query_as("SELECT skill.id,selection.assignment_id,rev.name,rev.description,rev.required_tools FROM agent_skills AS selection JOIN skills AS skill ON skill.company_id=selection.company_id AND skill.id=selection.skill_id JOIN skill_revisions AS rev ON rev.skill_id=skill.id AND rev.id=skill.current_revision_id WHERE selection.company_id=$1 AND selection.agent_id=$2 ORDER BY selection.position LIMIT 17")
         .bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).fetch_all(db).await?;
     if rows.len() > crate::entities::agent::MAX_AGENT_SKILLS {
         return Err(invalid());

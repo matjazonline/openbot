@@ -63,6 +63,19 @@ impl Registration<'_> {
                     ),
                 ))
             }
+            "learning.gather" => {
+                self.literal("max_signals")?;
+                Ok(learning::gather_contract())
+            }
+            "learning.apply" => {
+                if self.parsed.definition.steps[self.id]
+                    .inputs
+                    .contains_key("approval_step")
+                {
+                    self.literal("approval_step")?;
+                }
+                Ok(learning::apply_contract())
+            }
             "ai.classify" | "agent.run" | "data.map" | "channel.no_reply" => self.schema_output(),
             "decision.rule" | "decision.human" | "decision.agent" => self.decision(),
             "integration.request_connect" | "integration.request_secret" => self.integration_card(),

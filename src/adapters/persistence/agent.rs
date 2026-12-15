@@ -155,10 +155,11 @@ pub(crate) async fn validate_agent_capabilities_on(
     let mut skills = Vec::with_capacity(write.skill_ids.len());
     for skill_id in &write.skill_ids {
         let row = sqlx::query_as::<_, crate::adapters::persistence::skill::SkillDb>(&format!(
-            "SELECT {} FROM skills AS skill \
+            "SELECT {} FROM skills AS skill {} \
              WHERE skill.id = $1 AND skill.company_id IS NOT DISTINCT FROM $2 \
-             FOR KEY SHARE",
-            crate::adapters::persistence::skill::SKILL_COLUMNS
+             FOR KEY SHARE OF skill",
+            crate::adapters::persistence::skill::SKILL_COLUMNS,
+            crate::adapters::persistence::skill::SKILL_JOIN,
         ))
         .bind(skill_id)
         .bind(company_id)
@@ -787,9 +788,10 @@ impl AgentCapabilityReader for PostgresPersistence {
         let skill_rows =
             sqlx::query_as::<_, crate::adapters::persistence::skill::SkillDb>(&format!(
                 "SELECT {} FROM agent_skills AS selection \
-                 JOIN skills AS skill ON skill.id = selection.skill_id \
+                 JOIN skills AS skill ON skill.id = selection.skill_id {} \
                  WHERE selection.agent_id = $1 ORDER BY selection.position",
-                crate::adapters::persistence::skill::SKILL_COLUMNS
+                crate::adapters::persistence::skill::SKILL_COLUMNS,
+                crate::adapters::persistence::skill::SKILL_JOIN,
             ))
             .bind(agent_id)
             .fetch_all(&mut *transaction)

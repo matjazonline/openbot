@@ -1,0 +1,67 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.54s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 54 tests
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject ... ok
+test adapters::http::pages::workflow_decision::tests::learning_pass_decision_review_view_renders_items_outsider_restricted_sources_and_approve_gate ... ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::blueprint_apply::hold::tests::blueprint_apply_hold_a_late_cancel_spares_the_next_transaction ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_a_reviewer_role_held_only_by_an_agent_is_refused ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_change_a_unit_from_its_export ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_share_a_unit_with_another_company ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_recreate_a_company_from_its_root ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt ... ignored, timing: run alone by scripts/blueprint-hold-budget.sh
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_authority_revocations_run_as_and_reviewer ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_auto_rules_per_scope_including_step_across_two_desks_different_modes ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_busy_returns_busy_without_overwriting_active_pass ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dropped ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_empty_makes_zero_llm_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_excludes_own_failures_from_signal_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_gather_worst_case_budget_stays_within_workflow_context_limits ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_idempotent_replay_of_gather_and_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_level_ceiling_skips_above_level_and_guards_target_above_ceiling ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_move_up_creates_parent_suggestion_with_trimmed_rationale ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_outsider_and_public_desk_always_route_to_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_capture_during_gather_claim ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_desk_auto_to_review_during_auto_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_add_vs_pass_add_last_slot ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_retire_vs_apply_edit ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_move_up_vs_parent_cap_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_two_passes_start_together ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_review_submit_vs_deadline_expiry ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_shared_source_across_auto_and_review_stays_claimed_for_review ... ok
+test application::workflow::templates::agent_workflow::tests::an_approving_workflow_parks_the_drafts_protected_calls_for_its_approvers ... ok
+test application::workflow::templates::agent_workflow::tests::channel_call_authoring_template_accepts_response_ends ... ok
+test application::workflow::templates::agent_workflow::tests::channel_reply_authoring_custom_end_requires_terminal_no_reply ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_join_the_base_in_their_slots ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_that_would_break_the_base_are_refused ... ok
+test application::workflow::templates::agent_workflow::tests::the_base_composes_to_itself_and_the_reviewed_mode_to_its_template ... ok
+test application::workflow::templates::agent_workflow::tests::the_largest_composition_fits_the_base_step_limit ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_holds_the_reply_mode_templates ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_offers_the_role_procedures_unchanged ... ok
+test application::workflow::templates::tests::validation::workflow_templates_catalogue_preflights_all_entries_and_aggregate_before_decoding ... ok
+test application::workflow::templates::tests::validation::workflow_templates_offered_source_errors_remain_located_and_actionable ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_block_scalar_identity ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_enforces_exact_source_byte_boundary ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_preserves_literal_comment_quotes_and_child_pins ... ok
+test application::workflow::templates::tests::validation::workflow_templates_reject_nil_template_root ... ok
+test application::workflow::templates::tests::workflow_templates_company_declarations_remain_unpublished_source_only ... ok
+test application::workflow::templates::tests::workflow_templates_copy_snapshots_survive_update_withdrawal_and_company_isolation ... ok
+test application::workflow::templates::tests::workflow_templates_real_membership_authorizes_before_lookup_or_preparation ... ok
+test application::workflow::templates::tests::workflow_templates_stale_missing_colliding_and_revoked_copies_do_not_overwrite ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance ... ok
+
+test result: ok. 49 passed; 0 failed; 5 ignored; 0 measured; 6122 filtered out; finished in 100.10s
+
+exit=0

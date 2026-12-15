@@ -93,7 +93,7 @@ pub(super) fn call(setup: &Setup, index: usize) -> HttpToolCall {
     }
 }
 
-pub(super) async fn call_park(
+pub(in crate::adapters::persistence::workflow::tests) async fn call_park(
     setup: &Setup,
     claim: &ClaimedWorkflow,
     index: usize,

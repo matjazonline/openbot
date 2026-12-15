@@ -36,6 +36,8 @@ pub enum CapabilityRequirement {
     TimerWait,
     ChildInvoke,
     WatchStateWrite,
+    LearningRead,
+    LearningWrite,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ExecutionConstraints {
@@ -58,6 +60,8 @@ pub(super) fn constraints(name: &str) -> ExecutionConstraints {
         "context.history" => (BoundedRead, vec![ContextRead]),
         "memory.load" => (BoundedRead, vec![MemoryRead]),
         "memory.save" => (DurableWrite, vec![MemoryWrite]),
+        "learning.gather" => (DurableWrite, vec![LearningRead]),
+        "learning.apply" => (DurableWrite, vec![LearningWrite]),
         "ai.classify" | "decision.agent" => (ModelInvocation, vec![ModelInvoke]),
         "jev.evaluate" => (ModelInvocation, vec![ModelInvoke, ResourceUse]),
         "agent.run" => (AgentActions, vec![AgentInvoke]),

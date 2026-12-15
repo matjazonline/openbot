@@ -404,6 +404,7 @@ async fn admit_card_workflow(
         expected: saved.revision(),
         version,
         key: IdempotencyKey::parse(format!("pub-card-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     })
     .await
     .expect("publish card draft");

@@ -73,6 +73,7 @@ export WORKFLOW_CALLS_BROWSER_FIXTURES="$check_work/calls"
 export AGENT_HISTORY_BROWSER_FIXTURES="$check_work/history"
 export ROOM_BROWSER_FIXTURES="$check_work/room"
 export DEPARTMENT_BROWSER_FIXTURES="$check_work/departments"
+export LEARNING_BROWSER_FIXTURES="$check_work/learning"
 check_knowledge_image="openbot-check-knowledge:$check_suffix"
 check_memory_image="openbot-check-memory:$check_suffix"
 check_attribution_image="openbot-check-attribution:$check_suffix"
@@ -200,7 +201,7 @@ gate "Browser protocols using native markup" node --test \
   scripts/tests/session-revocation-browser.mjs scripts/tests/vault-authoring-browser.mjs \
   scripts/tests/workflow-decisions.mjs scripts/tests/agent-history-browser.mjs \
   scripts/tests/workflow-run-calls.mjs scripts/tests/room-composer-browser.mjs \
-  scripts/tests/departments-browser.mjs
+  scripts/tests/departments-browser.mjs scripts/tests/learning-browser.mjs
 gate "Stack budget" scripts/test-network-isolation.sh scripts/stack-budget.sh --offline
 gate "Lease budget" scripts/test-network-isolation.sh scripts/lease-budget.sh --offline
 gate "Blueprint hold budget" scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline

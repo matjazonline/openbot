@@ -1,0 +1,36 @@
+ 0:17  up 33 days,  7:04, 8 users, load averages: 14.73 9.79 8.56
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 5 tests
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end ... blueprint_apply hold: the blocked step gave up at 1.510867083s, the row was free at 1.511459917s, of a 1.5s end
+ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_hold_the_end_stops_a_step_in_application_code ... blueprint_apply hold: stopped at 321.996958ms, the row was free at 322.292125ms, of a 300ms end
+ok
+test adapters::persistence::department::tests::blueprint_hold::blueprint_apply_timing_each_kind_stays_under_its_cost_budget ... blueprint_apply timing: Removals x384: 384 operations costing 384 in 1.942456625s, 5.05848ms per unit, 1.94245632s at the 384 budget
+blueprint_apply timing: Units x16: 16 operations costing 48 in 115.045083ms, 2.396772ms per unit, 920.360448ms at the 384 budget
+blueprint_apply timing: OwnDesks x4: 8 operations costing 60 in 75.98175ms, 1.266362ms per unit, 486.283008ms at the 384 budget
+blueprint_apply timing: Agents x2: 6 operations costing 86 in 865.820209ms, 10.067676ms per unit, 3.865987584s at the 384 budget
+blueprint_apply timing: AgentUpdates x2: 2 operations costing 40 in 73.935542ms, 1.848388ms per unit, 709.780992ms at the 384 budget
+blueprint_apply timing: Procedures x2: 6 operations costing 86 in 342.15575ms, 3.978555ms per unit, 1.52776512s at the 384 budget
+blueprint_apply timing: ProcedureUpdates x2: 4 operations costing 80 in 340.968416ms, 4.262105ms per unit, 1.63664832s at the 384 budget
+blueprint_apply timing: Archive x1: 1 operations costing 21 in 47.420542ms, 2.258121ms per unit, 867.118464ms at the 384 budget
+blueprint_apply timing: Archive x4: 1 operations costing 39 in 116.244ms, 2.980615ms per unit, 1.14455616s at the 384 budget
+blueprint_apply timing: Archive x8: 1 operations costing 63 in 167.3695ms, 2.656658ms per unit, 1.020156672s at the 384 budget
+blueprint_apply timing: Restore x1: 1 operations costing 12 in 14.715792ms, 1.226316ms per unit, 470.905344ms at the 384 budget
+blueprint_apply timing: Restore x8: 1 operations costing 12 in 18.809041ms, 1.56742ms per unit, 601.88928ms at the 384 budget
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives ... blueprint_apply_hold renewal: row released at 1.693227625s, renewal done in 1.70306375s, 296.93625ms left of its 2s bound
+ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt ... blueprint_apply hold: an approved call ended in a step; the company row was free 846.911ms after its action transaction began, of a 800ms end
+ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6171 filtered out; finished in 29.80s
+
+exit=0
+ 0:17  up 33 days,  7:05, 8 users, load averages: 10.84 9.36 8.46

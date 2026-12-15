@@ -21,7 +21,11 @@ use chrono::{DateTime, Utc};
 use std::str::FromStr;
 
 const COLUMNS: &str = "id, company_id, channel_id, binding_id, name, schedule_type, \
-    interval_seconds, timezone, enabled, last_run_at, next_run_at, last_error, created_at, updated_at";
+    interval_seconds, timezone, enabled, last_run_at, next_run_at, last_error, \
+    (SELECT d.id FROM departments AS d \
+      WHERE d.company_id = channel_schedules.company_id \
+        AND d.learning_pass_schedule_id = channel_schedules.id LIMIT 1) AS learning_department_id, \
+    created_at, updated_at";
 
 #[derive(sqlx::FromRow)]
 struct ScheduleRow {
@@ -37,6 +41,7 @@ struct ScheduleRow {
     last_run_at: Option<DateTime<Utc>>,
     next_run_at: Option<DateTime<Utc>>,
     last_error: Option<String>,
+    learning_department_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -56,10 +61,21 @@ impl ScheduleRow {
             last_run_at: self.last_run_at,
             next_run_at: self.next_run_at,
             last_error: self.last_error,
+            learning_department_id: self.learning_department_id,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
     }
+}
+
+fn refuse_learning_pass_schedule_mutation(schedule: &ChannelSchedule) -> AppResult<()> {
+    if schedule.learning_department_id.is_some() {
+        return Err(AppError::BadRequest(
+            "learning.schedule_managed_by_department: Change this learning pass schedule from the department's Learning section."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -400,6 +416,7 @@ pub(in crate::adapters::persistence) async fn update_on(
     write: &ScheduleWrite,
 ) -> AppResult<ChannelSchedule> {
     let existing = managed(tx, company, actor, id).await?;
+    refuse_learning_pass_schedule_mutation(&existing)?;
     if existing.channel_id != channel_id {
         return Err(AppError::BadRequest(
             "A schedule cannot change its channel".into(),
@@ -444,6 +461,7 @@ pub(in crate::adapters::persistence) async fn set_enabled_on(
     enabled: bool,
 ) -> AppResult<()> {
     let schedule = managed(tx, company, actor, id).await?;
+    refuse_learning_pass_schedule_mutation(&schedule)?;
     if enabled {
         require_active_desk_on(tx, company, schedule.channel_id).await?;
         check_binding(tx, company, schedule.binding_id, schedule.channel_id).await?;
@@ -617,7 +635,8 @@ impl SchedulePersistence for PostgresPersistence {
 
     async fn delete(&self, actor: WorkflowActor, company: CompanyId, id: Uuid) -> AppResult<()> {
         let mut tx = super::management::begin(self, company, actor).await?;
-        managed(&mut tx, company, actor, id).await?;
+        let existing = managed(&mut tx, company, actor, id).await?;
+        refuse_learning_pass_schedule_mutation(&existing)?;
         sqlx::query("DELETE FROM channel_schedules WHERE company_id = $1 AND id = $2")
             .bind(company.as_uuid())
             .bind(id)

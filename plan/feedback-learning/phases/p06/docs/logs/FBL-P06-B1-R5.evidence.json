@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "round": "FBL-P06-B1-R5",
+  "artifact": "23e14cc0e631d127c2cd7d9213c0023b8184f547705ae8148a6eca425048f441",
+  "checks": [
+    {
+      "criteria": [
+        "release gate check.sh"
+      ],
+      "command": "PATH=<scratchpad>/bin:node@24:$PATH ./scripts/check.sh",
+      "fixture": "R4 digest b38f9dad, Node v24.22.3",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-check-sh.txt",
+          "sha256": "6cc617ada5289c989656290db531d05634e2cceaa62866b7c8037a5b3755ba0e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "DB suite failures are load"
+      ],
+      "command": "p06-db-filter: 4 failed DB-suite tests alone",
+      "fixture": "fresh DB open_bots_learning_p06",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-db-failures-alone.txt",
+          "sha256": "5fd7bd7ade9c25a799e7317e2b9addb2ed5519da734e07e6b3f56f6706dea79b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "stack budget failures unrelated to stack"
+      ],
+      "command": "RUST_MIN_STACK=2097152 p06-db-filter: 9 failed stack-budget tests alone",
+      "fixture": "fresh DB",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-stack-failures-alone.txt",
+          "sha256": "c2378ccc55aa0d17b28d48f2d41ec893e3737990bfe9c65c67bd32c257af8b8d"
+        },
+        {
+          "path": "logs/FBL-P06-R5-cloudroom-node24.txt",
+          "sha256": "51ffad099db2c1e605941fa8c0902c32f63a11ffa0e8f42ea80bd077405a09b1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "cloudroom on main worktree (no plugin node_modules)"
+      ],
+      "command": "mainbase-filter cloudroom_e2e_cut_points",
+      "fixture": "main worktree 9e03e67a",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-mainbase-cloudroom.txt",
+          "sha256": "5f16589601e81a620a2590f49e95e033dfc4d13b41bdbfb972647a168ad04d61"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "departments browser passes alone"
+      ],
+      "command": "producers + node --test departments-browser room-composer-browser",
+      "fixture": "fresh DB open_bots_learning_p06b",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-browser-two-specs.txt",
+          "sha256": "94b55aa5a6e41b118cc63c51b06de9bdb4d1c856be2975202095ac69bd4578d8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "room composer pre-existing on main"
+      ],
+      "command": "same on main worktree",
+      "fixture": "main worktree 9e03e67a",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-mainbase-browser-two-specs.txt",
+          "sha256": "7eff8af802626aa6edef3ae824bcf42b8cd64b35fa5ee8a1690420652d3bf1ca"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "blueprint hold regression found"
+      ],
+      "command": "scripts/blueprint-hold-budget.sh --offline (before fix) and on main",
+      "fixture": "fresh DBs",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-blueprint-hold-before.txt",
+          "sha256": "66c72b58ed0b8ddfbd5c393148692792f97aa25af0a6d9bc60481dff3412b613"
+        },
+        {
+          "path": "logs/FBL-P06-R5-mainbase-blueprint-hold.txt",
+          "sha256": "4dd2a08e9f4ffb6d10cec4842c9304e61cebebfd27bbd30a9433d347b662b1d1"
+        },
+        {
+          "path": "logs/FBL-P06-R5-blueprint-idle-gaps-ours.txt",
+          "sha256": "618073bb3d8263e735521b6c0801fb732a1dbc78ef1b7222998af3bf76742459"
+        },
+        {
+          "path": "logs/FBL-P06-R5-blueprint-idle-gaps-main.txt",
+          "sha256": "b77a6d2a85d9294caa20d41092fd017b99fcff1a5f9637757bb9efcba578c92f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "blueprint hold correction"
+      ],
+      "command": "scripts/blueprint-hold-budget.sh --offline (after fix)",
+      "fixture": "fresh DB open_bots_learning_p06",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-blueprint-hold-after.txt",
+          "sha256": "ae058bfe5be27cd8ca04cb0723a9b78a7b29550dc266ece55caf8caba1a77187"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "catalogue cache callers"
+      ],
+      "command": "p06-db-filter blueprint provisioning templates company_agent",
+      "fixture": "fresh DB open_bots_learning_p06",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-catalogue-focused.txt",
+          "sha256": "6f85895a19b8c69e208f3138c4329e0049746157a005b243c3cf7d7f06ca7746"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "evidence gate pre-existing on main"
+      ],
+      "command": "main worktree: check-workflow-evidence.py --available-manifests",
+      "fixture": "main worktree 9e03e67a",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-mainbase-evidence.txt",
+          "sha256": "7d0f260ae552712ac7a80a0d6774802c857c229b06b5b1ebd254318910469b33"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "attribution SSO browser pre-existing on main"
+      ],
+      "command": "cargo test --lib attribution_sso_browser_ -- --ignored (ours and main)",
+      "fixture": "fresh DBs",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-attribution-sso.txt",
+          "sha256": "ed471b5fd671467fce744239c77b24ad23248bdb70aa244645538b14924990cc"
+        },
+        {
+          "path": "logs/FBL-P06-R5-mainbase-attribution-sso.txt",
+          "sha256": "1b7a437c84ddebc8d457529990a6be041ace90dd7a163338870da25e43a6e17e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting",
+        "clippy"
+      ],
+      "command": "cargo fmt --check + git diff HEAD --check; clippy --all-targets -D warnings",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R5-fmt-diff.txt",
+          "sha256": "439c7af0fefb2c975f625ddfb90e14e36f1a8779e31425f01ba4b27ca48cfd5a"
+        },
+        {
+          "path": "logs/FBL-P06-R5-clippy.txt",
+          "sha256": "08651545d60dc097b0887e657c9b86ec41686ff891cebdcb89685198505fc23c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "plugin package, query statistics, Docker images, Python>=3.11 service suites, managed Doop"
+      ],
+      "command": "check.sh gates",
+      "fixture": "this machine",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "environment: Node pinned to exactly 24.21.0 (have 24.22.3); pg_stat_statements not preloaded; no Docker daemon; system Python 3.9.6 lacks tomllib; no sandboxed system Chrome for Doop"
+    }
+  ]
+}

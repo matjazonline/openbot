@@ -787,6 +787,7 @@ async fn blueprint_carried_operations_schema_delete_editor_publish_replay_and_dr
         expected: DraftRevision::new(1).unwrap(),
         version,
         key: key.clone(),
+        practice_moves: Vec::new(),
     };
     service.publish(publish_req.clone()).await.unwrap();
 
@@ -931,6 +932,7 @@ async fn blueprint_carried_operations_schema_delete_editor_publish_replay_and_dr
             expected: DraftRevision::new(1).unwrap(),
             version: drift_version,
             key: IdempotencyKey::parse(format!("drift:{}", drift_version.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await;
     assert!(
@@ -1222,6 +1224,7 @@ async fn blueprint_binding_resources_export_roundtrip_slug_rename_and_soft_delet
             expected: DraftRevision::new(1).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("editor-export:{}", version.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();
@@ -1816,6 +1819,7 @@ async fn blueprint_integration_portability_e2e_across_units_and_companies() {
             expected: DraftRevision::new(1).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("e2e-editor:{}", version.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

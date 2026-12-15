@@ -265,7 +265,7 @@ impl SearchFixture {
             .find(|tool| tool.name.as_str() == name)
             .unwrap();
         PreparedCall {
-            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin),
+            origin: crate::application::agent::ToolCallOrigin::Agent(tool.origin.unwrap()),
             call: crate::application::workflow::actions::ModelToolCallId::parse(
                 pending.invocation_id.0.to_string(),
             )

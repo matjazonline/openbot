@@ -1,0 +1,7 @@
+=== sqlx migrate run (open_bots_learning_p05) ===
+Applied 20260817000000/migrate init schema (728.480625ms)
+exit=0
+=== sqlx prepare --check -- --all-targets ===
+    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9m 40s
+exit=0

@@ -1,0 +1,43 @@
+GAP 0.930s before 2026-12-16 00:07:52.454 CET [71163] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.397s before 2026-12-16 00:07:54.010 CET [71163] LOG:  duration: 0.032 ms  statement: BEGIN
+GAP 0.394s before 2026-12-16 00:07:54.670 CET [71163] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.392s before 2026-12-16 00:07:58.270 CET [71242] LOG:  duration: 0.019 ms  statement: BEGIN
+GAP 0.394s before 2026-12-16 00:07:58.702 CET [71243] LOG:  duration: 0.115 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.397s before 2026-12-16 00:08:00.110 CET [71265] LOG:  duration: 0.014 ms  statement: BEGIN
+GAP 0.394s before 2026-12-16 00:08:00.544 CET [71266] LOG:  duration: 0.122 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.392s before 2026-12-16 00:08:01.900 CET [71277] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.391s before 2026-12-16 00:08:02.350 CET [71277] LOG:  duration: 0.014 ms  statement: BEGIN
+GAP 0.390s before 2026-12-16 00:08:04.495 CET [71310] LOG:  duration: 0.119 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.400s before 2026-12-16 00:08:04.931 CET [71309] LOG:  duration: 0.014 ms  statement: BEGIN
+GAP 0.399s before 2026-12-16 00:08:06.249 CET [71310] LOG:  duration: 0.015 ms  statement: BEGIN
+GAP 0.394s before 2026-12-16 00:08:06.704 CET [71309] LOG:  duration: 0.125 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.401s before 2026-12-16 00:08:07.975 CET [71342] LOG:  duration: 0.024 ms  statement: BEGIN
+GAP 0.392s before 2026-12-16 00:08:08.446 CET [71333] LOG:  duration: 0.017 ms  statement: BEGIN
+GAP 0.393s before 2026-12-16 00:08:09.978 CET [71358] LOG:  duration: 0.022 ms  statement: BEGIN
+GAP 0.396s before 2026-12-16 00:08:10.438 CET [71359] LOG:  duration: 0.104 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.392s before 2026-12-16 00:08:11.172 CET [71359] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.393s before 2026-12-16 00:08:11.651 CET [71359] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.388s before 2026-12-16 00:08:13.165 CET [71389] LOG:  duration: 0.124 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.391s before 2026-12-16 00:08:13.592 CET [71389] LOG:  duration: 0.119 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.398s before 2026-12-16 00:08:14.522 CET [71389] LOG:  duration: 0.012 ms  statement: BEGIN
+GAP 0.401s before 2026-12-16 00:08:14.953 CET [71389] LOG:  duration: 0.023 ms  statement: BEGIN
+GAP 0.395s before 2026-12-16 00:08:16.186 CET [71420] LOG:  duration: 0.014 ms  statement: BEGIN
+GAP 0.391s before 2026-12-16 00:08:16.614 CET [71420] LOG:  duration: 0.015 ms  statement: BEGIN
+GAP 0.400s before 2026-12-16 00:08:18.889 CET [71420] LOG:  duration: 0.296 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.394s before 2026-12-16 00:08:19.310 CET [71420] LOG:  duration: 0.119 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.402s before 2026-12-16 00:08:20.707 CET [71460] LOG:  duration: 0.018 ms  statement: BEGIN
+GAP 0.396s before 2026-12-16 00:08:21.145 CET [71461] LOG:  duration: 0.109 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.406s before 2026-12-16 00:08:25.031 CET [71460] LOG:  duration: 0.144 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.399s before 2026-12-16 00:08:25.463 CET [71461] LOG:  duration: 0.015 ms  statement: BEGIN
+GAP 0.395s before 2026-12-16 00:08:26.861 CET [71514] LOG:  duration: 0.037 ms  statement: BEGIN
+GAP 0.401s before 2026-12-16 00:08:27.299 CET [71516] LOG:  duration: 0.113 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.410s before 2026-12-16 00:08:28.251 CET [71516] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.408s before 2026-12-16 00:08:28.706 CET [71516] LOG:  duration: 0.014 ms  statement: BEGIN
+GAP 0.390s before 2026-12-16 00:08:29.158 CET [71514] LOG:  duration: 0.036 ms  statement: BEGIN
+GAP 0.396s before 2026-12-16 00:08:29.575 CET [71516] LOG:  duration: 0.105 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.464s before 2026-12-16 00:08:30.945 CET [71557] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.438s before 2026-12-16 00:08:31.418 CET [71557] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.592s before 2026-12-16 00:08:36.095 CET [71557] LOG:  duration: 0.112 ms  statement: SELECT transaction_timestamp() <> statement_tim
+GAP 0.597s before 2026-12-16 00:08:36.723 CET [71558] LOG:  duration: 0.017 ms  statement: BEGIN
+GAP 0.578s before 2026-12-16 00:08:37.574 CET [71557] LOG:  duration: 0.016 ms  statement: BEGIN
+GAP 0.537s before 2026-12-16 00:08:38.128 CET [71557] LOG:  duration: 0.029 ms  statement: BEGIN

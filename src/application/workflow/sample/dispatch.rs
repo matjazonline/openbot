@@ -64,9 +64,11 @@ impl Session {
             | "integration.request_secret" => {
                 validate_completion(bundle, activation, response.output, RouteSelection::Success)
             }
-            "context.history" | "memory.load" | "memory.save" | "message.send"
-            | "message.reply" | "message.ask" | "http.request" | "mcp.call" | "tool.call"
-            | "watch.skip_item" => self.external_step(bundle, activation, path, kind, response),
+            "context.history" | "memory.load" | "memory.save" | "learning.gather"
+            | "learning.apply" | "message.send" | "message.reply" | "message.ask"
+            | "http.request" | "mcp.call" | "tool.call" | "watch.skip_item" => {
+                self.external_step(bundle, activation, path, kind, response)
+            }
             "local_agent.run" => self.external_step(bundle, activation, path, kind, response),
             _ => Err(refused(format!(
                 "Unsupported sample step {kind}; no production fallback exists"
@@ -262,6 +264,7 @@ fn human(
             .get("data")
             .cloned()
             .ok_or_else(|| refused("Scripted human decision needs data"))?,
+        teach: None,
     };
     prepare_submission(bundle, activation, &command)
 }

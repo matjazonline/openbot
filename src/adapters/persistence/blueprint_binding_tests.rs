@@ -92,6 +92,7 @@ async fn publish_procedure(
             expected: DraftRevision::new(revision.map_or(1, |revision| revision + 1)).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("procedure:{}", version.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

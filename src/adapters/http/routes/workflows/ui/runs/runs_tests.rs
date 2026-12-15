@@ -116,6 +116,7 @@ impl Fixture {
                 command_key: &key,
                 http: &[],
                 mcp: &[],
+                practice_moves: &[],
             },
         )
         .await
@@ -351,6 +352,10 @@ pub(super) fn ui_over(persistence: &PostgresPersistence, engine: &Engine, user: 
         )),
         departments: reads.0,
         attention: reads.1,
+        learning: Some(Arc::new(
+            crate::application::learning::LearningUseCases::new(shared),
+        )),
+        skills: None,
         config: crate::adapters::http::routes::ui::stream_tests::test_config(),
         user,
     }

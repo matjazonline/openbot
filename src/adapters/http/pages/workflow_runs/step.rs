@@ -18,9 +18,10 @@ pub fn run_step_body(view: &StepBodyView<'_>) -> String {
     let step = view.step;
     let calls =
         super::calls::channel_calls(view.company_id, view.run, &step.channel_calls, view.calls);
+    let practices = render_step_practices(&step.practices);
     if step.payload_restricted {
         return format!(
-            "<p>Restricted run content</p><p>Step {} · created {}{}{} </p>{calls}",
+            "<p>Restricted run content</p><p>Step {} · created {}{}{} </p>{practices}{calls}",
             escape_html_text(&step.step),
             format_date_time(step.created_at),
             step.activated_at
@@ -32,6 +33,96 @@ pub fn run_step_body(view: &StepBodyView<'_>) -> String {
         );
     }
     unrestricted_step_body(view)
+}
+
+fn render_step_practices(
+    practices: &[crate::application::workflow::run_views::StepPracticeView],
+) -> String {
+    if practices.is_empty() {
+        return String::new();
+    }
+    let items: String = practices
+        .iter()
+        .map(|practice| {
+            let body = if practice.restricted {
+                format!(
+                    r#"<span class="italic opacity-70">Restricted practice (level {})</span>"#,
+                    practice.access_level.as_i16()
+                )
+            } else {
+                let text = escape_html_text(practice.text.as_deref().unwrap_or_default());
+                match practice.label.as_deref() {
+                    Some(label) => format!(
+                        r#"<span>Corrected example: &ldquo;{text}&rdquo; &rarr; {}</span>"#,
+                        escape_html_text(label)
+                    ),
+                    None => format!(r#"<span>{text}</span>"#),
+                }
+            };
+            format!(
+                r#"<li class="text-xs"><span class="font-semibold">{scope}</span> · <span class="badge badge-ghost badge-xs">{origin}</span> · <span class="font-mono opacity-70">{id}</span> · L{level}: {body}</li>"#,
+                scope = escape_html_text(&practice.scope_label),
+                origin = escape_html_text(practice.origin.as_str()),
+                id = practice.id,
+                level = practice.access_level.as_i16(),
+            )
+        })
+        .collect();
+    format!(
+        r#"<div class="space-y-1"><p class="text-xs font-semibold">Practices frozen for this step</p><ul class="space-y-1">{items}</ul></div>"#
+    )
+}
+
+fn render_step_skills(skills: &crate::application::workflow::run_views::StepSkillsView) -> String {
+    if skills.items.is_empty() && skills.withheld.is_empty() {
+        return String::new();
+    }
+    let mode_label = match skills.mode {
+        crate::application::workflow::agent::SkillRenderMode::Inline => "inline",
+        crate::application::workflow::agent::SkillRenderMode::OnDemand => "on demand (read_skill)",
+    };
+    let mut parts = Vec::new();
+    if !skills.items.is_empty() {
+        let items: String = skills
+            .items
+            .iter()
+            .map(|skill| {
+                format!(
+                    r#"<li class="text-xs"><span class="font-semibold">{name}</span> <span class="font-mono opacity-70">{slug}</span> · <span class="badge badge-ghost badge-xs">{layer}</span> · <span class="badge badge-outline badge-xs">Rev #{rev}</span> · <span class="font-mono opacity-60">{rev_id}</span></li>"#,
+                    name = escape_html_text(&skill.name),
+                    slug = escape_html_text(&skill.slug),
+                    layer = escape_html_text(skill.layer.as_str()),
+                    rev = skill.revision_number,
+                    rev_id = skill.revision_id,
+                )
+            })
+            .collect();
+        parts.push(format!(r#"<ul class="space-y-1">{items}</ul>"#));
+    }
+    if !skills.withheld.is_empty() {
+        let withheld: String = skills
+            .withheld
+            .iter()
+            .map(|skill| {
+                format!(
+                    r#"<li class="text-xs"><span class="font-semibold">{name}</span> <span class="font-mono opacity-70">{slug}</span> · <span class="badge badge-ghost badge-xs">{layer}</span> · <span class="badge badge-outline badge-xs">Rev #{rev}</span> · <span class="badge badge-warning badge-xs">{reason}</span> · <span class="font-mono opacity-60">{rev_id}</span></li>"#,
+                    name = escape_html_text(&skill.name),
+                    slug = escape_html_text(&skill.slug),
+                    layer = escape_html_text(skill.layer.as_str()),
+                    rev = skill.revision_number,
+                    reason = escape_html_text(&skill.reason),
+                    rev_id = skill.revision_id,
+                )
+            })
+            .collect();
+        parts.push(format!(
+            r#"<p class="text-xs font-semibold opacity-70">Withheld layer skills</p><ul class="space-y-1">{withheld}</ul>"#
+        ));
+    }
+    format!(
+        r#"<div class="space-y-1"><p class="text-xs font-semibold">Skills frozen for this step <span class="badge badge-ghost badge-xs">{mode_label}</span></p>{}</div>"#,
+        parts.join("")
+    )
 }
 
 fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
@@ -74,6 +165,14 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
             "Agent selected for this step",
             super::provenance::agent_revision(agent),
         ));
+    }
+    let practices_html = render_step_practices(&step.practices);
+    if !practices_html.is_empty() {
+        parts.push(practices_html);
+    }
+    let skills_html = render_step_skills(&step.skills);
+    if !skills_html.is_empty() {
+        parts.push(skills_html);
     }
     parts.push(super::provenance::call_provenance(&step.calls));
     parts.push(section(

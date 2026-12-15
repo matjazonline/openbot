@@ -281,7 +281,7 @@ async fn refused_agent_calls(
         .bind(fixture.target.company.as_uuid()).bind(fence.run.as_uuid()).bind(fence.execution.as_uuid()).bind(fence.job.0).fetch_one(p.pool()).await.unwrap();
     let saved = &checkpoint["invocations"][0]["call"];
     for variant in 0..10 {
-        let mut origin = original;
+        let mut origin = original.unwrap();
         let mut target = connection;
         let mut tool = TypeName::parse(TOOL).unwrap();
         let mut arguments = saved["arguments"].clone();

@@ -432,6 +432,7 @@ impl InteractiveCallbackStore for PostgresPersistence {
             choice: callback.action_id.clone(),
             feedback: callback.note.clone().unwrap_or_default(),
             data: json!({}),
+            teach: None,
         };
 
         let submit_result = Box::pin(submit_on_typed(

@@ -110,15 +110,18 @@ async fn autonomous_agent_storage_skill_incarnations_and_sealed_revision_assignm
             files: Vec::new(),
             company_id: f.binding.target.company,
             skill_id: skill.id,
+            revision_id: skill.current_revision_id,
+            revision_number: skill.revision_number,
             name: TypeName::parse(skill.slug.as_str()).unwrap(),
+            display_name: skill.name.clone(),
             instructions: skill.instructions,
             required_tools: Vec::new(),
         },
     }];
     let revision = save_revision(&f, &value).await;
     let mut tx = f.persistence().pool().begin().await.unwrap();
-    sqlx::query("INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,position) VALUES($1,$2,$3,$4,$5,1)")
-        .bind(f.binding.target.company.as_uuid()).bind(agent.id).bind(revision).bind(assigned[1]).bind(extra.id).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,skill_revision_id,position) VALUES($1,$2,$3,$4,$5,$6,1)")
+        .bind(f.binding.target.company.as_uuid()).bind(agent.id).bind(revision).bind(assigned[1]).bind(extra.id).bind(extra.current_revision_id).execute(&mut *tx).await.unwrap();
     native_rejection(tx.commit().await.unwrap_err());
     sqlx::query("INSERT INTO agent_skill_grants(company_id,agent_id,assignment_id,skill_id) VALUES($1,$2,$3,$4)")
         .bind(f.binding.target.company.as_uuid()).bind(agent.id).bind(assigned[0]).bind(skill.id).execute(f.persistence().pool()).await.unwrap();

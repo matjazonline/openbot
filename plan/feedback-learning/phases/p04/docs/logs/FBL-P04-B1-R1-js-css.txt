@@ -1,0 +1,1 @@
+PASS: static CSS audit verified 0 missing added CSS classes across 4 files (981 compiled classes in assets/app.css).

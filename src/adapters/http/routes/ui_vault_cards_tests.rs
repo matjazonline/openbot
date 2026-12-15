@@ -249,6 +249,7 @@ async fn park_event_workflow(
         expected: saved.revision(),
         version,
         key: IdempotencyKey::parse(format!("pub-{slug}-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     })
     .await
     .expect("publish");
@@ -1160,6 +1161,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         expected: saved.revision(),
         version,
         key: IdempotencyKey::parse(format!("pub-priv-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     })
     .await
     .unwrap();

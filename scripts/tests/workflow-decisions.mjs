@@ -27,6 +27,8 @@ test('comment preserves the unfinished exact decision; queued submission settles
             received.push({url,body});pending.push(response);return;
         }
         response.setHeader('Content-Type','text/html');
+        if (url === '/teach-waiting') return response.end(readFileSync(`${directory}/teach-waiting.html`,'utf8'));
+        if (url === '/learning-review') return response.end(readFileSync(`${directory}/learning-review.html`,'utf8'));
         if (url.startsWith('/source-') || url.startsWith('/blueprint-')) return response.end(readFileSync(`${directory}${url}.html`,'utf8'));
         response.end(fixtures.waiting);
     });
@@ -128,6 +130,52 @@ test('comment preserves the unfinished exact decision; queued submission settles
         await expect(page.locator('button[name="choice"][value="approve"]')).toBeEnabled();
         await page.goto(`http://127.0.0.1:${server.address().port}/blueprint-too-large`);
         await expect(page.locator('button[name="choice"][value="approve"]')).toBeDisabled();
+        // Feedback learning: "Teach this desk" fieldset preserves Tab order and submits teach fields.
+        await page.goto(`http://127.0.0.1:${server.address().port}/teach-waiting`);
+        await expect(page.getByText('Teach this desk',{exact:true})).toBeVisible();
+        await page.locator('[name="data:body"]').focus();await page.keyboard.press('Tab');
+        await expect(page.getByText('Data schema',{exact:true})).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('[name=feedback]')).toBeFocused();
+        await page.locator('[name=teach_enabled]').check();
+        await page.locator('[name=teach_scope]').selectOption('step');
+        await page.locator('[name=teach_step_key]').selectOption('triage');
+        await page.locator('[name=teach_expected_label]').selectOption('triage::billing');
+        await page.locator('[name=teach_note]').fill('Route refund questions to billing.');
+        await page.getByRole('button',{name:'Submit decision: accept',exact:true}).click();
+        await expect.poll(()=>pending.length).toBe(1);
+        assert.equal(received.at(-1).body.get('teach_enabled'),'1');
+        assert.equal(received.at(-1).body.get('teach_scope'),'step');
+        assert.equal(received.at(-1).body.get('teach_step_key'),'triage');
+        assert.equal(received.at(-1).body.get('teach_expected_label'),'triage::billing');
+        assert.equal(received.at(-1).body.get('teach_note'),'Route refund questions to billing.');
+        pending.shift().end(fixtures.closed);
+        // Feedback learning 03: learning-proposal review view shows outsider badge, restricted
+        // source, disables Approve while a kept item is invalid, re-enables Approve when dropped
+        // or fixed, and keeps Reject enabled even when an item is invalid.
+        await page.goto(`http://127.0.0.1:${server.address().port}/learning-review`);
+        await expect(page.locator('#learning-review-header')).toBeVisible();
+        await expect(page.locator('[data-learning-review-form="1"]')).toContainText('Outsider source');
+        await expect(page.locator('[data-learning-review-form="1"]')).toContainText('source restricted');
+        const approveBtn = page.locator('button[name="choice"][value="approve"]');
+        const rejectBtn = page.locator('button[name="choice"][value="reject"]');
+        await expect(approveBtn).toBeEnabled();
+        await expect(rejectBtn).toBeEnabled();
+        await page.locator('[name="lr:0:text"]').fill('');
+        await expect(approveBtn).toBeDisabled();
+        await expect(rejectBtn).toBeEnabled();
+        await page.locator('[name="lr:0:keep"]').uncheck();
+        await expect(approveBtn).toBeEnabled();
+        await page.locator('[name="lr:0:keep"]').check();
+        await expect(approveBtn).toBeDisabled();
+        await page.locator('[name="lr:0:text"]').fill('Ask for the order number before escalating.');
+        await expect(approveBtn).toBeEnabled();
+        await approveBtn.click();
+        await expect.poll(()=>pending.length).toBe(1);
+        assert.equal(received.at(-1).body.get('data_mode'),'learning_review');
+        assert.equal(received.at(-1).body.get('choice'),'approve');
+        assert.equal(received.at(-1).body.get('lr:0:text'),'Ask for the order number before escalating.');
+        pending.shift().end(fixtures.closed);
         assert.deepEqual(errors,[]);
     } finally {
         await browser?.close();for(const response of pending) response.destroy();

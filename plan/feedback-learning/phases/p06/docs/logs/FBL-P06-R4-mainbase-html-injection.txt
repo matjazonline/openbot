@@ -1,0 +1,36 @@
+✖ form feedback and another member’s team autocomplete stay text under production CSP (1696.172083ms)
+ℹ desk-classic-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-classic-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1993.716125
+
+✖ failing tests:
+
+test at scripts/tests/html-injection-browser.mjs:105:1
+✖ form feedback and another member’s team autocomplete stay text under production CSP (1696.172083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   '/ui/channels/e181748d-0211-422a-8f8f-6ac34c60648f/chat-mirror'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///private/tmp/claude-501/-Users-mac02-dev-openbot/0c991ea6-e25d-4972-8020-3f51d09f26b0/scratchpad/mainbase/scripts/tests/html-injection-browser.mjs:225:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '/ui/channels/e181748d-0211-422a-8f8f-6ac34c60648f/chat-mirror' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

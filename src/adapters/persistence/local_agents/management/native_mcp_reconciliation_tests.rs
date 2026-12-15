@@ -327,6 +327,7 @@ async fn native_mcp_actual_approval_after_committed_stop_never_reaches_the_gatew
             choice: "approve".into(),
             feedback: String::new(),
             data: json!({}),
+            teach: None,
         })
         .await;
     assert!(

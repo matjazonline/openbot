@@ -143,6 +143,7 @@ async fn foreign(f: &Fixture) -> Foreign {
             command_key: "theirs",
             http: &[],
             mcp: &[],
+            practice_moves: &[],
         },
     )
     .await

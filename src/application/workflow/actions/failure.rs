@@ -52,6 +52,10 @@ pub fn marker_owned_effect_kind(kind: &str) -> bool {
             // FXC-P03 D1: sole effect is a digest-fenced, idempotent status update on
             // `watch_seen_items` inside a lease-fenced transaction (no external I/O).
             | "watch.skip_item"
+            // FBL-P03: sole effect + durable receipt in `learning_step_receipts` commit atomically
+            // inside one lease-fenced database transaction (no external I/O).
+            | "learning.gather"
+            | "learning.apply"
     )
 }
 
@@ -376,6 +380,8 @@ mod tests {
             "integration.request_connect",
             "integration.request_secret",
             "watch.skip_item",
+            "learning.gather",
+            "learning.apply",
         ] {
             assert!(marker_owned_effect_kind(kind));
         }

@@ -1,0 +1,2 @@
+GAP 0.328s before 2026-12-16 00:08:44.462 CET [71709] LOG:  duration: 328.032 ms  execute sqlx_s_1: DO $$
+GAP 0.524s before 2026-12-16 00:08:45.236 CET [71708] LOG:  duration: 0.198 ms  statement: SELECT transaction_timestamp() <> statement_tim

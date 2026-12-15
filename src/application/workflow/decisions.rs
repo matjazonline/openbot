@@ -2,6 +2,7 @@
 //! append-only comments separate from the one submission, and durable member notices on the
 //! delivery engine. The wait row owns the lifecycle; the decision row owns the frozen
 //! assignment and the single authoritative submission.
+use super::registry::ModelStep;
 use super::{
     activation::*,
     authorization::WorkflowActor,
@@ -10,8 +11,11 @@ use super::{
     waits::ParkedWorkflow,
 };
 use crate::app_error::{AppError, AppResult};
+use crate::application::learning::limits;
+use crate::domain::entities::learning::LearningSignalScopeHint;
 use crate::domain::workflow::{
-    ChoiceName, CompanyId, ExecutionId, RouteSelection, RunId, StepId, validate_context_value,
+    ChoiceName, CompanyId, ExecutionId, RouteSelection, Routes, RunId, StepId,
+    validate_context_value,
 };
 use crate::entities::address::AddressTarget;
 use crate::entities::correlation::CorrelationId;
@@ -61,6 +65,199 @@ impl DecisionCommandKey {
     }
 }
 
+/// Target scope for an explicit teaching signal attached to a decision submission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeachScope {
+    Desk,
+    Department,
+    Step,
+}
+
+impl TeachScope {
+    pub const fn as_hint(self) -> LearningSignalScopeHint {
+        match self {
+            Self::Desk => LearningSignalScopeHint::Desk,
+            Self::Department => LearningSignalScopeHint::Department,
+            Self::Step => LearningSignalScopeHint::Step,
+        }
+    }
+}
+
+/// Optional teaching mark attached to a decision submission (`plan/feedback-learning` 02 Batch B).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeachMark {
+    pub scope: TeachScope,
+    #[serde(default)]
+    pub step_key: Option<String>,
+    #[serde(default)]
+    pub expected_label: Option<String>,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Validated and trimmed teaching mark ready for persistence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedTeachMark {
+    pub scope: TeachScope,
+    pub step_key: Option<String>,
+    pub expected_label: Option<String>,
+    pub note: String,
+}
+
+impl TeachMark {
+    pub fn validate(&self) -> AppResult<()> {
+        let trimmed_note = self.note.trim();
+        if trimmed_note.len() > limits::MAX_TEACH_NOTE_BYTES {
+            return Err(AppError::BadRequest(format!(
+                "Teaching note must be at most {} bytes",
+                limits::MAX_TEACH_NOTE_BYTES
+            )));
+        }
+        match self.scope {
+            TeachScope::Desk | TeachScope::Department => {
+                if self.step_key.is_some() || self.expected_label.is_some() {
+                    return Err(AppError::BadRequest(
+                        "Step key and expected label are only allowed when teaching a step".into(),
+                    ));
+                }
+            }
+            TeachScope::Step => {
+                let Some(step_key) = self.step_key.as_deref().map(str::trim) else {
+                    return Err(AppError::BadRequest(
+                        "Teaching a step requires step_key".into(),
+                    ));
+                };
+                if step_key.is_empty() || step_key.len() > limits::MAX_STEP_KEY_BYTES {
+                    return Err(AppError::BadRequest("Invalid teaching step_key".into()));
+                }
+                if let Some(label) = self.expected_label.as_deref() {
+                    let trimmed = label.trim();
+                    if trimmed.is_empty() || trimmed.len() > limits::MAX_EXAMPLE_LABEL_BYTES {
+                        return Err(AppError::BadRequest(
+                            "Invalid teaching expected_label".into(),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One model step exposed to the decision page's "Teach this desk" selector.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DecisionModelStepOption {
+    pub step_key: String,
+    pub step_type: String,
+    pub labels: Vec<String>,
+}
+
+/// Teaching options surfaced on a decision page when desk learning is enabled.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DecisionTeachOptions {
+    pub model_steps: Vec<DecisionModelStepOption>,
+}
+
+/// Extract model steps and declared classifier/decision labels from a pinned workflow bundle.
+/// Shared by decision reads and `submit_on_typed` validation (`src/AGENTS.md`: one place).
+pub fn model_step_teach_options(bundle: &PublishedBundle) -> Vec<DecisionModelStepOption> {
+    let compiled = bundle.compiled();
+    let definition = compiled.graph().definition();
+    let mut out = Vec::new();
+    for (step_id, step) in &definition.steps {
+        let Some(kind) = ModelStep::of(step.step_type.as_str()) else {
+            continue;
+        };
+        let labels = match kind {
+            ModelStep::Classify => compiled
+                .step_output_schema(step_id)
+                .map(extract_classify_labels)
+                .unwrap_or_default(),
+            ModelStep::Decide => match &step.routes {
+                Routes::Choices(routes) => routes
+                    .iter()
+                    .map(|(choice, _)| choice.as_str().to_owned())
+                    .collect(),
+                _ => Vec::new(),
+            },
+            ModelStep::AgentRun => Vec::new(),
+        };
+        out.push(DecisionModelStepOption {
+            step_key: step_id.as_str().to_owned(),
+            step_type: step.step_type.as_str().to_owned(),
+            labels,
+        });
+    }
+    out
+}
+
+fn extract_classify_labels(schema: &Value) -> Vec<String> {
+    let values = schema.get("enum").and_then(Value::as_array).or_else(|| {
+        schema
+            .pointer("/properties/label/enum")
+            .and_then(Value::as_array)
+    });
+    let Some(values) = values else {
+        return Vec::new();
+    };
+    values
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Validate a [`TeachMark`] against the run's pinned workflow bundle and submission feedback.
+pub fn validate_teach_against_bundle(
+    teach: &TeachMark,
+    feedback: &str,
+    bundle: &PublishedBundle,
+) -> AppResult<NormalizedTeachMark> {
+    teach.validate()?;
+    let note = teach.note.trim().to_owned();
+    let step_key = teach.step_key.as_deref().map(|s| s.trim().to_owned());
+    let expected_label = teach.expected_label.as_deref().map(|s| s.trim().to_owned());
+    if note.is_empty() && feedback.trim().is_empty() && expected_label.is_none() {
+        return Err(AppError::BadRequest(
+            "Teaching signal requires feedback, a teaching note, or an expected label".into(),
+        ));
+    }
+    if teach.scope == TeachScope::Step {
+        let Some(ref key) = step_key else {
+            return Err(AppError::BadRequest(
+                "Teaching a step requires step_key".into(),
+            ));
+        };
+        let options = model_step_teach_options(bundle);
+        let Some(matched) = options.iter().find(|opt| &opt.step_key == key) else {
+            return Err(AppError::BadRequest(format!(
+                "Step '{key}' is not a model step in this workflow"
+            )));
+        };
+        if let Some(ref label) = expected_label {
+            if matched.labels.is_empty() {
+                return Err(AppError::BadRequest(format!(
+                    "Step '{key}' does not declare finite labels for expected_label"
+                )));
+            }
+            if !matched.labels.iter().any(|candidate| candidate == label) {
+                return Err(AppError::BadRequest(format!(
+                    "Expected label '{label}' is not declared on step '{key}'"
+                )));
+            }
+        }
+    }
+    Ok(NormalizedTeachMark {
+        scope: teach.scope,
+        step_key,
+        expected_label,
+        note,
+    })
+}
+
 /// The final choice, feedback and data, against the revision and artifact the reviewer saw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmitDecision {
@@ -73,6 +270,7 @@ pub struct SubmitDecision {
     pub choice: String,
     pub feedback: String,
     pub data: Value,
+    pub teach: Option<TeachMark>,
 }
 impl SubmitDecision {
     /// Replay identity: the same key with a different command is a conflict.
@@ -82,6 +280,9 @@ impl SubmitDecision {
             || self.expected_artifact.len() != 64
         {
             return Err(AppError::BadRequest("Invalid decision submission".into()));
+        }
+        if let Some(teach) = &self.teach {
+            teach.validate()?;
         }
         validate_context_value(
             &self.data,
@@ -96,6 +297,7 @@ impl SubmitDecision {
             "choice":self.choice,
             "feedback":self.feedback,
             "data":self.data,
+            "teach":self.teach,
         }))
     }
 }
@@ -242,6 +444,7 @@ pub struct DecisionView {
     pub choices: Vec<String>,
     pub submission: Option<DecisionSubmissionView>,
     pub comments: Vec<DecisionCommentView>,
+    pub teach_options: Option<DecisionTeachOptions>,
 }
 
 #[async_trait]
@@ -818,6 +1021,7 @@ impl DecisionView {
         self.choices.clear();
         self.submission = None;
         self.comments.clear();
+        self.teach_options = None;
         for entry in &mut self.history {
             entry.redact_payload();
         }

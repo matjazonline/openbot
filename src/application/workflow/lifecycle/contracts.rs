@@ -61,6 +61,61 @@ pub struct SaveDraft {
     pub content: DraftContent,
 }
 
+/// Action for active step learnings and step skills attached to a removed/changed step during
+/// workflow publication (`plan/feedback-learning/05` Batch D #2).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum PracticeMoveAction {
+    Move { to_step: String },
+    Retire { retire: bool },
+}
+
+/// One publish-time practice migration directive (`{from_step, to_step | retire}`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct PracticeMove {
+    pub from_step: String,
+    #[serde(flatten)]
+    pub action: PracticeMoveAction,
+}
+
+impl PracticeMove {
+    pub fn move_to(from_step: impl Into<String>, to_step: impl Into<String>) -> Self {
+        Self {
+            from_step: from_step.into(),
+            action: PracticeMoveAction::Move {
+                to_step: to_step.into(),
+            },
+        }
+    }
+
+    pub fn retire(from_step: impl Into<String>) -> Self {
+        Self {
+            from_step: from_step.into(),
+            action: PracticeMoveAction::Retire { retire: true },
+        }
+    }
+}
+
+/// Returns a canonical sorted list of practice moves for idempotent publish comparison and hashing.
+pub fn canonicalize_practice_moves(moves: &[PracticeMove]) -> Vec<PracticeMove> {
+    let mut normalized: Vec<PracticeMove> = moves
+        .iter()
+        .map(|m| PracticeMove {
+            from_step: m.from_step.trim().to_owned(),
+            action: match &m.action {
+                PracticeMoveAction::Move { to_step } => PracticeMoveAction::Move {
+                    to_step: to_step.trim().to_owned(),
+                },
+                PracticeMoveAction::Retire { retire } => {
+                    PracticeMoveAction::Retire { retire: *retire }
+                }
+            },
+        })
+        .collect();
+    normalized.sort();
+    normalized
+}
+
 /// Publication command equivalence excludes the current dependency catalogue:
 /// successful retries return the original captured content after reauthorization.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +124,7 @@ pub struct PublishDraft {
     pub expected: DraftRevision,
     pub version: VersionId,
     pub key: IdempotencyKey,
+    pub practice_moves: Vec<PracticeMove>,
 }
 impl PublishDraft {
     pub fn equivalent(&self, other: &Self) -> bool {
@@ -77,6 +133,8 @@ impl PublishDraft {
             && self.expected == other.expected
             && self.version == other.version
             && self.key == other.key
+            && canonicalize_practice_moves(&self.practice_moves)
+                == canonicalize_practice_moves(&other.practice_moves)
     }
 }
 

@@ -1,0 +1,48 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.92s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 10 tests
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_renamed_step_moves_its_learnings ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_learnings_reach_a_nested_desk_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_auto_desk_learning_from_teach_reaches_only_its_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_public_desk_feedback_is_reviewed_and_edited_text_applied ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_classifier_correction_reaches_classify_not_agent_run ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls' (115341013) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:267:14:
+called `Result::unwrap()` on an `Err` value: BadRequest("Invalid department address 'quiet': it cannot be, or end with, one of the reserved suffixes noagent, quiet, message, msg, na (optionally preceded by '.', '+', '-' or '_'). Those mark an address as context-only, so an address named after one could never be replied to.")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text' (115341015) panicked at src/adapters/persistence/workflow/learning_e2e_tests.rs:1034:10:
+called `Result::unwrap()` on an `Err` value: Internal("The app domain is not configured")
+
+---- adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level' (115341011) panicked at src/adapters/persistence/workflow/learning_e2e_tests.rs:335:10:
+called `Result::unwrap()` on an `Err` value: Application(BadRequest("The binding's run-as must currently manage its unit"))
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text
+
+test result: FAILED. 7 passed; 3 failed; 0 ignored; 0 measured; 6166 filtered out; finished in 23.24s
+
+error: test failed, to rerun pass `--lib`
+exit=101

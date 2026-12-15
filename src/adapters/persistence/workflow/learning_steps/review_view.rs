@@ -1,0 +1,705 @@
+//! Viewer-gated projection of a `learning_review` human decision (`plan/feedback-learning/03`
+//! Batch B #4).
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::adapters::persistence::workflow::{association, authority};
+use crate::adapters::persistence::{PostgresPersistence, administration};
+use crate::app_error::{AppError, AppResult};
+use crate::application::{
+    learning::limits,
+    ports::administration::ManagementTarget,
+    workflow::{
+        RelatedAssociation, RelatedChannelId, WorkflowActor,
+        decisions::DecisionId,
+        learning_steps::{
+            LearningReviewFold, LearningReviewItem, LearningReviewNote, LearningReviewSource,
+            LearningReviewView, LearningScopeChoice,
+        },
+        registry::ModelStep,
+    },
+};
+use crate::domain::{
+    entities::access_level::AccessLevel,
+    workflow::{CompanyId, WorkflowId},
+};
+
+pub(crate) async fn load_learning_review(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    decision: DecisionId,
+) -> AppResult<Option<LearningReviewView>> {
+    let mut tx = persistence.pool().begin().await?;
+    let view = load_learning_review_on(&mut tx, company, viewer, decision).await?;
+    tx.rollback().await?;
+    Ok(view)
+}
+
+async fn load_learning_review_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    decision: DecisionId,
+) -> AppResult<Option<LearningReviewView>> {
+    let viewer_level = authority::authorize_person_read_on(tx, company, viewer).await?;
+
+    let row: Option<(Uuid, String, Option<Value>)> = sqlx::query_as(
+        "SELECT decision.run_id, \
+                decision.subject_kind, \
+                execution.frozen_inputs->'proposal' AS proposal \
+           FROM workflow_decisions AS decision \
+           JOIN workflow_executions AS execution \
+             ON execution.company_id = decision.company_id \
+            AND execution.run_id = decision.run_id \
+            AND execution.id = decision.execution_id \
+          WHERE decision.company_id = $1 AND decision.id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(decision.0)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let Some((pass_run_id, subject_kind, Some(proposal))) = row else {
+        return Ok(None);
+    };
+    if subject_kind != "business"
+        || proposal.get("kind").and_then(Value::as_str) != Some("learning_review")
+    {
+        return Ok(None);
+    }
+
+    let dept_id = proposal
+        .get("department_id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok());
+    let department_name = proposal
+        .get("department_name")
+        .and_then(Value::as_str)
+        .unwrap_or("Department")
+        .to_owned();
+
+    let scope_choices = if let Some(dept_id) = dept_id {
+        load_scope_choices_on(tx, company, dept_id, &department_name).await?
+    } else {
+        Vec::new()
+    };
+
+    let raw_notes = proposal
+        .get("notes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut notes = Vec::with_capacity(raw_notes.len());
+    for (note_idx, raw_note) in raw_notes.iter().enumerate() {
+        let (text, workflow_id, step_key) = match raw_note {
+            Value::String(s) => (s.clone(), None, None),
+            Value::Object(obj) => {
+                let Some(text) = obj.get("text").and_then(Value::as_str) else {
+                    continue;
+                };
+                let wf = obj
+                    .get("workflow_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let sk = obj
+                    .get("step_key")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                (text.to_owned(), wf, sk)
+            }
+            _ => continue,
+        };
+        let open_draft_href = if let Some(wf_str) = workflow_id.as_deref()
+            && let Ok(wf_uuid) = Uuid::parse_str(wf_str)
+        {
+            let manages = administration::management_role_on(
+                tx,
+                viewer.user_id(),
+                company,
+                ManagementTarget::Definition(WorkflowId::new(wf_uuid)),
+            )
+            .await?
+            .is_some();
+            if manages {
+                Some(format!(
+                    "/ui/workflows?company_id={}&workflow_id={wf_uuid}&tab=editor&note_decision_id={}&note_index={note_idx}",
+                    company.as_uuid(),
+                    decision.0
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        notes.push(LearningReviewNote {
+            index: note_idx,
+            text,
+            workflow_id,
+            step_key,
+            open_draft_href,
+        });
+    }
+
+    let raw_items = proposal
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut items = Vec::with_capacity(raw_items.len());
+    for (index, item) in raw_items.iter().enumerate() {
+        let op = item
+            .get("op")
+            .and_then(Value::as_str)
+            .unwrap_or("add")
+            .to_owned();
+        let kind = item
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("rule")
+            .to_owned();
+        let scope_val = item.get("scope").cloned().unwrap_or(Value::Null);
+        let scope_value = encode_scope_value(&scope_val);
+        let scope_label = item
+            .get("scope_label")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| {
+                scope_choices
+                    .iter()
+                    .find(|c| c.value == scope_value)
+                    .map(|c| c.label.clone())
+            })
+            .unwrap_or_else(|| scope_value.clone());
+        let target = item
+            .get("target")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let current_text = if matches!(op.as_str(), "edit" | "retire") {
+            if let Some(tid) = target.as_deref().and_then(|s| Uuid::parse_str(s).ok()) {
+                let live: Option<(String, i16)> = sqlx::query_as(
+                    "SELECT text, access_level::smallint FROM learnings \
+                      WHERE company_id = $1 AND id = $2",
+                )
+                .bind(company.as_uuid())
+                .bind(tid)
+                .fetch_optional(&mut **tx)
+                .await?;
+                match live {
+                    Some((text, lvl))
+                        if viewer_level.membership.is_owner()
+                            || AccessLevel::try_from(lvl)
+                                .is_ok_and(|l| viewer_level.access_level >= l) =>
+                    {
+                        Some(text)
+                    }
+                    Some(_) => Some("[Restricted learning]".into()),
+                    None => item
+                        .get("current_text")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                }
+            } else {
+                item.get("current_text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }
+        } else {
+            None
+        };
+        let text = item
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let label = item.get("label").and_then(Value::as_str).map(str::to_owned);
+        let level = item
+            .get("level")
+            .and_then(Value::as_i64)
+            .and_then(|v| i16::try_from(v).ok())
+            .unwrap_or(0);
+        let max_source_level = item
+            .get("max_source_level")
+            .and_then(Value::as_i64)
+            .and_then(|v| i16::try_from(v).ok())
+            .unwrap_or(0);
+        let external = item
+            .get("external")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let rationale = item
+            .get("rationale")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let reason = item
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let source_ids: Vec<String> = item
+            .get("sources")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let mut sources = Vec::with_capacity(source_ids.len());
+        for raw_sid in &source_ids {
+            let resolved = if let Ok(sid) = Uuid::parse_str(raw_sid) {
+                resolve_source_visibility_on(tx, company, viewer, viewer_level, sid).await?
+            } else {
+                LearningReviewSource::Restricted
+            };
+            sources.push(resolved);
+        }
+
+        // Live effectiveness evidence for `edit` and `retire` proposals (`05` Batch C #3).
+        let (runs_with, signals_after, idle) = if matches!(op.as_str(), "edit" | "retire")
+            && let Some(tid) = target.as_deref().and_then(|s| Uuid::parse_str(s).ok())
+        {
+            load_item_effectiveness_on(tx, company, pass_run_id, tid).await?
+        } else {
+            (None, None, false)
+        };
+
+        items.push(LearningReviewItem {
+            index,
+            scope_editable: op == "add",
+            op,
+            kind,
+            scope_value,
+            scope_label,
+            target,
+            current_text,
+            text,
+            label,
+            level,
+            max_source_level,
+            external,
+            rationale,
+            reason,
+            source_ids,
+            sources,
+            runs_with,
+            signals_after,
+            idle,
+        });
+    }
+
+    // Project proposed folds (`05` Batch B #3).
+    let raw_folds = proposal
+        .get("folds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut folds = Vec::with_capacity(raw_folds.len());
+    for (index, fold) in raw_folds.iter().enumerate() {
+        let scope_val = fold.get("scope").cloned().unwrap_or(Value::Null);
+        let scope_value = encode_scope_value(&scope_val);
+        // Lookups below are bound to the fold's own scope (`FBL-P05-B1-F3`): anything outside it
+        // shows as unavailable rather than its text.
+        let fold_scope = super::apply::parse_scope(Some(&scope_val)).ok();
+        let scope_label = fold
+            .get("scope_label")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| {
+                scope_choices
+                    .iter()
+                    .find(|c| c.value == scope_value)
+                    .map(|c| c.label.clone())
+            })
+            .unwrap_or_else(|| scope_value.clone());
+        let target_obj = fold.get("target").and_then(Value::as_object);
+        let target_kind = target_obj
+            .and_then(|t| t.get("kind"))
+            .and_then(Value::as_str)
+            .unwrap_or("existing")
+            .to_owned();
+        let skill_id = target_obj
+            .and_then(|t| t.get("skill_id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let expected_revision_id = target_obj
+            .and_then(|t| t.get("expected_revision_id"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let skill_slug = target_obj
+            .and_then(|t| t.get("slug"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let skill_description = target_obj
+            .and_then(|t| t.get("description"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let skill_name = fold
+            .get("skill_name")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                target_obj
+                    .and_then(|t| t.get("name"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("Skill")
+            .to_owned();
+        let target_skill = skill_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let target_in_scope = match (target_kind.as_str(), &fold_scope, dept_id, target_skill) {
+            ("existing", Some(fold_scope), Some(dept), Some(skill)) => {
+                super::fold_target_in_scope_on(tx, company, dept, fold_scope, skill).await?
+            }
+            _ => false,
+        };
+        let current_instructions = match (
+            target_in_scope,
+            target_skill,
+            expected_revision_id
+                .as_deref()
+                .and_then(|s| Uuid::parse_str(s).ok()),
+        ) {
+            (true, Some(skill), Some(rev_id)) => sqlx::query_scalar::<_, String>(
+                "SELECT instructions FROM skill_revisions \
+                  WHERE company_id = $1 AND id = $2 AND skill_id = $3",
+            )
+            .bind(company.as_uuid())
+            .bind(rev_id)
+            .bind(skill)
+            .fetch_optional(&mut **tx)
+            .await?
+            .or_else(|| {
+                fold.get("current_instructions")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            }),
+            _ => None,
+        };
+        let instructions = fold
+            .get("instructions")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let rationale = fold
+            .get("rationale")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let absorbs: Vec<String> = fold
+            .get("absorbs")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut absorbed_summaries = Vec::with_capacity(absorbs.len());
+        let mut max_absorbed_level: i16 = fold
+            .get("max_absorbed_level")
+            .and_then(Value::as_i64)
+            .and_then(|v| i16::try_from(v).ok())
+            .unwrap_or(0);
+        let absorb_ids: Vec<Uuid> = absorbs
+            .iter()
+            .filter_map(|raw| Uuid::parse_str(raw).ok())
+            .collect();
+        let absorbs_in_scope = match &fold_scope {
+            Some(fold_scope) => {
+                super::learnings_in_scope_on(tx, company, fold_scope, &absorb_ids).await?
+            }
+            None => BTreeSet::new(),
+        };
+        for raw_id in &absorbs {
+            if let Ok(lid) = Uuid::parse_str(raw_id) {
+                if !absorbs_in_scope.contains(&lid) {
+                    absorbed_summaries.push("[Unavailable learning]".into());
+                    continue;
+                }
+                let row: Option<(String, i16)> = sqlx::query_as(
+                    "SELECT text, access_level::smallint FROM learnings \
+                      WHERE company_id = $1 AND id = $2",
+                )
+                .bind(company.as_uuid())
+                .bind(lid)
+                .fetch_optional(&mut **tx)
+                .await?;
+                match row {
+                    Some((text, lvl)) => {
+                        if lvl > max_absorbed_level {
+                            max_absorbed_level = lvl;
+                        }
+                        if viewer_level.membership.is_owner()
+                            || AccessLevel::try_from(lvl)
+                                .is_ok_and(|l| viewer_level.access_level >= l)
+                        {
+                            absorbed_summaries.push(text);
+                        } else {
+                            absorbed_summaries.push("[Restricted learning]".into());
+                        }
+                    }
+                    None => absorbed_summaries.push("[Unavailable learning]".into()),
+                }
+            }
+        }
+        folds.push(LearningReviewFold {
+            index,
+            scope_value,
+            scope_label,
+            target_kind,
+            skill_id,
+            expected_revision_id,
+            skill_slug,
+            skill_name,
+            skill_description,
+            current_instructions,
+            instructions,
+            absorbs,
+            absorbed_summaries,
+            max_absorbed_level,
+            rationale,
+        });
+    }
+
+    Ok(Some(LearningReviewView {
+        department_name,
+        items,
+        folds,
+        notes,
+        scope_choices,
+    }))
+}
+
+async fn load_item_effectiveness_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    pass_run_id: Uuid,
+    learning_id: Uuid,
+) -> AppResult<(Option<i64>, Option<i64>, bool)> {
+    let runs_with: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT run_id)::bigint \
+           FROM run_practices \
+          WHERE company_id = $1 \
+            AND learning_id = $2 \
+            AND created_at >= clock_timestamp() - make_interval(days => $3)",
+    )
+    .bind(company.as_uuid())
+    .bind(learning_id)
+    .bind(i32::try_from(limits::EFFECTIVENESS_WINDOW_DAYS).unwrap_or(30))
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let signals_after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT sig.id)::bigint \
+           FROM learning_signals AS sig \
+           JOIN run_practices AS rp \
+             ON rp.company_id = sig.company_id \
+            AND rp.run_id = sig.run_id \
+          WHERE sig.company_id = $1 \
+            AND sig.pass_run_id = $2 \
+            AND rp.learning_id = $3",
+    )
+    .bind(company.as_uuid())
+    .bind(pass_run_id)
+    .bind(learning_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let older_than_90d: Option<bool> = sqlx::query_scalar(
+        "SELECT (created_at < clock_timestamp() - make_interval(days => $3)) \
+           FROM learnings \
+          WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(learning_id)
+    .bind(i32::try_from(limits::IDLE_LEARNING_DAYS).unwrap_or(90))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let scope_had_runs = super::gather::learnings_with_scope_runs_on(tx, company, &[learning_id])
+        .await?
+        .contains(&learning_id);
+
+    Ok((
+        Some(runs_with),
+        Some(signals_after),
+        super::gather::is_idle(older_than_90d == Some(true), scope_had_runs),
+    ))
+}
+
+async fn resolve_source_visibility_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    viewer_level: crate::domain::entities::access_level::LevelActor,
+    signal_id: Uuid,
+) -> AppResult<LearningReviewSource> {
+    #[derive(sqlx::FromRow)]
+    struct SigRow {
+        channel_id: Uuid,
+        run_id: Uuid,
+        decision_id: Option<Uuid>,
+        kind: String,
+        access_level: i16,
+    }
+    let Some(sig) = sqlx::query_as::<_, SigRow>(
+        "SELECT channel_id, run_id, decision_id, kind, access_level::smallint AS access_level \
+           FROM learning_signals \
+          WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(signal_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(LearningReviewSource::Restricted);
+    };
+
+    let Ok(sig_level) = AccessLevel::try_from(sig.access_level) else {
+        return Ok(LearningReviewSource::Restricted);
+    };
+    if !viewer_level.membership.is_owner() && viewer_level.access_level < sig_level {
+        return Ok(LearningReviewSource::Restricted);
+    }
+    // Only a denial restricts the source; any other failure propagates (`src/AGENTS.md`).
+    match association::authorize_association(
+        tx,
+        company,
+        viewer,
+        RelatedAssociation::Channel(RelatedChannelId::new(sig.channel_id)),
+    )
+    .await
+    {
+        Ok(_) => {}
+        Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {
+            return Ok(LearningReviewSource::Restricted);
+        }
+        Err(error) => return Err(error),
+    }
+
+    if let Some(did) = sig.decision_id {
+        return Ok(LearningReviewSource::Linked {
+            label: format!("Decision ({})", sig.kind.replace('_', " ")),
+            href: format!("/ui/workflow-decisions/{did}"),
+        });
+    }
+    // Run pages are company-admin only (`trail` learning 2026-12-09).
+    if viewer_level.membership.administers_company() {
+        return Ok(LearningReviewSource::Linked {
+            label: format!("Run ({})", sig.kind.replace('_', " ")),
+            href: format!(
+                "/ui/workflow-runs?company_id={}&run_id={}",
+                company.as_uuid(),
+                sig.run_id
+            ),
+        });
+    }
+    Ok(LearningReviewSource::Restricted)
+}
+
+async fn load_scope_choices_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    dept_id: Uuid,
+    dept_name: &str,
+) -> AppResult<Vec<LearningScopeChoice>> {
+    let mut choices = vec![LearningScopeChoice {
+        value: format!("dept:{dept_id}"),
+        label: format!("Department: {dept_name}"),
+        is_step: false,
+    }];
+    let desks: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM channels \
+          WHERE company_id = $1 AND department_id = $2 AND kind = 'desk' \
+          ORDER BY lower(name) ASC, id ASC",
+    )
+    .bind(company.as_uuid())
+    .bind(dept_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (cid, name) in &desks {
+        choices.push(LearningScopeChoice {
+            value: format!("desk:{cid}"),
+            label: format!("Desk: {name}"),
+            is_step: false,
+        });
+    }
+    let desk_ids: Vec<Uuid> = desks.iter().map(|(id, _)| *id).collect();
+    if !desk_ids.is_empty() {
+        let workflows: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT ver.workflow_id, ver.title, ver.source \
+               FROM workflow_bindings AS binding \
+               JOIN workflow_binding_revisions AS rev \
+                 ON rev.company_id = binding.company_id \
+                AND rev.binding_id = binding.id \
+                AND rev.revision = binding.configuration_revision \
+               JOIN workflow_versions AS ver \
+                 ON ver.company_id = rev.company_id \
+                AND ver.id = rev.version_id \
+              WHERE binding.company_id = $1 \
+                AND binding.active = true \
+                AND binding.channel_id = ANY($2) \
+              ORDER BY ver.title ASC, ver.workflow_id ASC",
+        )
+        .bind(company.as_uuid())
+        .bind(&desk_ids)
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut seen = BTreeSet::new();
+        for (wf_id, title, source) in workflows {
+            if let Ok(doc) = serde_yaml::from_str::<Value>(&source)
+                && let Some(steps) = doc.get("steps").and_then(Value::as_object)
+            {
+                for (step_key, step) in steps {
+                    if step
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .is_some_and(|t| ModelStep::of(t).is_some())
+                        && seen.insert((wf_id, step_key.clone()))
+                    {
+                        choices.push(LearningScopeChoice {
+                            value: format!("step:{wf_id}:{step_key}"),
+                            label: format!("Step: {title} · {step_key}"),
+                            is_step: true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(choices)
+}
+
+pub(crate) fn encode_scope_value(scope: &Value) -> String {
+    let Some(obj) = scope.as_object() else {
+        return String::new();
+    };
+    match obj
+        .get("kind")
+        .or_else(|| obj.get("scope"))
+        .and_then(Value::as_str)
+    {
+        Some("department") => format!(
+            "dept:{}",
+            obj.get("department_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        ),
+        Some("desk") => format!(
+            "desk:{}",
+            obj.get("channel_id").and_then(Value::as_str).unwrap_or("")
+        ),
+        Some("step") => format!(
+            "step:{}:{}",
+            obj.get("workflow_id").and_then(Value::as_str).unwrap_or(""),
+            obj.get("step_key").and_then(Value::as_str).unwrap_or(""),
+        ),
+        _ => String::new(),
+    }
+}

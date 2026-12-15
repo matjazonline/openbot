@@ -12,12 +12,22 @@ use crate::{
     entities::{
         agent::Agent,
         creation::CreationProvenance,
-        skill::{Skill, SkillSummary},
+        skill::{
+            LayerSkillAttachment, LayerSkillTarget, LayerSkillWarning, Skill, SkillRevision,
+            SkillSummary, SkillWhereUsed,
+        },
         user::Caller,
         value_objects::SkillSlug,
     },
     use_cases::{caller::require_operator, company::CompanyPersistence},
 };
+
+/// Result of attaching a skill to a department, desk, or workflow step layer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AttachLayerSkillResult {
+    pub attachment: LayerSkillAttachment,
+    pub warnings: Vec<LayerSkillWarning>,
+}
 
 pub const MAX_SKILL_PAGE_SIZE: u16 = 100;
 
@@ -52,10 +62,17 @@ impl SkillWrite {
             company_id: None,
             unit_id: None,
             slug,
+            current_revision_id: Uuid::nil(),
+            revision_number: 1,
             name: self.name.clone(),
             description: self.description.clone(),
             instructions: self.instructions.clone(),
             files: self.files.clone().unwrap_or_default(),
+            required_tools: self
+                .required_tools
+                .as_ref()
+                .map(|tools| tools.iter().map(|t| t.as_str().to_owned()).collect())
+                .unwrap_or_default(),
             created_by: CreationProvenance::system(),
             created_at: now,
             updated_at: now,
@@ -146,15 +163,38 @@ pub trait SkillManagementPersistence: Send + Sync {
         page: SkillPageRequest,
     ) -> AppResult<SkillPage>;
     async fn list_library_page(&self, page: SkillPageRequest) -> AppResult<SkillPage>;
-    /// Writes apply only while the skill is still owned by `unit_id`, the unit whose manager was
-    /// authorized; after a concurrent move they find nothing.
+    /// Writes apply atomically under `workflow::management::begin`, verifying the actor manages
+    /// the skill's current unit, checking `expected_revision_id`, enforcing layer constraints,
+    /// appending a new immutable revision with `CreationProvenance::user(actor)`, and advancing
+    /// `skills.current_revision_id`.
     async fn update_company(
         &self,
+        actor: Uuid,
         company_id: Uuid,
-        unit_id: Uuid,
         skill_id: Uuid,
+        expected_revision_id: Uuid,
         write: SkillWrite,
     ) -> AppResult<Skill>;
+    /// Restore a prior revision by appending a copy with `restored_from_id = source_revision_id`.
+    async fn restore_company(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+        expected_revision_id: Uuid,
+        source_revision_id: Uuid,
+    ) -> AppResult<Skill>;
+    async fn list_revisions(
+        &self,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Vec<SkillRevision>>;
+    async fn where_used(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<SkillWhereUsed>;
     async fn update_library(&self, skill_id: Uuid, write: SkillWrite) -> AppResult<Skill>;
     async fn delete_company(
         &self,
@@ -171,6 +211,45 @@ pub trait SkillManagementPersistence: Send + Sync {
         skill_id: Uuid,
         target: Uuid,
     ) -> AppResult<crate::application::ports::unit_resources::MovedResource>;
+    async fn list_layer_skills(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+    ) -> AppResult<Vec<LayerSkillAttachment>>;
+    async fn list_workflow_layer_skills(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        workflow_id: Uuid,
+    ) -> AppResult<Vec<LayerSkillAttachment>>;
+    async fn list_attachable_layer_skills(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+    ) -> AppResult<Vec<SkillSummary>>;
+    async fn attach_layer_skill(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        skill_id: Uuid,
+    ) -> AppResult<AttachLayerSkillResult>;
+    async fn reorder_layer_skills(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        attachment_ids: &[Uuid],
+    ) -> AppResult<Vec<LayerSkillAttachment>>;
+    async fn detach_layer_skill(
+        &self,
+        actor: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        attachment_id: Uuid,
+    ) -> AppResult<()>;
 }
 
 #[derive(Debug, Clone)]
@@ -400,16 +479,130 @@ impl SkillUseCases {
         user_id: Uuid,
         company_id: Uuid,
         skill_id: Uuid,
+        expected_revision_id: Uuid,
         mut write: SkillWrite,
     ) -> AppResult<Skill> {
-        let (_, unit) = self
-            .managed_skill(user_id, company_id, skill_id)
-            .await?
-            .ok_or_else(skill_not_found)?;
-        write.created_by = None;
+        write.created_by = Some(CreationProvenance::user(user_id));
         write.normalize()?;
         self.persistence
-            .update_company(company_id, unit, skill_id, write)
+            .update_company(user_id, company_id, skill_id, expected_revision_id, write)
+            .await
+    }
+
+    #[instrument(skip_all, fields(%user_id, %company_id, %skill_id))]
+    pub async fn restore_company(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+        expected_revision_id: Uuid,
+        source_revision_id: Uuid,
+    ) -> AppResult<Skill> {
+        self.persistence
+            .restore_company(
+                user_id,
+                company_id,
+                skill_id,
+                expected_revision_id,
+                source_revision_id,
+            )
+            .await
+    }
+
+    #[instrument(skip_all, fields(%user_id, %company_id, %skill_id))]
+    pub async fn list_revisions(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Vec<SkillRevision>> {
+        self.managed_skill(user_id, company_id, skill_id)
+            .await?
+            .ok_or_else(skill_not_found)?;
+        self.persistence.list_revisions(company_id, skill_id).await
+    }
+
+    #[instrument(skip_all, fields(%user_id, %company_id, %skill_id))]
+    pub async fn where_used(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<SkillWhereUsed> {
+        self.managed_skill(user_id, company_id, skill_id)
+            .await?
+            .ok_or_else(skill_not_found)?;
+        self.persistence
+            .where_used(user_id, company_id, skill_id)
+            .await
+    }
+
+    pub async fn list_layer_skills(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+    ) -> AppResult<Vec<LayerSkillAttachment>> {
+        self.persistence
+            .list_layer_skills(user_id, company_id, target)
+            .await
+    }
+
+    pub async fn list_workflow_layer_skills(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        workflow_id: Uuid,
+    ) -> AppResult<Vec<LayerSkillAttachment>> {
+        self.persistence
+            .list_workflow_layer_skills(user_id, company_id, workflow_id)
+            .await
+    }
+
+    pub async fn list_attachable_layer_skills(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+    ) -> AppResult<Vec<SkillSummary>> {
+        self.persistence
+            .list_attachable_layer_skills(user_id, company_id, target)
+            .await
+    }
+
+    pub async fn attach_layer_skill(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        skill_id: Uuid,
+    ) -> AppResult<AttachLayerSkillResult> {
+        self.persistence
+            .attach_layer_skill(user_id, company_id, target, skill_id)
+            .await
+    }
+
+    pub async fn reorder_layer_skills(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        attachment_ids: &[Uuid],
+    ) -> AppResult<Vec<LayerSkillAttachment>> {
+        self.persistence
+            .reorder_layer_skills(user_id, company_id, target, attachment_ids)
+            .await
+    }
+
+    pub async fn detach_layer_skill(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        target: LayerSkillTarget,
+        attachment_id: Uuid,
+    ) -> AppResult<()> {
+        self.persistence
+            .detach_layer_skill(user_id, company_id, target, attachment_id)
             .await
     }
 
@@ -541,7 +734,7 @@ impl SkillUseCases {
         mut write: SkillWrite,
     ) -> AppResult<Skill> {
         require_operator(caller)?;
-        write.created_by = None;
+        write.created_by = Some(CreationProvenance::system());
         write.normalize()?;
         self.persistence.update_library(skill_id, write).await
     }
@@ -649,9 +842,12 @@ mod tests {
         Skill {
             unit_id: None,
             files: Vec::new(),
+            required_tools: Vec::new(),
             id: Uuid::new_v4(),
             company_id: Some(Uuid::new_v4()),
             slug: SkillSlug::parse("delegate").unwrap(),
+            current_revision_id: Uuid::new_v4(),
+            revision_number: 1,
             name: "Delegate".into(),
             description: "Delegate work.".into(),
             instructions: "Reply.".into(),

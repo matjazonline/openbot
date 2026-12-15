@@ -8,6 +8,7 @@ mod facts;
 mod families;
 mod help;
 pub mod jev;
+mod learning;
 pub(crate) mod mcp;
 pub(crate) use mcp::tool_result as mcp_tool_result;
 pub(crate) use schemas::http_result_schema;
@@ -34,7 +35,7 @@ use schemas::*;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const CONTRACT_REVISION: &str = "workflow-catalogue-v1.12";
+pub const CONTRACT_REVISION: &str = "workflow-catalogue-v1.14";
 pub const MAX_FACTS: usize = 256;
 pub const MAX_SELECTIONS: usize = 128;
 /// Explicit reviewers of one `decision.human` (user decision Q1, 05-D2 §2): at most this many
@@ -57,10 +58,12 @@ pub const MAX_IDENTIFIER: usize = 128;
 pub const MAX_PATH: usize = 2048;
 pub const MAX_DEADLINE: usize = 64;
 pub const MAX_CORRELATION: usize = 256;
-pub const TYPES: [&str; 28] = [
+pub const TYPES: [&str; 30] = [
     "context.history",
     "memory.load",
     "memory.save",
+    "learning.gather",
+    "learning.apply",
     "ai.classify",
     "jev.evaluate",
     "agent.run",
@@ -142,6 +145,7 @@ pub fn compile(
     validate_declarations(&parsed)?;
     validate_jev_resources(&parsed)?;
     watch::validate_watch_skip_inputs(&parsed)?;
+    learning::validate_learning_apply_steps(&parsed)?;
     compiler::compile_resolved(
         decoded,
         parsed,

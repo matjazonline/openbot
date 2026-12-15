@@ -782,7 +782,17 @@ pub(super) async fn write_channel_settings_on(
     .bind(department.as_uuid())
     .execute(&mut **tx)
     .await
-    .map_err(AppError::from)?;
+    .map_err(|error| {
+        if let sqlx::Error::Database(ref db_err) = error
+            && db_err.constraint() == Some("channels_public_learning_mode_check")
+        {
+            return AppError::BadRequest(
+                "Public desks cannot use automatic learning mode; change the desk's learning mode first."
+                    .into(),
+            );
+        }
+        AppError::from(error)
+    })?;
 
     // Only the grants this form owns: a grant written by another provenance is not the email
     // allowlist's to replace.

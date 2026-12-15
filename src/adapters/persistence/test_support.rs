@@ -877,13 +877,22 @@ pub async fn company_person(
 }
 
 pub fn provisioning_templates() -> super::workflow::provisioning::ProvisioningDeployment {
-    super::workflow::provisioning::ProvisioningDeployment::new(
+    // Compiled once per test process, as production compiles it once at startup: compiling every
+    // shipped template on each call cost a debug build hundreds of milliseconds, which the timed
+    // blueprint applies (`blueprint_apply_timing_`) counted as apply cost.
+    static CATALOGUE: std::sync::OnceLock<
+        std::sync::Arc<crate::application::workflow::templates::TemplateCatalogue>,
+    > = std::sync::OnceLock::new();
+    let catalogue = CATALOGUE.get_or_init(|| {
         std::sync::Arc::new(
             crate::application::workflow::templates::TemplateCatalogue::shipped(
                 &crate::adapters::workflow_source::WorkflowSourceDecoder,
             )
             .unwrap(),
-        ),
+        )
+    });
+    super::workflow::provisioning::ProvisioningDeployment::new(
+        std::sync::Arc::clone(catalogue),
         &[],
         "agents.test",
     )
@@ -1053,6 +1062,63 @@ impl super::PostgresPersistence {
             .await
             .expect("departments are readable")
     }
+}
+
+/// Inserts a company skill row together with its initial revision #1 directly in SQL for
+/// fixture setup that bypasses the use-case layer (e.g. unit-resource or malformed-row tests).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn insert_raw_company_skill(
+    pool: &PgPool,
+    skill_id: Uuid,
+    company_id: Uuid,
+    unit_id: Uuid,
+    slug: &str,
+    name: &str,
+    description: &str,
+    instructions: &str,
+    files: serde_json::Value,
+    required_tools: &[&str],
+) -> Uuid {
+    let revision_id = Uuid::new_v4();
+    let provenance = serde_json::json!({
+        "actor_type": "system",
+        "actor_id": null,
+        "actor_name": "Fixture"
+    });
+    let mut tx = pool.begin().await.expect("begin fixture skill tx");
+    sqlx::query(
+        "INSERT INTO skills (id, company_id, unit_id, slug, current_revision_id, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(skill_id)
+    .bind(company_id)
+    .bind(unit_id)
+    .bind(slug)
+    .bind(revision_id)
+    .bind(&provenance)
+    .execute(&mut *tx)
+    .await
+    .expect("insert fixture skill");
+    sqlx::query(
+        "INSERT INTO skill_revisions \
+         (id, company_id, skill_id, number, name, description, instructions, files, \
+          required_tools, created_by) \
+         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(revision_id)
+    .bind(company_id)
+    .bind(skill_id)
+    .bind(name)
+    .bind(description)
+    .bind(instructions)
+    .bind(files)
+    .bind(required_tools)
+    .bind(&provenance)
+    .execute(&mut *tx)
+    .await
+    .expect("insert fixture skill revision");
+    tx.commit().await.expect("commit fixture skill tx");
+    revision_id
 }
 
 #[cfg(test)]

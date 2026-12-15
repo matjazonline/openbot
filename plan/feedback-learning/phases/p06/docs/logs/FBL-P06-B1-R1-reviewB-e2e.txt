@@ -1,0 +1,45 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.83s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 32 tests
+test adapters::persistence::workflow::tests::admission_tests::batch_tests::memory_access_level_pure_batch_keeps_exactness ... ok
+test adapters::persistence::memory::delivery_tests::memory_access_level_saved_label_follows_scope_and_exactness ... ok
+test adapters::persistence::workflow::tests::admission_tests::admission_source_tests::memory_access_level_admission_exactness_follows_the_trigger_source ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::memory_access_level_schema_only_lowers_exactness_and_shapes_message_bits ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::recovery_tests::memory_access_level_routed_failure_passes_the_exactness_hook ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::wait_tests::memory_access_level_event_wake_lowers_exactness ... ok
+test adapters::persistence::workflow::tests::admission_tests::batch_tests::child_runtime_tests::memory_access_level_child_copies_exactness_and_an_inexact_child_lowers_its_parent ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_auto_desk_learning_from_teach_reaches_only_its_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::relays::identity::relay_level::carry_and_run::relay_level_carry_stamps_relayed_copy_records_exactness_and_restricts_lower_viewer ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_learnings_reach_a_nested_desk_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_classifier_correction_reaches_classify_not_agent_run ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_public_desk_feedback_is_reviewed_and_edited_text_applied ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_renamed_step_moves_its_learnings ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_competing_failure_settlement_and_cancellation_write_at_most_one_note ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_final_error_end_route_writes_note_without_escalation ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_includes_last_tool_error_when_audience_allows_and_omits_otherwise ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_omits_an_error_the_model_recovered_from ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_pending_expiry_after_retryable_attempt_uses_terminal_code ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_private_agent_direct_thread_commits_outbound_system_event ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_retry_failing_again_writes_second_note_and_retry_succeeding_keeps_first ... ok
+test application::workflow::exactness::tests::memory_access_level_every_step_kind_and_tool_target_is_classified ... ok
+test application::workflow::exactness::tests::memory_access_level_human_decision_choice_is_exact_and_free_text_is_not ... ok
+test domain::entities::access_level::knowledge_tests::memory_access_level_human_input_exactness_follows_u2 ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_root_run_with_thread_writes_one_system_event_with_step_and_code ... ok
+test adapters::persistence::workflow::tests::message_tests::run_failure_note_tests::run_failure_note_skips_run_without_thread_and_failed_child_run ... ok
+test adapters::persistence::workflow::tests::message_tests::workflow_tool_tests::memory_access_level_workflow_tool_child_exactness_reaches_the_calling_run ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 6144 filtered out; finished in 241.89s
+
+exit=0

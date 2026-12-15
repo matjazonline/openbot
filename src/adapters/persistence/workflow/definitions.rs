@@ -2,7 +2,7 @@ use super::{authority::*, rows::*, *};
 use crate::application::ports::administration::ManagementTarget;
 use crate::entities::department::DepartmentId;
 
-pub(super) async fn read_draft(
+pub(in crate::adapters::persistence) async fn read_draft(
     db: &mut PgConnection,
     company: CompanyId,
     workflow: WorkflowId,
@@ -121,7 +121,7 @@ impl WorkflowDraftCopies for PostgresPersistence {
 
 /// A template copy managed by `department`, with its event, under the caller's company lock: the
 /// product's copy and a blueprint's per-binding copy (plan 10 p04, gate r2.1).
-pub(super) async fn insert_copy_on(
+pub(in crate::adapters::persistence) async fn insert_copy_on(
     tx: &mut Transaction<'_, Postgres>,
     draft: &CompanyWorkflowDraft,
     actor: WorkflowActor,
@@ -253,7 +253,7 @@ pub(super) async fn publish_on(
 /// One draft write and its event under the company lock the caller holds: a new draft, or the
 /// next revision of the one at `expected`. `save_draft` and a department desk following its lead
 /// (01DEP-P03-D9) both write through it.
-pub(super) async fn save_draft_on(
+pub(in crate::adapters::persistence) async fn save_draft_on(
     tx: &mut Transaction<'_, Postgres>,
     draft: &CompanyWorkflowDraft,
     actor: WorkflowActor,
@@ -420,11 +420,31 @@ async fn insert_version(
 ) -> AppResult<()> {
     let request = &command.request;
     let draft = &command.draft;
+    let canonical_moves = crate::application::workflow::lifecycle::canonicalize_practice_moves(
+        &request.practice_moves,
+    );
+    crate::adapters::persistence::learning::fold::apply_publish_practice_moves_on(
+        tx,
+        draft.company(),
+        draft.workflow(),
+        request.target.actor,
+        draft.source(),
+        &canonical_moves,
+    )
+    .await?;
+    crate::adapters::persistence::skill::revisions::check_workflow_publish_step_skills_on(
+        tx,
+        draft.company(),
+        draft.workflow().as_uuid(),
+        draft.source(),
+    )
+    .await?;
+    let practice_moves_json = serde_json::to_value(&canonical_moves).map_err(|_| invalid())?;
     sqlx::query(
         "INSERT INTO workflow_versions (company_id, workflow_id, id, draft_revision, command_key, \
         actor_id, title, description, source, template_origin, bundle, content_hash, agent_ids, \
-        max_context_bytes) \
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        max_context_bytes, practice_moves) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(draft.company().as_uuid())
     .bind(draft.workflow().as_uuid())
@@ -447,6 +467,7 @@ async fn insert_version(
     )
     // Finding 03 #7: the version's input limit, which webhook ingress checks against.
     .bind(crate::application::workflow::publication::version_context_limit(&command.bundle)?)
+    .bind(practice_moves_json)
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;

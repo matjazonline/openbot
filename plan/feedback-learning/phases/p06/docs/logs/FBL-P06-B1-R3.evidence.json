@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "round": "FBL-P06-B1-R3",
+  "artifact": "c80255b72525a237971daec2c3820f0f3ef6d2d0a5b4cc3cf4a43061eb51d845",
+  "checks": [
+    {
+      "criteria": [
+        "release gate run on 5f5eb0f3 (partial, stopped at stack budget)"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "check.sh temp DB",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R2-check-sh-partial.txt",
+          "sha256": "bff2516443da1d7cf5ffac177eeee010ded6fe9f771475762a37c9235068292e"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R2-check-sh-dbsuite.txt",
+          "sha256": "c0225a06f685fab8de018c33bf471827c2bae11fee22d02c32e2174a173c890d"
+        },
+        {
+          "path": "logs/FBL-P06-R3-failed36.txt",
+          "sha256": "f83594a1c0e5560a9138a19e2e1fbe657087c34ed420e380938a8978582def69"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "triage reruns"
+      ],
+      "command": "cargo test --lib -- <failed names>",
+      "fixture": "ephemeral fresh DBs (open_bots_learning_p06; main baseline open_bots_mainbase_p06)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R3-rerun-1.txt",
+          "sha256": "4dfcbd64df7ff1d5471db1af426cd5ce3862aa71c322dbe94adfd0f69caa753c"
+        },
+        {
+          "path": "logs/FBL-P06-R3-rerun-2.txt",
+          "sha256": "a58e7d7998c86ec8ef1c3626705b7e8f270792fdcc36872d52093ae3ac8de2fc"
+        },
+        {
+          "path": "logs/FBL-P06-R3-doop-agent.txt",
+          "sha256": "e6d6172aef7b11a01542cac0204dbbbdb8d5f32e2251deb7978bbdd9078eec64"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "fold tests alone"
+      ],
+      "command": "cargo test --lib -- learning_e2e_fold_replaces learning_fold_effectiveness_counts room_budget_history_with_little_left",
+      "fixture": "ephemeral fresh DBs (open_bots_learning_p06; main baseline open_bots_mainbase_p06)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R3-fold-alone-1.txt",
+          "sha256": "e7de9983b92807284f930ec277c9f23af8a99c0c51888a0b65c3fc616024c70e"
+        },
+        {
+          "path": "logs/FBL-P06-R3-fold-alone-2.txt",
+          "sha256": "e538dde05bcfbd27886457e8cf8ded446d862a7a477686864b2b8682bbab67b1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "untouched main baseline"
+      ],
+      "command": "cargo test --lib (worktree at 9e03e67a)",
+      "fixture": "ephemeral fresh DBs (open_bots_learning_p06; main baseline open_bots_mainbase_p06)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R3-mainbase-run.txt",
+          "sha256": "8807597360cc7d996b90efa2729457c367379093e094143b95e7f0544864c7f4"
+        },
+        {
+          "path": "logs/FBL-P06-R3-mainbase-doop.txt",
+          "sha256": "616617737f9c68bc09667202a7ff364f6b7ac059dc30976d9be0327e4d5c795b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "fixed expectations/fixtures: catalog, department context, harness, doop listing"
+      ],
+      "command": "cargo test --lib -- doop_agent_ doop_document_ catalog_builtin_choices department_context_follows workflow_harness_ jsonb_row_context_checkpoint",
+      "fixture": "ephemeral fresh DBs (open_bots_learning_p06; main baseline open_bots_mainbase_p06)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R3-fixed-and-doop.txt",
+          "sha256": "e53381e6d9058c415e324790b9146d76991e16cd9e315e85ffd553f448b0d8d3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "doop listing test and extra doop failure alone"
+      ],
+      "command": "cargo test --lib -- doop_agent_saved_mcp_error doop_agent_published_editor_approvals",
+      "fixture": "ephemeral fresh DBs (open_bots_learning_p06; main baseline open_bots_mainbase_p06)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R3-doop-alone.txt",
+          "sha256": "1a93e1739f52592b520bf9c3f31daf0b5bf622b79d417f3012bb0ce54c154b5a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting",
+        "clippy",
+        "source modules",
+        "repository gates"
+      ],
+      "command": "fmt+diff check; clippy -D warnings; source_modules; boundary/docs/css gates",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R3-fmt-diff.txt",
+          "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-clippy.txt",
+          "sha256": "58990c6fc14fb79f24680dd7d9ab0ba7890396ffd088c2b834f80938ab1519c5"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-source-modules.txt",
+          "sha256": "1e478ddb3441f68440bb597558ac048bb80aeddb4bfdb8d97bb627975e7754af"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-check-runner.txt",
+          "sha256": "f8bed6b644b0fa16b54dd176500df732eccfac420a37941c8e59649e39cfc928"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-workflow-sample-boundary.txt",
+          "sha256": "0c73292235e79132c110389897e8d6331a506f409804e936b3fc1fb57e32a52e"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-integration-boundary.txt",
+          "sha256": "c7c5248e45afed0d59049f67b5eed06feec809ea3e3e191a655fbebfde5981fd"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-integration-docs.txt",
+          "sha256": "ad73caddade7543c42d4f1de93fe5b7ab00c3bcaf6cafe94fc9806fa6185319d"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-transport-boundary.txt",
+          "sha256": "a7229303f4accb4191752ad96069656b329d8390485d98c6e3068b5caa2cca0f"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-transport-boundary-fixture.txt",
+          "sha256": "be5d2b3f4dfc73f8b93778a718fa9f7b0244bef4d175dcd47eab786b7f7e2592"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R3-check-css.txt",
+          "sha256": "3fd05e0e3df68d1772b2ecea7a749d10e19eae6223e9378ea08fc1600449d40c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final release gate with Node 24"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "runs on this artifact concurrently with the recheck"
+    }
+  ]
+}

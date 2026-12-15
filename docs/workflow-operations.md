@@ -459,6 +459,30 @@ private memory, and the workflow can send what it read wherever its author chose
 workflows you trust with your private memory, as authorized admins can already inspect a private
 run.
 
+## Feedback learning passes
+
+Each department with learning on runs the `learning-review` template on its own desk every 1, 6
+or 24 hours ([feedback learning](learning.md)). A pass is an ordinary workflow run, so it is
+observed and operated like one:
+
+- **Failures.** A failed pass appears in the run-failure attention list like any other run. Its own
+  failure never becomes a learning signal. Signals it had claimed are returned to the queue by the
+  next pass with one deferral; a signal deferred twice is dropped and counted.
+- **Reviews.** A pass that needs review parks a `decision.human` for the department's lead and
+  reviewer role holders with a 7-day deadline. An expired or rejected review applies nothing.
+- **Spend.** The analyst's model calls run as the pass's `run_as` manager and count against the
+  department's spend cap. A pass with no pending signals and no fold-due layer ends after
+  `learning.gather` without a model call, so a quiet department costs no tokens.
+- **One at a time.** A second pass of the same department that starts while one is unfinished ends
+  at once with `state: "busy"`.
+
+**The signal cap is the early warning.** A department holds at most 500 pending signals; feedback
+beyond that is dropped and counted in "Dropped signals" on the department's Learning section,
+which also shows "Skipped above level" for pending signals the pass could not read. A rising
+dropped count means the pass is not keeping up (failing, waiting on reviews, or running too
+rarely); a nonzero skipped count means the pass runs as someone cleared too low. Fix the cause
+rather than raising the cap: it bounds both the queue and what one department can store.
+
 ## Agent history and retention
 
 `agent.run` automatically stores its exact supplied context and accepted logical JSON output. A

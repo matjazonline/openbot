@@ -87,6 +87,7 @@ pub trait WorkflowStorageMaintenance: Send + Sync {
     /// Recheck and lock the complete tree; archive usage and remove runs/jobs atomically.
     async fn retire_tree(&self, root: RetentionRoot) -> AppResult<Option<RetiredTree>>;
     async fn sweep_unused_bundles(&self, limit: u16) -> AppResult<u64>;
+    async fn sweep_learning_signals(&self, limit: u16) -> AppResult<u64>;
     async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>>;
 }
 
@@ -159,6 +160,13 @@ async fn sweep(
     }
     if let Ok(count) = bounded(port.sweep_unused_bundles(STORAGE_SWEEP_LIMIT), monitoring).await {
         monitoring.increment_counter("workflow_storage_bundles_deleted_total", count, &[]);
+    }
+    if let Ok(count) = bounded(port.sweep_learning_signals(STORAGE_SWEEP_LIMIT), monitoring).await {
+        monitoring.increment_counter(
+            "workflow_storage_learning_signals_deleted_total",
+            count,
+            &[],
+        );
     }
     if let Ok(oldest) = bounded(port.oldest_terminal_root(), monitoring).await {
         monitoring.record_gauge(

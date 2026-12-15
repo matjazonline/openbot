@@ -95,6 +95,7 @@ async fn decide(s: &CallSetup, child: ActivationRequest, data: Value) -> Option<
             choice: "continue".into(),
             feedback: String::new(),
             data,
+            teach: None,
         })
         .await
         .unwrap()
@@ -428,6 +429,7 @@ async fn channel_call_integration_restart_after_review_settlement() {
             choice: "approve".into(),
             feedback: String::new(),
             data: json!({}),
+            teach: None,
         })
         .await
         .unwrap();

@@ -121,6 +121,8 @@ pub struct EditorView<'a> {
     pub unsaved: bool,
     /// The draft names more tools of one kind than connections are offered for.
     pub too_many_tools: bool,
+    /// Optional structural observation opened from a learning review decision (`05` Batch E).
+    pub review_note: Option<&'a str>,
 }
 
 pub fn workflow_editor(view: &EditorView<'_>) -> String {
@@ -160,10 +162,19 @@ pub fn workflow_editor(view: &EditorView<'_>) -> String {
     } else {
         ""
     };
+    let review_note_banner = view
+        .review_note
+        .map(|note| {
+            format!(
+                r#"<div id="workflow-review-note" class="alert alert-info mb-4 text-sm" role="status"><div class="space-y-1"><p class="font-semibold">Structural note from learning review</p><p class="whitespace-pre-wrap">{}</p><p class="text-xs opacity-70">Nothing edits workflow source automatically. Edit, validate, and publish the draft when ready.</p></div></div>"#,
+                escape_html_text(note)
+            )
+        })
+        .unwrap_or_default();
     // The newline after each <textarea> start tag is consumed by the HTML parser, so a value
     // that itself starts with a newline keeps it (F005).
     format!(
-        r##"{archived_note}{banner}{diagnostic}
+        r##"{archived_note}{review_note_banner}{banner}{diagnostic}
         <form id="workflow-editor" class="space-y-4" data-workflow-editor{dirty}
             hx-post="/ui/workflows/{workflow}/save?company_id={company_id}"
             hx-target="#workflow-pane" hx-swap="outerHTML"

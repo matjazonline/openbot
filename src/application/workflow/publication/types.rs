@@ -108,6 +108,8 @@ pub enum ToolKind<'a> {
     GoalStatus,
     /// The name-only, exactly verified read-only `read_run_diagnostics` built-in.
     RunDiagnostics,
+    /// The name-only, exactly verified `propose_learning` built-in (`plan/feedback-learning` 02).
+    Learning,
     /// A tool reached through one of the workflow's resource slots (MCP or slot-bound HTTP).
     Slot(&'a ResourceName),
     /// A company HTTP operation registered by name.
@@ -180,6 +182,13 @@ impl ToolSnapshot {
             )
         {
             return ToolKind::RunDiagnostics;
+        }
+        if self.contract.connection.is_none()
+            && crate::application::workflow::learning_tools::is_builtin_propose_learning_tool(
+                self.contract.name.as_str(),
+            )
+        {
+            return ToolKind::Learning;
         }
         match &self.contract.connection {
             Some(slot) => ToolKind::Slot(slot),

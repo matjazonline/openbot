@@ -26,6 +26,8 @@ fn every_builtin() -> Vec<AgentBuiltinTool> {
         AgentBuiltinTool::ChannelCall,
         AgentBuiltinTool::GoalStatus,
         AgentBuiltinTool::ReadRunDiagnostics,
+        AgentBuiltinTool::ProposeLearning,
+        AgentBuiltinTool::ReadSkill,
     ];
     for tool in all {
         match tool {
@@ -46,7 +48,9 @@ fn every_builtin() -> Vec<AgentBuiltinTool> {
             | AgentBuiltinTool::RespondToEscalation
             | AgentBuiltinTool::ChannelCall
             | AgentBuiltinTool::GoalStatus
-            | AgentBuiltinTool::ReadRunDiagnostics => (),
+            | AgentBuiltinTool::ReadRunDiagnostics
+            | AgentBuiltinTool::ProposeLearning
+            | AgentBuiltinTool::ReadSkill => (),
         }
     }
     all.to_vec()
@@ -112,6 +116,8 @@ fn every_target() -> Vec<(AgentToolTarget, ToolAccounting)> {
     ));
     targets.push((AgentToolTarget::GoalStatus, ToolAccounting::Configuration));
     targets.push((AgentToolTarget::RunDiagnostics, ToolAccounting::RaisingRead));
+    targets.push((AgentToolTarget::ProposeLearning, ToolAccounting::Receipt));
+    targets.push((AgentToolTarget::ReadSkill, ToolAccounting::Configuration));
     if let Ok(pin) = pin {
         targets.push((
             AgentToolTarget::Workflow { pin },
@@ -130,7 +136,9 @@ fn every_target() -> Vec<(AgentToolTarget, ToolAccounting)> {
             | AgentToolTarget::Workflow { .. }
             | AgentToolTarget::ChannelCall { .. }
             | AgentToolTarget::GoalStatus
-            | AgentToolTarget::RunDiagnostics => (),
+            | AgentToolTarget::RunDiagnostics
+            | AgentToolTarget::ProposeLearning
+            | AgentToolTarget::ReadSkill => (),
         }
     }
     targets
@@ -142,6 +150,8 @@ fn memory_access_level_every_step_kind_and_tool_target_is_classified() {
         ("context.history", StepAccounting::RaisingRead),
         ("memory.load", StepAccounting::RaisingRead),
         ("memory.save", StepAccounting::Receipt),
+        ("learning.gather", StepAccounting::RaisingRead),
+        ("learning.apply", StepAccounting::Receipt),
         ("ai.classify", StepAccounting::ModelStep),
         ("jev.evaluate", StepAccounting::Unaccounted),
         ("agent.run", StepAccounting::ModelStep),
@@ -185,10 +195,10 @@ fn memory_access_level_every_step_kind_and_tool_target_is_classified() {
     assert!(!step_output_exact("future.kind", &json!({})));
 
     let targets = every_target();
-    // Nine single-sample variants, four memory tools, and both escalation operations.
+    // Eleven single-sample variants, four memory tools, and both escalation operations.
     assert_eq!(
         targets.len(),
-        15,
+        17,
         "every AgentToolTarget variant has a sample"
     );
     for (target, accounting) in &targets {
@@ -204,6 +214,13 @@ fn memory_access_level_every_step_kind_and_tool_target_is_classified() {
         "an unprepared tool is not trusted"
     );
     for tool in every_builtin() {
+        if tool == AgentBuiltinTool::ReadSkill {
+            assert!(
+                AgentToolTarget::builtin(tool).is_err(),
+                "read_skill is reserved and never bound on an agent"
+            );
+            continue;
+        }
         let target = AgentToolTarget::builtin(tool).unwrap();
         assert!(tool_result_exact(Some(&target)), "{tool:?}");
     }

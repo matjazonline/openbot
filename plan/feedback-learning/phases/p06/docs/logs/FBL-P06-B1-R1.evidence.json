@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "round": "FBL-P06-B1-R1",
+  "artifact": "fea3b7559bae141ecebefccd23d4418f5ae2f7b663f38ed01f37695b6c0beef7",
+  "checks": [
+    {
+      "criteria": [
+        "J1-J10 journeys"
+      ],
+      "command": "cargo test --locked --offline --lib -- learning_e2e_",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-e2e-attempt3.txt",
+          "sha256": "f0329c4c2f12cdbae7d182cab4a6845c645da806625bcf6eddafcfd006f1d4ba"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "journey attempts retained"
+      ],
+      "command": "same",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-e2e-attempt1.txt",
+          "sha256": "70939eac7ccbad9d28b3ceace3419bf51fb607f3c71755b1f819198a7efbeb4b"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-e2e-attempt2.txt",
+          "sha256": "77760b7f7bcb4f7f89c1eb4ccc55e51ea6b58b869fa83a098862192b9f08aaea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "focused DB regression set"
+      ],
+      "command": "cargo test --lib -- learning_e2e_ learning_fold_ learning_pass_ learning_ layer_skill_ skill_revision_ workflow_definitions definitions:: templates:: workflow_registry_ workflow_decision agent_history_preparation_ run_diagnostics exactness chat_approval_card recovery run_failure",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-db-tests.txt",
+          "sha256": "088030f4a3e7711ed4baf7aa5ff630db7b1d3644fa01986d219ca4ab2c11f469"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "connection-starved groups rerun"
+      ],
+      "command": "cargo test --lib -- learning_pass_ workflow_message_model_tool_failed workflow_message_publish_competing workflow_message_recovery run_diagnostics_tool_",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-db-rerun.txt",
+          "sha256": "e29a388539571fe345bacb4125790c46ef319d297de8beddfc98ec86dd42a8ac"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "merge: migrations + sqlx metadata",
+        "merge focused"
+      ],
+      "command": "sqlx migrate run && cargo sqlx prepare --check -- --all-targets; focused filters",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-merge-prepare.txt",
+          "sha256": "745a3fdfa28e0d8ebcc3942727f40d8d0c6c886c93116940d651f27daeecf34d"
+        },
+        {
+          "path": "logs/FBL-P06-merge-focused-tests.txt",
+          "sha256": "c5b4384b5a6f88022e4b0d8e6aabf8d917681cd2b8c6b5dd14ea93f37d953789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser protocols"
+      ],
+      "command": "ignored producers + node --test learning-browser.mjs skill-bundle-browser.mjs workflow-decisions.mjs",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-browser-final.txt",
+          "sha256": "97541d28cabbbd2668f64ed6e6a5b2db3f4cb95e8595c12dd20f952e995b08d9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser attempts retained"
+      ],
+      "command": "same",
+      "fixture": "ephemeral DB open_bots_learning_p06 / _p06b (fresh migrate, dropped on exit)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-browser-attempt1.txt",
+          "sha256": "e7727d89dada8c95b084a826bf154c543a14587006e68ff22411e422946ba46a"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-browser-attempt3.txt",
+          "sha256": "6bfdf39bf7c3500988b1071e57c55ce0f200a7e45dfaf206d2853fdc512918c2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-fmt-diff.txt",
+          "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "clippy"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-clippy.txt",
+          "sha256": "a8db835ceffcadd7f577746103a10df9d563bdc5e6fb904b1aeb9e84fa904e08"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "source modules"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-source-modules.txt",
+          "sha256": "926d45a9328c28ed608ab73bbfaa54151e1fa1df936d190b4b32694e38f48d80"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "repository gates"
+      ],
+      "command": "check-runner, workflow-sample-boundary, integration-boundary, check-integration-docs, transport-boundary (+fixture, real rg), check-css",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-check-runner.txt",
+          "sha256": "2545477c105d14969cbe65aaf27a80c80a9483265b6217e171ae509a833b2be5"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-workflow-sample-boundary.txt",
+          "sha256": "0c73292235e79132c110389897e8d6331a506f409804e936b3fc1fb57e32a52e"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-integration-boundary.txt",
+          "sha256": "c7c5248e45afed0d59049f67b5eed06feec809ea3e3e191a655fbebfde5981fd"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-integration-docs.txt",
+          "sha256": "ad73caddade7543c42d4f1de93fe5b7ab00c3bcaf6cafe94fc9806fa6185319d"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-transport-boundary.txt",
+          "sha256": "a7229303f4accb4191752ad96069656b329d8390485d98c6e3068b5caa2cca0f"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-transport-boundary-fixture.txt",
+          "sha256": "be5d2b3f4dfc73f8b93778a718fa9f7b0244bef4d175dcd47eab786b7f7e2592"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R1-check-css.txt",
+          "sha256": "124da3e2ba1281288bf5ef04739c9f507232f8d7c21fbce462d60f7959344930"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "transport boundary attempt 1 (real violation found)"
+      ],
+      "command": "bash scripts/transport-boundary-check.sh",
+      "fixture": "worktree",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R1-transport-boundary-attempt1.txt",
+          "sha256": "4d7519dcf77bd242bc8eb8f9e60ba221fb79fe7abd6872437879fda31282340a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "release gate check.sh / stack-budget.sh"
+      ],
+      "command": "./scripts/check.sh; scripts/stack-budget.sh",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "runs after this review on the frozen artifact (release gate, ~2.5 h)"
+    }
+  ]
+}

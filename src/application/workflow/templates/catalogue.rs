@@ -14,8 +14,11 @@ pub const REVIEWED_SUPPORT: &str = "reviewed-support";
 pub const ROLE_LEAD_RESPONSE: &str = "role-lead-response";
 /// A goal's procedure: the lead plans, the deciding sponsor approves, the lead dispatches.
 pub const GOAL_PLAN_APPROVE_DISPATCH: &str = "goal-plan-approve-dispatch";
+/// A department's feedback-learning analysis pass (plan/feedback-learning 03).
+pub const LEARNING_REVIEW: &str = "learning-review";
 const ROLE_LEAD_RESPONSE_SOURCE: &str = include_str!("role-lead-response.yaml");
 const GOAL_PLAN_APPROVE_DISPATCH_SOURCE: &str = include_str!("goal-plan-approve-dispatch.yaml");
+pub const LEARNING_REVIEW_SOURCE: &str = include_str!("learning-review.yaml");
 /// The `agent.run` step of every shipped reply-mode template.
 pub const REPLY_AGENT_STEP: &str = "draft";
 /// The agent base every agent channel's workflow is composed from: the autonomous template.
@@ -147,11 +150,12 @@ impl TemplateCatalogue {
             .and_then(|source| {
                 rebase_workflow_id(decoder, &source, WorkflowId::new(REVIEWED_SUPPORT_WORKFLOW))
             })?;
-        let sources: [&str; 4] = [
+        let sources: [&str; 5] = [
             AGENT_BASE_SOURCE,
             &reviewed,
             ROLE_LEAD_RESPONSE_SOURCE,
             GOAL_PLAN_APPROVE_DISPATCH_SOURCE,
+            LEARNING_REVIEW_SOURCE,
         ];
         let facts = CatalogueFacts::default();
         // Each is a root with no children or workflow tools.
@@ -205,6 +209,13 @@ impl TemplateCatalogue {
                     "Goal plan, approve, dispatch",
                     "For a goal's desk: the lead plans, the deciding sponsor approves, and the lead dispatches the work to department desks (its agent needs the desk-call tool).",
                     sources[3],
+                )?,
+                offer(
+                    LEARNING_REVIEW,
+                    1,
+                    "Learning analysis pass",
+                    "Scheduled per-department pass that gathers pending feedback signals, proposes scoped learning updates, auto-applies eligible changes, and routes the rest to human review.",
+                    sources[4],
                 )?,
             ],
             decoder,

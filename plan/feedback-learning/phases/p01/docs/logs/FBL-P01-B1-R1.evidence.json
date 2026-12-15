@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "round": "FBL-P01-B1-R1",
+  "artifact": "b627265f0031bce68e20e76c7d63f39073275ec84a07b34fbd3f9bfdb264bbef",
+  "checks": [
+    {
+      "criteria": [
+        "AC1",
+        "AC2",
+        "AC3",
+        "AC4",
+        "AC5",
+        "AC6",
+        "AC7",
+        "AC8",
+        "AC9",
+        "AC10",
+        "AC11",
+        "AC12",
+        "AC13",
+        "AC14"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- learning_",
+      "fixture": "Fresh migrated PostgreSQL DB open_bots_learning_p01 (TEST_DATABASE_URL) + own_database per agent_history test; 17 passed, 0 failed",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-tests-learning.txt",
+          "sha256": "17a0de03081102e075a6e9404341d830a5b95ed55a1c6ffb7990e4dad84409c1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC8",
+        "AC9",
+        "AC10",
+        "AC13",
+        "AC15",
+        "FBL-P01-B1-G1"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib -- --test-threads=4 department_context_ agent_history workflow_classify_ department_workspace_ every_workspace_write_refuses_a_cross_origin_cookie_post",
+      "fixture": "Fresh migrated PostgreSQL DB open_bots_learning_p01 (TEST_DATABASE_URL) + own_database per agent_history test; 226 passed, 0 failed, 3 ignored",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-tests-affected.txt",
+          "sha256": "e679e063767fb766a485606c0cf0e5cce9ab0db76ce180c3363daf29960af0e5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1",
+        "AC10",
+        "AC12",
+        "AC15"
+      ],
+      "command": "sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Fresh empty PostgreSQL DB open_bots_learning_p01 migrated from migrations/20260817000000_init_schema.sql",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-migrate.txt",
+          "sha256": "d490828c34ad57be9a92982a72c456ae7cd42817f4d17bdc129c7d38b6ddcf87"
+        },
+        {
+          "path": "logs/p01-sqlx-check.txt",
+          "sha256": "bc83b4a565bfd93c8100ee022bf6b7b2ba7a0c23cfae9c6778d1c25162147571"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC15",
+        "FBL-P01-B1-G1"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "Offline workspace module graph check",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-source-modules.txt",
+          "sha256": "bca7f1ca73b4355b4f3d5060fbc30358bb32c3df70a613fa782ec1270193b9b9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC15",
+        "FBL-P01-B1-G1"
+      ],
+      "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "Offline Clippy across all Cargo targets with -D warnings",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-clippy.txt",
+          "sha256": "27e13465672da8c0767f74bc0f71c332b87ca5e94f99abef1434927c2d003df6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC15",
+        "FBL-P01-B1-G1"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check",
+      "fixture": "Workspace formatting and patch whitespace check",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC15",
+        "FBL-P01-B1-G1"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "Repo integration docs and NO_BACKWARD_COMPATIBILITY_NOTES startup notice inventory",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-integration-docs.txt",
+          "sha256": "df905309778db703a5429f082ea4f1a0bbea7f9e76cb324d37bedacca6c1edf9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC14"
+      ],
+      "command": "node_modules/.bin/tailwindcss -i assets/app.css.in -o <tmp> --minify && cmp -s <tmp> assets/app.css",
+      "fixture": "Local checkout does not have node_modules installed; static audit confirmed every Tailwind/daisyUI class in src/adapters/http/pages/learning.rs is already present in assets/app.css (0 missing classes)",
+      "status": "NOT EXERCISED",
+      "reason": "node_modules/.bin/tailwindcss is not installed in this checkout; static class audit verified 0 classes absent from assets/app.css",
+      "files": []
+    }
+  ]
+}

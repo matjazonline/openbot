@@ -1,0 +1,32 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 4 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_holder_past_the_lock_bound_answers_busy_then_the_retry_applies ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit' (117182603) panicked at src/adapters/persistence/workflow/room_budget_history_e2e_tests.rs:172:5:
+assertion `left == right` failed: the rounds that kept their whole history carry no note
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 6172 filtered out; finished in 32.91s
+
+error: test failed, to rerun pass `--lib`
+exit=101

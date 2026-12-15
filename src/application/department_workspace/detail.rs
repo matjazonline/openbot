@@ -36,6 +36,7 @@ pub enum DetailContent {
     Members(WorkspacePage<MemberRow>),
     Desks(WorkspacePage<WorkspaceDesk>),
     Activity(Activity),
+    Learning,
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +177,12 @@ impl DepartmentWorkspace {
                     false => None,
                 },
             }),
+            DepartmentTab::Learning => {
+                if !scope.capabilities().manages(department) {
+                    return Err(AppError::NotFound("Department not found".into()));
+                }
+                DetailContent::Learning
+            }
         };
         warn_if_slow(scope, "detail", counted, started.elapsed() - counted);
         Ok(DepartmentDetail {

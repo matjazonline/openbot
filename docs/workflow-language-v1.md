@@ -1,7 +1,7 @@
 # Workflow language v1 compiler contract
 
 This document is the contract for workflow source: the YAML shape, the binding language and the
-28 step types in `registry::TYPES`. Published workflows run in production;
+30 step types in `registry::TYPES`. Published workflows run in production;
 [workflow operations](workflow-operations.md) covers runs, retries and recovery, and
 [release verification](workflow-verification.md) maps each runtime behaviour to its tests.
 `application::workflow::registry::compile` uses the built-in catalogue and explicit
@@ -84,7 +84,7 @@ source, compiled representation and hash atomically.
 
 ## Registered contracts and authoring help
 
-`registry::TYPES` is the exact 28-name set. `registry::example(type_name)` returns
+`registry::TYPES` is the exact 30-name set. `registry::example(type_name)` returns
 valid v1 source plus illustrative caller facts; `registry::authoring_help` compiles
 a supplied example and returns its specialized input/output schemas, literal-only
 fields, routes/control, constraints, notes and source. Required and optional input
@@ -97,6 +97,8 @@ for **resolved values**; every `with` field still needs a binding wrapper.
 | `context.history` | `max_tokens` | Result `{items: [{message_id, at, role, audience, entry_kind, author, subject, body, truncated}], token_count, omitted}`: the run's thread history frozen at admission, internal notes excluded |
 | `memory.load` | `scope`, `query`, `limit` | Result `{items: [{id, source, content}]}`; handled only when `MEMORY_SERVICE_URL` is set, otherwise publication refuses the step |
 | `memory.save` | `scope`, `facts` (nonempty strings) | Result `{saved_ids: [...]}`; handled only when `MEMORY_SERVICE_URL` is set, otherwise publication refuses the step |
+| `learning.gather` | literal `max_signals` (1–25) | Claims the department's pending feedback signals at or below the run's read ceiling and loads the learnings, desks, steps and caps they concern; result `{state: ready \| empty \| busy, signals, learnings, desks, steps, caps, skipped_above_level}`. Runs only on a desk; one pass per department at a time. See [feedback learning](learning.md) |
+| `learning.apply` | `changes`, `handled` | Optional `folds` and literal `approval_step`. Without `approval_step`, applies only what the layer's mode, the outsider rule, the `run_as` person's management and the caps allow, returning the rest as `needs_review` / `needs_review_folds`; result `{applied, needs_review, refused, ...}` |
 | `jev.evaluate` | literal `connection`, `model`, `questions`; dynamic `state` | TypeSafe typed questions and exact answers; see Jev contract below |
 | `ai.classify` | `agent`, `context`, literal `output_schema` | Tool-free call with the agent's instructions and model; direct schema result; finite string enum, or required `label` enum property |
 | `agent.run` | `agent`, `context`, literal `output_schema` | Runs with exactly the agent's saved tools and skills; direct schema result |
@@ -137,9 +139,21 @@ results follow their explicit schemas. HTTP headers are a bounded string map.
 An agent owns its tool bindings and ordered skills and publishes revisions independently.
 Workflow publication captures scoped agent identities and allowed use modes; root admission
 selects active revisions and their transitive workflow dependencies into a native manifest.
-`agent.run` uses that selected revision's tools and skills. `ai.classify` and `decision.agent`
-use instructions/model only, with no tools or skills. A step cannot add or narrow an agent's
-capabilities. Publishing a later agent revision affects new root admissions without changing
+`agent.run` uses that selected revision's tools and skills, plus any eligible instructions-only
+skills attached to the run's department chain (root to desk), desk, or workflow step (at most
+8 per layer; when the same skill appears on multiple layers, the most specific layer wins;
+skills outside the desk department's unit reach are withheld with `skill.unit_unavailable`).
+When total skill instructions on `agent.run` are at most `8192` bytes (`INLINE_SKILL_BYTES`),
+they render inline in the preamble with their layer name; above `8192` bytes, the preamble
+lists `- <slug> (<layer>): <description>` and the step automatically receives the built-in
+`read_skill` tool (`AgentBuiltinTool::ReadSkill`). `read_skill` is the one built-in a step
+receives without an agent binding grant: it cannot be manually bound or shadowed as an alias,
+reads only frozen skill instructions already held in the step's prepared document (never the
+database, so replays return identical text after live skill edits), and grants no authority.
+`ai.classify` and `decision.agent` use instructions/model only, with no tools or agent skills;
+they accept only inline step skills totaling at most `4096` bytes (`skill.too_large_for_step`),
+never `read_skill`. A step or layer skill cannot add or narrow an agent's tool capabilities
+(`skill.tools_on_layer`). Publishing a later agent revision affects new root admissions without changing
 the workflow version. Queued/running runs, retries and children retain their selections.
 Draft edits alone do not revoke a published grant. Current account/model/connection authority
 and one-way binding/skill-assignment revocation are checked before guarded work; removed
@@ -519,3 +533,27 @@ also affects already-admitted runs that have no binding policy. No default means
 ladder. `notify: sponsor` uses its decider; no sponsor or no decider skips to the parent
 lead when a second hop is enabled. The escalation case retains the selected policy
 and each hop records the role and principal it used.
+
+## Feedback learning steps and publish practice moves
+
+`learning.gather` and `learning.apply` are the steps of the shipped `learning-review` template,
+which a department's analysis pass binds on the department's own desk. `approval_step` names an
+earlier `decision.human` step of the same workflow; the compiler checks that it exists. With it,
+`learning.apply` reads that step's submitted decision from the database rather than trusting its
+input, requires the choice `approve`, applies only input items whose digest matches an item the
+reviewer approved, and requires the submitter to manage each item's layer at the time of apply.
+
+Model steps receive learnings by layer. `agent.run` receives the learnings and layer skills of the
+root and each department down to the desk, then the desk's, then its own step's, in that order.
+`ai.classify` and `decision.agent` receive only their own step's rules, corrected examples (whose
+labels are the step's enum values, or for `decision.agent` its `routes.choices` keys) and inline
+step skills. `read_skill` is the one exception to "a step cannot add capabilities": an `agent.run`
+whose skills exceed the inline budget receives it automatically, and it only reads instructions
+already frozen in the step's preparation.
+
+
+Step-catalogue revision `workflow-catalogue-v1.14` extends `learning.gather` and `learning.apply` for effectiveness tracking and skill folding:
+
+- `learning.gather` outputs per-learning effectiveness fields (`runs_with` over the last 30 days from `run_practices`, `signals_after` within the pass's claimed signals, and `idle` when older than 90 days with zero scope runs), `fold_due` flags on every cap entry (`used * 4 >= cap * 3`), and `fold_skills` listing attached layer skills owned by the department when `fold_due` is true. A pass enters `state: "ready"` even with zero pending signals when any scope in the department has `fold_due: true`.
+- `learning.apply` accepts optional `folds` (at most 2 per pass; each folds 1–20 active learnings in one scope into a new or existing attached layer skill revision of at most 16 KiB and retires the absorbed learnings with `retired_reason = 'folded'` and `folded_into`). Folds never auto-apply: without `approval_step` every valid fold routes to `needs_review_folds` (subject to the run's read ceiling), and cap-reached auto-mode `add` proposals route to `needs_review` with `reason = "fold_needed"`. Idle `retire` proposals may omit `sources`.
+- Publishing a new workflow version accepts optional canonical `practice_moves` (persisted on `workflow_versions.practice_moves`). Each entry moves a removed model step's active learnings and step skills to a target model step (rejecting `learning.label_missing` when an `ai.classify` or `decision.agent` example's label is absent on the destination) or retires them (retiring only removed-label examples when the step still exists). Unmoved step learnings and skills remain active as orphans and resume applying automatically if a later published version restores that step key or label.

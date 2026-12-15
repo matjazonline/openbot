@@ -257,6 +257,7 @@ impl World {
             record: SkillRecord {
                 unit,
                 slug: slug.into(),
+                current_revision_id: Uuid::new_v4(),
                 name: format!("Skill {slug}"),
                 description: "What it does.".into(),
                 instructions: "Do it.".into(),
@@ -493,6 +494,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
                         record: SkillRecord {
                             unit: root,
                             slug: slug.clone(),
+                            current_revision_id: Uuid::new_v4(),
                             name: "Shared".into(),
                             description: "Shared.".into(),
                             instructions: "Share.".into(),

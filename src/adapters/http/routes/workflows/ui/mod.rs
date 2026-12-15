@@ -39,6 +39,8 @@ pub(super) struct Ui {
     agents: Arc<AgentUseCases>,
     departments: Arc<crate::use_cases::department::DepartmentUseCases>,
     attention: Arc<crate::application::attention::AttentionUseCases>,
+    learning: Option<Arc<crate::application::learning::LearningUseCases>>,
+    skills: Option<Arc<crate::use_cases::skill::SkillUseCases>>,
     config: Arc<AppConfig>,
     user: Uuid,
 }
@@ -58,6 +60,8 @@ impl FromRequestParts<AppState> for Ui {
             agents: state.agent_use_cases.clone(),
             departments: state.department_use_cases.clone(),
             attention: state.attention_use_cases.clone(),
+            learning: Some(state.learning_use_cases.clone()),
+            skills: Some(state.skill_use_cases.clone()),
             config: state.config.clone(),
             user: user.id,
         })

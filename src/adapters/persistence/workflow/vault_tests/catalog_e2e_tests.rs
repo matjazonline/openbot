@@ -345,6 +345,7 @@ async fn claim_http_call_on(
         expected: saved.revision(),
         version,
         key: IdempotencyKey::parse(format!("pub-http-{}", workflow.as_uuid().simple())).unwrap(),
+        practice_moves: Vec::new(),
     })
     .await
     .unwrap();
@@ -408,6 +409,7 @@ async fn publish_and_claim_named_openapi_step(
         expected: saved.revision(),
         version,
         key: IdempotencyKey::parse(format!("pub-oa-{}", workflow.as_uuid().simple())).unwrap(),
+        practice_moves: Vec::new(),
     })
     .await
     .unwrap();
@@ -804,6 +806,7 @@ paths:
             version: e2e_ver,
             key: IdempotencyKey::parse(format!("pub-hs-agent-{}", e2e_wf.as_uuid().simple()))
                 .unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

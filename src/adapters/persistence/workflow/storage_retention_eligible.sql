@@ -48,3 +48,15 @@ SELECT
     AND NOT EXISTS(SELECT 1 FROM native_mcp_calls AS call JOIN tree ON tree.run_id=call.run_id
         LEFT JOIN local_agent_operations AS operation ON operation.company_id=call.company_id AND operation.id=call.operation_id
         WHERE call.company_id=$1 AND (operation.settled_at IS NULL OR public.native_mcp_has_unknown(call.company_id,call.run_id)))
+    AND NOT EXISTS(SELECT 1 FROM learning_signals AS signal JOIN tree ON tree.run_id=signal.pass_run_id
+        WHERE signal.company_id=$1 AND signal.state='claimed')
+    AND NOT EXISTS(SELECT 1 FROM learnings AS learning JOIN tree ON tree.run_id=learning.pass_run_id
+        WHERE learning.company_id=$1)
+    AND NOT EXISTS(SELECT 1 FROM learnings AS learning
+        JOIN workflow_decisions AS decision ON decision.company_id=learning.company_id AND decision.id=learning.decision_id
+        JOIN tree ON tree.run_id=decision.run_id
+        WHERE learning.company_id=$1)
+    AND NOT EXISTS(SELECT 1 FROM skill_revisions AS revision
+        JOIN workflow_decisions AS decision ON decision.company_id=revision.company_id AND decision.id=revision.decision_id
+        JOIN tree ON tree.run_id=decision.run_id
+        WHERE revision.company_id=$1)

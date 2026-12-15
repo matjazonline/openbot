@@ -205,6 +205,7 @@ async fn submit(s: &CallSetup, child: ActivationRequest, choice: &str) {
             choice: choice.into(),
             feedback: String::new(),
             data: json!({}),
+            teach: None,
         })
         .await
         .unwrap();
@@ -1246,6 +1247,7 @@ fn approval(
         choice: choice.into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     }
 }
 

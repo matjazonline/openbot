@@ -1135,6 +1135,7 @@ async fn library_builder_copy_parks_its_apply_for_the_copier_and_applies_as_them
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();

@@ -150,6 +150,7 @@ async fn pending_reply_with_deadline(
         choice: "continue".into(),
         data: json!(null),
         feedback: String::new(),
+        teach: None,
     };
     PendingReply {
         fixture,

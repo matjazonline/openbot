@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "round": "FBL-P06-B1-R4",
+  "artifact": "b38f9dad58ae602c638b8863522fe031254c64a2aa887b136d72a293f701c219",
+  "checks": [
+    {
+      "criteria": [
+        "F5 doop read_skill journey"
+      ],
+      "command": "cargo test --lib -- doop_agent_published_editor_approvals",
+      "fixture": "fresh DB open_bots_learning_p06",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R4-doop.txt",
+          "sha256": "9a9d90de3d7c3c9ee9358e79265e514e31a2e58a07c59315a401fe1515cdb346"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F6 chat-mirror pre-existing on main"
+      ],
+      "command": "main worktree: dump_html_injection_browser_fixtures + node --test scripts/tests/html-injection-browser.mjs",
+      "fixture": "main worktree 9e03e67a",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P06-R4-mainbase-html-injection.txt",
+          "sha256": "d59713cf2d023c991c5c1c3e0546f40f1a4a33e7023f94ca02fa53ee5028108c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "formatting",
+        "clippy",
+        "source modules",
+        "repository gates"
+      ],
+      "command": "fmt+diff; clippy; source_modules; boundary/docs/css gates",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P06-B1-R4-fmt-diff.txt",
+          "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-clippy.txt",
+          "sha256": "eb7031576fd18d5acf189e3d999b58c87caae2f852571c562a162efcd552039a"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-source-modules.txt",
+          "sha256": "8b69b3183090d4007f74b397c1aec6fbaf4f64e1057b8fb70801fdc400b96c12"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-check-runner.txt",
+          "sha256": "3479b234d65ebb0314870571e0e9ec270d0038d22467ce52f5c7f399b6a8ef31"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-workflow-sample-boundary.txt",
+          "sha256": "0c73292235e79132c110389897e8d6331a506f409804e936b3fc1fb57e32a52e"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-integration-boundary.txt",
+          "sha256": "c7c5248e45afed0d59049f67b5eed06feec809ea3e3e191a655fbebfde5981fd"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-integration-docs.txt",
+          "sha256": "ad73caddade7543c42d4f1de93fe5b7ab00c3bcaf6cafe94fc9806fa6185319d"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-transport-boundary.txt",
+          "sha256": "a7229303f4accb4191752ad96069656b329d8390485d98c6e3068b5caa2cca0f"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-transport-boundary-fixture.txt",
+          "sha256": "be5d2b3f4dfc73f8b93778a718fa9f7b0244bef4d175dcd47eab786b7f7e2592"
+        },
+        {
+          "path": "logs/FBL-P06-B1-R4-check-css.txt",
+          "sha256": "270e62de799ce5bbc56a70154dc58d03971d25f07ecaa7807db3df0e550ae4a5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final release gate with Node 24"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "runs on this artifact concurrently with the recheck"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+=== producers
+test adapters::http::routes::skill_library::http_tests::dump_skill_bundle_browser_fixtures ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::dump_learning_publish_browser_fixtures ... ok
+test adapters::http::routes::learning::tests::dump_learning_browser_fixtures ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6173 filtered out; finished in 5.26s
+exit=0
+=== decision producers
+test adapters::http::pages::workflow_decision::tests::decision_browser_markup_and_closed_draft_recovery ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6175 filtered out; finished in 0.01s
+test adapters::http::routes::ui::stream_tests::message_source_tests::source_message_outside_window_is_exact_and_authorized ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6175 filtered out; finished in 1.46s
+=== node --test scripts/tests/learning-browser.mjs
+✔ department Learning section: mode needs a reason, rules are added and retired, status is shown (967.930917ms)
+✔ desk Learning page: a members-only desk may choose auto, a public desk may not (407.809375ms)
+✔ publish view: learnings of a removed step can be moved to the replacement step (284.847917ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1984.820333
+exit=0
+=== node --test scripts/tests/skill-bundle-browser.mjs
+✔ skill ZIP uploads retain multipart bytes and show progress, success and failure in both themes (825.292834ms)
+✔ skill revision history compares two revisions and restores an older one through htmx (367.023459ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1459.442542
+exit=0
+=== node --test scripts/tests/workflow-decisions.mjs
+✔ comment preserves the unfinished exact decision; queued submission settles without stale replacement (1746.802584ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2008.273209
+exit=0

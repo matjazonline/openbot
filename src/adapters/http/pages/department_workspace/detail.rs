@@ -7,6 +7,7 @@ use crate::entities::attention::AttentionItem;
 pub struct DetailView<'a> {
     pub scope: &'a WorkspaceScope,
     pub detail: &'a DepartmentDetail,
+    pub learning: Option<&'a crate::application::learning::DepartmentLearningOverview>,
     pub location: &'a Location,
     pub domain: &'a str,
 }
@@ -86,29 +87,43 @@ pub fn department_detail(view: &DetailView<'_>) -> String {
         ),
         None => restricted(view.company()),
     };
-    let tabs = [
+    let mut tab_items = vec![
         (DepartmentTab::Overview, "Overview"),
         (DepartmentTab::Work, "Work"),
         (DepartmentTab::Members, "Members"),
         (DepartmentTab::Desks, "Desks"),
         (DepartmentTab::Activity, "Activity"),
-    ]
-    .into_iter()
-    .map(|(tab, label)| {
-        read_link(
-            &view.tab(tab).detail_url(id),
-            label,
-            "dw-tab",
-            view.location.request.tab == tab,
-        )
-    })
-    .collect::<String>();
+    ];
+    if view.scope.capabilities().manages(id) {
+        tab_items.push((DepartmentTab::Learning, "Learning"));
+    }
+    let tabs = tab_items
+        .into_iter()
+        .map(|(tab, label)| {
+            read_link(
+                &view.tab(tab).detail_url(id),
+                label,
+                "dw-tab",
+                view.location.request.tab == tab,
+            )
+        })
+        .collect::<String>();
     let content = match &view.detail.content {
         DetailContent::Overview(overview) => overview_tab(view, overview),
         DetailContent::Work(work) => work_tab(view, work),
         DetailContent::Members(page) => members_tab(view, page),
         DetailContent::Desks(page) => desks_tab(view, page),
         DetailContent::Activity(activity) => activity_tab(view, activity),
+        DetailContent::Learning => match view.learning {
+            Some(overview) => crate::adapters::http::pages::department_learning_section(
+                view.company(),
+                id,
+                overview,
+                None,
+                None,
+            ),
+            None => String::new(),
+        },
     };
     format!(
         r##"<main id="department-workspace" class="dw-workspace dw-detail" tabindex="-1" data-company="{company}" data-dw-current="{url}" hx-sync="#department-workspace:replace"><nav class="dw-breadcrumb" aria-label="Breadcrumb"><a href="{back}">← Departments</a><span aria-hidden="true">/</span><span>{name}</span></nav><header class="dw-heading"><div class="dw-detail-heading">{glyph}<div><h1 id="dw-detail-title" tabindex="-1" data-dw-focus-fallback>{name}</h1>{goal}<p>{description}</p><div class="dw-detail-identity">{lead}<span>{team} · {desks}</span></div></div></div><div class="dw-controls">{window}<button type="button" class="btn btn-ghost btn-sm" data-dw-refresh hx-get="{url}&amp;part=workspace" hx-target="#department-workspace" hx-swap="none" hx-sync="#department-workspace:replace">Refresh</button>{settings}</div></header><div class="dw-freshness" role="status" aria-live="polite"><span data-dw-status>Updated <time datetime="{timestamp}" title="{timestamp}">{clock}</time></span><button type="button" class="btn btn-ghost btn-xs" data-dw-retry hidden>Retry</button></div><div data-dw-key="summary">{summary}</div><nav class="dw-tabs" aria-label="Department tabs">{tabs}</nav><div class="dw-detail-content" data-dw-key="detail-{tab}">{content}</div></main>"##,

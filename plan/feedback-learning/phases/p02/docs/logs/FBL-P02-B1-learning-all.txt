@@ -1,0 +1,40 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.62s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 28 tests
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_capture_parse_teach_form_handles_grouped_labels_and_rejects_mismatch ... ok
+test adapters::http::routes::learning::tests::learning_every_ui_write_refuses_cross_origin_cookie_post ... ok
+test adapters::persistence::learning::tests::learning_authority_and_level_redaction ... ok
+test adapters::persistence::learning::tests::learning_caps_and_chain_cap_deep_descendant ... ok
+test adapters::http::routes::learning::tests::learning_http_views_and_json_api ... ok
+test adapters::persistence::learning::tests::learning_cascades_on_owner_deletion ... ok
+test adapters::persistence::learning::tests::learning_competing_adds_for_last_slot ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::learning_workflow_tab_renders_learnings_and_orphans ... ok
+test adapters::persistence::learning::tests::learning_effective_mode_resolution ... ok
+test adapters::persistence::learning::tests::learning_mode_revision_and_audit ... ok
+test adapters::persistence::learning::tests::learning_storage_shapes_bounds_and_public_desk_check ... ok
+test adapters::persistence::learning::tests::learning_supersede_racing_retire ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_frozen_restore_after_mid_run_retirement ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::learning_model_only_level_filter_content_rise_and_frozen_restore ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::learning_model_only_step_isolation_and_examples ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_render_order_and_step_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_level_filtering_and_content_level_rise ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_run_step_inspection_and_level_redaction ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_competing_settlement_and_cancel ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_page_teach_fieldset ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_pending_cap_dropped_counter_and_retention ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_off_room_and_deskless_write_none ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_feedback_teach_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_outsider_predicate_and_access_level ... ok
+test application::workflow::publication::tests::agent_tests::practices::learning_worst_case_prompt_budget_fits_context ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_propose_learning_lifecycle_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_teach_validation_refusals ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 6049 filtered out; finished in 20.06s
+

@@ -1,0 +1,381 @@
+//! Postgres persistence for learnings, learning modes, and model-step practice loading.
+pub(crate) mod fold;
+mod pass;
+mod practices;
+pub(in crate::adapters::persistence) mod rows;
+pub(crate) mod run_practices;
+mod writes;
+
+use async_trait::async_trait;
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    adapters::persistence::{PostgresPersistence, workflow::management},
+    app_error::{AppError, AppResult},
+    application::{
+        learning::{
+            AddLearning, ConfigureLearningPass, DepartmentLearningOverview, DeskLearningOverview,
+            LearningPersistence, SetDepartmentMode, SetDeskMode, SupersedeLearning,
+            WorkflowLearningOverview,
+        },
+        ports::administration::ManagementTarget,
+        workflow::WorkflowActor,
+    },
+    domain::workflow::{CompanyId, WorkflowId},
+    entities::{
+        access_level::AccessLevel,
+        department::DepartmentId,
+        learning::{
+            DepartmentLearningSettings, DeskLearningSettings, DeskLearningSummary, Learning,
+            LearningId, LearningMode, LearningView,
+        },
+    },
+};
+
+pub(crate) use practices::{PracticeStep, load_practices_on};
+pub(crate) use writes::check_reparent_chain_cap_on;
+
+fn actor_of(actor: Uuid) -> AppResult<WorkflowActor> {
+    WorkflowActor::authenticated(actor)
+        .map_err(|_| AppError::NotFound("Managed unit not found".into()))
+}
+
+fn not_found() -> AppError {
+    AppError::NotFound("Learning scope not found".into())
+}
+
+pub(super) async fn effective_desk_mode_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    channel_id: Uuid,
+) -> AppResult<Option<LearningMode>> {
+    let raw: Option<String> = sqlx::query_scalar("SELECT public.learning_mode_effective($1, $2)")
+        .bind(company.as_uuid())
+        .bind(channel_id)
+        .fetch_one(db)
+        .await?;
+    raw.map(|value| {
+        LearningMode::parse(&value)
+            .ok_or_else(|| AppError::Internal(format!("Invalid effective learning mode '{value}'")))
+    })
+    .transpose()
+}
+
+fn partition_views(
+    records: Vec<Learning>,
+    viewer_level: AccessLevel,
+) -> (Vec<LearningView>, Vec<LearningView>) {
+    let mut active = Vec::new();
+    let mut retired = Vec::new();
+    for record in records {
+        let view = record.project(viewer_level);
+        if view.state.is_active() {
+            active.push(view);
+        } else {
+            retired.push(view);
+        }
+    }
+    (active, retired)
+}
+
+async fn load_department_desks_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    department: DepartmentId,
+) -> AppResult<Vec<DeskLearningSummary>> {
+    #[derive(sqlx::FromRow)]
+    struct DeskRow {
+        id: Uuid,
+        name: String,
+        access_mode: String,
+        override_mode: Option<String>,
+        effective_mode: String,
+        active_count: i64,
+    }
+    let desk_rows: Vec<DeskRow> = sqlx::query_as(
+        "SELECT channel.id, channel.name, channel.access_mode, \
+                channel.learning_mode AS override_mode, \
+                public.learning_mode_effective(channel.company_id, channel.id) AS effective_mode, \
+                COALESCE(counts.active_count, 0) AS active_count \
+           FROM channels AS channel \
+           LEFT JOIN ( \
+               SELECT learning.channel_id, COUNT(*)::bigint AS active_count \
+                 FROM learnings AS learning \
+                WHERE learning.company_id = $1 \
+                  AND learning.scope = 'desk' \
+                  AND learning.state = 'active' \
+                GROUP BY learning.channel_id \
+           ) AS counts ON counts.channel_id = channel.id \
+          WHERE channel.company_id = $1 \
+            AND channel.department_id = $2 \
+            AND channel.kind = 'desk' \
+          ORDER BY lower(channel.name) ASC, channel.id ASC",
+    )
+    .bind(company.as_uuid())
+    .bind(department.as_uuid())
+    .fetch_all(&mut **tx)
+    .await?;
+    desk_rows
+        .into_iter()
+        .map(|row| {
+            let override_mode = row
+                .override_mode
+                .as_deref()
+                .map(|v| {
+                    LearningMode::parse(v)
+                        .ok_or_else(|| AppError::Internal(format!("Invalid desk mode '{v}'")))
+                })
+                .transpose()?;
+            let effective_mode = LearningMode::parse(&row.effective_mode).ok_or_else(|| {
+                AppError::Internal(format!("Invalid effective mode '{}'", row.effective_mode))
+            })?;
+            Ok(DeskLearningSummary {
+                channel_id: row.id,
+                name: row.name,
+                is_public: row.access_mode == "public",
+                override_mode,
+                effective_mode,
+                active_count: usize::try_from(row.active_count).unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+#[async_trait]
+impl LearningPersistence for PostgresPersistence {
+    async fn department_overview(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        department: DepartmentId,
+    ) -> AppResult<DepartmentLearningOverview> {
+        let wf_actor = actor_of(actor)?;
+        let mut tx = self.pool().begin().await?;
+        let level = management::authorize_target_read_on(
+            &mut tx,
+            company,
+            wf_actor,
+            ManagementTarget::Unit(department),
+        )
+        .await?;
+        let settings = rows::department_settings_on(&mut tx, company, department)
+            .await?
+            .ok_or_else(not_found)?;
+        let records = rows::list_department_learnings_on(&mut tx, company, department).await?;
+        let desks = load_department_desks_on(&mut tx, company, department).await?;
+        let analyst_options = pass::list_analyst_options_on(&mut tx, company, department).await?;
+        tx.rollback().await?;
+        let (active, retired) = partition_views(records, level.access_level);
+        Ok(DepartmentLearningOverview {
+            settings,
+            active,
+            retired,
+            desks,
+            analyst_options,
+        })
+    }
+
+    async fn desk_overview(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        channel_id: Uuid,
+    ) -> AppResult<DeskLearningOverview> {
+        let wf_actor = actor_of(actor)?;
+        let mut tx = self.pool().begin().await?;
+        let settings = rows::desk_settings_on(&mut tx, company, channel_id)
+            .await?
+            .ok_or_else(not_found)?;
+        let level = management::authorize_target_read_on(
+            &mut tx,
+            company,
+            wf_actor,
+            ManagementTarget::Unit(settings.department_id),
+        )
+        .await?;
+        let records = rows::list_desk_learnings_on(&mut tx, company, channel_id).await?;
+        tx.rollback().await?;
+        let (active, retired) = partition_views(records, level.access_level);
+        Ok(DeskLearningOverview {
+            settings,
+            active,
+            retired,
+        })
+    }
+
+    async fn workflow_overview(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        workflow: WorkflowId,
+    ) -> AppResult<WorkflowLearningOverview> {
+        let wf_actor = actor_of(actor)?;
+        let mut tx = self.pool().begin().await?;
+        let level = management::authorize_target_read_on(
+            &mut tx,
+            company,
+            wf_actor,
+            ManagementTarget::Definition(workflow),
+        )
+        .await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM workflow_definitions WHERE company_id = $1 AND id = $2)",
+        )
+        .bind(company.as_uuid())
+        .bind(workflow.as_uuid())
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists {
+            return Err(not_found());
+        }
+        let records = rows::list_workflow_learnings_on(&mut tx, company, workflow).await?;
+        tx.rollback().await?;
+        let (active, retired) = partition_views(records, level.access_level);
+        Ok(WorkflowLearningOverview {
+            workflow_id: workflow,
+            active,
+            retired,
+        })
+    }
+
+    async fn effective_desk_mode(
+        &self,
+        company: CompanyId,
+        channel_id: Uuid,
+    ) -> AppResult<Option<LearningMode>> {
+        let mut conn = self.pool().acquire().await?;
+        effective_desk_mode_on(&mut conn, company, channel_id).await
+    }
+
+    async fn add_manual(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        input: AddLearning,
+    ) -> AppResult<LearningView> {
+        writes::add_manual(self, actor_of(actor)?, company, input).await
+    }
+
+    async fn supersede_manual(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        learning_id: LearningId,
+        expected_owner: Option<crate::application::learning::LearningOwnerScope>,
+        input: SupersedeLearning,
+    ) -> AppResult<LearningView> {
+        writes::supersede_manual(
+            self,
+            actor_of(actor)?,
+            company,
+            learning_id,
+            expected_owner,
+            input,
+        )
+        .await
+    }
+
+    async fn retire_manual(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        learning_id: LearningId,
+        expected_owner: Option<crate::application::learning::LearningOwnerScope>,
+    ) -> AppResult<LearningView> {
+        writes::retire_manual(self, actor_of(actor)?, company, learning_id, expected_owner).await
+    }
+
+    async fn set_department_mode(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        department: DepartmentId,
+        input: SetDepartmentMode,
+    ) -> AppResult<DepartmentLearningSettings> {
+        writes::set_department_mode(self, actor_of(actor)?, company, department, input).await
+    }
+
+    async fn set_desk_mode(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        channel_id: Uuid,
+        input: SetDeskMode,
+    ) -> AppResult<DeskLearningSettings> {
+        writes::set_desk_mode(self, actor_of(actor)?, company, channel_id, input).await
+    }
+
+    async fn configure_pass(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        department: DepartmentId,
+        input: ConfigureLearningPass,
+    ) -> AppResult<DepartmentLearningSettings> {
+        pass::configure_pass(self, actor_of(actor)?, company, department, input).await
+    }
+
+    async fn fold_manual(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        input: crate::entities::learning::FoldLearningsInput,
+    ) -> AppResult<crate::entities::learning::FoldResult> {
+        fold::fold_manual(self, actor_of(actor)?, company, input).await
+    }
+
+    async fn learning_recent_use(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        learning_id: LearningId,
+        limit: i64,
+    ) -> AppResult<crate::entities::learning::PracticeRecentUse> {
+        run_practices::learning_recent_use(self, actor, company, learning_id, limit).await
+    }
+
+    async fn skill_revision_recent_use(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        skill_id: Uuid,
+        revision_ids: &[Uuid],
+    ) -> AppResult<std::collections::BTreeMap<Uuid, crate::entities::learning::PracticeRecentUse>>
+    {
+        run_practices::skill_revision_recent_use(self, actor, company, skill_id, revision_ids).await
+    }
+
+    async fn move_orphan_step_practices(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        workflow: WorkflowId,
+        from_step: &str,
+        to_step: &str,
+    ) -> AppResult<usize> {
+        fold::move_orphan_step_practices(
+            self,
+            actor_of(actor)?,
+            company,
+            workflow,
+            from_step,
+            to_step,
+        )
+        .await
+    }
+
+    async fn retire_orphan_step_practices(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        workflow: WorkflowId,
+        from_step: &str,
+    ) -> AppResult<usize> {
+        fold::retire_orphan_step_practices(self, actor_of(actor)?, company, workflow, from_step)
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -45,11 +45,11 @@ pub(super) fn operation(company: CompanyId, name: &str) -> HttpOperation {
 pub(super) fn lease() -> LeasePolicy {
     LeasePolicy::new(Duration::from_secs(30)).unwrap()
 }
-pub(super) struct Setup {
+pub(in crate::adapters::persistence::workflow::tests) struct Setup {
     pub(super) version: VersionId,
-    pub(super) fixture: Fixture,
+    pub(in crate::adapters::persistence::workflow::tests) fixture: Fixture,
     pub(super) connection: HttpConnection,
-    pub(super) claim: ClaimedWorkflow,
+    pub(in crate::adapters::persistence::workflow::tests) claim: ClaimedWorkflow,
     pub(super) kind: WorkflowStepKind,
 }
 #[derive(Clone, Copy)]

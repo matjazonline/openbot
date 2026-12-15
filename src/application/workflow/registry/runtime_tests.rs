@@ -142,6 +142,8 @@ fn workflow_registry_each_type_validates_dynamic_required_inputs() {
             // The scope is a literal (E4); the dynamic inputs are the query and the facts.
             "memory.load" => ("query", json!("")),
             "memory.save" => ("facts", json!([])),
+            "learning.gather" => continue, // max_signals is a literal 1..=25 checked at compile time.
+            "learning.apply" => ("changes", json!("not-an-array")),
             "jev.evaluate" => ("state", json!(true)),
             "ai.classify" => continue, // Context is intentionally schema-free JSON; declaration must be static.
             "agent.run" | "decision.agent" => ("agent", json!(3)),

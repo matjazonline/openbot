@@ -1,6 +1,8 @@
 //! Exact immutable replay material, with live pre-provider audience checks.
 use super::*;
-use crate::application::workflow::agent::{DepartmentContext, PreparedAgent};
+use crate::application::workflow::agent::{
+    DepartmentContext, PreparedAgent, PreparedPractices, PreparedSkills,
+};
 use crate::entities::access_level::AccessLevel;
 use serde_json::Value;
 
@@ -36,6 +38,10 @@ pub(super) async fn restore_on(
     // budget counts, so a department edited since replays as it was frozen (01DEP-P03-D11).
     let department: Option<DepartmentContext> =
         serde_json::from_value(saved["department"].clone()).map_err(|_| invalid())?;
+    let practices: PreparedPractices =
+        serde_json::from_value(saved["practices"].clone()).map_err(|_| invalid())?;
+    let skills: PreparedSkills =
+        serde_json::from_value(saved["skills"].clone()).map_err(|_| invalid())?;
     // The saved desk list (gate AWC-P05-D1 r2 D2): a resume replays what the step was prepared
     // with, never a fresh listing.
     let saved_desks = saved["tools"].as_array().and_then(|tools| {
@@ -50,6 +56,18 @@ pub(super) async fn restore_on(
         }
         None => prepared,
     };
+    // Preserve whether `propose_learning` was exposed at freeze time across both `on -> off`
+    // and `off -> on` mid-run desk-mode flips (`plan/feedback-learning` 02 Batch C).
+    let saved_has_propose_learning = saved["tools"].as_array().is_some_and(|tools| {
+        tools
+            .iter()
+            .any(|tool| tool["target"]["kind"] == "propose_learning")
+    });
+    let prepared = if saved_has_propose_learning {
+        prepared
+    } else {
+        prepared.without_propose_learning()?
+    };
     // The saved room remainder (09R-P04-D1 D1.6): the step's own charged calls never change it.
     let room_tokens_left: Option<u64> = serde_json::from_value(
         saved
@@ -61,6 +79,8 @@ pub(super) async fn restore_on(
     let prepared = prepared
         .with_room_tokens_left(room_tokens_left)?
         .with_department(department)?
+        .with_practices(practices)?
+        .with_skills(skills)?
         .with_scope_context(
             serde_json::from_value(saved["scope_context"].clone()).map_err(|_| invalid())?,
         )?
@@ -98,6 +118,28 @@ pub(super) async fn freeze_on(
         _ => prepared,
     };
     let scope = action(fence);
+    // Offer `propose_learning` only on a desk whose effective learning mode is not `off`.
+    let prepared = if prepared.proposes_learnings()
+        && !super::super::learning_signals::run_desk_learning_enabled_on(
+            db,
+            scope.company,
+            scope.run,
+        )
+        .await?
+    {
+        prepared.without_propose_learning()?
+    } else {
+        prepared
+    };
+    // Raise the run's content level for frozen practices before history selection so
+    // `history.content_level`, `agent_history_exchanges.access_level`, and `audience_on` agree
+    // atomically (`plan/feedback-learning` 01 C1).
+    if let Some(level) = prepared.practices().max_access_level()
+        && level > AccessLevel::PUBLIC
+    {
+        super::super::knowledge::raise_content_level_on(db, scope.company, scope.run, level)
+            .await?;
+    }
     let selected = Box::pin(super::selection::select_on(db, scope, &prepared)).await?;
     let history = selected.history;
     // An inexact earlier exchange lowers the reading run (E3).
@@ -117,6 +159,15 @@ pub(super) async fn freeze_on(
     if changed.rows_affected() != 1 {
         return Err(missing());
     }
+    crate::adapters::persistence::learning::run_practices::record_run_practices_on(
+        db,
+        scope.company,
+        scope.run,
+        scope.execution,
+        prepared.practices(),
+        prepared.skills(),
+    )
+    .await?;
     audience_on(db, scope).await?;
     Ok(prepared)
 }

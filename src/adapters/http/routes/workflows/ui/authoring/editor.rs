@@ -53,6 +53,31 @@ impl Ui {
                     .into_iter()
                     .map(|agent| (agent.id, agent.name))
                     .collect();
+                let active_learnings = match &self.learning {
+                    Some(uc) => uc
+                        .workflow_overview(
+                            self.user,
+                            super::company(company),
+                            detail.summary.workflow,
+                        )
+                        .await
+                        .map(|ov| ov.active)
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                let active_skills = match &self.skills {
+                    Some(uc) => uc
+                        .list_workflow_layer_skills(self.user, company, workflow)
+                        .await
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                let disappearing =
+                    crate::application::workflow::authoring::analyze_disappearing_practices(
+                        bundle.compiled().source(),
+                        &active_learnings,
+                        &active_skills,
+                    );
                 Some(pages::workflow_preview(&pages::PreviewView {
                     company_id: company,
                     workflow,
@@ -61,6 +86,7 @@ impl Ui {
                     selections: &selections,
                     agent_names: &agent_names,
                     options: &options,
+                    disappearing: &disappearing,
                 }))
             }
         };
@@ -94,6 +120,7 @@ impl Ui {
             selections: &selections,
             unsaved,
             too_many_tools,
+            review_note: state.review_note.as_deref(),
         }))
     }
 
@@ -301,6 +328,21 @@ pub(super) async fn publish(
     let selections = pages::WorkflowSelections::from_fields(form.pairs());
     let (http, mcp) = selection_bodies(&selections);
     let expected = form.number("expected_revision")?;
+    let mut practice_moves = Vec::new();
+    for (name, value) in form.pairs() {
+        let Some(from_step) = name.strip_prefix("practice_move:") else {
+            continue;
+        };
+        let v = value.trim();
+        if v == "retire" {
+            practice_moves
+                .push(crate::application::workflow::lifecycle::PracticeMove::retire(from_step));
+        } else if let Some(to_step) = v.strip_prefix("move:") {
+            practice_moves.push(
+                crate::application::workflow::lifecycle::PracticeMove::move_to(from_step, to_step),
+            );
+        }
+    }
     let published = publish_draft(
         &ui.engine,
         company,
@@ -311,6 +353,7 @@ pub(super) async fn publish(
             command_key: &form.text("command_key"),
             http: &http,
             mcp: &mcp,
+            practice_moves: &practice_moves,
         },
     )
     .await;

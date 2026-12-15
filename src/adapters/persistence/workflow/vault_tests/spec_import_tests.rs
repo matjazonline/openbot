@@ -890,6 +890,7 @@ async fn publish_and_claim_spec_step(
         expected: saved.revision(),
         version: VersionId::new(Uuid::new_v4()),
         key: IdempotencyKey::parse(format!("spec-pub-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     };
     definitions.publish(publication.clone()).await.unwrap();
     let entrance = if use_http_request_step {

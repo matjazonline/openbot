@@ -32,6 +32,7 @@ use crate::application::transport::DeliveryComposer;
 use crate::application::workflow::channel_reply::ChannelReplyPublisher;
 use crate::application::workflow::decisions::DecisionNotices;
 use crate::application::workflow::history::WorkflowHistoryRuntime;
+use crate::application::workflow::learning_steps::LearningStepsRuntime;
 use crate::application::workflow::lease::{
     ClaimedWorkflow, LeasePolicy, WorkflowHandlerOutcome, WorkflowWorkerId,
 };
@@ -147,6 +148,7 @@ pub struct ProductionHandler {
     message: Arc<MessageRuntime>,
     history: WorkflowHistoryRuntime<PostgresPersistence>,
     watch_skip: WatchSkipRuntime<PostgresPersistence>,
+    learning_steps: LearningStepsRuntime<PostgresPersistence>,
     /// Present only while the memory service is configured.
     memory: Option<crate::application::workflow::memory::MemoryStepRuntime<PostgresPersistence>>,
     local_agent: crate::application::local_agents::workflow::LocalAgentHandler<
@@ -162,13 +164,14 @@ impl ProductionHandler {
         if let Some(memory) = self.memory.as_ref().filter(|memory| memory.supports(kind)) {
             return Some(memory);
         }
-        let handlers: [&dyn WorkflowHandler; 7] = [
+        let handlers: [&dyn WorkflowHandler; 8] = [
             &self.agent,
             self.http.as_ref(),
             self.mcp.as_ref(),
             self.message.as_ref(),
             &self.history,
             &self.watch_skip,
+            &self.learning_steps,
             &self.local_agent,
         ];
         handlers.into_iter().find(|handler| handler.supports(kind))
@@ -282,6 +285,7 @@ fn compose_tools(
         .with_workflow_tools(Arc::new(persistence.clone()))
         .with_goal_status(Arc::new(persistence.clone()))
         .with_run_diagnostics(Arc::new(persistence.clone()))
+        .with_propose_learning(Arc::new(persistence.clone()))
         .with_channel_calls(Arc::new(
             crate::application::workflow::channel_call_views::MonitoredChannelCalls::new(
                 Arc::new(persistence.clone()),
@@ -331,6 +335,7 @@ fn compose_handler(
         message: tools.message,
         history: WorkflowHistoryRuntime::new(persistence.clone()),
         watch_skip: WatchSkipRuntime::new(persistence.clone()),
+        learning_steps: LearningStepsRuntime::new(persistence.clone()),
         memory: None,
         local_agent: crate::application::local_agents::workflow::LocalAgentHandler::new(
             crate::adapters::persistence::workflow::local_agents::PostgresLocalAgentWorkflow::new(
@@ -935,6 +940,7 @@ mod tests {
                 version,
                 key: IdempotencyKey::parse(format!("publish-{}", target.workflow.as_uuid()))
                     .unwrap(),
+                practice_moves: Vec::new(),
             })
             .await?;
         Ok(version)

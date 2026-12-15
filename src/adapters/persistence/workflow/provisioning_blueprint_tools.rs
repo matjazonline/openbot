@@ -409,7 +409,8 @@ async fn available_on(
     .fetch_all(&mut *db)
     .await?;
     let skills: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT skill.slug::text, skill.name, unit.slug::text FROM skills AS skill \
+        "SELECT skill.slug::text, rev.name, unit.slug::text FROM skills AS skill \
+         JOIN skill_revisions AS rev ON rev.skill_id=skill.id AND rev.id=skill.current_revision_id \
          JOIN departments AS unit ON unit.company_id=skill.company_id AND unit.id=skill.unit_id \
          WHERE skill.company_id=$1 AND skill.unit_id = ANY($2) ORDER BY skill.slug LIMIT $3",
     )

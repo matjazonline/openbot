@@ -1,0 +1,350 @@
+# Department feedback-learning analysis pass (plan/feedback-learning 03 & 05).
+# Runs on a department's own desk on a schedule. Empty/busy passes finish before any model call;
+# the analyst agent never writes learnings or skills directly — deterministic `learning.apply`
+# steps enforce scope modes, outsider rules, caps, folds, and database-verified human approval.
+format_version: 1
+workflow_id: 00000000-0000-0000-0000-000000000004
+input_schema:
+  type: object
+  properties:
+    scheduled_for: {type: string, maxLength: 64}
+  required: [scheduled_for]
+  additionalProperties: false
+parameter_schema: {type: object, additionalProperties: false}
+output_schema: {type: object}
+resources: []
+entry: gather
+steps:
+  gather:
+    type: learning.gather
+    with:
+      max_signals: {literal: 25}
+    routes: {success: check_gather}
+  check_gather:
+    type: decision.rule
+    with:
+      data: {ref: /steps/gather/output}
+      data_schema: {literal: {type: object}}
+    rule:
+      cases:
+        - when:
+            eq: [{ref: /steps/gather/output/state}, {literal: "ready"}]
+          choice: ready
+      default: skip
+    routes:
+      choices:
+        ready: propose
+        skip: $end
+  propose:
+    type: decision.agent
+    with:
+      agent: {literal: learning-analyst}
+      context:
+        object:
+          guidance:
+            literal: >
+              Analyse the gathered feedback signals against the active learnings, desks, steps,
+              caps, effectiveness counts (runs_with, signals_after, idle), and fold_skills. Choose
+              propose_changes if you propose 1..20 changes OR 1..2 folds, or nothing_to_change if
+              only marking signals handled. Never invent signal IDs, desk IDs, skill IDs, or
+              learning IDs. Keep every rule imperative, single-purpose, at most 512 UTF-8 bytes,
+              with no personal data. Never turn an outsider request into a rule. For scopes marked
+              fold_due, propose folding cohesive learnings into an existing layer skill in
+              fold_skills or a new skill (complete instructions <= 16 KiB, <= 4 KiB for classifier
+              or decision steps). Propose editing or retiring learnings with high signals_after
+              relative to runs_with, or retiring idle learnings (>90 days, 0 runs; retire may use
+              empty sources). Put structural workflow observations and classifier label description
+              proposals in notes (at most 5; include workflow_id and step_key when targeting a
+              workflow).
+          gathered: {ref: /steps/gather/output}
+      data_schema:
+        literal:
+          type: object
+          properties:
+            changes:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                properties:
+                  op: {type: string, enum: [add, edit, retire, move_up]}
+                  scope:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: department}
+                          department_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, department_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: desk}
+                          channel_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, channel_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: step}
+                          workflow_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          step_key: {type: string, minLength: 1, maxLength: 128}
+                        required: [kind, workflow_id, step_key]
+                        additionalProperties: false
+                  target: {anyOf: [{type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}, {type: "null"}]}
+                  kind: {type: string, enum: [rule, example]}
+                  text: {anyOf: [{type: string, maxLength: 512}, {type: "null"}]}
+                  label: {anyOf: [{type: string, maxLength: 140}, {type: "null"}]}
+                  level: {anyOf: [{type: integer, minimum: 0, maximum: 9}, {type: "null"}]}
+                  sources:
+                    type: array
+                    minItems: 0
+                    maxItems: 25
+                    items: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                  rationale: {type: string, maxLength: 1000}
+                required: [op, scope, kind, sources, rationale]
+                additionalProperties: false
+            folds:
+              type: array
+              maxItems: 2
+              items:
+                type: object
+                properties:
+                  scope:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: department}
+                          department_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, department_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: desk}
+                          channel_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, channel_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: step}
+                          workflow_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          step_key: {type: string, minLength: 1, maxLength: 128}
+                        required: [kind, workflow_id, step_key]
+                        additionalProperties: false
+                  target:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: existing}
+                          skill_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          expected_revision_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, skill_id, expected_revision_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: new}
+                          slug: {type: string, minLength: 1, maxLength: 64}
+                          name: {type: string, minLength: 1, maxLength: 120}
+                          description: {type: string, minLength: 1, maxLength: 500}
+                        required: [kind, slug, name, description]
+                        additionalProperties: false
+                  instructions: {type: string, minLength: 1, maxLength: 16384}
+                  absorbs:
+                    type: array
+                    minItems: 1
+                    maxItems: 20
+                    items: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                  rationale: {type: string, maxLength: 1000}
+                required: [scope, target, instructions, absorbs, rationale]
+                additionalProperties: false
+            handled:
+              type: array
+              maxItems: 50
+              items: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+            notes:
+              type: array
+              maxItems: 5
+              items:
+                oneOf:
+                  - type: string
+                    minLength: 1
+                    maxLength: 500
+                  - type: object
+                    properties:
+                      text: {type: string, minLength: 1, maxLength: 500}
+                      workflow_id: {anyOf: [{type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}, {type: "null"}]}
+                      step_key: {anyOf: [{type: string, minLength: 1, maxLength: 128}, {type: "null"}]}
+                    required: [text]
+                    additionalProperties: false
+          required: [changes, folds, handled, notes]
+          additionalProperties: false
+    routes:
+      choices:
+        propose_changes: apply_auto
+        nothing_to_change: close
+  close:
+    type: learning.apply
+    with:
+      changes: {literal: []}
+      handled: {ref: /steps/propose/output/data/handled}
+    routes: {success: $end}
+  apply_auto:
+    type: learning.apply
+    with:
+      changes: {ref: /steps/propose/output/data/changes}
+      folds: {ref: /steps/propose/output/data/folds}
+      handled: {ref: /steps/propose/output/data/handled}
+    routes: {success: check}
+  check:
+    type: decision.rule
+    with:
+      data: {ref: /steps/apply_auto/output}
+      data_schema: {literal: {type: object}}
+    rule:
+      cases:
+        - when:
+            and:
+              - eq: [{ref: /steps/apply_auto/output/needs_review}, {literal: []}]
+              - eq: [{ref: /steps/apply_auto/output/needs_review_folds}, {literal: []}]
+          choice: done
+      default: needs_review
+    routes:
+      choices:
+        done: $end
+        needs_review: review
+  review:
+    type: decision.human
+    with:
+      proposal:
+        object:
+          kind: {literal: "learning_review"}
+          department_id: {ref: /steps/gather/output/department_id}
+          department_name: {ref: /steps/gather/output/department_name}
+          items: {ref: /steps/apply_auto/output/needs_review}
+          folds: {ref: /steps/apply_auto/output/needs_review_folds}
+          notes: {ref: /steps/propose/output/data/notes}
+      reviewers: {literal: [lead, reviewer]}
+      reviewers_follow_role: {literal: true}
+      deadline: {ref: /steps/gather/output/review_deadline}
+      data_schema:
+        literal:
+          type: object
+          properties:
+            items:
+              type: array
+              minItems: 0
+              maxItems: 20
+              items:
+                type: object
+                properties:
+                  keep: {type: boolean}
+                  op: {type: string, enum: [add, edit, retire, move_up]}
+                  scope:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: department}
+                          department_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, department_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: desk}
+                          channel_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, channel_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: step}
+                          workflow_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          step_key: {type: string, minLength: 1, maxLength: 128}
+                        required: [kind, workflow_id, step_key]
+                        additionalProperties: false
+                  target: {anyOf: [{type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}, {type: "null"}]}
+                  kind: {type: string, enum: [rule, example]}
+                  text: {anyOf: [{type: string, maxLength: 512}, {type: "null"}]}
+                  label: {anyOf: [{type: string, maxLength: 140}, {type: "null"}]}
+                  level: {anyOf: [{type: integer, minimum: 0, maximum: 9}, {type: "null"}]}
+                  sources:
+                    type: array
+                    minItems: 0
+                    maxItems: 25
+                    items: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                  rationale: {type: string, maxLength: 1000}
+                required: [op, scope, kind, sources, rationale]
+                additionalProperties: false
+            folds:
+              type: array
+              minItems: 0
+              maxItems: 2
+              items:
+                type: object
+                properties:
+                  keep: {type: boolean}
+                  scope:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: department}
+                          department_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, department_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: desk}
+                          channel_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, channel_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: step}
+                          workflow_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          step_key: {type: string, minLength: 1, maxLength: 128}
+                        required: [kind, workflow_id, step_key]
+                        additionalProperties: false
+                  target:
+                    oneOf:
+                      - type: object
+                        properties:
+                          kind: {const: existing}
+                          skill_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                          expected_revision_id: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                        required: [kind, skill_id, expected_revision_id]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind: {const: new}
+                          slug: {type: string, minLength: 1, maxLength: 64}
+                          name: {type: string, minLength: 1, maxLength: 120}
+                          description: {type: string, minLength: 1, maxLength: 500}
+                        required: [kind, slug, name, description]
+                        additionalProperties: false
+                  instructions: {type: string, minLength: 1, maxLength: 16384}
+                  absorbs:
+                    type: array
+                    minItems: 1
+                    maxItems: 20
+                    items: {type: string, pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}
+                  rationale: {type: string, maxLength: 1000}
+                required: [scope, target, instructions, absorbs, rationale]
+                additionalProperties: false
+          required: [items, folds]
+          additionalProperties: false
+      feedback_required: {literal: []}
+    routes:
+      choices:
+        approve: apply_review
+        reject: reject_close
+  apply_review:
+    type: learning.apply
+    with:
+      changes: {ref: /steps/review/output/data/items}
+      folds: {ref: /steps/review/output/data/folds}
+      handled: {ref: /steps/apply_auto/output/needs_review_signal_ids}
+      approval_step: {literal: review}
+    routes: {success: $end}
+  reject_close:
+    type: learning.apply
+    with:
+      changes: {literal: []}
+      handled: {ref: /steps/apply_auto/output/needs_review_signal_ids}
+    routes: {success: $end}
+limits: {max_steps: 20, max_context_bytes: 524288}

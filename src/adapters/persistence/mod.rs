@@ -40,6 +40,7 @@ pub mod integration;
 pub(crate) mod integrations;
 pub mod interactive;
 pub mod knowledge;
+pub(crate) mod learning;
 pub mod local_agents;
 pub mod memory;
 pub(crate) mod model_usage;

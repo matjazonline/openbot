@@ -154,7 +154,10 @@ pub fn require_knowledge_invocation<'a>(
     let [tool] = matching.as_slice() else {
         return Err(missing());
     };
-    if call.origin != crate::application::agent::ToolCallOrigin::Agent(tool.origin)
+    let Some(tool_origin) = tool.origin else {
+        return Err(missing());
+    };
+    if call.origin != crate::application::agent::ToolCallOrigin::Agent(tool_origin)
         || tool.target != AgentToolTarget::Knowledge
         || tool.name.as_str() != SEARCH_KNOWLEDGE
         || tool.input_schema != knowledge_tool_schemas().input
@@ -164,14 +167,14 @@ pub fn require_knowledge_invocation<'a>(
     let snapshot = selection
         .tools()
         .iter()
-        .find(|entry| entry.binding.id == tool.origin.binding)
+        .find(|entry| entry.binding.id == tool_origin.binding)
         .ok_or_else(missing)?;
     let expected =
         crate::application::workflow::agent_contract::AgentSelectionIdentity::from_selection(
             selection,
         )
         .tool_origin(snapshot.binding.id);
-    if tool.origin != expected
+    if tool_origin != expected
         || !matches!(
             snapshot.binding.source,
             crate::entities::agent_capability::AgentBindingSource::Builtin {

@@ -134,6 +134,11 @@ test('form feedback and another member’s team autocomplete stay text under pro
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Binding pane fixture</p>');
       return;
     }
+    // The desk's lazy Learning card (feedback learning); its markup has its own protocol.
+    if (/^\/ui\/channels\/[0-9a-f-]+\/learning$/.test(pathname)) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Learning card fixture</p>');
+      return;
+    }
     if (pathname === '/api/user/register' || pathname === '/api/user/login') {
       let submitted = '';
       for await (const chunk of request) submitted += chunk;

@@ -13,8 +13,18 @@ use crate::entities::{creation::CreationProvenance, value_objects::SkillSlug};
 pub const MAX_SKILL_INSTRUCTIONS_BYTES: usize = 16_384;
 pub const MAX_SKILL_DESCRIPTION_CHARS: usize = 500;
 pub const MAX_SKILL_NAME_CHARS: usize = 120;
+/// Maximum number of skills attached to one department, desk, or workflow step layer.
+pub const MAX_LAYER_SKILLS_PER_TARGET: usize = 8;
+/// Inline skill instructions threshold on `agent.run` (8 KiB). Above this, `read_skill` is offered.
+pub const INLINE_SKILL_BYTES: usize = 8_192;
+/// Maximum total instructions bytes for step skills on `ai.classify` and `decision.agent` steps.
+pub const MAX_MODEL_ONLY_STEP_SKILL_BYTES: usize = 4_096;
 
-/// One skill as it is stored and edited.
+pub const TOOLS_ON_LAYER_CODE: &str = "skill.tools_on_layer";
+pub const TOO_LARGE_FOR_STEP_CODE: &str = "skill.too_large_for_step";
+pub const UNIT_UNAVAILABLE_CODE: &str = "skill.unit_unavailable";
+
+/// One skill as it is stored and edited (projected with its current revision).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Skill {
     pub id: Uuid,
@@ -25,11 +35,15 @@ pub struct Skill {
     #[serde(default)]
     pub unit_id: Option<Uuid>,
     pub slug: SkillSlug,
+    pub current_revision_id: Uuid,
+    pub revision_number: i32,
     pub name: String,
     /// The subtitle a picker shows.
     pub description: String,
     pub instructions: String,
     pub files: Vec<super::skill_bundle::SkillFile>,
+    #[serde(default)]
+    pub required_tools: Vec<String>,
     pub created_by: CreationProvenance,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -43,10 +57,179 @@ pub struct SkillSummary {
     #[serde(default)]
     pub unit_id: Option<Uuid>,
     pub slug: SkillSlug,
+    pub current_revision_id: Uuid,
+    pub revision_number: i32,
     pub name: String,
     pub description: String,
     pub updated_at: DateTime<Utc>,
     pub file_count: usize,
+    #[serde(default)]
+    pub required_tool_count: usize,
+}
+
+/// How a skill revision came into existence (`plan/feedback-learning` 04 Batch D).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillRevisionSource {
+    Manual,
+    ReviewedFold,
+    Restore,
+}
+
+impl SkillRevisionSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::ReviewedFold => "reviewed_fold",
+            Self::Restore => "restore",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Manual => "Manual",
+            Self::ReviewedFold => "Reviewed fold",
+            Self::Restore => "Restore",
+        }
+    }
+}
+
+/// One immutable revision of a skill (`public.skill_revisions`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillRevision {
+    pub id: Uuid,
+    pub company_id: Option<Uuid>,
+    pub skill_id: Uuid,
+    pub number: i32,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    pub files: Vec<super::skill_bundle::SkillFile>,
+    pub required_tools: Vec<String>,
+    pub created_by: CreationProvenance,
+    pub decision_id: Option<Uuid>,
+    pub restored_from_id: Option<Uuid>,
+    pub restored_from_number: Option<i32>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl SkillRevision {
+    pub fn source(&self) -> SkillRevisionSource {
+        if self.restored_from_id.is_some() {
+            SkillRevisionSource::Restore
+        } else if self.decision_id.is_some() {
+            SkillRevisionSource::ReviewedFold
+        } else {
+            SkillRevisionSource::Manual
+        }
+    }
+}
+
+/// Where a skill can be attached outside an agent (`public.layer_skills`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerSkillLayer {
+    Department,
+    Desk,
+    Step,
+}
+
+impl LayerSkillLayer {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Department => "department",
+            Self::Desk => "desk",
+            Self::Step => "step",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "department" => Some(Self::Department),
+            "desk" => Some(Self::Desk),
+            "step" => Some(Self::Step),
+            _ => None,
+        }
+    }
+}
+
+/// Target scope of a layer skill attachment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "layer", rename_all = "snake_case")]
+pub enum LayerSkillTarget {
+    Department { department_id: Uuid },
+    Desk { channel_id: Uuid },
+    Step { workflow_id: Uuid, step_key: String },
+}
+
+impl LayerSkillTarget {
+    pub const fn layer(&self) -> LayerSkillLayer {
+        match self {
+            Self::Department { .. } => LayerSkillLayer::Department,
+            Self::Desk { .. } => LayerSkillLayer::Desk,
+            Self::Step { .. } => LayerSkillLayer::Step,
+        }
+    }
+}
+
+/// One attached skill on a department, desk, or workflow step.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerSkillAttachment {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub skill_id: Uuid,
+    pub skill_slug: SkillSlug,
+    pub skill_name: String,
+    pub skill_description: String,
+    pub skill_unit_id: Uuid,
+    pub current_revision_id: Uuid,
+    pub current_revision_number: i32,
+    pub instructions_bytes: usize,
+    pub target: LayerSkillTarget,
+    pub position: i16,
+    pub created_by: CreationProvenance,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Non-blocking warning when attaching a step skill that a bound desk in another department
+/// would withhold (`plan/feedback-learning` 04 B5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerSkillWarning {
+    pub code: String,
+    pub channel_id: Uuid,
+    pub channel_name: String,
+    pub department_id: Uuid,
+    pub department_name: String,
+    pub message: String,
+}
+
+/// Access-scoped "Where used" entry for a layer attachment on the company skills page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillLayerUse {
+    pub attachment_id: Uuid,
+    pub layer: LayerSkillLayer,
+    pub target_label: String,
+    pub step_key: Option<String>,
+    pub position: i16,
+}
+
+/// Access-scoped "Where used" entry for an agent revision pinning a skill revision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAgentRevisionUse {
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub agent_revision_id: Uuid,
+    pub is_active: bool,
+    pub skill_revision_id: Uuid,
+    pub skill_revision_number: Option<i32>,
+}
+
+/// Access-scoped usage overview for one company skill (`FBL-P04-G1-F6`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillWhereUsed {
+    pub layers: Vec<SkillLayerUse>,
+    pub agent_revisions: Vec<SkillAgentRevisionUse>,
+    pub hidden_count: u64,
 }
 
 impl SkillSummary {
@@ -71,10 +254,13 @@ impl From<&Skill> for SkillSummary {
             company_id: skill.company_id,
             unit_id: skill.unit_id,
             slug: skill.slug.clone(),
+            current_revision_id: skill.current_revision_id,
+            revision_number: skill.revision_number,
             name: skill.name.clone(),
             description: skill.description.clone(),
             updated_at: skill.updated_at,
             file_count: skill.files.len(),
+            required_tool_count: skill.required_tools.len(),
         }
     }
 }
@@ -138,9 +324,12 @@ mod tests {
         Skill {
             unit_id: None,
             files: Vec::new(),
+            required_tools: Vec::new(),
             id: Uuid::new_v4(),
             company_id: Some(Uuid::new_v4()),
             slug: SkillSlug::parse("triage-invoice").expect("a well-formed slug"),
+            current_revision_id: Uuid::new_v4(),
+            revision_number: 1,
             name: "Triage an invoice".to_string(),
             description: "Decide whether an invoice needs a human.".to_string(),
             instructions: instructions.to_string(),

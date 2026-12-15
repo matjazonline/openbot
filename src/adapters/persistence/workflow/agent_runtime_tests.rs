@@ -195,8 +195,20 @@ async fn agent_setup_tools(
     .unwrap();
     if let Some(instructions) = skill {
         let skill_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO skills(id,company_id,slug,name,description,instructions,created_by,required_tools,unit_id) VALUES($1,$2,'support','Support','Support policy',$3,'{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}','{registered.request}',(SELECT id FROM departments WHERE company_id=$2 AND is_root))")
-            .bind(skill_id).bind(company.as_uuid()).bind(instructions).execute(p.pool()).await.unwrap();
+        let root_unit = p.test_root_unit(company.as_uuid()).await;
+        crate::adapters::persistence::test_support::insert_raw_company_skill(
+            p.pool(),
+            skill_id,
+            company.as_uuid(),
+            root_unit,
+            "support",
+            "Support",
+            "Support policy",
+            instructions,
+            json!([]),
+            &["registered.request"],
+        )
+        .await;
         sqlx::query(
             "INSERT INTO agent_skills(company_id,agent_id,skill_id,position) VALUES($1,$2,$3,0)",
         )
@@ -631,20 +643,26 @@ async fn workflow_agent_capability_writers_preserve_unsupplied_lists() {
     )
     .await
     .unwrap();
+    let actor = setup.fixture.target.actor.user_id();
     SkillPersistence::update_company(
         p,
+        actor,
         company,
-        p.test_root_unit(company).await,
         skill.id,
+        skill.current_revision_id,
         write(None),
     )
     .await
     .unwrap();
-    let required: Vec<String> = sqlx::query_scalar("SELECT required_tools FROM skills WHERE id=$1")
-        .bind(skill.id)
-        .fetch_one(p.pool())
-        .await
-        .unwrap();
+    let required: Vec<String> = sqlx::query_scalar(
+        "SELECT rev.required_tools FROM skills AS s \
+         JOIN skill_revisions AS rev ON rev.skill_id=s.id AND rev.id=s.current_revision_id \
+         WHERE s.id=$1",
+    )
+    .bind(skill.id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
     assert_eq!(required, vec!["registered.request".to_string()]);
 }
 
@@ -985,6 +1003,7 @@ async fn approve_open(setup: &AgentSetup, key: &str) {
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();
@@ -1033,6 +1052,12 @@ mod recovery;
 
 #[path = "agent_model_step_tests.rs"]
 mod model_steps;
+
+#[path = "learning_model_step_tests.rs"]
+mod learning_model_step;
+
+#[path = "layer_skill_model_step_tests.rs"]
+mod layer_skill_model_step;
 
 #[path = "memory_park_race_tests.rs"]
 mod memory_park_race;

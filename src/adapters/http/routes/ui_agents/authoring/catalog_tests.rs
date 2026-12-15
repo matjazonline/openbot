@@ -120,6 +120,7 @@ async fn autonomous_agent_authoring_catalog_builtin_choices_do_not_offer_builder
             "goal.status",
             "message.reply",
             "message.send",
+            "propose_learning",
             "read_escalation",
             "read_run_diagnostics",
             "respond_to_escalation",

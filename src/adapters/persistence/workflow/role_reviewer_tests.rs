@@ -211,6 +211,7 @@ async fn workflow_role_reviewer_captures_all_people_parks_notices_labels_and_sub
             choice: view.choices[0].clone(),
             data: json!(null),
             feedback: String::new(),
+            teach: None,
         })
         .await
         .unwrap();

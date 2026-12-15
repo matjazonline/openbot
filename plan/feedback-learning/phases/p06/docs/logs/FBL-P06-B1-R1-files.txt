@@ -1,0 +1,37 @@
+p06 delta (relative to p05-accepted work merged onto origin/main 9e03e67a).
+Pre-merge p01–p05 worktree backup (relative to 2a208483): /private/tmp/claude-501/-Users-mac02-dev-openbot/0c991ea6-e25d-4972-8020-3f51d09f26b0/scratchpad/backup/tracked.patch and untracked.tgz
+Main side: git diff 2a208483 9e03e67a
+
+Merge resolutions (conflicted, TASK §2):
+  migrations/20260817000000_init_schema.sql
+  src/adapters/http/pages/workflow_authoring/preview.rs
+  src/adapters/persistence/agent_authoring/catalog.rs
+  src/adapters/persistence/agent_publication/tools.rs
+  src/adapters/persistence/workflow/authority.rs
+  src/adapters/persistence/workflow/recovery.rs
+  src/adapters/persistence/workflow/resources.rs
+  src/adapters/persistence/workflow/workflow_tool_support.rs
+  src/adapters/workflow_agent/mod.rs
+  src/application/workflow/agent.rs
+  src/application/workflow/agent_context.rs
+  src/application/workflow/agent_contract.rs
+  src/application/workflow/exactness_tests.rs
+  src/application/workflow/publication/types.rs
+  src/application/workflow/sample/tools.rs
+  src/infra/workflow.rs
+Post-merge compile fixes:
+  src/adapters/workflow_agent/mod.rs (RunDiagnosticsToolCall origin)
+  src/adapters/persistence/workflow/chat_approval_card_tests.rs (teach: None)
+p06 implementation:
+  src/adapters/persistence/workflow/learning_e2e_tests.rs (new)
+  src/adapters/persistence/workflow/message_tests.rs (module registration)
+  src/adapters/persistence/workflow/learning_fold_tests.rs (FoldFixture pub(super) only)
+  src/adapters/http/routes/learning_tests.rs (dump_learning_browser_fixtures)
+  src/adapters/http/routes/workflows/ui/authoring/tests.rs (dump_learning_publish_browser_fixtures)
+  src/adapters/http/routes/skill_library/http_tests.rs (skill history fixtures)
+  src/application/workflow/learning_steps.rs, src/adapters/persistence/workflow/learning_steps/mod.rs (sqlx conversion moved)
+  scripts/tests/learning-browser.mjs (new), scripts/tests/skill-bundle-browser.mjs
+  scripts/check.sh, scripts/check-support.sh, .github/workflows/ci.yml
+  assets/app.css (regenerated)
+  docs/learning.md (new), docs/departments.md, docs/workflow-language-v1.md, docs/agent-authoring.md, docs/workflow-operations.md
+  plan/feedback-learning/COORDINATION.md (rev 7)

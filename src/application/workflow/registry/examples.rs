@@ -87,6 +87,8 @@ fn values(name: &str) -> Value {
         "memory.save" => {
             json!({"scope":{"unit":"root"},"facts":["Prefers concise replies"]})
         }
+        "learning.gather" => json!({"max_signals": 25}),
+        "learning.apply" => json!({"changes": [], "handled": []}),
         "jev.evaluate" => {
             json!({"connection":"service","model":"jev-1.14.0","state":{"ticket":"Payment failed"},"questions":{
                 "department":{"type":"choice","instructions":"Which team should handle this ticket?","criteria":{"billing":"Payment issues","technical":"Bugs or integrations"}},

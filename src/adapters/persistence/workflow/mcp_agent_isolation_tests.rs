@@ -339,7 +339,7 @@ async fn saved_call(p: &PostgresPersistence, claim: &ClaimedWorkflow) -> SavedCa
         .find(|tool| tool.declared.as_str() == call.tool_id.as_str())
         .unwrap();
     SavedCall {
-        origin: tool.origin,
+        origin: tool.origin.unwrap(),
         call: ModelToolCallId::parse(call.invocation_id.0.to_string()).unwrap(),
         arguments: call.arguments.clone(),
     }

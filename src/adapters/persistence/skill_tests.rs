@@ -50,6 +50,14 @@ async fn company(persistence: &PostgresPersistence, label: &str) -> Uuid {
     .id
 }
 
+async fn company_owner(persistence: &PostgresPersistence, company_id: Uuid) -> Uuid {
+    sqlx::query_scalar("SELECT user_id FROM companies WHERE id = $1")
+        .bind(company_id)
+        .fetch_one(&persistence.pool)
+        .await
+        .unwrap()
+}
+
 fn skill_write(slug: impl Into<String>) -> SkillWrite {
     let mut write = SkillWrite {
         files: None,
@@ -183,12 +191,14 @@ async fn another_companys_skill_is_not_readable_updatable_or_deletable() {
             .unwrap()
             .is_none()
     );
+    let intruder_actor = company_owner(&persistence, intruder).await;
     assert!(
         persistence
             .update_company(
+                intruder_actor,
                 intruder,
-                persistence.test_root_unit(intruder).await,
                 skill.id,
+                skill.current_revision_id,
                 skill_write("stolen")
             )
             .await
@@ -632,18 +642,21 @@ async fn a_stored_skill_the_domain_refuses_is_a_contextual_conversion_error() {
     let persistence = PostgresPersistence::new(pool.clone());
     let company_id = company(&persistence, "malformed").await;
     let id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO skills (id, company_id, slug, name, description, instructions, created_by, unit_id) \
-         VALUES ($1, $2, 'malformed', 'Malformed', 'Malformed row.', $3, $4, (SELECT id FROM departments WHERE company_id=$2 AND is_root))",
+    let root_unit = persistence.test_root_unit(company_id).await;
+    // `btrim` strips only spaces, so the CHECK admits `"\n\t"`; the domain's `trim` does not.
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        &pool,
+        id,
+        company_id,
+        root_unit,
+        "malformed",
+        "Malformed",
+        "Malformed row.",
+        "\n\t",
+        serde_json::json!([]),
+        &[],
     )
-    .bind(id)
-    .bind(company_id)
-    // `btrim` strips only spaces, so the CHECK admits this; the domain's `trim` does not.
-    .bind("\n\t")
-    .bind(serde_json::to_value(CreationProvenance::system()).unwrap())
-    .execute(&pool)
-    .await
-    .unwrap();
+    .await;
     let error = persistence.get_company(company_id, id).await.unwrap_err();
     assert!(error.to_string().contains(&id.to_string()), "{error}");
 }

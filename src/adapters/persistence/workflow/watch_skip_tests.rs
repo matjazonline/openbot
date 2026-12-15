@@ -233,6 +233,7 @@ async fn publish_with_children(
             expected: DraftRevision::new(1).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("publish-{}", wf_id.as_uuid().simple())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

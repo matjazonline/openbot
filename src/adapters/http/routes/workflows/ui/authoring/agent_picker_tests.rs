@@ -336,6 +336,8 @@ async fn dump_autonomous_workflow_agent_picker_browser_fixtures() {
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await
@@ -406,6 +408,8 @@ async fn export_reviewer_browser(f: &Fixture, root: &std::path::Path) -> Value {
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await

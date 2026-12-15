@@ -56,6 +56,7 @@ async fn pending_command(setup: &AgentSetup, actor: WorkflowActor, key: &str) ->
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     }
 }
 

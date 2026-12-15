@@ -1,0 +1,11 @@
+=== scripts/workflow-sample-boundary.py
+workflow sample capability boundary passed
+exit=0
+=== scripts/integration-boundary.py
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+exit=0
+=== scripts/check-integration-docs.py
+integration docs: 3 link sets, 280 startup reset notices, configuration and CI inventory PASS
+exit=0
+=== node --check scripts/tests/workflow-decisions.mjs scripts/tests/skill-bundle-browser.mjs
+exit=0

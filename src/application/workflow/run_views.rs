@@ -238,10 +238,57 @@ pub struct SelectedAgentSummary {
     pub skills: Vec<String>,
 }
 
+/// One practice frozen into a model step, projected for the viewer's access level
+/// (`plan/feedback-learning` 01 C5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepPracticeView {
+    pub id: Uuid,
+    pub scope_label: String,
+    pub origin: crate::entities::learning::LearningOriginKind,
+    pub kind: crate::entities::learning::LearningKind,
+    pub access_level: crate::entities::access_level::AccessLevel,
+    pub text: Option<String>,
+    pub label: Option<String>,
+    pub restricted: bool,
+}
+
+/// One skill revision frozen into a model step (`plan/feedback-learning` 04 C4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepSkillView {
+    pub skill_id: Uuid,
+    pub revision_id: Uuid,
+    pub revision_number: i32,
+    pub slug: String,
+    pub name: String,
+    pub layer: super::agent::SkillLayer,
+}
+
+/// One layer skill withheld from a model step (`skill.unit_unavailable`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepWithheldSkillView {
+    pub skill_id: Uuid,
+    pub revision_id: Uuid,
+    pub revision_number: i32,
+    pub slug: String,
+    pub name: String,
+    pub layer: super::agent::SkillLayer,
+    pub reason: String,
+}
+
+/// Step-level skill provenance projected for the run step record.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StepSkillsView {
+    pub mode: super::agent::SkillRenderMode,
+    pub items: Vec<StepSkillView>,
+    pub withheld: Vec<StepWithheldSkillView>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepView {
     pub calls: CallProvenancePage,
     pub agent: Option<SelectedAgentSummary>,
+    pub practices: Vec<StepPracticeView>,
+    pub skills: StepSkillsView,
     pub payload_restricted: bool,
     pub execution: Uuid,
     pub step: String,
@@ -336,11 +383,22 @@ impl RunView {
 }
 impl StepView {
     pub fn project(&mut self, visibility: crate::application::knowledge::PayloadVisibility) {
+        // Per-practice level redaction runs unconditionally before `visibility.is_visible()`,
+        // so both unrestricted and `payload_restricted` step views expose metadata while hiding
+        // any practice text above the viewer's clearance (`plan/feedback-learning` 01 C5).
+        for practice in &mut self.practices {
+            if practice.access_level > visibility.viewer {
+                practice.text = None;
+                practice.label = None;
+                practice.restricted = true;
+            }
+        }
         if visibility.is_visible() {
             return;
         }
         self.payload_restricted = true;
         self.agent = None;
+        self.skills = StepSkillsView::default();
         for child in &mut self.children {
             child.dependency = None;
         }

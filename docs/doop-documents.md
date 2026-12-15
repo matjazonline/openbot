@@ -18,12 +18,15 @@ Use slugs `doop-document-guide-1` through `-3`, names `Doop document guide 1/3` 
 `3/3`, and no required tools. Select all three on the editor draft through normal agent
 publication. Together they contain the full pinned guide, with section boundaries preserved;
 publication freezes their contents and existing assignment/revocation checks still apply.
-The editor instructions restrict this reference to the five granted tools and an unreviewed draft.
+Together they exceed the 8 KiB inline skill limit, so the editor's prompt lists them and the
+built-in `read_skill` tool, which every step with listed skills receives without a grant, returns
+each guide's full text from the run's frozen preparation. The editor instructions have it read all
+three first and restrict the Doop work to the five granted operations and an unreviewed draft.
 Guide examples never grant extra operations or authorize publication or a visual-review claim.
 
 The actual `get_guide` response is one 29,732-character text block (29,947 UTF-8 bytes), exceeding the existing
 16,384-character MCP content bound. Each Skill is below the separate 16,384-byte instruction
-bound (11,977 / 8,996 / 8,974 bytes). The native model receives every section in its preamble.
+bound (11,977 / 8,996 / 8,974 bytes). The native model reads every section through `read_skill`.
 The guide callback is a read-only return of static text, with no initialization side effect;
 the recipe therefore supplies the reviewed snapshot before editing instead of calling that tool.
 The capture and exact provenance are in `src/adapters/mcp/fixtures/doop/guide.json` and

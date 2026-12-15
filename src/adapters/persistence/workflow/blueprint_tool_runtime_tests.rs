@@ -214,6 +214,7 @@ async fn settle_as(
         choice: choice.into(),
         feedback: feedback.into(),
         data: json!({}),
+        teach: None,
     })
     .await
 }
@@ -931,17 +932,19 @@ async fn unit_under(setup: &AgentSetup, parent: &str, slug: &str) -> DepartmentI
 }
 
 async fn skill_in(setup: &AgentSetup, unit: DepartmentId, slug: &str) {
-    sqlx::query(
-        "INSERT INTO skills (id, company_id, slug, name, description, instructions, created_by, unit_id) \
-         VALUES (gen_random_uuid(), $1, $2, $2, 'Fixture skill', 'Follow it.', $3, $4)",
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        setup.fixture.persistence.pool(),
+        Uuid::new_v4(),
+        setup.fixture.target.company.as_uuid(),
+        unit.as_uuid(),
+        slug,
+        slug,
+        "Fixture skill",
+        "Follow it.",
+        json!([]),
+        &[],
     )
-    .bind(setup.fixture.target.company.as_uuid())
-    .bind(slug)
-    .bind(json!({"actor_type": "system", "actor_id": null, "actor_name": "Fixture"}))
-    .bind(unit.as_uuid())
-    .execute(setup.fixture.persistence.pool())
-    .await
-    .unwrap();
+    .await;
 }
 
 /// 05A focused checks `blueprint_tool_scope_` and `blueprint_tool_read_` (gate plan, carried from
@@ -2853,7 +2856,7 @@ async fn builder_procedure_e2e_full_lifecycle_from_default_off_through_update_re
             .unwrap();
         let review = review_as(setup, owner).await;
         assert!(review.approvable(), "review must be approvable: {review:?}");
-        workflow_decision_section(&view, Some(&review), None, None)
+        workflow_decision_section(&view, Some(&review), None, None, None)
     }
 
     struct Combined {

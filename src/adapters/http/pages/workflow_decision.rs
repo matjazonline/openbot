@@ -1,6 +1,7 @@
 //! Exact human decision identities, artifacts and discussion over the production commands.
 use super::*;
 use crate::application::workflow::decisions::{DecisionSubject, DecisionView};
+use crate::application::workflow::learning_steps::{LearningReviewSource, LearningReviewView};
 use crate::application::workflow::provisioning::blueprint_review::BlueprintReview;
 use std::collections::BTreeMap;
 
@@ -26,12 +27,16 @@ impl DecisionInputs {
     }
 }
 
-pub fn workflow_decision_page(view: &DecisionView, review: Option<&BlueprintReview>) -> String {
+pub fn workflow_decision_page(
+    view: &DecisionView,
+    review: Option<&BlueprintReview>,
+    learning_review: Option<&LearningReviewView>,
+) -> String {
     base_layout(
         view.subject.label(),
         &format!(
             r#"<main id="decision-shell" class="mx-auto w-full max-w-3xl px-4 py-6">{}</main>"#,
-            workflow_decision_section(view, review, None, None)
+            workflow_decision_section(view, review, learning_review, None, None)
         ),
     )
 }
@@ -44,10 +49,23 @@ pub fn shows_blueprint_review(view: &DecisionView) -> bool {
         && view.state == "waiting"
 }
 
+/// Whether the page renders the structured learning-proposal review view (`03` Batch B #4).
+pub fn shows_learning_review(view: &DecisionView) -> bool {
+    !view.payload_restricted
+        && view.subject == DecisionSubject::Business
+        && view
+            .proposal
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            == Some("learning_review")
+}
+
 /// `review` is the plan of an `apply_blueprint` proposal computed for this viewer (05C.3).
+/// `learning_review` is the viewer-gated projection of a `learning_review` proposal (`03` Batch B #4).
 pub fn workflow_decision_section(
     view: &DecisionView,
     review: Option<&BlueprintReview>,
+    learning_review: Option<&LearningReviewView>,
     outcome: Option<DecisionOutcome<'_>>,
     inputs: Option<&DecisionFormInputs>,
 ) -> String {
@@ -79,14 +97,82 @@ pub fn workflow_decision_section(
     let decision = view.decision.0;
     let open =
         view.state == "waiting" && view.submission.is_none() && view.deadline > chrono::Utc::now();
+    let learning_view = learning_review.filter(|_| shows_learning_review(view));
+    let artifact_section = if let Some(lr) = learning_view {
+        let notes_html = if lr.notes.is_empty() {
+            String::new()
+        } else {
+            let items: String = lr
+                .notes
+                .iter()
+                .map(|n| {
+                    let step_badge = n
+                        .step_key
+                        .as_deref()
+                        .map(|sk| {
+                            format!(
+                                r#" <span class="badge badge-ghost badge-xs">{}</span>"#,
+                                escape_html_text(sk)
+                            )
+                        })
+                        .unwrap_or_default();
+                    let open_link = n
+                        .open_draft_href
+                        .as_deref()
+                        .map(|href| {
+                            format!(
+                                r#" <a class="btn btn-outline btn-xs" href="{}">Open draft</a>"#,
+                                escape_html_attr(href)
+                            )
+                        })
+                        .unwrap_or_default();
+                    format!(
+                        r#"<li class="flex flex-wrap items-center gap-2 text-sm"><span>{}</span>{step_badge}{open_link}</li>"#,
+                        escape_html_text(&n.text)
+                    )
+                })
+                .collect();
+            format!(
+                r#"<div class="rounded-box border border-base-300 bg-base-200 p-3 space-y-1">
+                    <h3 class="text-xs font-semibold">Structural observations (not auto-applied)</h3>
+                    <ul class="list-disc pl-5 space-y-1">{items}</ul>
+                </div>"#
+            )
+        };
+        let readonly_items = if !(view.can_submit && open) {
+            learning_review_summary(lr)
+        } else {
+            String::new()
+        };
+        format!(
+            r#"<section id="learning-review-header" class="space-y-2">
+                <h2 class="font-semibold">Proposed learning updates · {dept}</h2>
+                <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
+                {notes_html}
+                {readonly_items}
+            </section>"#,
+            dept = escape_html_text(&lr.department_name),
+            digest = escape_html_text(&view.artifact_digest),
+        )
+    } else {
+        format!(
+            r#"<section class="space-y-2"><h2 class="font-semibold">Reviewed artifact</h2>
+            <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
+            <pre class="overflow-x-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-sm">{proposal}</pre></section>"#,
+            digest = escape_html_text(&view.artifact_digest),
+            proposal = pretty(&view.proposal),
+        )
+    };
+    let learning_approvable = learning_view
+        .map(|lr| forms::learning_review_approvable(lr, submission))
+        .unwrap_or(true);
+    let approvable = review.is_none_or(BlueprintReview::approvable) && learning_approvable;
     format!(
         r##"<section id="workflow-decision" class="space-y-6">
         <header class="space-y-1"><h1 class="text-xl font-bold">{subject}</h1>
         <p class="text-sm">{title} · step {step}</p><p class="text-xs opacity-70">Decision {decision} · deadline {deadline}</p></header>
         {banner}{context}<p class="text-sm">Reviewers: {reviewers}</p>
-        <section class="space-y-2"><h2 class="font-semibold">Reviewed artifact</h2>
-            <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
-            <pre class="overflow-x-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-sm">{proposal}</pre></section>
+        {artifact_section}
         {plan}{form}{history}{discussion}
         </section>"##,
         subject = view.subject.label(),
@@ -100,24 +186,114 @@ pub fn workflow_decision_section(
             .map(|reviewer| escape_html_text(&reviewer.label))
             .collect::<Vec<_>>()
             .join(", "),
-        digest = escape_html_text(&view.artifact_digest),
-        proposal = pretty(&view.proposal),
         plan = review
             .filter(|_| open && shows_blueprint_review(view))
             .map(blueprint_plan)
             .unwrap_or_default(),
         form = if view.can_submit && open {
-            forms::submission(
-                view,
-                submission,
-                review.is_none_or(BlueprintReview::approvable),
-            )
+            forms::submission(view, submission, approvable, learning_view)
         } else {
             settled(view, submission, open)
         },
         history = history(view),
         discussion = discussion(view, open, comment),
     )
+}
+
+fn learning_review_summary(lr: &LearningReviewView) -> String {
+    if lr.items.is_empty() && lr.folds.is_empty() {
+        return r#"<p class="text-xs opacity-60">No proposed items.</p>"#.to_owned();
+    }
+    let rows: String = lr
+        .items
+        .iter()
+        .map(|item| {
+            let outsider = if item.external {
+                r#" <span class="badge badge-warning badge-xs">Outsider source</span>"#
+            } else {
+                ""
+            };
+            let effectiveness = match (item.runs_with, item.signals_after) {
+                (Some(r), Some(s)) => {
+                    let idle = if item.idle {
+                        r#" <span class="badge badge-warning badge-xs">Idle (&gt;90d)</span>"#
+                    } else {
+                        ""
+                    };
+                    format!(
+                        r#"<p class="text-xs opacity-70">Effectiveness: followed in {r} runs (30d) · {s} signals after{idle}</p>"#
+                    )
+                }
+                _ => String::new(),
+            };
+            let sources: String = item
+                .sources
+                .iter()
+                .map(|src| match src {
+                    LearningReviewSource::Linked { label, href } => format!(
+                        r#"<a class="link text-xs" href="{href}">{label}</a>"#,
+                        href = escape_html_attr(href),
+                        label = escape_html_text(label),
+                    ),
+                    LearningReviewSource::Restricted => {
+                        r#"<span class="text-xs opacity-60">source restricted</span>"#.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let current = item
+                .current_text
+                .as_deref()
+                .map(|t| {
+                    format!(
+                        r#"<p class="text-xs opacity-70">Current: {}</p>"#,
+                        escape_html_text(t)
+                    )
+                })
+                .unwrap_or_default();
+            format!(
+                r#"<li class="rounded-box border border-base-300 bg-base-200 p-3 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="badge badge-outline badge-xs">{op}</span>
+                        <span class="font-medium">{scope}</span>
+                        <span class="badge badge-ghost badge-xs">L{level}</span>{outsider}
+                    </div>
+                    {current}
+                    {effectiveness}
+                    <p class="text-sm">{text}</p>
+                    <p class="text-xs opacity-70">{rationale}</p>
+                    <p class="text-xs">Sources: {sources}</p>
+                </li>"#,
+                op = escape_html_text(&item.op),
+                scope = escape_html_text(&item.scope_label),
+                level = item.level,
+                text = escape_html_text(&item.text),
+                rationale = escape_html_text(&item.rationale),
+            )
+        })
+        .collect();
+    let fold_rows: String = lr
+        .folds
+        .iter()
+        .map(|fold| {
+            format!(
+                r#"<li class="rounded-box border border-base-300 bg-base-200 p-3 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="badge badge-info badge-xs">fold</span>
+                        <span class="font-medium">{scope}</span>
+                        <span>→ {skill}</span>
+                        <span class="badge badge-ghost badge-xs">{n} absorbed</span>
+                    </div>
+                    <p class="text-xs opacity-70">{rationale}</p>
+                </li>"#,
+                scope = escape_html_text(&fold.scope_label),
+                skill = escape_html_text(&fold.skill_name),
+                n = fold.absorbs.len(),
+                rationale = escape_html_text(&fold.rationale),
+            )
+        })
+        .collect();
+    format!(r#"<ul class="space-y-2">{rows}{fold_rows}</ul>"#)
 }
 
 /// The proposal's plan as this reviewer would apply it: operations grouped by unit with their

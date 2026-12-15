@@ -128,6 +128,7 @@ pub(crate) async fn approve(
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();

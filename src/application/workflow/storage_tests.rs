@@ -148,6 +148,9 @@ impl WorkflowStorageMaintenance for Port {
     async fn sweep_unused_bundles(&self, _: u16) -> AppResult<u64> {
         Ok(0)
     }
+    async fn sweep_learning_signals(&self, _: u16) -> AppResult<u64> {
+        Ok(0)
+    }
     async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>> {
         self.entered.notify_one();
         Ok(None)

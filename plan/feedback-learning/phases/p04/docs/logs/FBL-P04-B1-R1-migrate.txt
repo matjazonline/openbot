@@ -1,0 +1,3 @@
+NOTICE:  database "open_bots_learning_p04" does not exist, skipping
+Applied 20260817000000/migrate init schema (1.561603167s)
+PASS: fresh migration applied on open_bots_learning_p04

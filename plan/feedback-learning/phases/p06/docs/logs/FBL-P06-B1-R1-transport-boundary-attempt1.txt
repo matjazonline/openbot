@@ -1,0 +1,5 @@
+transport boundary check failed:
+51:impl From<sqlx::Error> for LearningStepError {
+52:    fn from(error: sqlx::Error) -> Self {
+application boundary violation in src/application/workflow/learning_steps.rs
+exit=1

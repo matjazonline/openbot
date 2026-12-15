@@ -239,6 +239,29 @@ Company JSON skill writes under `/api/companies/{company}/skills` and operator w
 return file counts; load an individual skill to read its file content. These asset JSON routes
 allow bodies up to 2 MiB.
 
+## Feedback learning tools and skills
+
+**`propose_learning`** is an opt-in built-in tool. Bind it when an agent should turn a member's
+correction ("from now on quote in EUR") into a suggestion for its desk. It is offered only during
+an `agent.run` on a desk whose learning mode is not `off`; a call after the mode turned off is
+refused with `learning.not_enabled`. The input is `{text, scope, reason}` with `scope` one of
+`desk`, `department` or `step`; the reason is at most 500 characters. The tool only queues a
+signal (`{status: "queued", signal}`) for the department's analysis pass; it never changes the
+agent's or the desk's instructions. A run may queue at most 3 suggestions
+(`learning.suggestion_limit`); repeating the same text returns the first suggestion without using
+a slot, and a department whose pending queue is full refuses with `learning.queue_full`. See
+[feedback learning](learning.md).
+
+**Agent skills and layer skills.** An agent's skills are part of its published revision and follow
+it to every desk it works at. Layer skills are attached to a department, a desk or a workflow step
+by that layer's managers and reach every `agent.run` on that layer, whichever agent runs it; they
+carry no `required_tools` and never grant tools. When the same skill comes from several layers, the
+most specific one is used. While a step's skills total at most 8 KiB they are rendered inline;
+above that, the step lists each skill's slug and description and receives the built-in
+`read_skill` tool automatically, without a binding, to read a listed skill's frozen instructions
+on demand. `read_skill` cannot be bound to an agent by hand. `ai.classify` and `decision.agent`
+take only inline step skills of at most 4 KiB and no agent skills.
+
 ## Company API
 
 Use the existing authenticated company owner/admin session and browser Origin/Referer protection.

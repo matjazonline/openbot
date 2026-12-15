@@ -224,6 +224,8 @@ pub(crate) async fn update_department_on(
     {
         let parent = active(lock_parent_on(tx, company, parent).await?)?;
         check_shape_on(tx, company, department, &name, &parent).await?;
+        super::super::learning::check_reparent_chain_cap_on(tx, company, department, parent.id)
+            .await?;
     }
     let updated = sqlx::query_as::<_, DepartmentDb>(&format!(
         "UPDATE departments AS department \

@@ -104,8 +104,9 @@ pub(super) async fn insert_revision(
             .execute(&mut **tx).await.unwrap();
     }
     for (position, skill) in value.skills.iter().enumerate() {
-        sqlx::query("INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,position) VALUES($1,$2,$3,$4,$5,$6)")
+        sqlx::query("INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,skill_revision_id,position) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(company).bind(agent).bind(revision).bind(skill.assignment_id.as_uuid()).bind(skill.skill.skill_id)
+            .bind(skill.skill.revision_id)
             .bind(position as i16).execute(&mut **tx).await.unwrap();
     }
 }

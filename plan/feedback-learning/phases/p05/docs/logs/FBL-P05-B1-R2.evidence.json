@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "round": "FBL-P05-B1-R2",
+  "artifact": "15a3dffed3717056203712f948c3bbb219060e2ae28f7c2c783e0c3957c1d21a",
+  "checks": [
+    {
+      "criteria": [
+        "P05 focused checks 1-9",
+        "acceptance mapping 6.2",
+        "regressions"
+      ],
+      "command": "cargo test --locked --offline --lib -- learning_fold_ learning_pass_ learning_ layer_skill_ skill_revision_ workflow_definitions definitions:: templates:: workflow_registry_ workflow_decision agent_history_preparation_",
+      "fixture": "ephemeral DB open_bots_learning_p05 (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-db-tests.txt",
+          "sha256": "27d53a3bfc0c760cb5b6b7b0b8f41506f95a6a83a9c39e558208d1ba552af39c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "CI: formatting"
+      ],
+      "command": "cargo fmt --check && git diff HEAD --check",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-fmt-diff.txt",
+          "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "CI: offline compilation/lints"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-clippy.txt",
+          "sha256": "d4bfd1d773ef3f260d23598eadbf56e860034c3b943906272a69223e88e73cdc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "source modules"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-source-modules.txt",
+          "sha256": "3a9ce0f8d0fef6a74a97fdbd0fce21d9df02d6801b6182e1afac3657e683cc21"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "CI: migrations",
+        "sqlx metadata"
+      ],
+      "command": "sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "ephemeral DB open_bots_learning_p05 (fresh migrate, dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-migrate-prepare.txt",
+          "sha256": "da00eca213b7509f4729f220d16e7005449cd883146dd06c4f05a1d2c9e17f68"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "repository gates for touched paths"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; node --check scripts/tests/workflow-decisions.mjs scripts/tests/skill-bundle-browser.mjs",
+      "fixture": "worktree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-gates.txt",
+          "sha256": "e7a0d584fb0f3937ca1598e177f98c7792c35ba5b53d848f14361523bd986a59"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "static CSS class audit (FBL-N002)"
+      ],
+      "command": "session-1 static audit of added classes vs assets/app.css",
+      "fixture": "worktree (session 1; session 2 changed no markup)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R1-css-audit.txt",
+          "sha256": "1ff72e1382000c064df0fc786dd31c79e04b910324c843ee576da84b150b3a4b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "prior failing run retained"
+      ],
+      "command": "session-1 focused DB run",
+      "fixture": "ephemeral DB open_bots_learning_p05 (fresh migrate, dropped on exit)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R1-db-tests.txt",
+          "sha256": "ef911e31ddbadd6f8b5f8f913ab8a56e6bd9f8731e9d25f9b45ceea6f0c6532e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "session-2 failing attempts retained"
+      ],
+      "command": "focused DB/fold runs and clippy before corrections",
+      "fixture": "ephemeral DB open_bots_learning_p05 (fresh migrate, dropped on exit)",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt1-db-tests.txt",
+          "sha256": "780bebb9e332a6a34c9fcf4d334abd4dce8b25e91ee531c51f645a8d213dbbda"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt2-fold-tests.txt",
+          "sha256": "e0edd402ac9934a42a661b1fbe04f4010315a3425648ce133d1453f144ee5490"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt3-fold-tests.txt",
+          "sha256": "11cf0589e243196e334f86398492e8b8eab194a156093fbc87ed4ebadffb9812"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt4-fold-tests.txt",
+          "sha256": "22eeca93d95595a5ed0af70cf36451b789ddaf90d424a34bc051b98acb96effd"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt5-fold-tests.txt",
+          "sha256": "0bb4290b728d1a6e480648776640fe4e9ecf8ae79ada74a07606f8ce2d7cacc0"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt6-fold-tests.txt",
+          "sha256": "0707fb9f9d5c0c82d1fa66ca30cad05aa9c8f03c8e8a43b667f31bf66f874bb1"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt7-fold-tests.txt",
+          "sha256": "b6361c4b43aff0006163f1b16279710bfadb9ab464c2a3bd169246317dcca256"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt8-fold-tests.txt",
+          "sha256": "26c37ce3207867c6e3b1eb236ebf7cdaa01f62d88d9e5388c52c85f6fd07ec31"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt11-clippy.txt",
+          "sha256": "d96ee0f351999f19c29ed65a4184796be4a7248ebf893c6a9b2c27a2746b0865"
+        },
+        {
+          "path": "logs/FBL-P05-B1-R2-attempt12-clippy.txt",
+          "sha256": "44845ae7e7626053f1b70f0ef745d8e0e0764083738cf0458b127fd92992176b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "browser protocols for publish view and review view"
+      ],
+      "command": "Playwright browser protocols",
+      "status": "NOT EXERCISED",
+      "reason": "node_modules/ and Playwright are not installed in this worktree (COORDINATION FBL-N002); static CSS audit and node --check substitute",
+      "fixture": "n/a"
+    },
+    {
+      "criteria": [
+        "recent-use hiding by association alone"
+      ],
+      "command": "n/a",
+      "status": "NOT EXERCISED",
+      "reason": "no department-scope viewer found who can read the learning but not view the run's desk (desk leads get view); see TASK 6.4",
+      "fixture": "n/a"
+    }
+  ]
+}

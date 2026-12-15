@@ -17,26 +17,22 @@ struct SkillLink {
     position: i32,
 }
 
-#[derive(sqlx::FromRow)]
-struct SkillSourceRow {
-    #[sqlx(flatten)]
-    skill: super::super::skill::SkillDb,
-    required_tools: Vec<String>,
-}
 struct SkillSource {
     skill: Skill,
     required_tools: Vec<TypeName>,
 }
-impl TryFrom<SkillSourceRow> for SkillSource {
+impl TryFrom<super::super::skill::SkillDb> for SkillSource {
     type Error = AppError;
-    fn try_from(row: SkillSourceRow) -> AppResult<Self> {
+    fn try_from(row: super::super::skill::SkillDb) -> AppResult<Self> {
+        let skill: Skill = row.try_into()?;
+        let required_tools = skill
+            .required_tools
+            .iter()
+            .map(|name| TypeName::parse(name.as_str()).map_err(|_| invalid()))
+            .collect::<AppResult<Vec<_>>>()?;
         Ok(Self {
-            skill: row.skill.try_into()?,
-            required_tools: row
-                .required_tools
-                .into_iter()
-                .map(|name| TypeName::parse(name).map_err(|_| invalid()))
-                .collect::<AppResult<Vec<_>>>()?,
+            skill,
+            required_tools,
         })
     }
 }
@@ -173,10 +169,11 @@ async fn capture_skills(
     let mut links = skill_links(tx, scope, "").await?;
     let ids: Vec<_> = links.iter().map(|link| link.skill_id).collect();
     // Native deletion takes Skill -> draft link -> Assignment -> grant. Never reverse it.
-    let rows = sqlx::query_as::<_, SkillSourceRow>(&format!(
-        "SELECT {},skill.required_tools FROM skills AS skill WHERE skill.company_id=$1 AND skill.id=ANY($2) \
-         ORDER BY skill.id FOR SHARE",
-        super::super::skill::SKILL_COLUMNS
+    let rows = sqlx::query_as::<_, super::super::skill::SkillDb>(&format!(
+        "SELECT {} FROM skills AS skill {} WHERE skill.company_id=$1 AND skill.id=ANY($2) \
+         ORDER BY skill.id FOR SHARE OF skill",
+        super::super::skill::SKILL_COLUMNS,
+        super::super::skill::SKILL_JOIN,
     ))
     .bind(scope.company.as_uuid())
     .bind(&ids)
@@ -234,7 +231,10 @@ fn resolved_skill(
             company_id: company,
             unit_id: skill.unit_id.ok_or_else(invalid)?,
             skill_id: skill.id,
+            revision_id: skill.current_revision_id,
+            revision_number: skill.revision_number,
             name: TypeName::parse(skill.slug.as_str()).map_err(|_| invalid())?,
+            display_name: skill.name.clone(),
             instructions: skill.instructions.clone(),
             description: skill.description.clone(),
             files: skill.files.clone(),

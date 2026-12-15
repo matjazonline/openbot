@@ -637,3 +637,6 @@ mod knowledge;
 
 #[path = "memory_tool_checkpoint.rs"]
 pub(super) mod memory_tools;
+
+#[path = "learning_tool_checkpoint.rs"]
+mod learning_tools;

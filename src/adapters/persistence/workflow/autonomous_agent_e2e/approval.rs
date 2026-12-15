@@ -26,9 +26,10 @@ async fn publish_after_park(
         .unwrap()
         .unwrap();
     p.update_company(
+        scope.actor.user_id(),
         scope.company.as_uuid(),
-        p.test_root_unit(scope.company.as_uuid()).await,
         skill.id,
+        skill.current_revision_id,
         SkillWrite {
             files: None,
             slug: skill.slug.as_str().into(),

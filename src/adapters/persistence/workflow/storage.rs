@@ -162,6 +162,31 @@ impl WorkflowStorageMaintenance for PostgresPersistence {
         tx.commit().await?;
         Ok(count)
     }
+    async fn sweep_learning_signals(&self, limit: u16) -> AppResult<u64> {
+        let limit = sweep_limit(limit)?;
+        let mut tx = begin(&self.pool).await?;
+        let count = sqlx::query(
+            "WITH expired AS MATERIALIZED (
+                SELECT signal.company_id, signal.id
+                  FROM learning_signals AS signal
+                 WHERE signal.state IN ('handled', 'dropped')
+                   AND signal.handled_at <= clock_timestamp() - interval '90 days'
+                 ORDER BY signal.handled_at, signal.id
+                 LIMIT $1
+                 FOR UPDATE OF signal SKIP LOCKED
+             )
+             DELETE FROM learning_signals AS signal
+              USING expired
+              WHERE signal.company_id = expired.company_id
+                AND signal.id = expired.id",
+        )
+        .bind(limit)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(count)
+    }
     async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>> {
         let mut tx = begin(&self.pool).await?;
         let oldest = sqlx::query_scalar("SELECT min(finished_at) FROM workflow_runs WHERE parent_run_id IS NULL AND state IN ('succeeded','failed','cancelled')")

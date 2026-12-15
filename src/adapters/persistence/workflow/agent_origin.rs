@@ -183,7 +183,7 @@ async fn saved_call_on(
         serde_json::from_value(row.workflow_prepared["tools"].clone()).map_err(|_| invalid())?;
     if !tools
         .iter()
-        .any(|tool| tool.origin == origin && &tool.declared == declared)
+        .any(|tool| tool.origin == Some(origin) && &tool.declared == declared)
     {
         return Err(missing());
     }

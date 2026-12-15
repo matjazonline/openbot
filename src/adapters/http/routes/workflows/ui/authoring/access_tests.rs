@@ -34,6 +34,8 @@ async fn hostile_text_is_escaped_in_the_list_the_editor_and_the_preview() {
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await
@@ -138,6 +140,8 @@ async fn other_tenants_and_plain_members_reach_no_workflow_and_admins_do() {
                 tab: None,
                 new: None,
                 tools: None,
+                note_decision_id: None,
+                note_index: None,
             }),
         )
         .await
@@ -250,6 +254,7 @@ async fn an_admin_of_another_company_reaches_no_write_or_version_of_this_one() {
             command_key: "other-1",
             http: &[],
             mcp: &[],
+            practice_moves: &[],
         },
     )
     .await
@@ -350,6 +355,8 @@ async fn workflow_company_lookup_failures_remain_server_errors_on_pages_and_pane
             tab: None,
             new: None,
             tools: None,
+            note_decision_id: None,
+            note_index: None,
         }),
     )
     .await

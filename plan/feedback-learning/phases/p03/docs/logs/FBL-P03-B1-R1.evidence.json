@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "round": "FBL-P03-B1-R1",
+  "artifact": "f63c0bbdcb84f6518476de55726685de0dcd055cfd1c8e530adde53f2c5e8de2",
+  "checks": [
+    {
+      "criteria": [
+        "BatchA",
+        "BatchB",
+        "BatchC",
+        "FBL-P03-G1"
+      ],
+      "command": "DATABASE_URL=... TEST_DATABASE_URL=... SQLX_OFFLINE=true cargo test --locked --offline --lib -- --test-threads=4 learning_pass_ learning_ templates:: workflow_registry_ builtin_agent_library schedule_ workflow_decision exactness watch_skip",
+      "fixture": "Fresh migrated PostgreSQL DB open_bots_learning_p03 + isolated own_database per learning_pass_* test; 232 passed, 0 failed, 0 ignored (24 learning_pass_* including 7 real concurrent Barrier races + all p01/p02/template/registry/schedule/decision/exactness/watch_skip suites)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-tests.txt",
+          "sha256": "97f3b6e418ac9f019ac9788855761facf6d36bb3b9f826a67b23ca7117077142"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchA",
+        "Schema"
+      ],
+      "command": "sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Fresh empty PostgreSQL DB open_bots_learning_p03 migrated from migrations/20260817000000_init_schema.sql (dropped on exit)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-migrate.txt",
+          "sha256": "a228b4c453de4b7c524672b472dda7988c3f0d66caf05f114b9f638c2cf25980"
+        },
+        {
+          "path": "logs/FBL-P03-B1-sqlx-prepare-check.txt",
+          "sha256": "d9a9dd0d3775429d9bbdc843d1e3f89ed2a763c9728059cb1abbb58f18a7d973"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Lint"
+      ],
+      "command": "SQLX_OFFLINE=true cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "Offline workspace build across all targets (0 warnings, 0 errors)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-clippy.txt",
+          "sha256": "b14501ab89b721b002ac34cd5a524ab4304ba9f4c7e7804dcd7865d44f3cffc1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Modules"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "Offline module connectivity check (8 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-source-modules.txt",
+          "sha256": "00c500c846b17a5844cfc8ac0ac486571523de291cc48fefdf2708ca193ec1bf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Format"
+      ],
+      "command": "cargo fmt --all -- --check && git diff HEAD --check",
+      "fixture": "Workspace formatting and diff whitespace hygiene check (0 bytes output)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-fmt-diff.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchB",
+        "UI",
+        "CSP"
+      ],
+      "command": "Static Tailwind/daisyUI class audit vs assets/app.css + node --check scripts/tests/workflow-decisions.mjs",
+      "fixture": "72 added/edited class tokens in p03 pages diff audited against assets/app.css (0 missing); workflow-decisions.mjs syntax valid. Note: Tailwind/Playwright CLIs NOT EXERCISED (node_modules absent per FBL-N002).",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P03-B1-css-audit.txt",
+          "sha256": "96cedf539226d038e3c3ec2373151732af25ba64fbf17a84a25476ed026df068"
+        },
+        {
+          "path": "logs/FBL-P03-B1-mjs-syntax.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchB",
+        "Browser"
+      ],
+      "command": "npx playwright test scripts/tests/workflow-decisions.mjs / tailwindcss CLI",
+      "fixture": "node_modules/ absent in local workspace (FBL-N002); static CSS class audit + node --check + Rust unit/DB tests exercised instead",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "node_modules/ is absent in the local workspace (FBL-N002); covered via static assets/app.css class audit, node --check on scripts/tests/workflow-decisions.mjs, and Rust HTML/form/DB tests."
+    }
+  ]
+}

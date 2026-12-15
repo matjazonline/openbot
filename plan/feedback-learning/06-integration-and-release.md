@@ -85,3 +85,26 @@ before touching `STACK_BUDGET_KIB`, and record the reason.
 
 Record every command, its result and the executed-test count in this file. Name any check that
 could not run, and do not claim full verification without it.
+
+### Release gate record (2026-12-15, p06 round `FBL-P06-B1-R5`)
+
+`./scripts/check.sh` (runs `stack-budget.sh`, `check-css`, the browser protocols, lease and
+blueprint hold budgets) on Node v24.22.3; full triage in
+`phases/p06/docs/TASK.md` §9, logs `phases/p06/docs/logs/FBL-P06-R5-*.txt`.
+
+- Database-backed suite: 6131 passed, 4 failed, 41 ignored. Three are load timeouts that pass
+  alone; `room_budget_history_with_little_left_…` fails on untouched `main` too.
+- Stack budget (2 MiB): no overflow. 6126 passed, 9 failed for reasons unrelated to the stack; all
+  pass alone at 2 MiB except the same pre-existing `room_budget_history_…`.
+- Browser protocols: 53 of 56 passed. `html-injection` (`/chat-mirror`) and `room-composer` fail
+  identically on `main`; the departments building-view test passes alone (32/32).
+- Blueprint hold budget: failed because the test helper compiled every shipped template inside
+  the timed apply, and this plan added the fifth. Fixed by compiling the test catalogue once per
+  process; no budget raised. Passes 5/5 afterwards.
+- Retained workflow evidence and attribution browser integration: fail identically on `main`.
+- Not run (environment): reproducible plugin package (pins Node 24.21.0 exactly), query statistics
+  prerequisites (`pg_stat_statements` not preloaded), Docker production images, memory and
+  attribution extracted suites (need Python ≥ 3.11), managed Doop service (needs a sandboxed
+  system Chrome).
+
+Full verification is therefore not claimed for those gates.

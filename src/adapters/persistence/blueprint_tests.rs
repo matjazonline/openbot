@@ -184,20 +184,19 @@ pub(super) async fn skill(
     files: serde_json::Value,
 ) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO skills(id,company_id,unit_id,slug,name,description,instructions,files,required_tools,created_by) \
-         VALUES($1,$2,$3,$4,$5,'What it is for.','Follow the steps.\n',$6,ARRAY['crm.lookup'],$7)",
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        f.pool(),
+        id,
+        f.company,
+        unit.as_uuid(),
+        slug,
+        &format!("Skill {slug}"),
+        "What it is for.",
+        "Follow the steps.\n",
+        files,
+        &["crm.lookup"],
     )
-    .bind(id)
-    .bind(f.company)
-    .bind(unit.as_uuid())
-    .bind(slug)
-    .bind(format!("Skill {slug}"))
-    .bind(files)
-    .bind(json!({"actor_type": "system", "actor_id": null, "actor_name": "Test"}))
-    .execute(f.pool())
-    .await
-    .unwrap();
+    .await;
     id
 }
 

@@ -170,6 +170,7 @@ fn submission(
         choice: answer.choice.into(),
         feedback: answer.feedback.into(),
         data: json!({"body": answer.body}),
+        teach: None,
     }
 }
 

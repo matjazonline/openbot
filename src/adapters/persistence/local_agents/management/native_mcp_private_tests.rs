@@ -164,6 +164,7 @@ async fn native_mcp_private_broker_refuses_public_save_archive_and_publication_w
             expected: DraftRevision::new(1).unwrap(),
             version: VersionId::new(Uuid::new_v4()),
             key: IdempotencyKey::parse("public-native-broker-publication").unwrap(),
+            practice_moves: Vec::new(),
         }))
         .await
         .is_err()

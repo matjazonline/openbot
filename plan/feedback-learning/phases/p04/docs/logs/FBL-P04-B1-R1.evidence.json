@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "round": "FBL-P04-B1-R1",
+  "artifact": "18f62e8404843edd2b1e68a4317144f0e3157fe4ddade7c5ed1381ca45a126ac",
+  "checks": [
+    {
+      "criteria": [
+        "BatchA",
+        "BatchB",
+        "BatchC",
+        "BatchD",
+        "FBL-P04-G1"
+      ],
+      "command": "DATABASE_URL=... TEST_DATABASE_URL=... cargo test --locked --offline --lib -- skill_revision_ layer_skill_ autonomous_agent_storage_skill_ unit_resource_skills_ unit_resource_competing_move_and_agent_publication unit_resource_schema_keys_checks_and_default_unit unit_resource_selection_agent_publish_form_shows_the_out_of_reach_refusal unit_resource_selection_agent_builder_skills_follow_the_placement_reach a_stored_skill_the_domain_refuses agent_publication agent_history_freeze skill_bundle_ learning_render_ learning_model_only_ exactness",
+      "fixture": "Fresh migrated PostgreSQL DB open_bots_learning_p04 (dropped on exit) + isolated own_database per layer_skill_*/skill_revision_* test; 92 passed, 0 failed, 1 ignored (explicit browser fixture generator)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-db-tests.txt",
+          "sha256": "55ff0e92c03e1a93ba8db4a5332681f18249891a5dd9f5552c7b8ce418fbd875"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchA",
+        "Schema"
+      ],
+      "command": "sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Fresh empty PostgreSQL DB open_bots_learning_p04 migrated from migrations/20260817000000_init_schema.sql (dropped on exit) and .sqlx/ offline metadata verified up to date",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-migrate.txt",
+          "sha256": "1818feddeb936a926b3694adb52beafb609dd2f869eb1676c4dc3ad787d214f2"
+        },
+        {
+          "path": "logs/FBL-P04-B1-R1-sqlx-prepare.txt",
+          "sha256": "a29b7eed99bc84bdd54284503eefe814ac418c984186ed3163ddc2835a0bbe71"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Lint"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "Offline workspace clippy across all targets (0 warnings, 0 errors)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-clippy.txt",
+          "sha256": "be03b7b2d2f72b862274897c9a72e35cf5e28e01f27143e3d6d729b3e64d3de2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Modules"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "Offline module connectivity check (8 passed, 0 failed)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-source-modules.txt",
+          "sha256": "deb211dc1815bd13fdda71df5d3d3ca34670fdc61cd9e714393af013d7da99a3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Quality",
+        "Format"
+      ],
+      "command": "cargo fmt --check && git diff HEAD --check",
+      "fixture": "Workspace formatting and diff whitespace hygiene check",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-fmt-diff.txt",
+          "sha256": "05ba9f9e86721368e345c61a70d2efcfbf1b537292a06ae977cc7f21f8513281"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchD",
+        "UI",
+        "CSP"
+      ],
+      "command": "node --check scripts/tests/skill-bundle-browser.mjs && static Tailwind CSS class audit vs assets/app.css",
+      "fixture": "skill-bundle-browser.mjs syntax valid; 0 missing added CSS classes across company_skills.rs, layer_skills.rs, learning.rs, workflow_runs/step.rs vs 981 compiled classes in assets/app.css",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/FBL-P04-B1-R1-js-css.txt",
+          "sha256": "392db787238f292a04db84aa9e5316b6fa4af31da9645cde9d5f05917f9b31b9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "BatchD",
+        "Browser"
+      ],
+      "command": "./scripts/check-css.sh && Playwright scripts/tests/skill-bundle-browser.mjs",
+      "fixture": "node_modules/ absent in local workspace (FBL-N002); covered via static assets/app.css class audit, node --check, and Rust HTML/form/DB tests",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "node_modules/ is absent in the local workspace (FBL-N002); covered via static assets/app.css class audit, node --check on scripts/tests/skill-bundle-browser.mjs, and Rust HTML/form/DB tests."
+    }
+  ]
+}

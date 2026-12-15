@@ -648,8 +648,19 @@ async fn unit_resource_selection_admission_agent_two_placements_reach_both_on_an
     let support = p.test_unit(company.as_uuid(), "support").await;
     let billing_skill = agent_skill(&setup).await;
     let support_skill = Uuid::new_v4();
-    sqlx::query("INSERT INTO skills(id,company_id,slug,name,description,instructions,created_by,required_tools,unit_id) VALUES($1,$2,'escalation','Escalation','Escalation policy','Escalate politely.','{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}','{}',$3)")
-        .bind(support_skill).bind(company.as_uuid()).bind(support).execute(p.pool()).await.unwrap();
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        p.pool(),
+        support_skill,
+        company.as_uuid(),
+        support,
+        "escalation",
+        "Escalation",
+        "Escalation policy",
+        "Escalate politely.",
+        json!([]),
+        &[],
+    )
+    .await;
     sqlx::query(
         "INSERT INTO agent_skills(company_id,agent_id,skill_id,position) VALUES($1,$2,$3,1)",
     )

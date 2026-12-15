@@ -222,6 +222,7 @@ async fn assert_information_cannot_settle(f: &SponsorDeployment, first: Decision
                 choice: view.choices[0].clone(),
                 feedback: String::new(),
                 data: json!(null),
+                teach: None,
             })
             .await;
     assert!(

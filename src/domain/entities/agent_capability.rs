@@ -100,6 +100,12 @@ pub enum AgentBuiltinTool {
     PlanBlueprint,
     /// Apply a planned blueprint; always approved by a person first (plan 10 05B).
     ApplyBlueprint,
+    /// Suggest a lasting practice for the desk, department, or step (`plan/feedback-learning` 02).
+    ProposeLearning,
+    /// Read frozen instructions of a skill listed on demand (`plan/feedback-learning` 04).
+    /// Reserved and automatically injected by `PreparedAgent` when skill instructions exceed
+    /// `INLINE_SKILL_BYTES`; cannot be manually bound on an agent.
+    ReadSkill,
 }
 impl AgentBuiltinTool {
     pub const fn name(self) -> &'static str {
@@ -122,6 +128,8 @@ impl AgentBuiltinTool {
             Self::ReadUnitBlueprint => "read_unit_blueprint",
             Self::PlanBlueprint => "plan_blueprint",
             Self::ApplyBlueprint => "apply_blueprint",
+            Self::ProposeLearning => "propose_learning",
+            Self::ReadSkill => "read_skill",
         }
     }
     pub fn parse(name: &str) -> Option<Self> {
@@ -144,6 +152,8 @@ impl AgentBuiltinTool {
             "read_unit_blueprint" => Some(Self::ReadUnitBlueprint),
             "plan_blueprint" => Some(Self::PlanBlueprint),
             "apply_blueprint" => Some(Self::ApplyBlueprint),
+            "propose_learning" => Some(Self::ProposeLearning),
+            "read_skill" => Some(Self::ReadSkill),
             _ => None,
         }
     }
@@ -212,6 +222,17 @@ impl AgentToolBinding {
         }
     }
     pub fn validate(&self) -> Result<(), String> {
+        if matches!(
+            self.source,
+            AgentBindingSource::Builtin {
+                tool: AgentBuiltinTool::ReadSkill
+            }
+        ) || self.alias.as_str() == AgentBuiltinTool::ReadSkill.name()
+        {
+            return Err(
+                "read_skill is reserved for step-prepared skill loading and cannot be bound".into(),
+            );
+        }
         let reserved = self.alias.as_str().starts_with("message.")
             || AgentBuiltinTool::parse(self.alias.as_str()).is_some();
         if reserved

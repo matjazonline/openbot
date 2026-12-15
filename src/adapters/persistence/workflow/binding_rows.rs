@@ -28,7 +28,7 @@ pub(super) fn message_trigger(stored: Option<&str>) -> AppResult<Option<MessageT
         .transpose()
 }
 
-pub(super) fn read_binding(
+pub(in crate::adapters::persistence) fn read_binding(
     db: &mut PgConnection,
     company: CompanyId,
     id: WorkflowBindingId,

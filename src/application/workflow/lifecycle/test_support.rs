@@ -300,6 +300,7 @@ pub(super) fn publish() -> PublishDraft {
         expected: DraftRevision::new(1).unwrap(),
         version: VersionId::new(Uuid::from_u128(2)),
         key: IdempotencyKey::parse("publish").unwrap(),
+        practice_moves: Vec::new(),
     }
 }
 pub(super) fn binding_target() -> BindingTarget {
