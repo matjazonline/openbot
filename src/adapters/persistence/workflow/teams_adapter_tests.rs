@@ -1285,7 +1285,6 @@ async fn teams_ingress_at_mentions_aad_object_id_thread_correlation_and_members_
             persistence.clone(),
             persistence.clone(),
             persistence.clone(),
-            persistence.clone(),
             thread_uc,
         )))
         .expect("register teams decoder");
@@ -1721,7 +1720,6 @@ async fn teams_adaptive_card_execute_settles_human_decision_updates_card_and_rej
     let thread_uc = build_thread_use_cases(persistence.clone());
     let decoders = InboundEventDecoderRegistry::new()
         .register(Arc::new(TeamsInboundDecoder::new(
-            persistence.clone(),
             persistence.clone(),
             persistence.clone(),
             persistence.clone(),

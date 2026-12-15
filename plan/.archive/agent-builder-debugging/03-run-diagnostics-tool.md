@@ -39,7 +39,7 @@ codes and its tool trail, and answers or retries from that, without anyone openi
    answering, and report only what the diagnostics say.
 3. **Reach.** Only runs whose unit is this run's unit or below it, the same rule as the blueprint
    tools (`blueprint.outside_run_unit`). Refuse otherwise without saying whether the run exists.
-   Superseded in part by `plan/fix-review-14-12-26/01`: the target must also be a run whose
+   Superseded in part by `plan/.archive/fix-review-14-12-26/01`: the target must also be a run whose
    conversation the person the calling run works for may open (`workflow_run_person_can_view`),
    and an agent never grants this tool.
 4. **Knowledge level.** Reading another run's content is consumption. Refuse with

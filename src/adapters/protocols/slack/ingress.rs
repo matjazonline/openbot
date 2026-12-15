@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::{
     blocks::{SlackActionValue, render_request_changes_modal},
-    client::{SlackApiClient, SlackApiError},
+    client::{SlackApiClient, SlackApiError, SlackPostMessageRequest},
 };
 use crate::adapters::protocols::chat_kit::ChatHttpError;
 use crate::application::transport::chat_kit::identity_link::{
@@ -31,28 +31,26 @@ use crate::{
         participant::ParticipantIdentityLinker,
         thread::ProtocolExtension,
     },
-    entities::{
-        room_addressing::{AuthoredMentions, MentionBody, authored_mention_tokens},
-        transport::{
-            AddressSelector, EndpointNamespace, ExternalEndpointKey, ExternalMessageKey,
-            ExternalThreadKey, IdentityNamespace, IdentitySubject, InboundEventErrorClass,
-            InboundEventIgnoreReason, InstallationId, IntegrationCredentialKind,
-            InteractiveCallback, InteractivePromptId, QualifiedIdentity, RecipientRole,
-            TransportKind,
-        },
-        value_objects::ChannelSlug,
+    entities::transport::{
+        EndpointNamespace, ExternalEndpointKey, ExternalMessageKey, ExternalThreadKey,
+        IdentityNamespace, IdentitySubject, InboundEventErrorClass, InboundEventIgnoreReason,
+        InstallationId, IntegrationCredentialKind, InteractiveCallback, InteractivePromptId,
+        QualifiedIdentity, TransportKind,
     },
     transport::{
-        AddressedRecipient, AddressedTarget, BoundedVec, CanonicalContent, InboundDraft,
-        InboundEventDecodeOutcome, InboundEventDecoder, InboundEventRecord, InboundFailureDetail,
-        InboundRouting, IngressDirectives, IngressPolicyFacts, MessageDisposition, ReplyDelivery,
+        BoundedVec, CanonicalContent, InboundDraft, InboundEventDecodeOutcome, InboundEventDecoder,
+        InboundEventRecord, InboundFailureDetail, IngressDirectives, IngressPolicyFacts,
+        ReplyDelivery,
     },
     use_cases::{
-        company::CompanyPersistence,
         integration::{CredentialScope, InstallationCredentialStore, InstallationPersistence},
-        thread::{InboundMessage, InboundPreflight, IngressOrigin, ThreadUseCases},
+        thread::{InboundPreflight, ThreadUseCases},
     },
 };
+
+/// What a verified member is told when they message the app in a conversation no binding covers.
+pub(crate) const UNBOUND_DIRECT_MESSAGE_HINT: &str = "I can't answer messages in this \
+    conversation. Talk to me in OpenBots, or in a Slack channel your team has connected.";
 
 /// Closed allowlist of Slack message subtypes normalized as human messages.
 const ALLOWED_MESSAGE_SUBTYPES: &[&str] = &["file_share", "thread_broadcast"];
@@ -63,7 +61,6 @@ pub struct SlackInboundDecoder {
     installations: Arc<dyn InstallationPersistence>,
     bindings: Arc<dyn ChannelBindingPersistence>,
     identities: Arc<dyn ParticipantIdentityLinker>,
-    companies: Arc<dyn CompanyPersistence>,
     thread_use_cases: Arc<ThreadUseCases>,
 }
 
@@ -75,7 +72,6 @@ impl SlackInboundDecoder {
         installations: Arc<dyn InstallationPersistence>,
         bindings: Arc<dyn ChannelBindingPersistence>,
         identities: Arc<dyn ParticipantIdentityLinker>,
-        companies: Arc<dyn CompanyPersistence>,
         thread_use_cases: Arc<ThreadUseCases>,
     ) -> Self {
         Self {
@@ -84,7 +80,6 @@ impl SlackInboundDecoder {
             installations,
             bindings,
             identities,
-            companies,
             thread_use_cases,
         }
     }
@@ -537,131 +532,76 @@ impl SlackInboundDecoder {
             };
         }
 
-        // Direct message (`channel_type == "im"`) without an explicit channel binding:
-        // resolve to an explicitly addressed `@agent_slug` principal or the linked team member's
-        // personal address (honoring the organization-plan rule in `plan/.archive/slack-integration/README.md`).
+        // Direct message (`channel_type == "im"`) without an explicit channel binding: nothing
+        // could answer it there, so it is refused with a hint (fix-review 2.5).
         if body.channel_type.as_deref() == Some("im") {
             return self
-                .decode_direct_message(
-                    event,
-                    &author,
-                    channel_id,
-                    ts,
-                    thread_ts_str,
-                    &normalized_text,
-                    content,
-                )
+                .refuse_unbound_direct_message(event, &author, channel_id, thread_ts_str)
                 .await;
         }
 
         InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn decode_direct_message(
+    /// A direct message to the app in a conversation no binding covers (fix-review 2.5). Every
+    /// reply needs a chat binding for the conversation the message came from, so a run admitted
+    /// here could never answer: its reply was refused and the member saw nothing. A verified
+    /// member is told, in the DM, where to talk instead; anyone else is ignored as before.
+    async fn refuse_unbound_direct_message(
         &self,
         event: &InboundEventRecord,
         author: &QualifiedIdentity,
         channel_id: &str,
-        ts: &str,
         thread_ts: &str,
-        normalized_text: &str,
-        content: CanonicalContent,
     ) -> InboundEventDecodeOutcome {
-        let verified_sender = match self
+        match self
             .identities
             .find_verified_principal_for_identity(event.company_id, author)
             .await
         {
-            Ok(found) => found,
-            Err(error) => return retry_storage(&error.to_string()),
-        };
-        let Some((_person_principal, own_slug)) = verified_sender else {
-            return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::NotMessage);
-        };
-        let company = match self.companies.get_by_id(event.company_id).await {
-            Ok(Some(company)) => company,
+            Ok(Some(_)) => {}
             Ok(None) => {
-                return InboundEventDecodeOutcome::Ignore(
-                    InboundEventIgnoreReason::InactiveBinding,
-                );
+                return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::NotMessage);
             }
             Err(error) => return retry_storage(&error.to_string()),
-        };
-
-        // Check if the DM explicitly addresses an agent/desk slug via `@slug`, else fall back to
-        // the linked team member's own direct address.
-        let target_slug = first_authored_mention_slug(normalized_text).or(own_slug);
-        let Some(target_slug) = target_slug else {
-            return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding);
-        };
-        let selector = AddressSelector::Qualified {
-            company: company.slug.clone(),
-            channel: target_slug,
-        };
-
-        // Qualify DM external keys by Slack DM channel so they cannot collide with email keys.
-        let Ok(message_key) = ExternalMessageKey::parse(format!("slack-im:{channel_id}:{ts}"))
-        else {
-            return terminal_invalid("Invalid Slack DM message key");
-        };
-        let Ok(thread_key) = ExternalThreadKey::parse(format!("slack-im:{channel_id}:{thread_ts}"))
-        else {
-            return terminal_invalid("Invalid Slack DM thread key");
-        };
-        let Ok(reply_thread_keys) =
-            BoundedVec::parse("reply thread keys", vec![thread_key.clone()])
-        else {
-            return terminal_invalid("Invalid Slack DM reply thread keys");
-        };
-        let mut dm_reply_msgs = Vec::new();
-        if thread_ts != ts
-            && let Ok(parent_key) =
-                ExternalMessageKey::parse(format!("slack-im:{channel_id}:{thread_ts}"))
-        {
-            dm_reply_msgs.push(parent_key);
         }
-        let Ok(reply_message_keys) = BoundedVec::parse("reply message keys", dm_reply_msgs) else {
-            return terminal_invalid("Invalid Slack DM reply message keys");
-        };
-        let direct_parent_message_key = reply_message_keys.first().cloned();
+        if let Some(installation_id) = event.installation_id {
+            self.post_unbound_direct_message_hint(event, installation_id, channel_id, thread_ts)
+                .await;
+        }
+        InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::UnboundDirectMessage)
+    }
 
-        let routing = match InboundRouting::parse(vec![AddressedRecipient {
-            role: RecipientRole::To,
-            handle: author.clone(),
-            target: AddressedTarget::Platform(vec![selector]),
-            disposition: MessageDisposition::Answer,
-        }]) {
-            Ok(routing) => routing,
-            Err(error) => return terminal_invalid(&error.to_string()),
+    /// Best effort: the refusal stands whether or not Slack takes the hint.
+    async fn post_unbound_direct_message_hint(
+        &self,
+        event: &InboundEventRecord,
+        installation_id: InstallationId,
+        channel_id: &str,
+        thread_ts: &str,
+    ) {
+        let token = self
+            .credentials
+            .read_credential(&CredentialScope {
+                company_id: event.company_id,
+                installation_id,
+                transport: TransportKind::Slack,
+                kind: IntegrationCredentialKind::BotAccessToken,
+            })
+            .await;
+        let Ok(Some(token)) = token else {
+            tracing::warn!(event_id = %event.id, "No Slack bot token for the unbound DM hint");
+            return;
         };
-        let draft = InboundDraft {
-            sent_at: None,
-            author_display: None,
-            direct_parent_message_key,
-            event_key: Some(event.external_event_key.clone()),
-            message_key,
-            thread_key,
-            reply_message_keys,
-            reply_thread_keys,
-            author: author.clone(),
-            addressed: BoundedVec::empty(),
-            content,
-            attachments: BoundedVec::empty(),
-            directives: IngressDirectives::default(),
-            policy: IngressPolicyFacts::InstalledConversation,
-            correlation_id: event.correlation_id,
-            extension: ProtocolExtension::none(),
+        let request = SlackPostMessageRequest {
+            channel: channel_id.to_string(),
+            text: UNBOUND_DIRECT_MESSAGE_HINT.to_string(),
+            thread_ts: Some(thread_ts.to_string()),
+            blocks: None,
+            metadata: None,
         };
-        let inbound = InboundMessage::arriving(draft, routing, IngressOrigin::ExternalTransport);
-        match self.thread_use_cases.preflight_inbound(inbound).await {
-            Ok(InboundPreflight::Accepted(prepared)) => {
-                InboundEventDecodeOutcome::Message(Box::new(prepared.into_commit_request()))
-            }
-            Ok(InboundPreflight::Rejected(result)) => InboundEventDecodeOutcome::Ignore(
-                map_rejection_to_ignore(result.rejection.as_ref()),
-            ),
-            Err(error) => retry_storage(&error.to_string()),
+        if let Err(error) = self.api.chat_post_message(&token, &request).await {
+            tracing::warn!(event_id = %event.id, error = ?error, "Could not post the unbound DM hint");
         }
     }
 
@@ -816,13 +756,6 @@ fn slack_identity(team_id: &str, user_id: &str) -> Result<QualifiedIdentity, &'s
         namespace,
         subject,
     ))
-}
-
-fn first_authored_mention_slug(text: &str) -> Option<ChannelSlug> {
-    match authored_mention_tokens(&MentionBody::Authored(text.to_string())) {
-        AuthoredMentions::Tokens(tokens) => tokens.into_iter().next().map(ChannelSlug::from),
-        AuthoredMentions::Unseparable => None,
-    }
 }
 
 fn derive_subject(text: &str) -> String {

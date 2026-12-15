@@ -200,6 +200,9 @@ pub enum WaitFailureReason {
     EvidenceConflict,
     /// The shared root budget refused the next `flow.repeat` round (07-D1 §D1.6).
     RootBudgetExhausted,
+    /// A connect or secret card's recipient deleted their account: nobody else may answer it
+    /// (fix-review 3.3).
+    RecipientGone,
 }
 
 #[async_trait]

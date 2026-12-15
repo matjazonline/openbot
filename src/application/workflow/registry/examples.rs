@@ -136,6 +136,7 @@ fn values(name: &str) -> Value {
                 "app": "gmail-read_only",
                 "destination": "https://gmail.googleapis.com",
                 "recipient_user_id": "00000000-0000-4000-8000-000000000006",
+                "proposal_id": "00000000-0000-4000-8000-000000000007",
                 "deadline": deadline
             })
         }

@@ -53,6 +53,13 @@ Each finding has a verification status:
 | 05 | [05-attribution-crm-for-bizi44.md](05-attribution-crm-for-bizi44.md) | CRM findings handed to bizi44, which now owns the service. Nothing is changed here. | high (in bizi44) |
 | 06 | [06-sandbox-plan-06-gaps.md](06-sandbox-plan-06-gaps.md) | Plan 06 states instance routing, protocol versioning, the BYO egress boundary and the runner credential. | plan only |
 
+**Follow-up plans.** Two proven findings need redesigns, so each has its own plan:
+- 2.2, settling ambiguous workflow chat replies: `plan/chat-reply-reconciliation.md`.
+- 2.6, opening Slack's modal inside its trigger window: `plan/slack-modal-trigger-window.md`.
+
+Each phase file's Outcome section records what changed, the deviations, and anything left out
+with its reason.
+
 Order: 01 → 02 → 03 → 04. 01 and 02 are the security fixes and go first. 03 and 04 are
 independent of each other. 05 and 06 are documents and can be done at any time. 06 has to land
 before plan 06 is implemented.
@@ -97,7 +104,7 @@ record the decision in the phase file's results.
 
 Each phase lists its focused checks. For each one, record:
 
-- the command and its result in the phase file's "Results" section;
+- the command and its result (condensed into each phase's "Outcome" when archived);
 - any check that could not run, by name.
 
 A defect fix is proven by replaying the reported scenario through the production entry point
@@ -114,52 +121,29 @@ python3 scripts/check-integration-docs.py
 
 ### Full gate result (2026-12-15)
 
-`cargo fmt --check && ./scripts/check.sh` ran once with every phase in place. `check.sh` runs
-the stack budget and the integration-docs check itself. Clippy then failed on two redundant field
-names in `interactive.rs` (`prompt_id: prompt_id`, `company_id: company_id`). They were fixed, and
-`cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` were run again; both
-passed.
+`cargo fmt --check && ./scripts/check.sh` ran twice, the second time after the last fix, with Node
+24 and the npm packages installed. Run alone, every suite failure passed except one, which also
+fails on `cf34f69f`. None of the remaining failures touches a path this plan changed:
 
-**Passed:** Formatting, patch whitespace, transport boundary, workflow-sample boundary,
-integration boundary and docs, evidence-validator fixtures, offline compilation, migrations, SQLx
-metadata, test compilation, conformance families, ignored browser fixture producers, lease budget,
-blueprint hold budget, memory model preparation, memory backup/restore, OpenBot+memory
-integration, deployment scripts and runner coverage.
-
-**Database-backed suite: 6041 passed, 10 failed.** The stack-budget run at 2 MiB gave the same
-result and printed "tests failed for a reason unrelated to the stack budget". No stack overflow
-occurred.
-
-- Eight failures are environmental, not caused by this change:
-  - Six `cloudroom_*` e2e tests: "build the counted Node e2e peer before Rust tests".
-  - Two `cloudroom_*_rust_node_*` wire tests: Node cannot resolve `zod`, because `node_modules`
-    is not installed in this worktree.
-- `room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit` predates this
-  change. It also fails on `cf34f69f` in a clean worktree; see phase 04 Results.
-- `room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn` failed in both
-  full runs. At the time of the timeout:
-  - the run had succeeded and the room turn had completed;
-  - the second `workflow_reply` delivery had not finished within the 30 s engine window.
-
-  Outside the full suite it passes alone and in `cargo test --lib channel_reply_e2e` (45 tests,
-  3 of 3 runs). The test uses a database of its own (pool of 5), so the new closed-card sweep has
-  no prompts to touch there. It was not rerun on `cf34f69f` under full-suite load, which takes
-  about 75 minutes, so whether it predates this change is **not proven**. The likely cause is load
-  on the test's timing.
-
-**Could not run in this environment:**
-- Local-agent plugin typecheck and package: `tsc` is missing, and the pinned Node is v24 while
-  v26 is installed.
-- Generated CSS: `node_modules/.bin/tailwindcss` is missing.
-- Frontend protocols and browser protocols: `@playwright/test` is missing. This covers
-  `room-composer-browser.mjs`, which phase 04 changed, so that browser step has **not run**.
-- Query statistics: `pg_stat_statements.track` is not configured.
-- Knowledge, memory and attribution production images: no Docker daemon.
-- Memory service suite and standalone journey, attribution service and browser integration, and
-  managed Doop: they need Docker, Chrome (`DOOP_TEST_UI_CHROME`) and `node_modules`.
-- Retained workflow evidence: an evidence hash mismatch on
-  `plan/.archive/departments/11-access-rules/.../11A-P02-mutation.txt`. This change does not
-  touch that file.
+- **Database-backed suite: 6050 passed, 4 failed.** The stack-budget run found no overflow.
+  - `room_budget_history_with_little_left…` fails the same way on `cf34f69f`.
+  - The other failures passed when run alone: `cloudroom_e2e_cut_points…`, the two
+    `agent_history_e2e_process_crash…` tests, and in the stack run `doop_agent_observe…`,
+    `workflow_reviewer_follow_completion_replay…` and `channel_reply_views_child_later_question…`.
+    Another checkout's full suite was running on the same machine at the time (load 11–16).
+- **Blueprint hold budget:** every step kind ran over its time budget under that load, and it
+  still did alone. It passed in the first run on a quieter machine. Not proven under quiet load.
+- **Browser protocols:** the room composer test passes. `html-injection-browser.mjs` sees an
+  unexpected `/ui/channels/…/chat-mirror` request; that route came in with `146674a6`, untouched
+  here. Not proven to predate this work.
+- **Earlier problems, not fixed here:**
+  - Generated CSS is stale, from tokens in test files changed in `2a208483`.
+  - A retained-evidence hash mismatch in `plan/.archive/departments/11-access-rules`.
+- **Could not run:**
+  - The plugin package step pins Node v24.21.0; v24.22.3 is installed.
+  - Query statistics: `pg_stat_statements.track` is not configured.
+  - Production images and the memory, attribution and managed Doop service suites: no Docker
+    daemon.
 
 ## Rules added
 

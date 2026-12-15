@@ -24,25 +24,19 @@ use crate::{
         participant::ParticipantIdentityLinker,
         thread::ProtocolExtension,
     },
-    entities::{
-        room_addressing::{AuthoredMentions, MentionBody, authored_mention_tokens},
-        transport::{
-            AddressSelector, EndpointNamespace, ExternalEndpointKey, ExternalMessageKey,
-            ExternalThreadKey, IdentityNamespace, IdentitySubject, InboundEventErrorClass,
-            InboundEventIgnoreReason, InstallationId, InteractiveCallback, QualifiedIdentity,
-            RecipientRole, TransportKind,
-        },
-        value_objects::ChannelSlug,
+    entities::transport::{
+        EndpointNamespace, ExternalEndpointKey, ExternalMessageKey, ExternalThreadKey,
+        IdentityNamespace, IdentitySubject, InboundEventErrorClass, InboundEventIgnoreReason,
+        InstallationId, InteractiveCallback, QualifiedIdentity, TransportKind,
     },
     transport::{
-        AddressedRecipient, AddressedTarget, BoundedVec, CanonicalContent, InboundDraft,
-        InboundEventDecodeOutcome, InboundEventDecoder, InboundEventRecord, InboundFailureDetail,
-        InboundRouting, IngressDirectives, IngressPolicyFacts, MessageDisposition, ReplyDelivery,
+        BoundedVec, CanonicalContent, InboundDraft, InboundEventDecodeOutcome, InboundEventDecoder,
+        InboundEventRecord, InboundFailureDetail, IngressDirectives, IngressPolicyFacts,
+        ReplyDelivery,
     },
     use_cases::{
-        company::CompanyPersistence,
         integration::InstallationPersistence,
-        thread::{InboundMessage, InboundPreflight, IngressOrigin, ThreadUseCases},
+        thread::{InboundPreflight, ThreadUseCases},
     },
 };
 
@@ -50,7 +44,6 @@ pub struct TeamsInboundDecoder {
     installations: Arc<dyn InstallationPersistence>,
     bindings: Arc<dyn ChannelBindingPersistence>,
     identities: Arc<dyn ParticipantIdentityLinker>,
-    companies: Arc<dyn CompanyPersistence>,
     thread_use_cases: Arc<ThreadUseCases>,
 }
 
@@ -59,14 +52,12 @@ impl TeamsInboundDecoder {
         installations: Arc<dyn InstallationPersistence>,
         bindings: Arc<dyn ChannelBindingPersistence>,
         identities: Arc<dyn ParticipantIdentityLinker>,
-        companies: Arc<dyn CompanyPersistence>,
         thread_use_cases: Arc<ThreadUseCases>,
     ) -> Self {
         Self {
             installations,
             bindings,
             identities,
-            companies,
             thread_use_cases,
         }
     }
@@ -320,126 +311,37 @@ impl TeamsInboundDecoder {
             };
         }
 
-        // Personal 1:1 DM without an explicit channel binding: route to an explicitly addressed
-        // `@agent_slug` or the linked company member's personal direct address.
+        // Personal 1:1 DM without an explicit channel binding: nothing could answer it there.
         let conv_type = activity
             .pointer("/conversation/conversationType")
             .and_then(Value::as_str);
         if conv_type == Some("personal") {
-            return self
-                .decode_personal_dm(
-                    event,
-                    &author,
-                    thread_key,
-                    message_key,
-                    direct_parent_message_key,
-                    &normalized_text,
-                    content,
-                    activity
-                        .pointer("/from/name")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned),
-                )
-                .await;
+            return self.refuse_unbound_personal_dm(event, &author).await;
         }
 
         InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn decode_personal_dm(
+    /// A personal chat with the bot that no binding covers (fix-review 2.5). Every reply needs a
+    /// chat binding for the conversation the message came from, so a run admitted here could
+    /// never answer. It admits none. Unlike Slack, Teams gets no hint here: the decoder holds no
+    /// connector client or app credential, and a message activity's HTTP answer carries no reply.
+    async fn refuse_unbound_personal_dm(
         &self,
         event: &InboundEventRecord,
         author: &QualifiedIdentity,
-        thread_key: ExternalThreadKey,
-        message_key: ExternalMessageKey,
-        direct_parent_message_key: Option<ExternalMessageKey>,
-        normalized_text: &str,
-        content: CanonicalContent,
-        author_display: Option<String>,
     ) -> InboundEventDecodeOutcome {
-        let verified_sender = match self
+        match self
             .identities
             .find_verified_principal_for_identity(event.company_id, author)
             .await
         {
-            Ok(found) => found,
-            Err(error) => return retry_storage(&error.to_string()),
-        };
-        let Some((_person_principal, own_slug)) = verified_sender else {
-            return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding);
-        };
-
-        let company = match self.companies.get_by_id(event.company_id).await {
-            Ok(Some(company)) => company,
+            Ok(Some(_)) => {
+                InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::UnboundDirectMessage)
+            }
             Ok(None) => {
-                return InboundEventDecodeOutcome::Ignore(
-                    InboundEventIgnoreReason::InactiveBinding,
-                );
+                InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding)
             }
-            Err(error) => return retry_storage(&error.to_string()),
-        };
-
-        let target_slug = first_authored_mention_slug(normalized_text).or(own_slug);
-        let Some(target_slug) = target_slug else {
-            return InboundEventDecodeOutcome::Ignore(InboundEventIgnoreReason::InactiveBinding);
-        };
-        let selector = AddressSelector::Qualified {
-            company: company.slug.clone(),
-            channel: target_slug,
-        };
-
-        let routing = match InboundRouting::parse(vec![AddressedRecipient {
-            role: RecipientRole::To,
-            handle: author.clone(),
-            target: AddressedTarget::Platform(vec![selector]),
-            disposition: MessageDisposition::Answer,
-        }]) {
-            Ok(routing) => routing,
-            Err(error) => return terminal_invalid(&error.to_string()),
-        };
-
-        let reply_thread_keys =
-            match BoundedVec::parse("reply thread keys", vec![thread_key.clone()]) {
-                Ok(keys) => keys,
-                Err(error) => return terminal_invalid(&error.to_string()),
-            };
-        let reply_msg_vec = direct_parent_message_key
-            .clone()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let reply_message_keys = match BoundedVec::parse("reply message keys", reply_msg_vec) {
-            Ok(keys) => keys,
-            Err(error) => return terminal_invalid(&error.to_string()),
-        };
-
-        let draft = InboundDraft {
-            sent_at: None,
-            author_display,
-            direct_parent_message_key,
-            event_key: Some(event.external_event_key.clone()),
-            message_key,
-            thread_key,
-            reply_message_keys,
-            reply_thread_keys,
-            author: author.clone(),
-            addressed: BoundedVec::empty(),
-            content,
-            attachments: BoundedVec::empty(),
-            directives: IngressDirectives::default(),
-            policy: IngressPolicyFacts::InstalledConversation,
-            correlation_id: event.correlation_id,
-            extension: ProtocolExtension::none(),
-        };
-        let inbound = InboundMessage::arriving(draft, routing, IngressOrigin::ExternalTransport);
-
-        match self.thread_use_cases.preflight_inbound(inbound).await {
-            Ok(InboundPreflight::Accepted(prepared)) => {
-                InboundEventDecodeOutcome::Message(Box::new(prepared.into_commit_request()))
-            }
-            Ok(InboundPreflight::Rejected(result)) => InboundEventDecodeOutcome::Ignore(
-                map_rejection_to_ignore(result.rejection.as_ref()),
-            ),
             Err(error) => retry_storage(&error.to_string()),
         }
     }
@@ -646,13 +548,6 @@ pub(crate) fn extract_aad_identity(
         namespace,
         subject,
     ))
-}
-
-fn first_authored_mention_slug(text: &str) -> Option<ChannelSlug> {
-    match authored_mention_tokens(&MentionBody::Authored(text.to_string())) {
-        AuthoredMentions::Tokens(tokens) => tokens.into_iter().next().map(ChannelSlug::from),
-        AuthoredMentions::Unseparable => None,
-    }
 }
 
 fn extract_endpoint_conversation_id(activity: &Value) -> Option<String> {

@@ -125,22 +125,9 @@ credential stored as `token_hash`.
 - Read the edited plan once against the root `AGENTS.md` rules for docs, configuration keys and
   concurrency tests.
 
-## Results
+## Outcome
 
-Implemented 2026-12-14. Documents only.
-
-- `README.md`: the architecture section gains a routing and a versioning paragraph, the Cloudroom
-  bullet says the runner reuses its connection code, invariant 1 names `SANDBOX_TENANCY`, and
-  invariant 2 is stated per runtime (enforced on managed runtimes; runner-enforced and
-  customer-trusted on BYO, plus what the server still enforces).
-- `01-…`: a 01B "Tenancy setting and startup guard" section; 01C rewritten "…over outbound WSS"
-  with credential (D6.1), routing and versioning sections and their checks.
-- `05-…`: the two-instance routing test, the daemon compatibility pair, the revocation bound and
-  the BYO egress text for the `docs/deploy.md` runbook.
-- Routing decision: a PostgreSQL command queue claimed by the tunnel-holding instance, woken by
-  the process listener, fenced by connection generation; a dead owner ends the step as outcome
-  unknown through the `ActionService` markers. Revocation closes the tunnel within 30 s (plan
-  target); pairing tokens expire within 10 minutes.
-- "mTLS" removed everywhere except plan 06 file 01 line 80, which describes the socket inside the
-  sandbox, not the runner credential; left for the owner to decide.
-- `python3 scripts/check-integration-docs.py`: passed.
+Done 2026-12-14, documents only. Plan 06 states instance routing (a PostgreSQL command queue
+claimed by the tunnel-holding instance), protocol versioning, `SANDBOX_TENANCY`, the BYO egress
+boundary and the runner credential (D6.1). "mTLS" remains only in plan 06 file 01 line 80, which
+describes the socket inside the sandbox; that one is for the owner to decide.

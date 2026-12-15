@@ -74,6 +74,7 @@ pub(crate) mod decisions;
 mod definitions;
 pub(crate) mod triggers_admin;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
+pub(in crate::adapters::persistence) use integration_cards::fail_recipient_card_waits_on;
 mod escalation_handling;
 pub(crate) mod escalation_tools;
 pub(crate) mod escalations;

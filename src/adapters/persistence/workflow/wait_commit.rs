@@ -48,6 +48,7 @@ pub(super) async fn resume_on(
                     Some("invalid_output") => WaitFailureReason::InvalidOutput,
                     Some("evidence_conflict") => WaitFailureReason::EvidenceConflict,
                     Some("root_budget_exhausted") => WaitFailureReason::RootBudgetExhausted,
+                    Some("recipient_gone") => WaitFailureReason::RecipientGone,
                     _ => return Err(invalid()),
                 },
             });
@@ -568,6 +569,7 @@ pub(super) async fn fail(
         WaitFailureReason::InvalidOutput => "invalid_output",
         WaitFailureReason::EvidenceConflict => "evidence_conflict",
         WaitFailureReason::RootBudgetExhausted => "root_budget_exhausted",
+        WaitFailureReason::RecipientGone => "recipient_gone",
     };
     sqlx::query("UPDATE workflow_waits SET state='failed',failure_code=$4,settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting'")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(code).execute(&mut *db).await?;

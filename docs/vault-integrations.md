@@ -76,6 +76,13 @@ access (`recipient_user_id`), exact matching against every pinned wait parameter
 If a card wait expires before completion, the wait transitions cleanly to `expired`
 (`workflow.wait_deadline`).
 
+`integration.request_connect` requires a `proposal_id`: a company binding proposal that a
+manager made for the connection. The card installs the recipient's account on that connection.
+Parking the card extends the proposal to the card's deadline. A proposal that has expired or
+was already used fails the step with `integration.proposal_unavailable`. A submit that fails
+part-way can be retried: the person who confirmed the proposal can confirm it again with the
+same account, and the card's event is recorded once.
+
 Connecting an account grants no company access. In an HTTP/MCP connection's
 credential-source page (or a verified binding proposal), choose the app, review the company and
 exact destination, and confirm use with your own account. The grant is constrained by the

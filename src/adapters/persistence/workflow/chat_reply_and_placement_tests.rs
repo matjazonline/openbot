@@ -329,7 +329,6 @@ async fn ac8_slack_dm_agent_reply_in_app_only_and_revoked_binding_refusal() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc,
             )))
             .unwrap(),
@@ -779,7 +778,6 @@ async fn ac9_teams_channel_and_personal_replies_and_validate_on_stability() {
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1736,7 +1734,6 @@ async fn f1_revoked_origin_binding_on_mirrored_desk_never_redirects_reply_or_car
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
                 slack_api.clone(),
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
