@@ -56,6 +56,7 @@ pub(super) async fn prepare_on(
         },
         contract: tool,
         arguments: serde_json::to_value(frozen).map_err(|_| invalid())?,
+        idempotency: None,
         context,
     })?;
     let intent = actions::insert_on(tx, None, &action, None).await?;

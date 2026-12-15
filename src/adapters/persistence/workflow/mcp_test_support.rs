@@ -49,6 +49,7 @@ pub(super) struct ServerState {
     log: Mutex<Vec<String>>,
     auth: Mutex<Vec<String>>,
     arguments: Mutex<Vec<Value>>,
+    idempotency_keys: Mutex<Vec<Option<String>>>,
     names: Mutex<Vec<String>>,
     tools: Mutex<Value>,
     result: Mutex<Option<Value>>,
@@ -86,6 +87,10 @@ impl McpServer {
     }
     pub(crate) fn arguments(&self) -> Vec<Value> {
         self.state.arguments.lock().unwrap().clone()
+    }
+    /// The `_meta` idempotency key of each `tools/call`, in arrival order.
+    pub(crate) fn idempotency_keys(&self) -> Vec<Option<String>> {
+        self.state.idempotency_keys.lock().unwrap().clone()
     }
     pub(super) fn call_names(&self) -> Vec<String> {
         self.state.names.lock().unwrap().clone()
@@ -154,6 +159,7 @@ pub(crate) async fn mcp_server(call: Call) -> McpServer {
         log: Mutex::default(),
         auth: Mutex::default(),
         arguments: Mutex::default(),
+        idempotency_keys: Mutex::default(),
         names: Mutex::default(),
         tools: Mutex::new(listed_tools()),
         result: Mutex::default(),
@@ -251,6 +257,12 @@ async fn call(state: &ServerState, id: Value, message: &Value) -> Response {
         .lock()
         .unwrap()
         .push(message["params"]["arguments"].clone());
+    state.idempotency_keys.lock().unwrap().push(
+        message["params"]["_meta"]
+            [crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY]
+            .as_str()
+            .map(str::to_owned),
+    );
     let structured = json!({"name":"Ada","tier":3});
     let mode = state
         .tool_mode_scripts
@@ -312,6 +324,9 @@ pub(super) fn lease() -> LeasePolicy {
     LeasePolicy::new(Duration::from_secs(30)).unwrap()
 }
 pub(super) fn operation(company: CompanyId) -> McpOperation {
+    operation_with(company, ActionEffect::Read)
+}
+pub(super) fn operation_with(company: CompanyId, effect: ActionEffect) -> McpOperation {
     McpOperation {
         tool: ToolSnapshot {
             workflow: None,
@@ -325,7 +340,7 @@ pub(super) fn operation(company: CompanyId) -> McpOperation {
             policy: ApprovedActionPolicy {
                 capability: TypeName::parse("mcp.lookup_customer").unwrap(),
                 policy_revision: 1,
-                effect: ActionEffect::Read,
+                effect,
                 recovery: ActionRecovery::Reconcile,
             },
         },
@@ -405,13 +420,16 @@ pub(crate) fn guarded_client(url: &str) -> Arc<HttpMcpClient> {
 }
 
 pub(super) async fn mcp_setup(call: Call) -> McpSetup {
+    Box::pin(mcp_setup_with(call, ActionEffect::Read)).await
+}
+pub(super) async fn mcp_setup_with(call: Call, effect: ActionEffect) -> McpSetup {
     let server = mcp_server(call).await;
     let mut fixture = Fixture::new().await;
     fixture.persistence = PostgresPersistence::with_credential_cipher(
         fixture.persistence.pool().clone(),
         CredentialCipher::for_test(),
     );
-    let (connection, operation) = Box::pin(configured(&fixture, &server.url)).await;
+    let (connection, operation) = Box::pin(configured_with(&fixture, &server.url, effect)).await;
     let version = Box::pin(published(&fixture, connection.id)).await;
     let target = Box::pin(bound(&fixture, connection.id, version)).await;
     let client = guarded_client(&server.url);
@@ -429,6 +447,13 @@ pub(super) async fn mcp_setup(call: Call) -> McpSetup {
 pub(in crate::adapters::persistence::workflow) async fn configured(
     fixture: &Fixture,
     url: &str,
+) -> (CompanyMcpConnection, Uuid) {
+    Box::pin(configured_with(fixture, url, ActionEffect::Read)).await
+}
+pub(in crate::adapters::persistence::workflow) async fn configured_with(
+    fixture: &Fixture,
+    url: &str,
+    effect: ActionEffect,
 ) -> (CompanyMcpConnection, Uuid) {
     let p = &fixture.persistence;
     let company = fixture.target.company;
@@ -458,7 +483,7 @@ pub(in crate::adapters::persistence::workflow) async fn configured(
                 connection: connection.id,
                 catalog_revision: connection.revision,
                 expected_version: None,
-                operation: operation(company),
+                operation: operation_with(company, effect),
             },
         )
         .await
@@ -562,6 +587,15 @@ pub(super) async fn bound(
 
 /// Admits one run and returns the activation scope of its first (mcp.call) job.
 pub(super) async fn admitted(setup: &McpSetup, key: &str) -> ActivationRequest {
+    admitted_with(setup, key, json!({"customer_id":"c-42"}), None).await
+}
+/// A manual start, as the run page's start and rerun controls admit one.
+pub(super) async fn admitted_with(
+    setup: &McpSetup,
+    key: &str,
+    input: Value,
+    rerun_of: Option<RunId>,
+) -> ActivationRequest {
     let p = &setup.fixture.persistence;
     let company = setup.company();
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
@@ -579,8 +613,8 @@ pub(super) async fn admitted(setup: &McpSetup, key: &str) -> ActivationRequest {
             correlation_id: CorrelationId::new(),
             binding_id: setup.target.binding,
             idempotency_key: IdempotencyKey::parse(key).unwrap(),
-            input: json!({"customer_id":"c-42"}),
-            rerun_of: None,
+            input,
+            rerun_of,
             delivery_policy: crate::application::workflow::DeliveryPolicy::Deliver,
             expected_binding_revision: None,
             admission_claim: None,

@@ -49,19 +49,34 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
     ) -> AppResult<ProviderInvocation> {
         // Read AFTER locking the run. LeaseWindow deliberately underestimates time
         // after lock waits; provider retention must cover the actual run horizon.
-        let micros: i64 = sqlx::query_scalar(
-            "SELECT ceil(extract(epoch FROM (deadline-clock_timestamp()))*1000000)::bigint \
-             FROM workflow_runs WHERE company_id=$1 AND id=$2",
+        let (micros, lineage_root, workflow, step): (i64, Uuid, Uuid, String) = sqlx::query_as(
+            "SELECT ceil(extract(epoch FROM (run.deadline-clock_timestamp()))*1000000)::bigint, \
+             run.lineage_root_run_id, run.workflow_id, execution.step_id \
+             FROM workflow_runs AS run JOIN workflow_executions AS execution \
+             ON execution.company_id=run.company_id AND execution.run_id=run.id AND execution.id=$3 \
+             WHERE run.company_id=$1 AND run.id=$2",
         )
         .bind(request.scope().company.as_uuid())
         .bind(request.scope().run.as_uuid())
+        .bind(request.scope().execution.as_uuid())
         .fetch_one(&mut **tx)
         .await?;
         let micros = u64::try_from(micros).map_err(|_| conflict())?;
         if micros == 0 {
             return Err(conflict());
         }
-        prepare_provider(action, contract, Duration::from_micros(micros))
+        let key = provider_key(
+            &ProviderKeyScope {
+                lineage_root: crate::domain::workflow::RunId::new(lineage_root),
+                workflow: crate::domain::workflow::WorkflowId::new(workflow),
+                step,
+            },
+            action,
+        )?;
+        Ok(
+            prepare_provider(action, contract, Duration::from_micros(micros))?
+                .with_provider_key(key),
+        )
     }
 
     pub(super) async fn marker_state_on(

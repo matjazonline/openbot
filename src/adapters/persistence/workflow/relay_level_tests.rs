@@ -191,6 +191,7 @@ async fn frozen_message_action(
         },
         contract: builtin_message_snapshot(company, kind).unwrap(),
         arguments,
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             actor,

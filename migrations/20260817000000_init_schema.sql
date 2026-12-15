@@ -1486,10 +1486,36 @@ CREATE FUNCTION public.preserve_workflow_parent() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id) IS DISTINCT FROM
-       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id) THEN
+    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id,NEW.lineage_root_run_id) IS DISTINCT FROM
+       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id,OLD.lineage_root_run_id) THEN
         RAISE EXCEPTION 'Admitted workflow parent is immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:preserve_workflow_parent';
     END IF;
+    RETURN NEW;
+END $$;
+
+
+--
+-- Name: set_workflow_lineage_root(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_workflow_lineage_root() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    inherited uuid;
+BEGIN
+    -- The only writer of lineage_root_run_id; any supplied value is replaced.
+    IF NEW.parent_run_id IS NOT NULL THEN
+        SELECT parent.lineage_root_run_id INTO inherited FROM workflow_runs AS parent
+            WHERE parent.company_id=NEW.company_id AND parent.id=NEW.parent_run_id;
+    ELSIF NEW.rerun_of_run_id IS NOT NULL THEN
+        SELECT original.lineage_root_run_id INTO inherited FROM workflow_runs AS original
+            WHERE original.company_id=NEW.company_id AND original.id=NEW.rerun_of_run_id;
+    END IF;
+    -- A missing or foreign parent or original is refused by the immediate foreign keys
+    -- workflow_parent_execution_fk and workflow_rerun_original_fk; keeping the row's own id lets
+    -- that refusal report it, and no committed row can keep this fallback.
+    NEW.lineage_root_run_id := COALESCE(inherited, NEW.id);
     RETURN NEW;
 END $$;
 
@@ -6183,6 +6209,10 @@ CREATE TABLE public.workflow_runs (
     terminal_wakeup_sequence bigint,
     revision bigint DEFAULT 1 NOT NULL,
     rerun_of_run_id uuid,
+    -- The run a provider idempotency key is scoped to. Set only by workflow_lineage_root:
+    -- a top-level original is its own root; reruns and child runs share their original's or
+    -- parent's, so a redone write reaches the provider with the key of the first attempt.
+    lineage_root_run_id uuid NOT NULL,
     delivery_policy text DEFAULT 'deliver'::text NOT NULL,
     finished_at timestamp with time zone,
     CONSTRAINT workflow_runs_address_target_check CHECK (num_nonnulls(channel_id, principal_id) <= 1),
@@ -9535,7 +9565,7 @@ CREATE TRIGGER workflow_message_reopen_immutable BEFORE DELETE OR UPDATE ON publ
 -- Name: workflow_runs workflow_parent_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
+CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id, lineage_root_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
 
 
 --
@@ -9557,6 +9587,13 @@ CREATE CONSTRAINT TRIGGER workflow_child_parent_wait AFTER INSERT ON public.work
 --
 
 CREATE TRIGGER workflow_rerun_original BEFORE INSERT ON public.workflow_runs FOR EACH ROW WHEN ((new.rerun_of_run_id IS NOT NULL)) EXECUTE FUNCTION public.check_workflow_rerun_original();
+
+
+--
+-- Name: workflow_runs workflow_lineage_root; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER workflow_lineage_root BEFORE INSERT ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.set_workflow_lineage_root();
 
 
 --

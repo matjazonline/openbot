@@ -21,6 +21,8 @@ mod memory;
 mod runs;
 #[cfg(test)]
 pub(crate) use runs::page_for_tests as run_page_for_tests;
+#[cfg(test)]
+pub(crate) use runs::rerun_for_tests;
 mod typesafe;
 
 pub fn router() -> Router<AppState> {

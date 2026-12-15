@@ -33,11 +33,25 @@ pub trait McpClient: Send + Sync {
     ) -> McpPreparationResult<Box<dyn McpSession>>;
 }
 
+/// The `tools/call` `params._meta` field that carries a write's provider idempotency key.
+/// Servers may ignore it; openbot never resends an uncertain call either way.
+pub const MCP_IDEMPOTENCY_META_KEY: &str = "openbot/idempotency-key";
+
 #[async_trait]
 pub trait McpSession: Send + Sync {
     async fn discover(&self) -> AppResult<Vec<McpDiscoveredTool>>;
+    /// A call that carries no idempotency key: reads, and adapter-registered integrations.
+    async fn call(&self, name: &McpToolName, arguments: Value) -> AppResult<McpCallResult> {
+        self.call_keyed(name, arguments, None).await
+    }
     /// An error after dispatch is an indeterminate effect. The owner must never retry blindly.
-    async fn call(&self, name: &McpToolName, arguments: Value) -> AppResult<McpCallResult>;
+    /// A present `idempotency_key` travels as `_meta[MCP_IDEMPOTENCY_META_KEY]`.
+    async fn call_keyed(
+        &self,
+        name: &McpToolName,
+        arguments: Value,
+        idempotency_key: Option<&str>,
+    ) -> AppResult<McpCallResult>;
     /// Always await shutdown, including after discovery or invocation errors.
     async fn close(self: Box<Self>) -> AppResult<()>;
 }

@@ -192,7 +192,12 @@ impl McpSession for Session {
             .await
             .map_err(|_| failed("MCP discovery timed out"))?
     }
-    async fn call(&self, name: &McpToolName, arguments: Value) -> AppResult<McpCallResult> {
+    async fn call_keyed(
+        &self,
+        name: &McpToolName,
+        arguments: Value,
+        idempotency_key: Option<&str>,
+    ) -> AppResult<McpCallResult> {
         self.remaining
             .store(MAX_MCP_DISCOVERY_BYTES, std::sync::atomic::Ordering::SeqCst);
         if arguments.to_string().len() > MAX_MCP_SCHEMA_BYTES {
@@ -202,9 +207,16 @@ impl McpSession for Session {
             .as_object()
             .cloned()
             .ok_or_else(|| failed("MCP arguments must be an object"))?;
-        let request = rmcp::model::CallToolRequest::new(
-            CallToolRequestParams::new(name.as_str().to_owned()).with_arguments(args),
-        );
+        let mut params = CallToolRequestParams::new(name.as_str().to_owned()).with_arguments(args);
+        if let Some(key) = idempotency_key {
+            let mut meta = rmcp::model::Meta::new();
+            meta.0.insert(
+                crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY.to_owned(),
+                Value::String(key.to_owned()),
+            );
+            params.meta = Some(meta);
+        }
+        let request = rmcp::model::CallToolRequest::new(params);
         let handle = {
             // SDK enqueue can dispatch on another thread before returning the real ID. Cleanup
             // must wait for synchronous publication, then run without waiting for the response.

@@ -26,7 +26,7 @@ pub(super) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
     // or use-time policy lookups. Context changes conflict with the existing frozen intent.
     let operation = json!({"scope":request.scope,"key":request.operation_key,
         "target":request.target,"contract":request.contract,"arguments":request.arguments,
-        "origin":request.context.origin});
+        "origin":request.context.origin,"idempotency":request.idempotency});
     let operation = canonical(&operation, MAX_OPERATION_BYTES)?;
     let operation_digest = digest(&operation)?;
     let saved = canonical(

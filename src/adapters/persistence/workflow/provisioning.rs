@@ -184,6 +184,7 @@ impl ProvisioningPreparation for PostgresPersistence {
             },
             contract: tool,
             arguments,
+            idempotency: None,
             context: context(&facts),
         };
         tx.commit().await?;

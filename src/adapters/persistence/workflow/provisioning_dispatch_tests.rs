@@ -160,6 +160,7 @@ fn provisioning_action(
             resource_kind: TypeName::parse(PROVISIONING).unwrap(),
         },
         arguments,
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,

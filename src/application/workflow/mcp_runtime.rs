@@ -339,7 +339,11 @@ impl<P: McpActionUse> RemoteAction for McpCall<P> {
     fn replay_contract(&self) -> Option<&ProviderReplayContract> {
         None
     }
-    async fn invoke(&self, action: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
+    async fn invoke(
+        &self,
+        action: &FrozenAction,
+        invocation: &ProviderInvocation,
+    ) -> AppResult<Value> {
         let request = action.request();
         let opened = match self.take() {
             Some(opened) => opened,
@@ -373,7 +377,16 @@ impl<P: McpActionUse> RemoteAction for McpCall<P> {
             request.contract.contract.name.as_str().to_owned(),
         )
         .map_err(|_| invalid())?;
-        let result = opened.session.call(&name, request.arguments.clone()).await;
+        let result = opened
+            .session
+            .call_keyed(
+                &name,
+                request.arguments.clone(),
+                invocation
+                    .provider_key()
+                    .map(ProviderIdempotencyKey::as_str),
+            )
+            .await;
         close(opened.session).await;
         Ok(result?.envelope())
     }

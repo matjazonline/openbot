@@ -189,10 +189,11 @@ impl McpSession for Session {
             output_schema: Some(output_schema()),
         }])
     }
-    async fn call(
+    async fn call_keyed(
         &self,
         name: &crate::entities::mcp::McpToolName,
         arguments: Value,
+        _idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult> {
         assert_eq!(name.as_str(), TOOL);
         assert!(arguments.get("customer_id").is_some());

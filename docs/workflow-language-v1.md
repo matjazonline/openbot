@@ -106,7 +106,7 @@ for **resolved values**; every `with` field still needs a binding wrapper.
 | `data.map` | `value`, literal `output_schema` | Direct constructed value, validated against the schema |
 | `http.request` | literal `connection`, `method`, `path` | Optional `headers`, `body`; result `{status, headers, body}`. With a registered `operation`, `body` is held to the operation's response-body schema |
 | `tool.call` | literal `tool`, `arguments` | Supplied tool schemas govern arguments and direct result |
-| `mcp.call` | literal `connection`, literal `tool`, `arguments` | Result `{content, structuredContent?, isError}`; selected tool governs structured data |
+| `mcp.call` | literal `connection`, literal `tool`, `arguments` | Optional `idempotency_key` (1–128 visible ASCII); result `{content, structuredContent?, isError}`; selected tool governs structured data |
 | `message.send` | `content`, `destinations` | Result `{message_id, status: accepted}` |
 | `message.reply` | `source_message`, `content` | Same acceptance result |
 | `workflow.call` | `input` | Top-level pinned child IDs; child contract governs direct result |
@@ -351,6 +351,15 @@ does not take the missing-value fallback. The MCP handler fails the step on a re
 `isError: true` and never resends it, since a tool error does not prove the effect was not applied;
 a call whose outcome is unknown is kept for reconciliation, not sent again. These fixtures perform
 no network or delivery work.
+
+A call to a tool reviewed as a write carries an idempotency key in `tools/call`
+`params._meta["openbot/idempotency-key"]`; reads carry none. By default the key identifies the
+step, workflow, tool, target and arguments within a run's lineage: a rerun, and a rerun of that
+rerun, share their original's lineage, and so do child runs with their parent. A rerun that sends
+the same arguments therefore sends the same key, while a new start, schedule fire or message sends
+a new one. With `idempotency_key`, the key is derived from that value, the company, the target and
+the tool alone, so separate runs with the same value send the same key; the value itself is never
+sent. Servers may ignore the key, and openbot never resends a call whose outcome is unknown.
 
 
 ## Jev typed questions and images

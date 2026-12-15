@@ -82,13 +82,14 @@ impl McpSession for ObservedSession {
         self.counts.discoveries.fetch_add(1, Ordering::SeqCst);
         Box::pin(self.inner.discover()).await
     }
-    async fn call(
+    async fn call_keyed(
         &self,
         name: &crate::entities::mcp::McpToolName,
         arguments: Value,
+        idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult> {
         self.counts.calls.fetch_add(1, Ordering::SeqCst);
-        Box::pin(self.inner.call(name, arguments)).await
+        Box::pin(self.inner.call_keyed(name, arguments, idempotency_key)).await
     }
     async fn close(self: Box<Self>) -> AppResult<()> {
         let Self { inner, counts } = *self;

@@ -76,6 +76,7 @@ fn request(
         target,
         contract: tool,
         arguments,
+        idempotency: None,
         context: context(facts),
     })
 }

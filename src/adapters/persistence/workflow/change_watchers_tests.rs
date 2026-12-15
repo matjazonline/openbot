@@ -1230,7 +1230,12 @@ impl McpSession for ScriptedMcpSession {
         }])
     }
 
-    async fn call(&self, _name: &McpToolName, _arguments: Value) -> AppResult<McpCallResult> {
+    async fn call_keyed(
+        &self,
+        _name: &McpToolName,
+        _arguments: Value,
+        _idempotency_key: Option<&str>,
+    ) -> AppResult<McpCallResult> {
         self.state.calls.fetch_add(1, Ordering::SeqCst);
         let mode = self.state.response.lock().unwrap().clone();
         match mode {

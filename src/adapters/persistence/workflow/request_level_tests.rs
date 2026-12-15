@@ -312,6 +312,7 @@ async fn relay_level_integration_channel_call_and_relay_apply_the_same_allowance
                     "destinations": [{"kind": "channel", "id": s.desk}],
                     "content": {"subject": "Parity", "body": "Same pair"}
                 }),
+                idempotency: None,
                 context: ActionPolicyContext {
                     integration: None,
                     actor: s.owner().user_id(),
