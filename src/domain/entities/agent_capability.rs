@@ -158,6 +158,12 @@ impl AgentBuiltinTool {
                 | Self::ApplyBlueprint
         )
     }
+    /// Built-ins an agent never grants (fix-review D1.2): the provisioning tools, and
+    /// `read_run_diagnostics`, which reads other runs' conversations for the person a run serves.
+    /// Only a person grants them, in authoring or through a person's Blueprint.
+    pub const fn is_withheld_from_agents(self) -> bool {
+        self.is_provisioning() || matches!(self, Self::ReadRunDiagnostics)
+    }
     pub const fn is_memory(self) -> bool {
         matches!(
             self,

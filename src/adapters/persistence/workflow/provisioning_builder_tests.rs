@@ -139,6 +139,30 @@ async fn agent_address_create_builder_refusals_are_tool_errors() {
     assert!(agent_commands(&f).await.is_empty());
 }
 
+/// fix-review D1.2: an agent never grants `read_run_diagnostics`. `create_agent` does not park for
+/// a person, so nobody would review that grant; the call is a worded refusal and creates nothing.
+#[tokio::test]
+async fn agent_address_create_builder_refuses_to_grant_run_diagnostics() {
+    let (f, claim) = claimed(false).await;
+    let before = written(&f).await;
+    let mut requested = spec("diagnoser");
+    requested["tools"] = json!(["read_run_diagnostics"]);
+    let request = call(&f, &claim, ProvisioningKind::CreateAgent, requested).await;
+    let refused = committed(&dispatch(&f), &request).await;
+    assert_eq!(refused["error"]["code"], PROVISIONING_INVALID, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("read_run_diagnostics")),
+        "{refused}"
+    );
+    assert_eq!(
+        grew(&before, &written(&f).await),
+        json!({"markers": 1, "receipts": 1, "agents": 0, "channels": 0, "workflows": 0,
+            "bindings": 0})
+    );
+}
+
 /// 03C.0: the Builder places the agent in a named department (with a role), or by default in the
 /// requester's one department; an unknown department or a role without one is refused.
 #[tokio::test]

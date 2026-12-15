@@ -456,12 +456,16 @@ impl ExternalGatewaysConfig {
                 (Some(false), Some(_)) => {
                     anyhow::bail!("{key_var} cannot be set when {enabled_var}=false");
                 }
-                (Some(true), key) | (None, key @ Some(_)) => {
-                    entries.push(ExternalGatewayEntryConfig {
-                        kind,
-                        custom_origin: None,
-                        api_key: key,
-                    });
+                // The bridge's discovery path, response shape and execution do not match the
+                // vendor's current API (fix-review 3.5: Composio's v1 actions endpoint answers
+                // 410; Pipedream's needs a project id and a fixed run endpoint). Refused at
+                // startup until it is rewritten from the vendor documentation, rather than
+                // starting with a catalog that is silently empty.
+                (Some(true), _) | (None, Some(_)) => {
+                    anyhow::bail!(
+                        "The {} gateway bridge is not available: unset {enabled_var} and {key_var}",
+                        kind.as_str()
+                    );
                 }
                 (Some(false), None) | (None, None) => {}
             }
@@ -1030,8 +1034,8 @@ mod tests {
         assert!(empty.entries.is_empty());
 
         let valid_map: HashMap<&str, &str> = [
-            ("INTEGRATION_GATEWAY_COMPOSIO_ENABLED", "true"),
-            ("INTEGRATION_GATEWAY_PIPEDREAM_API_KEY", "pd-key"),
+            ("INTEGRATION_GATEWAY_COMPOSIO_ENABLED", "false"),
+            ("INTEGRATION_GATEWAY_PIPEDREAM_ENABLED", "false"),
             (
                 "INTEGRATION_GATEWAY_ACTION_URL",
                 "https://actions.acme-cloud.example",
@@ -1043,16 +1047,27 @@ mod tests {
         let valid =
             ExternalGatewaysConfig::from_lookup(|k| valid_map.get(k).map(|v| (*v).to_owned()))
                 .unwrap();
-        assert_eq!(valid.entries.len(), 3);
-        assert_eq!(valid.entries[0].kind, ExternalGatewayKind::Composio);
-        assert!(valid.entries[0].api_key.is_none());
-        assert_eq!(valid.entries[1].kind, ExternalGatewayKind::Pipedream);
-        assert!(valid.entries[1].api_key.is_some());
-        assert_eq!(valid.entries[2].kind, ExternalGatewayKind::ActionGateway);
+        assert_eq!(valid.entries.len(), 1);
+        assert_eq!(valid.entries[0].kind, ExternalGatewayKind::ActionGateway);
         assert_eq!(
-            valid.entries[2].custom_origin.as_deref(),
+            valid.entries[0].custom_origin.as_deref(),
             Some("https://actions.acme-cloud.example")
         );
+
+        // fix-review 3.5: the Composio and Pipedream bridges do not match their vendors' APIs,
+        // so enabling either, or giving either a key, fails startup.
+        for (name, value) in [
+            ("INTEGRATION_GATEWAY_COMPOSIO_ENABLED", "true"),
+            ("INTEGRATION_GATEWAY_COMPOSIO_API_KEY", "c-key"),
+            ("INTEGRATION_GATEWAY_PIPEDREAM_ENABLED", "true"),
+            ("INTEGRATION_GATEWAY_PIPEDREAM_API_KEY", "pd-key"),
+        ] {
+            assert!(
+                ExternalGatewaysConfig::from_lookup(|k| (k == name).then(|| value.to_owned()))
+                    .is_err(),
+                "{name}={value} must fail startup"
+            );
+        }
 
         // Contradictory toggle + key fails startup.
         assert!(

@@ -18191,7 +18191,11 @@ CREATE FUNCTION public.workflow_follow_is_open(company uuid, decision uuid) RETU
         WHERE current_decision.company_id=company AND current_decision.id=decision AND current_decision.subject_kind='business'
           AND current_decision.submitted_at IS NULL AND wait.state='waiting' AND run.state IN ('queued','running','waiting'))
 $$;
-CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_identity uuid, person uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+-- Whether `person` may open the conversation `run_identity` belongs to: the run's direct thread
+-- (participants and the owner), its desk's read rule, or company-wide runs for owners and admins.
+-- One definition for follow reviewers and for agent readers acting for a person
+-- (`read_run_diagnostics`, fix-review 01).
+CREATE FUNCTION public.workflow_run_person_can_view(company uuid, run_identity uuid, person uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT EXISTS (SELECT 1 FROM public.principals AS principal
         JOIN LATERAL public.membership_of(principal.user_id, principal.company_id) AS member ON true
         JOIN public.users AS account ON account.id=principal.user_id
@@ -18204,6 +18208,9 @@ CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_ident
             OR (run.channel_id IS NOT NULL AND public.notification_principal_can_view(company,run.channel_id,principal.id)))))
           AND (run.thread_id IS NULL OR EXISTS (SELECT 1 FROM public.threads AS thread WHERE thread.company_id=company
             AND thread.channel_id IS NOT DISTINCT FROM run.channel_id AND thread.principal_id IS NOT DISTINCT FROM run.principal_id AND thread.id=run.thread_id)))
+$$;
+CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_identity uuid, person uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT public.workflow_run_person_can_view(company, run_identity, person)
 $$;
 
 CREATE FUNCTION public.guard_workflow_follow_spec() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -18936,7 +18943,7 @@ CREATE FUNCTION public.workflow_escalation_run_source_valid(
                         'local_agent.refused','http.approval_expired','http.approval_rejected',
                         'mcp.approval_expired','mcp.approval_rejected','message.approval_expired',
                         'message.approval_rejected','provisioning.approval_expired',
-                        'provisioning.approval_rejected')
+                        'provisioning.approval_rejected','integration.proposal_unavailable')
                 END
             END
     );

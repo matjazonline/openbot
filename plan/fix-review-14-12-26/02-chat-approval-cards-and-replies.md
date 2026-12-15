@@ -5,7 +5,7 @@
 > or staged rollouts for existing data.
 
 Source commit: `2a208483`, plan `plan/.archive/fix-connections`, phase p01.
-Status: proposed, 2026-12-14. Nothing is implemented.
+Status: implemented, 2026-12-15, with the deferrals listed under Results.
 
 ## Outcome
 
@@ -220,4 +220,46 @@ before its 5 s backoff ends.
 
 ## Results
 
-(To be filled in by the implementing session.)
+Implemented 2026-12-14/15. Environment: `. scratchpad/env.sh` (SQLX_OFFLINE, debug info off, phase-owned database `openbot_fr_author`, dropped and recreated after the migration edit).
+
+**What changed**
+- 2.1 (D2.1): the card goes only to Slack and Teams conversations whose readers review: a
+  private or standard channel, or a DM whose message author is a synchronous reviewer or passes
+  `workflow_follow_reviewer_eligible` for a follow decision. WhatsApp and public channels get no
+  card. `card_audience_reviews_on` in `decisions.rs`; test
+  `decision_card_audience_is_the_reviewers_conversation_only`.
+- 2.3: `ChatReconcileWorker::sweep_once` first calls `refresh_closed_decision_cards` (batch
+  50): active prompt deliveries whose decision closed off-chat (web decision, expiry,
+  cancellation) are moved to `updated` and get one refresh delivery each, in their own
+  transaction, `FOR UPDATE SKIP LOCKED`; a failing prompt moves to the back of the queue. A
+  dead-lettered refresh gets a new idempotency generation (`base:n`) on the next refresh.
+- 2.4 (D2.2): every non-settling click gets a notice (not a reviewer, already decided, no longer
+  open, invalid choice) through `send_clicker_notice`. Teams answers the invoke with neutral text
+  (`CARD_ACTION_RECEIVED`).
+- 2.7: wakeups no longer cut the delivery worker's error backoff short
+  (`delivery_worker_keeps_its_error_backoff_through_wakeups`).
+- README and `docs/transport_architecture.md` describe the audience, the notices and the sweep.
+
+**Not done, with reasons**
+- **2.2 deferred.** A workflow-owned delivery leaves `outcome_unknown` only with a
+  `workflow_action_evidence` row (`workflow_message_delivery_transition_guard`,
+  `guard_owned_delivery_part`), and the evidence subject in `action_reconciliation/delivery.rs`
+  requires email metadata, a recipient and exactly one part. Settling a chat reply means
+  generalising that subject: a redesign, not a fix.
+- **2.5 and 2.6** (PLAUSIBLE): not reproduced, not changed.
+- **Retry on `PromptNotFound`:** not added. The callback's completion commits with its audit row,
+  so a retry would need the router to roll that back first.
+- **Teams follow-up message to the clicker:** not sent. Teams gets only the neutral invoke text;
+  Slack gets the ephemeral notice.
+- **Concurrency check:** the web-submit-versus-click race was not added. The existing AC7
+  two-worker race still passes.
+
+**Checks**
+- `cargo test --locked --offline --lib -- decision_card_audience delivery_worker_keeps_its_error_backoff chat_approval_card interactivity hint_responder reconcile_worker`:
+  pass. `ac4_card_dead_letter_reconcile_and_composite_fk` gained Part D: a web approval, then
+  the sweep through `ChatReconcileQueue::refresh_closed_decision_cards`, gives one refresh per
+  prompt delivery, the prompt becomes `updated`, a second sweep adds nothing, and the open
+  decision's card is untouched. Its trigger message is now written by the reviewer, since under
+  D2.1 a DM card goes only to a reviewer.
+- `scripts/transport-boundary-check.sh` (with `rg` on `PATH`): passed.
+  `python3 scripts/check-integration-docs.py`: passed.

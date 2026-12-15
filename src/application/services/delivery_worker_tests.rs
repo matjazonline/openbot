@@ -408,6 +408,8 @@ struct ScriptedQueue {
     renewal_errors: Mutex<bool>,
     renewals: Mutex<usize>,
     claims: Mutex<usize>,
+    /// Every claim fails, as during a database outage.
+    claim_errors: Mutex<bool>,
     /// How many completions leave the delivery `sending`, i.e. with more parts to go.
     parts_still_sending: Mutex<usize>,
 }
@@ -431,6 +433,11 @@ impl DeliveryQueue for ScriptedQueue {
         _limit: i64,
     ) -> AppResult<Vec<ClaimedDelivery>> {
         *self.claims.lock().unwrap() += 1;
+        if *self.claim_errors.lock().unwrap() {
+            return Err(crate::app_error::AppError::Internal(
+                "scripted claim error".into(),
+            ));
+        }
         Ok(Vec::new())
     }
 
@@ -599,6 +606,41 @@ async fn delivery_worker_wakes_immediately_on_shared_notify() {
     assert!(
         claims_after > claims_before,
         "notify_one must wake the worker before the idle poll interval"
+    );
+
+    let _ = shutdown_tx.send(());
+    tokio::time::timeout(Duration::from_secs(2), handle)
+        .await
+        .expect("worker shuts down cleanly")
+        .unwrap();
+}
+
+/// fix-review 2.7: a wakeup shortens an idle poll, never an error backoff. During an outage every
+/// park and settle notifies the worker; honouring those would retry the failing claim at that rate.
+#[tokio::test]
+async fn delivery_worker_keeps_its_error_backoff_through_wakeups() {
+    let queue = Arc::new(ScriptedQueue::default());
+    *queue.claim_errors.lock().unwrap() = true;
+    let registry = Arc::new(TransportRegistry::new());
+    let wakeups = Arc::new(tokio::sync::Notify::new());
+    let worker =
+        Arc::new(DeliveryWorker::new(queue.clone(), registry).with_wakeups(wakeups.clone()));
+    let (shutdown_tx, shutdown_rx) = broadcast::channel(1);
+    let handle = tokio::spawn(async move {
+        worker.run(shutdown_rx).await;
+    });
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let claims_before = *queue.claims.lock().unwrap();
+    assert!(claims_before >= 1);
+    for _ in 0..5 {
+        wakeups.notify_one();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        *queue.claims.lock().unwrap(),
+        claims_before,
+        "a wakeup must not cut the error backoff short"
     );
 
     let _ = shutdown_tx.send(());

@@ -636,10 +636,31 @@ pub(crate) const MAILBOX_SCRIPT: &str = r##"        // The `theme-controller` ch
             }
         }
 
+        // The toggle itself decides where a send goes, read at send time: a browser restores a
+        // checked box on reload or back/forward but not `dataset`, so a mirrored mode could post a
+        // private note as a reply (fix-review 4.2, pages AGENTS.md).
+        function composerNoteToggle(form) {
+            return form.querySelector('[data-action="composer-internal-note"]');
+        }
+
+        function syncComposerNoteMode(root) {
+            var scope = root && root.querySelector ? root : document;
+            var form = scope.id === 'thread-composer-form'
+                ? scope
+                : scope.querySelector('#thread-composer-form');
+            var toggle = form && composerNoteToggle(form);
+            if (toggle) toggleComposerInternalNote(toggle);
+        }
+
+        window.addEventListener('pageshow', function () { syncComposerNoteMode(document); });
+        document.addEventListener('DOMContentLoaded', function () { syncComposerNoteMode(document); });
+        document.addEventListener('htmx:afterSwap', function (event) { syncComposerNoteMode(event.target); });
+
         document.addEventListener('htmx:configRequest', function (event) {
             var form = event.detail.elt;
             if (!form || form.id !== 'thread-composer-form') return;
-            var enabled = form.dataset.composerMode === 'internal-note';
+            var toggle = composerNoteToggle(form);
+            var enabled = Boolean(toggle && toggle.checked);
             var targetAction = enabled ? form.dataset.noteAction : form.dataset.replyAction;
             if (targetAction) {
                 event.detail.path = targetAction;
@@ -648,6 +669,10 @@ pub(crate) const MAILBOX_SCRIPT: &str = r##"        // The `theme-controller` ch
                 delete event.detail.parameters.deliver;
                 delete event.detail.parameters.mentions;
                 delete event.detail.parameters.reply_to_message_id;
+                var command = form.querySelector('[data-note-command]');
+                if (command && !event.detail.parameters.command_id) {
+                    event.detail.parameters.command_id = command.value;
+                }
             } else {
                 delete event.detail.parameters.command_id;
             }
@@ -2627,7 +2652,7 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
                 <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                     {delivery_toggle}
                     <label class="label cursor-pointer justify-start gap-2 p-0">
-                        <input type="checkbox" class="toggle toggle-primary toggle-xs" data-action="composer-internal-note">
+                        <input type="checkbox" class="toggle toggle-primary toggle-xs" data-action="composer-internal-note" autocomplete="off">
                         <span class="text-xs opacity-60">Internal note</span>
                     </label>
                 </div>
@@ -2761,7 +2786,10 @@ fn unrestricted_message_bubble(
     actions: MessageActions,
     response_outcomes: &[&crate::application::workflow::channel_reply::ChannelResponseOutcome],
 ) -> String {
-    let is_agent = message.is_agent();
+    // A platform system event (a run's failure note) is neither an agent's reply nor sent
+    // anywhere: plain escaped text, its own style, never Markdown links or images (fix-review 1.5).
+    let is_system_event = message.entry_kind == ThreadEntryKind::SystemEvent;
+    let is_agent = message.is_agent() && !is_system_event;
     // Written by an agent in *another* channel: an inbound message only carries the agent role
     // when it came in over the internal delivery path, which validates the sender against its
     // source channel. Nothing arriving from the wire can reach this combination.
@@ -2842,7 +2870,13 @@ fn unrestricted_message_bubble(
         },
         // Read by the column when a bubble streams in: only the agent's own reply answers the
         // question its row's activity mark was asking.
-        role = if is_agent { "agent" } else { "human" },
+        role = if is_system_event {
+            "system"
+        } else if is_agent {
+            "agent"
+        } else {
+            "human"
+        },
         audience = message.audience.as_str(),
         entry_kind = message.entry_kind.as_str(),
         boundary = format_args!(
@@ -2852,6 +2886,8 @@ fn unrestricted_message_bubble(
         ),
         bubble_class = if is_internal_note {
             "border border-info/40 bg-info/10 text-base-content"
+        } else if is_system_event {
+            "border border-base-300 bg-base-200 text-base-content"
         } else if is_viewer {
             "chat-bubble-primary"
         } else {
@@ -2859,6 +2895,10 @@ fn unrestricted_message_bubble(
         },
         internal_label = if is_internal_note {
             r#"<div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-info">Internal only</div>"#
+        } else if is_system_event && message.audience == MessageAudience::InternalOnly {
+            r#"<div class="mb-1 text-[10px] font-bold uppercase tracking-wider opacity-70">System · Internal — not sent</div>"#
+        } else if is_system_event {
+            r#"<div class="mb-1 text-[10px] font-bold uppercase tracking-wider opacity-70">System</div>"#
         } else {
             ""
         },

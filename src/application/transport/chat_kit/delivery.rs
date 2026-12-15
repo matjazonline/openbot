@@ -281,9 +281,15 @@ pub struct ClaimedUnknownPart {
     pub part: StoredPart,
 }
 
-/// The reconcile sweep's queue: leased claims over due `outcome_unknown` chat parts.
+/// The reconcile sweep's queue: leased claims over due `outcome_unknown` chat parts, and the
+/// refresh of approval cards whose decision closed off-chat.
 #[async_trait]
 pub trait ChatReconcileQueue: Send + Sync {
+    /// Enqueues a card refresh for up to `limit` live approval-card prompts whose decision is no
+    /// longer open, however it closed: decided on its page, expired or cancelled (fix-review 2.3).
+    /// Concurrent sweepers take disjoint prompts. Returns how many prompts it refreshed.
+    async fn refresh_closed_decision_cards(&self, limit: i64) -> AppResult<usize>;
+
     /// Leases up to `limit` due parts of non-workflow chat deliveries to `owner` for `lease`.
     /// Concurrent claimants get disjoint parts.
     async fn claim_unknown_parts(

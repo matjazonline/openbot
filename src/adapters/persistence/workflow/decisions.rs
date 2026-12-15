@@ -230,12 +230,15 @@ async fn park_on(
     };
     let chat_card = Box::pin(prepare_chat_card_on(
         tx,
-        scope,
-        notices,
-        &activation.step,
-        &spec,
-        decision,
-        deadline,
+        ChatCardRequest {
+            scope,
+            notices,
+            step: &activation.step,
+            spec: &spec,
+            decision,
+            deadline,
+            reviewers: &reviewers,
+        },
     ))
     .await?;
     // Boxing keeps the compound transactional park below the stock test-thread stack budget.
@@ -480,7 +483,7 @@ async fn resolve_source_chat_binding_on(
            FROM origin \
            JOIN ({active_select}) AS active \
              ON active.company_id = origin.company_id AND active.id = origin.binding_id \
-          WHERE active.transport IN ('slack', 'microsoft_teams', 'whatsapp')"
+          WHERE active.transport IN ('slack', 'microsoft_teams')"
     );
     sqlx::query_as::<_, SourceChatBindingRow>(&binding_query)
         .bind(company_id)
@@ -492,23 +495,91 @@ async fn resolve_source_chat_binding_on(
         .map_err(AppError::from)
 }
 
-/// Resolves and composes one approval card for the chat conversation that originated this
-/// `decision.human` run (FXC-P01 D1). Emits `None` for `in_app_only` runs, rooms, non-chat
-/// triggers (email, schedule, webhook, watcher, manual), or inactive chat bindings.
-async fn prepare_chat_card_on(
-    tx: &mut Transaction<'_, Postgres>,
+struct ChatCardRequest<'a> {
     scope: ActivationRequest,
-    notices: &DecisionNotices,
-    step: &StepId,
-    spec: &DecisionSpecification,
+    notices: &'a DecisionNotices,
+    step: &'a StepId,
+    spec: &'a DecisionSpecification,
     decision: Uuid,
     deadline: DateTime<Utc>,
+    reviewers: &'a PreparedReviewers,
+}
+
+/// Whether the people who read `kind` can review this decision (fix-review D2.1). A card carries
+/// the workflow title, the step, the decision page link and buttons, so it goes only where its
+/// readers act on it: a private or standard channel a manager bound to the desk, or a direct
+/// message with a reviewer. Never a WhatsApp number (its reader is a customer) or a public or
+/// shared channel (anyone may read it).
+async fn card_audience_reviews_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    kind: Option<crate::entities::transport::ExternalConversationKind>,
+    source_message_id: Uuid,
+    reviewers: &PreparedReviewers,
+) -> AppResult<bool> {
+    use crate::entities::transport::ExternalConversationKind;
+    match kind {
+        Some(
+            ExternalConversationKind::PrivateChannel | ExternalConversationKind::StandardChannel,
+        ) => Ok(true),
+        Some(ExternalConversationKind::DirectMessage) => {
+            let author: Option<Uuid> = sqlx::query_scalar(
+                "SELECT author.id FROM messages AS message \
+                   JOIN principals AS author \
+                     ON author.company_id = message.company_id \
+                    AND author.id = message.author_principal_id AND author.kind = 'person' \
+                  WHERE message.company_id = $1 AND message.id = $2",
+            )
+            .bind(scope.company.as_uuid())
+            .bind(source_message_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+            let Some(author) = author else {
+                return Ok(false);
+            };
+            match reviewers {
+                PreparedReviewers::Synchronous { reviewers, .. } => Ok(reviewers
+                    .iter()
+                    .any(|reviewer| reviewer.principal_id == author)),
+                PreparedReviewers::Follow => Ok(sqlx::query_scalar(
+                    "SELECT workflow_follow_reviewer_eligible($1, $2, $3)",
+                )
+                .bind(scope.company.as_uuid())
+                .bind(scope.run.as_uuid())
+                .bind(author)
+                .fetch_one(&mut **tx)
+                .await?),
+            }
+        }
+        Some(
+            ExternalConversationKind::PublicChannel | ExternalConversationKind::WhatsappNumber,
+        )
+        | None => Ok(false),
+    }
+}
+
+/// Resolves and composes one approval card for the chat conversation that originated this
+/// `decision.human` run (FXC-P01 D1). Emits `None` for `in_app_only` runs, rooms, non-chat
+/// triggers (email, schedule, webhook, watcher, manual), inactive chat bindings, and
+/// conversations whose readers cannot review (`card_audience_reviews_on`).
+async fn prepare_chat_card_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: ChatCardRequest<'_>,
 ) -> AppResult<Option<ComposedDecisionChatCard>> {
     use crate::entities::transport::{
         ChannelBindingId, ExternalConversationKind, ExternalEndpointKey, InstallationId,
         PrincipalId, TransportKind,
     };
     use std::str::FromStr;
+    let ChatCardRequest {
+        scope,
+        notices,
+        step,
+        spec,
+        decision,
+        deadline,
+        reviewers,
+    } = request;
 
     let ctx = load_chat_card_run_context_on(tx, scope).await?;
     if ctx.delivery_policy == "in_app_only" || ctx.is_room {
@@ -553,6 +624,10 @@ async fn prepare_chat_card_on(
         .map_err(|error| {
             AppError::Internal(format!("Invalid chat binding conversation_kind: {error}"))
         })?;
+    if !card_audience_reviews_on(tx, scope, conversation_kind, source_message_id, reviewers).await?
+    {
+        return Ok(None);
+    }
     let (mapped_thread, first_message) =
         crate::adapters::persistence::thread::external::outbound_thread_placement_on(
             tx,
@@ -1342,3 +1417,7 @@ async fn decision_wait_on(
 
 #[path = "decision_tokens.rs"]
 pub(super) mod tokens;
+
+#[cfg(test)]
+#[path = "decision_card_audience_tests.rs"]
+mod card_audience_tests;

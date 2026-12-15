@@ -236,9 +236,12 @@ impl WebhookVerifier for TeamsWebhookVerifier {
 }
 
 /// The invoke response for a stored `adaptiveCard/action`: settlement happens in the inbound
-/// worker, and the refreshed card follows as a separate update.
+/// worker after this response, so it cannot say the choice was recorded (a non-reviewer's click
+/// is refused there). The refreshed card shows the outcome (fix-review 2.4).
+pub(crate) const CARD_ACTION_RECEIVED: &str = "Received. The card updates once your response is processed; if it does not change, your choice was not recorded.";
+
 fn card_action_acknowledgement() -> Response {
-    card_action_message("Your response was recorded.")
+    card_action_message(CARD_ACTION_RECEIVED)
 }
 
 fn card_action_message(text: &str) -> Response {

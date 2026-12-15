@@ -102,7 +102,9 @@ as it queues, runs, waits or ends, and its discussions panel shows each discussi
 and remaining allowance.
 
 An agent member answers through the room with its own autonomous workflow: the roster write gives
-it a room member binding at the version its direct binding runs. That workflow's output must be
+it a room member binding at the version its direct binding runs, and every later write to the
+direct binding rewrites it, so approvers, resources and activation never stay behind in the room
+(see [agent authoring](agent-authoring.md#joining-a-room)). That workflow's output must be
 able to carry the room's `mentions` (see [agent authoring](agent-authoring.md#joining-a-room)).
 Otherwise the agent joins without a member binding, and its turns are refused `room.unavailable`.
 A local agent's turn is refused `room.step_unsupported`.

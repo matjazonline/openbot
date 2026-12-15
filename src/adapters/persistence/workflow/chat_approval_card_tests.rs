@@ -1557,7 +1557,10 @@ async fn ac2_teams_channel_decision_card_posts_to_thread_records_and_settles() {
         .await
         .unwrap();
     let body_json: Value = serde_json::from_slice(&body_bytes).unwrap();
-    assert_eq!(body_json["value"], "Your response was recorded.");
+    assert_eq!(
+        body_json["value"],
+        crate::adapters::http::routes::webhooks::teams::CARD_ACTION_RECEIVED
+    );
 
     assert_eq!(
         inbound_worker
@@ -2026,7 +2029,6 @@ async fn ac4_card_dead_letter_reconcile_and_composite_fk() {
     let p = Arc::new(fixture.persistence.clone());
     let company_id = fixture.target.company.as_uuid();
     let owner_id = fixture.target.actor.user_id();
-    let owner_principal = fixture.principal(owner_id).await;
     let reviewer_user = member(&fixture, "admin").await;
     let reviewer_principal = fixture.principal(reviewer_user).await;
     let notices = make_notices(&p);
@@ -2123,7 +2125,8 @@ async fn ac4_card_dead_letter_reconcile_and_composite_fk() {
                 company_id,
                 desk_id,
                 thread.id,
-                owner_principal,
+                // The reviewer writes in its own DM, so the card may go there (fix-review D2.1).
+                reviewer_principal,
                 "Trigger decision",
             )
             .await;
@@ -2302,6 +2305,92 @@ async fn ac4_card_dead_letter_reconcile_and_composite_fk() {
     .await
     .unwrap();
     assert_eq!(recorded_key_2, "1735005099.000222");
+
+    // Part D (fix-review 2.3): a decision closed off-chat (here approved on the web) refreshes its
+    // card from the reconcile sweep: one refresh per prompt delivery, the prompt moves to
+    // `updated`, a second sweep adds nothing, and the still-open decision's card is untouched.
+    let (expected_revision, expected_artifact): (i64, String) = sqlx::query_as(
+        "SELECT expected_revision, expected_artifact FROM message_delivery_interactive_prompts \
+          WHERE company_id = $1 AND decision_id = $2",
+    )
+    .bind(company_id)
+    .bind(rec1_decision)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    p.submit_decision(crate::application::workflow::decisions::SubmitDecision {
+        company: fixture.target.company,
+        actor: crate::application::workflow::WorkflowActor::authenticated(reviewer_user).unwrap(),
+        decision: crate::application::workflow::decisions::DecisionId(rec1_decision),
+        command_key: crate::application::workflow::decisions::DecisionCommandKey::parse(
+            "ac4-web-approve",
+        )
+        .unwrap(),
+        expected_revision,
+        expected_artifact,
+        choice: "approve".into(),
+        feedback: String::new(),
+        data: json!({}),
+    })
+    .await
+    .unwrap();
+    let sweep = || async {
+        crate::application::transport::chat_kit::ChatReconcileQueue::refresh_closed_decision_cards(
+            &*p, 50,
+        )
+        .await
+        .unwrap()
+    };
+    assert!(sweep().await >= 1);
+    let prompt_rows = |decision: Uuid| {
+        let p = p.clone();
+        async move {
+            sqlx::query_as::<_, (Uuid, String)>(
+                "SELECT prompt_id, status FROM interactive_prompt_deliveries \
+                  WHERE company_id = $1 AND decision_id = $2",
+            )
+            .bind(company_id)
+            .bind(decision)
+            .fetch_all(p.pool())
+            .await
+            .unwrap()
+        }
+    };
+    let closed = prompt_rows(rec1_decision).await;
+    assert!(!closed.is_empty());
+    let refreshes = || {
+        let p = p.clone();
+        let prompt = closed[0].0;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM message_deliveries \
+                  WHERE company_id = $1 AND idempotency_key LIKE $2",
+            )
+            .bind(company_id)
+            .bind(format!("interactive_refresh:{prompt}:%"))
+            .fetch_one(p.pool())
+            .await
+            .unwrap()
+        }
+    };
+    assert!(
+        closed.iter().all(|(_, status)| status == "updated"),
+        "{closed:?}"
+    );
+    assert_eq!(refreshes().await, closed.len() as i64);
+    sweep().await;
+    assert_eq!(
+        refreshes().await,
+        closed.len() as i64,
+        "a second sweep adds nothing"
+    );
+    assert!(
+        prompt_rows(rec2_decision)
+            .await
+            .iter()
+            .all(|(_, status)| status == "active"),
+        "an open decision's card is not refreshed"
+    );
 
     // Part C: Composite FK rejects mismatched binding_id / transport on message_delivery_interactive_prompts.
     sqlx::query("DELETE FROM message_delivery_interactive_prompts WHERE delivery_id = $1")

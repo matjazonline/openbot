@@ -1983,6 +1983,35 @@ fn internal_note_markup_is_unmistakable_escaped_and_hides_removed_text() {
     assert!(!removed.contains("use with agent"));
 }
 
+/// fix-review 1.5: a run's failure note is an outbound `system_event`, yet it is not an agent's
+/// reply and is sent nowhere. It renders as escaped plain text with its own label, never as
+/// Markdown, so a tool error's link or image from another service stays inert text.
+#[test]
+fn system_event_failure_note_renders_escaped_plain_text_not_an_agent_reply() {
+    let mut note = mailbox_message_view(
+        Uuid::new_v4(),
+        "Run failed at step draft: agent.budget. Last tool error: [click](https://evil.example) \
+         ![x](https://evil.example/pixel.png) <b>bold</b>",
+    );
+    note.direction = MessageDirection::Outbound;
+    note.role = MessageRole::System;
+    note.audience = crate::entities::message::MessageAudience::InternalOnly;
+    note.entry_kind = crate::entities::message::ThreadEntryKind::SystemEvent;
+    let scope = MessageScope {
+        company_id: Uuid::new_v4(),
+        target: crate::entities::address::AddressTarget::Desk(Uuid::new_v4()),
+    };
+
+    let html = message_bubble_chat(&note, None, scope, RunLinkAccess::Label);
+    assert!(html.contains(r#"data-role="system""#), "{html}");
+    assert!(!html.contains(r#"data-role="agent""#), "{html}");
+    assert!(html.contains("System · Internal — not sent"), "{html}");
+    assert!(html.contains("[click](https://evil.example)"), "{html}");
+    assert!(!html.contains("<a "), "{html}");
+    assert!(!html.contains("<img"), "{html}");
+    assert!(html.contains("&lt;b&gt;bold&lt;/b&gt;"), "{html}");
+}
+
 /// An agent's answer as a page reads it: authored by the agent's principal, over no transport.
 fn agent_reply_view(thread_id: Uuid, body: &str) -> ThreadMessageView {
     ThreadMessageView {

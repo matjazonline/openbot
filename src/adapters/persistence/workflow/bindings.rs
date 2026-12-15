@@ -110,7 +110,9 @@ pub(super) async fn save_binding_on(
         .bind(revision(configuration.revision().get())?).bind(change.event()).bind(command.actor().user_id())
         .bind(acting.map(|role| role.to_string()))
         .execute(&mut **tx).await.map_err(write_error)?;
-    Ok(())
+    // A copy of authority-carrying configuration is rewritten by every writer of its source
+    // (src/AGENTS.md): an agent's room member bindings follow its direct binding (fix-review D4.1).
+    super::provisioning::follow_direct_binding_on(tx, command).await
 }
 
 fn validate_change(command: &PreparedBinding, current: Option<&BindingState>) -> AppResult<Change> {

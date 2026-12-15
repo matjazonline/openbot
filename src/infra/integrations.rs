@@ -484,7 +484,7 @@ mod tests {
         assert!(!air_gapped.mcp_directory_configured);
         assert!(air_gapped.external_gateways.is_empty());
 
-        // 2. Configured MCP directory + Composio & ActionGateway: all wired in composition.
+        // 2. Configured MCP directory + ActionGateway: all wired in composition.
         let configured = gateway_with_config(
             &p,
             &config,
@@ -494,7 +494,6 @@ mod tests {
                 index_url: Some("https://mcp.openbot.example/index.json".into()),
             },
             ExternalGatewaysConfig::from_lookup(|k| match k {
-                "INTEGRATION_GATEWAY_COMPOSIO_ENABLED" => Some("true".into()),
                 "INTEGRATION_GATEWAY_ACTION_URL" => {
                     Some("https://actions.acme-cloud.example".into())
                 }
@@ -504,12 +503,7 @@ mod tests {
         )
         .expect("configured composition");
         assert!(configured.mcp_directory_configured);
-        assert_eq!(configured.external_gateways.len(), 2);
-        assert!(
-            configured
-                .external_gateways
-                .contains_key(&ExternalGatewayKind::Composio)
-        );
+        assert_eq!(configured.external_gateways.len(), 1);
         assert!(
             configured
                 .external_gateways

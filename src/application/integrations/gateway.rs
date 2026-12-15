@@ -102,6 +102,34 @@ pub trait ManagementGateway: Send + Sync {
     ) -> IntegrationResult<GrantInspection>;
 }
 
+/// Saves a static secret under `input.key`, replacing the value of an account the owner already
+/// holds under that key instead of failing on the key's uniqueness. A workflow re-asks a key to
+/// rotate it, and a request retried after a later step failed meets the account it created
+/// itself (fix-review 3.1, 3.6). One definition for the secret card and gateway connect.
+pub async fn save_static_account_by_key(
+    gateway: &dyn IntegrationGateway,
+    owner: &VerifiedOwner,
+    input: StaticAccountInput,
+) -> IntegrationResult<ConnectedAccount> {
+    let mut after = None;
+    // Bounded like the card's account choice: 20 pages of 50.
+    for _ in 0..20 {
+        let page = gateway
+            .list_accounts(owner, PageRequest::new(after, 50)?)
+            .await?;
+        if let Some(existing) = page.accounts.into_iter().find(|a| a.key == input.key) {
+            return gateway
+                .replace_static_account(owner, existing.id, existing.revision, input)
+                .await;
+        }
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    gateway.create_static_account(owner, input).await
+}
+
 #[derive(Debug, Clone)]
 pub struct BeginConnect {
     pub app: AppId,

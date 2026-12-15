@@ -112,6 +112,55 @@ cargo fmt --check
 python3 scripts/check-integration-docs.py
 ```
 
+### Full gate result (2026-12-15)
+
+`cargo fmt --check && ./scripts/check.sh` ran once with every phase in place. `check.sh` runs
+the stack budget and the integration-docs check itself. Clippy then failed on two redundant field
+names in `interactive.rs` (`prompt_id: prompt_id`, `company_id: company_id`). They were fixed, and
+`cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` were run again; both
+passed.
+
+**Passed:** Formatting, patch whitespace, transport boundary, workflow-sample boundary,
+integration boundary and docs, evidence-validator fixtures, offline compilation, migrations, SQLx
+metadata, test compilation, conformance families, ignored browser fixture producers, lease budget,
+blueprint hold budget, memory model preparation, memory backup/restore, OpenBot+memory
+integration, deployment scripts and runner coverage.
+
+**Database-backed suite: 6041 passed, 10 failed.** The stack-budget run at 2 MiB gave the same
+result and printed "tests failed for a reason unrelated to the stack budget". No stack overflow
+occurred.
+
+- Eight failures are environmental, not caused by this change:
+  - Six `cloudroom_*` e2e tests: "build the counted Node e2e peer before Rust tests".
+  - Two `cloudroom_*_rust_node_*` wire tests: Node cannot resolve `zod`, because `node_modules`
+    is not installed in this worktree.
+- `room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit` predates this
+  change. It also fails on `cf34f69f` in a clean worktree; see phase 04 Results.
+- `room_transport_an_emailed_question_is_answered_by_email_and_resumes_the_turn` failed in both
+  full runs. At the time of the timeout:
+  - the run had succeeded and the room turn had completed;
+  - the second `workflow_reply` delivery had not finished within the 30 s engine window.
+
+  Outside the full suite it passes alone and in `cargo test --lib channel_reply_e2e` (45 tests,
+  3 of 3 runs). The test uses a database of its own (pool of 5), so the new closed-card sweep has
+  no prompts to touch there. It was not rerun on `cf34f69f` under full-suite load, which takes
+  about 75 minutes, so whether it predates this change is **not proven**. The likely cause is load
+  on the test's timing.
+
+**Could not run in this environment:**
+- Local-agent plugin typecheck and package: `tsc` is missing, and the pinned Node is v24 while
+  v26 is installed.
+- Generated CSS: `node_modules/.bin/tailwindcss` is missing.
+- Frontend protocols and browser protocols: `@playwright/test` is missing. This covers
+  `room-composer-browser.mjs`, which phase 04 changed, so that browser step has **not run**.
+- Query statistics: `pg_stat_statements.track` is not configured.
+- Knowledge, memory and attribution production images: no Docker daemon.
+- Memory service suite and standalone journey, attribution service and browser integration, and
+  managed Doop: they need Docker, Chrome (`DOOP_TEST_UI_CHROME`) and `node_modules`.
+- Retained workflow evidence: an evidence hash mismatch on
+  `plan/.archive/departments/11-access-rules/.../11A-P02-mutation.txt`. This change does not
+  touch that file.
+
 ## Rules added
 
 Each rule is one short addition to an `AGENTS.md`:

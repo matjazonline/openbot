@@ -451,8 +451,13 @@ impl InteractiveCallbackStore for PostgresPersistence {
 
                 match submission.disposition {
                     DecisionDisposition::Applied => {
-                        let refresh_enqueued =
-                            mark_updated_and_enqueue_refreshes(&mut tx, callback, &summary).await?;
+                        let refresh_enqueued = mark_updated_and_enqueue_refreshes_on(
+                            &mut tx,
+                            callback.company_id,
+                            callback.prompt_id,
+                            &summary,
+                        )
+                        .await?;
                         insert_audit_row(
                             &mut tx,
                             callback,
@@ -495,8 +500,13 @@ impl InteractiveCallbackStore for PostgresPersistence {
                     decision_binding.decision_id,
                 )
                 .await?;
-                let refresh_enqueued =
-                    mark_updated_and_enqueue_refreshes(&mut tx, callback, &summary).await?;
+                let refresh_enqueued = mark_updated_and_enqueue_refreshes_on(
+                    &mut tx,
+                    callback.company_id,
+                    callback.prompt_id,
+                    &summary,
+                )
+                .await?;
                 insert_audit_row(
                     &mut tx,
                     callback,
@@ -603,8 +613,13 @@ impl PostgresPersistence {
     ) -> AppResult<InteractiveCallbackExecution> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
         let summary = load_settled_summary(&mut tx, callback.company_id, decision_id).await?;
-        let refresh_enqueued =
-            mark_updated_and_enqueue_refreshes(&mut tx, callback, &summary).await?;
+        let refresh_enqueued = mark_updated_and_enqueue_refreshes_on(
+            &mut tx,
+            callback.company_id,
+            callback.prompt_id,
+            &summary,
+        )
+        .await?;
         insert_audit_row(
             &mut tx,
             callback,
@@ -737,9 +752,13 @@ async fn load_settled_summary(
     Ok(truncate_chars(&summary, 512).to_string())
 }
 
-async fn mark_updated_and_enqueue_refreshes(
+/// Marks every live delivery of `prompt_id` updated and enqueues one card refresh per active
+/// binding. A refresh whose earlier delivery dead-lettered is enqueued again under the next
+/// generation, so a later click or sweep can still correct a stale card (fix-review 2.3).
+async fn mark_updated_and_enqueue_refreshes_on(
     tx: &mut Transaction<'_, Postgres>,
-    callback: &InteractiveCallback,
+    company_id: Uuid,
+    prompt_id: InteractivePromptId,
     summary: &str,
 ) -> AppResult<usize> {
     let bounded_summary = truncate_chars(summary, 512);
@@ -750,8 +769,8 @@ async fn mark_updated_and_enqueue_refreshes(
                   updated_at = CURRENT_TIMESTAMP
             WHERE company_id = $1 AND prompt_id = $2 AND status = 'active'"#,
     )
-    .bind(callback.company_id)
-    .bind(callback.prompt_id.as_uuid())
+    .bind(company_id)
+    .bind(prompt_id.as_uuid())
     .bind(bounded_summary)
     .execute(&mut **tx)
     .await
@@ -780,8 +799,8 @@ async fn mark_updated_and_enqueue_refreshes(
               AND (cb.installation_id IS NULL OR inst.status = 'active')
             ORDER BY ipd.binding_id ASC"#,
     )
-    .bind(callback.company_id)
-    .bind(callback.prompt_id.as_uuid())
+    .bind(company_id)
+    .bind(prompt_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
     .map_err(AppError::from)?;
@@ -804,7 +823,7 @@ async fn mark_updated_and_enqueue_refreshes(
             .map_err(|e| AppError::Internal(format!("Invalid refresh thread key: {e}")))?;
 
         let payload_body = InteractiveCardRefreshPayload {
-            prompt_id: callback.prompt_id,
+            prompt_id,
             binding_id: ChannelBindingId::new(target_row.binding_id),
             installation_id: target_row.installation_id.map(InstallationId::new),
             external_thread_key,
@@ -828,17 +847,37 @@ async fn mark_updated_and_enqueue_refreshes(
         };
         let parts = NewDelivery::frozen_parts(vec![part])
             .map_err(|e| AppError::Internal(format!("Invalid refresh parts: {e}")))?;
-        let idempotency_key = DeliveryKey::parse(format!(
+        let base = format!(
             "interactive_refresh:{}:{}:updated",
-            callback.prompt_id, target_row.binding_id
-        ))
-        .map_err(|e| AppError::Internal(format!("Invalid refresh idempotency key: {e}")))?;
+            prompt_id, target_row.binding_id
+        );
+        let (earlier, dead): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE status = 'dead_letter') \
+               FROM message_deliveries \
+              WHERE company_id = $1 AND destination_binding_id = $2 \
+                AND (idempotency_key = $3 OR idempotency_key LIKE $3 || ':%')",
+        )
+        .bind(company_id)
+        .bind(target_row.binding_id)
+        .bind(&base)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        // Every earlier refresh dead-lettered: the card is still stale, so try the next
+        // generation. Otherwise the earlier key absorbs this one.
+        let key = if earlier > 0 && earlier == dead {
+            format!("{base}:{earlier}")
+        } else {
+            base
+        };
+        let idempotency_key = DeliveryKey::parse(key)
+            .map_err(|e| AppError::Internal(format!("Invalid refresh idempotency key: {e}")))?;
 
         let creation = insert_binding_notification_delivery_on(
             tx as &mut PgConnection,
             &NewBindingNotificationDelivery {
                 id: DeliveryId::random(),
-                company_id: callback.company_id,
+                company_id,
                 target: address_target,
                 destination_binding_id: ChannelBindingId::new(target_row.binding_id),
                 correlation_id: CorrelationId::new(),
@@ -854,6 +893,94 @@ async fn mark_updated_and_enqueue_refreshes(
         }
     }
     Ok(enqueued)
+}
+
+/// The sweep side of fix-review 2.3: approval-card prompts still `active` although their decision
+/// closed off-chat. Rows are taken `FOR UPDATE SKIP LOCKED`, so concurrent sweepers take disjoint
+/// prompts, and each prompt is refreshed in its own transaction, which moves it to `updated`.
+pub(crate) async fn refresh_closed_decision_cards(
+    persistence: &PostgresPersistence,
+    limit: i64,
+) -> AppResult<usize> {
+    let candidates: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        r#"SELECT prompt.company_id, prompt.prompt_id, prompt.decision_id
+             FROM interactive_prompt_deliveries AS prompt
+            WHERE prompt.status = 'active'
+              AND prompt.decision_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM workflow_decisions AS decision
+                    JOIN workflow_waits AS wait
+                      ON wait.company_id = decision.company_id AND wait.id = decision.wait_id
+                    JOIN workflow_runs AS run
+                      ON run.company_id = decision.company_id AND run.id = decision.run_id
+                   WHERE decision.company_id = prompt.company_id
+                     AND decision.id = prompt.decision_id
+                     AND decision.submitted_at IS NULL
+                     AND wait.state = 'waiting'
+                     AND run.state IN ('queued', 'running', 'waiting'))
+            GROUP BY prompt.company_id, prompt.prompt_id, prompt.decision_id
+            ORDER BY min(prompt.updated_at), prompt.prompt_id
+            LIMIT $1"#,
+    )
+    .bind(limit)
+    .fetch_all(persistence.pool())
+    .await
+    .map_err(AppError::from)?;
+    let mut refreshed = 0usize;
+    for (company_id, prompt_id, decision_id) in candidates {
+        match refresh_closed_prompt(persistence, company_id, prompt_id, decision_id).await {
+            Ok(true) => refreshed += 1,
+            Ok(false) => {}
+            Err(error) => {
+                // Moved to the back of the queue, so a prompt that cannot be refreshed never
+                // takes a whole batch on every sweep.
+                tracing::warn!(%company_id, %prompt_id, %error, "Could not refresh a closed decision's card");
+                sqlx::query(
+                    "UPDATE interactive_prompt_deliveries SET updated_at = CURRENT_TIMESTAMP \
+                      WHERE company_id = $1 AND prompt_id = $2 AND status = 'active'",
+                )
+                .bind(company_id)
+                .bind(prompt_id)
+                .execute(persistence.pool())
+                .await
+                .map_err(AppError::from)?;
+            }
+        }
+    }
+    Ok(refreshed)
+}
+
+async fn refresh_closed_prompt(
+    persistence: &PostgresPersistence,
+    company_id: Uuid,
+    prompt_id: Uuid,
+    decision_id: Uuid,
+) -> AppResult<bool> {
+    let mut tx = persistence.pool().begin().await.map_err(AppError::from)?;
+    let still_active: Option<Uuid> = sqlx::query_scalar(
+        "SELECT prompt_id FROM interactive_prompt_deliveries \
+          WHERE company_id = $1 AND prompt_id = $2 AND status = 'active' \
+          LIMIT 1 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(company_id)
+    .bind(prompt_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::from)?;
+    if still_active.is_none() {
+        tx.rollback().await.map_err(AppError::from)?;
+        return Ok(false);
+    }
+    let summary = load_settled_summary(&mut tx, company_id, decision_id).await?;
+    mark_updated_and_enqueue_refreshes_on(
+        &mut tx,
+        company_id,
+        InteractivePromptId::new(prompt_id),
+        &summary,
+    )
+    .await?;
+    tx.commit().await.map_err(AppError::from)?;
+    Ok(true)
 }
 
 fn format_decision_summary(choice: &str, display_label: &str, at: DateTime<Utc>) -> String {

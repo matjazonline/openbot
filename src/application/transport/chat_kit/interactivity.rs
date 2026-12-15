@@ -18,6 +18,17 @@ use crate::{
 
 /// Ephemeral hint returned when an unlinked external provider user clicks an approval button.
 pub const UNLINKED_ACTOR_APPROVAL_HINT: &str = "Link your OpenBots account to approve";
+/// A linked member who is not one of this request's reviewers clicked a decision button.
+pub const NOT_A_REVIEWER_NOTICE: &str =
+    "You are not a reviewer of this request, so your choice was not recorded.";
+/// The request was decided before this click arrived.
+pub const ALREADY_DECIDED_NOTICE: &str =
+    "This request was already decided, so your choice was not recorded.";
+/// The request expired, was cancelled, or its card is no longer current.
+pub const NO_LONGER_OPEN_NOTICE: &str =
+    "This request is no longer open, so your choice was not recorded.";
+/// The choice needs something the click did not carry, such as a note.
+pub const INVALID_CHOICE_NOTICE: &str = "That choice could not be recorded. Requesting changes needs a note: open the request to add one.";
 
 /// Parameters for recording one posted interactive prompt on a bound channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +91,23 @@ impl InteractiveCallbackOutcome {
         }
     }
 
+    /// What the person who clicked is told when the click changed nothing (fix-review D2.2).
+    /// A settled or replayed click says so through the refreshed card instead.
+    pub const fn clicker_notice(&self) -> Option<&'static str> {
+        match self {
+            Self::UnlinkedActor { hint } => Some(hint),
+            Self::UnauthorizedActor => Some(NOT_A_REVIEWER_NOTICE),
+            Self::AlreadySettled { .. } => Some(ALREADY_DECIDED_NOTICE),
+            Self::StalePrompt | Self::PromptNotFound | Self::InactiveBinding => {
+                Some(NO_LONGER_OPEN_NOTICE)
+            }
+            Self::InvalidAction { .. } => Some(INVALID_CHOICE_NOTICE),
+            Self::Settled { .. } | Self::Replayed { .. } | Self::ConnectAppAcknowledged { .. } => {
+                None
+            }
+        }
+    }
+
     pub const fn refresh_enqueued(&self) -> usize {
         match self {
             Self::Settled {
@@ -131,15 +159,16 @@ pub trait InteractiveCallbackStore: Send + Sync {
     ) -> AppResult<InteractiveCallbackExecution>;
 }
 
-/// Transport-specific best-effort delivery of ephemeral unlinked-actor hints (e.g., Slack
-/// `response_url` ephemeral message or WhatsApp in-window reply). Never settles a decision.
+/// Transport-specific best-effort delivery of a notice to the person who clicked (e.g., Slack
+/// `response_url` ephemeral message or WhatsApp in-window reply): why their click changed
+/// nothing (`InteractiveCallbackOutcome::clicker_notice`). Never settles a decision.
 #[async_trait]
 pub trait InteractiveHintResponder: Send + Sync {
-    async fn send_unlinked_actor_hint(
+    async fn send_clicker_notice(
         &self,
         event: &InboundEventRecord,
         callback: &InteractiveCallback,
-        hint: &'static str,
+        notice: &'static str,
     ) -> AppResult<()>;
 }
 

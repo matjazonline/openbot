@@ -1039,4 +1039,85 @@ async fn room_routes_approving_agent_joins_creates_and_rejoins_with_direct_param
     .await;
     assert_eq!(code, StatusCode::SEE_OTHER, "{loc}");
     assert_eq!(room_params().await, direct_params);
+
+    // fix-review 4.1: the room copy follows every later write to the direct binding, through the
+    // same `save_binding` every binding writer uses. A changed approver list reaches the room at
+    // a new revision, and deactivating the direct binding deactivates the room's.
+    use crate::application::workflow::lifecycle::{
+        BindingLifecycle, BindingTarget, StatedConfiguration, prepared_configuration,
+        provisioned_activation,
+    };
+    let direct_id: Uuid = sqlx::query_scalar(
+        "SELECT binding.id FROM workflow_bindings AS binding \
+         JOIN principals AS principal ON principal.company_id = binding.company_id \
+           AND principal.id = binding.principal_id \
+         WHERE principal.agent_id = $1",
+    )
+    .bind(agent.id)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let direct_id = WorkflowBindingId::new(direct_id);
+    let owner_actor = WorkflowActor::authenticated(site.owner).unwrap();
+    let room_revision = || async {
+        sqlx::query_as::<_, (i64, bool)>(
+            "SELECT configuration_revision, active FROM workflow_bindings \
+             WHERE company_id = $1 AND channel_id = $2 AND member_principal_id = $3",
+        )
+        .bind(site.company)
+        .bind(room)
+        .bind(builder_principal)
+        .fetch_one(p.pool())
+        .await
+        .unwrap()
+    };
+    let (revision_before, _) = room_revision().await;
+    let current = p.binding(company, direct_id).await.unwrap().unwrap();
+    let mut changed = direct_params.clone();
+    changed[APPROVERS] =
+        json!([{"kind": "principal", "id": site.principal(&d, site.member).await.to_string()}]);
+    assert_ne!(changed, direct_params);
+    let reconfigure = prepared_configuration(
+        BindingTarget {
+            company,
+            actor: owner_actor,
+            binding: direct_id,
+        },
+        current.association,
+        Some(&current),
+        current.configuration.bundle().clone(),
+        StatedConfiguration {
+            params: changed.clone(),
+            resources: None,
+            run_as: current.configuration.run_as(),
+            message_trigger: current.configuration.message_trigger(),
+        },
+    )
+    .unwrap();
+    p.save_binding(reconfigure).await.unwrap();
+    assert_eq!(
+        room_params().await,
+        changed,
+        "the room follows the new approvers"
+    );
+    let (revision_after, active) = room_revision().await;
+    assert_eq!(revision_after, revision_before + 1);
+    assert!(active);
+
+    let current = p.binding(company, direct_id).await.unwrap().unwrap();
+    p.save_binding(provisioned_activation(owner_actor, &current, false).unwrap())
+        .await
+        .unwrap();
+    let (_, active) = room_revision().await;
+    assert!(
+        !active,
+        "deactivating the direct binding deactivates the room's"
+    );
+
+    let current = p.binding(company, direct_id).await.unwrap().unwrap();
+    p.save_binding(provisioned_activation(owner_actor, &current, true).unwrap())
+        .await
+        .unwrap();
+    let (_, active) = room_revision().await;
+    assert!(active, "reactivating it reactivates the room's");
 }

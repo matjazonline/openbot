@@ -1198,3 +1198,252 @@ async fn run_diagnostics_tool_latest_failed_works_on_direct_address_builder_runs
     );
     assert_eq!(res["diagnostics"]["failure_code"], "agent.budget");
 }
+
+async fn principal_of(s: &CallSetup, user: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "SELECT id FROM principals WHERE company_id = $1 AND user_id = $2 AND kind = 'person'",
+    )
+    .bind(s.company().as_uuid())
+    .bind(user)
+    .fetch_one(s.pool())
+    .await
+    .unwrap()
+}
+
+async fn agent_principal_of(s: &CallSetup) -> crate::entities::transport::PrincipalId {
+    crate::entities::transport::PrincipalId::new(
+        sqlx::query_scalar("SELECT id FROM principals WHERE company_id = $1 AND agent_id = $2")
+            .bind(s.company().as_uuid())
+            .bind(s.tool.agent)
+            .fetch_one(s.pool())
+            .await
+            .unwrap(),
+    )
+}
+
+/// A direct thread with the agent that `person` takes part in.
+async fn direct_thread_of(
+    s: &CallSetup,
+    agent: crate::entities::transport::PrincipalId,
+    person: Uuid,
+) -> RelatedAssociation {
+    let thread = Uuid::new_v4();
+    sqlx::query("INSERT INTO threads(id, company_id, principal_id, subject) VALUES($1, $2, $3, 'Ask the Builder')")
+        .bind(thread)
+        .bind(s.company().as_uuid())
+        .bind(agent.as_uuid())
+        .execute(s.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO thread_principals(company_id, target_principal_id, thread_id, principal_id, role) \
+         VALUES($1, $2, $3, $4, 'author')",
+    )
+    .bind(s.company().as_uuid())
+    .bind(agent.as_uuid())
+    .bind(thread)
+    .bind(person)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    RelatedAssociation::Thread {
+        target: crate::entities::address::AddressTarget::Principal(agent),
+        thread_id: RelatedThreadId::new(thread),
+    }
+}
+
+/// A run started by hand by `user`: it acts as, and works for, that person.
+async fn started_by(s: &CallSetup, claim: &ClaimedWorkflow, user: Uuid) {
+    sqlx::query("UPDATE workflow_runs SET actor_id = $3 WHERE company_id = $1 AND id = $2")
+        .bind(s.company().as_uuid())
+        .bind(claim.fence.scope.run.as_uuid())
+        .bind(user)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
+/// fix-review 1.1: two people talk to the same agent on its direct address. A run working for
+/// Alice finds no failed run in her thread, and must not fall back to Bob's private thread, by
+/// `latest_failed` or by id. The owner, who may open both threads, reads Bob's failed run.
+#[tokio::test]
+async fn run_diagnostics_tool_reads_only_conversations_its_person_may_open() {
+    let s = Box::pin(CallSetup::with_tools(
+        destination(None),
+        &[AgentBuiltinTool::ReadRunDiagnostics],
+    ))
+    .await;
+    let agent = agent_principal_of(&s).await;
+    let alice_user = super::support::member(&s.tool.fixture, "member").await;
+    let bob_user = super::support::member(&s.tool.fixture, "member").await;
+    let alice_thread = direct_thread_of(&s, agent, principal_of(&s, alice_user).await).await;
+    let bob_thread = direct_thread_of(&s, agent, principal_of(&s, bob_user).await).await;
+
+    let bob_failed = admit_and_claim(&s, bob_thread, "private-bob-failed").await;
+    started_by(&s, &bob_failed, bob_user).await;
+    fail_claimed_with_tool_trail(
+        &s,
+        &bob_failed,
+        "plan_blueprint",
+        json!({"document": {"unit": {"slug": "bobs-private-plan"}}}),
+        json!({"error": {"code": "blueprint.invalid", "message": "bob's refusal"}}),
+        "agent.budget",
+    )
+    .await;
+    let bob_run = bob_failed.fence.scope.run.as_uuid().to_string();
+
+    let alice_caller = admit_and_claim(&s, alice_thread, "private-alice-caller").await;
+    started_by(&s, &alice_caller, alice_user).await;
+    let latest = invoke_direct(&s, &alice_caller, json!({"latest_failed": true})).await;
+    assert_eq!(
+        latest["error"]["code"], RUN_DIAGNOSTICS_NOT_FOUND,
+        "{latest}"
+    );
+    let by_id = invoke_direct(&s, &alice_caller, json!({"run_id": bob_run})).await;
+    assert_eq!(by_id["error"]["code"], RUN_DIAGNOSTICS_NOT_FOUND, "{by_id}");
+
+    // The fixture's actor owns the company and may open every direct thread.
+    let owner_caller = admit_and_claim(&s, alice_thread, "private-owner-caller").await;
+    let owned = invoke_direct(&s, &owner_caller, json!({"latest_failed": true})).await;
+    assert_eq!(owned["diagnostics"]["run_id"], bob_run, "{owned}");
+    assert!(
+        owned["diagnostics"]["content_notice"].is_string(),
+        "{owned}"
+    );
+}
+
+/// fix-review 1.4: a run with more executions than the window returns the newest ones, so the
+/// failing step is there, and says how many older ones it left out.
+#[tokio::test]
+async fn run_diagnostics_tool_window_keeps_the_failing_step_of_a_long_run() {
+    let s = Box::pin(CallSetup::with_tools(
+        destination(None),
+        &[AgentBuiltinTool::ReadRunDiagnostics],
+    ))
+    .await;
+    let root = s.p().test_root_unit(s.company().as_uuid()).await;
+    let unit = create_unit(&s, root, "long-runs").await;
+    let desk = desk_in_unit(&s, unit, "long-desk").await;
+    let failed = admit_and_claim(
+        &s,
+        RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+        "long-run-failed",
+    )
+    .await;
+    fail_claimed_with_tool_trail(
+        &s,
+        &failed,
+        "plan_blueprint",
+        json!({}),
+        json!({"error": {"code": "blueprint.invalid", "message": "the failing call"}}),
+        "agent.budget",
+    )
+    .await;
+    // Sixty earlier, unactivated executions of the same run: the failing one stays the newest.
+    sqlx::query(
+        "INSERT INTO workflow_executions \
+         SELECT (jsonb_populate_record(NULL::workflow_executions, to_jsonb(execution) \
+             || jsonb_build_object('id', gen_random_uuid(), 'activation', 1000 + n, \
+                'step_id', 'earlier', \
+                'created_at', execution.created_at - make_interval(secs => 100 - n), \
+                'activated_at', NULL, 'frozen_inputs', NULL, 'frozen_choice', NULL, \
+                'completed_at', NULL, 'committed_output', NULL, 'committed_route', NULL, \
+                'route_target', NULL, 'successor_execution_id', NULL))).* \
+           FROM workflow_executions AS execution, generate_series(1, 60) AS n \
+          WHERE execution.company_id = $1 AND execution.id = $2",
+    )
+    .bind(s.company().as_uuid())
+    .bind(failed.fence.scope.execution.as_uuid())
+    .execute(s.pool())
+    .await
+    .unwrap();
+
+    let caller = s.claim_from(desk, "long-run-caller").await;
+    let res = invoke_direct(
+        &s,
+        &caller,
+        json!({"run_id": failed.fence.scope.run.as_uuid().to_string()}),
+    )
+    .await;
+    let steps = res["diagnostics"]["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 50, "{res}");
+    let last = steps.last().unwrap();
+    assert_eq!(
+        last["execution_id"],
+        failed.fence.scope.execution.as_uuid().to_string(),
+        "{res}"
+    );
+    assert_eq!(
+        last["tool_calls"]["calls"][0]["error_message"],
+        "the failing call"
+    );
+    assert_eq!(res["diagnostics"]["omitted_before"], 11, "{res}");
+    assert_eq!(res["diagnostics"]["truncated"], true);
+}
+
+/// fix-review 1.3: the payload is read before the fence. While a read is between its checks and
+/// its load, the company row the fence locks stays free for every other lease in the company.
+#[tokio::test]
+async fn run_diagnostics_tool_reads_without_holding_the_company_row() {
+    let s = Box::pin(CallSetup::with_tools(
+        destination(None),
+        &[AgentBuiltinTool::ReadRunDiagnostics],
+    ))
+    .await;
+    let root = s.p().test_root_unit(s.company().as_uuid()).await;
+    let unit = create_unit(&s, root, "unlocked").await;
+    let desk = desk_in_unit(&s, unit, "unlocked-desk").await;
+    let failed = admit_and_claim(
+        &s,
+        RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+        "unlocked-failed",
+    )
+    .await;
+    fail_claimed_with_tool_trail(
+        &s,
+        &failed,
+        "plan_blueprint",
+        json!({}),
+        json!({"error": {"code": "blueprint.invalid", "message": "unlocked"}}),
+        "agent.budget",
+    )
+    .await;
+    let caller = s.claim_from(desk, "unlocked-caller").await;
+    let target = failed.fence.scope.run.as_uuid();
+    let (entered, release) = super::run_diagnostics::test_hooks::arm_before_load(target);
+    let p = s.p().clone();
+    let fence = caller.fence;
+    let origin = call_origin(&s);
+    let read = tokio::spawn(async move {
+        p.read_run_diagnostics(
+            fence,
+            RunDiagnosticsToolCall {
+                origin,
+                arguments: json!({"run_id": target.to_string()}),
+            },
+        )
+        .await
+    });
+    entered.notified().await;
+    let mut tx = s.pool().begin().await.unwrap();
+    let locked: Result<Option<i32>, _> =
+        sqlx::query_scalar("SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE NOWAIT")
+            .bind(s.company().as_uuid())
+            .fetch_optional(&mut *tx)
+            .await;
+    tx.rollback().await.unwrap();
+    release.notify_one();
+    let observation = read.await.unwrap().unwrap();
+    assert!(
+        locked.is_ok(),
+        "the company row is locked during the read: {locked:?}"
+    );
+    let AgentToolObservation::Completed(value) = observation else {
+        panic!("read_run_diagnostics must complete");
+    };
+    assert_eq!(
+        value["diagnostics"]["run_id"],
+        target.to_string(),
+        "{value}"
+    );
+}

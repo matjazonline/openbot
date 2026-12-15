@@ -218,6 +218,71 @@ pub fn provisioned_room_actor(
     Ok(reconfigured)
 }
 
+/// A room member binding brought back in line with its agent's direct binding after that binding
+/// was written (fix-review D4.1): the direct binding's `bundle`, `params` and `resources` at a new
+/// configuration revision, then its active flag. The room keeps its own run-as, trigger and
+/// escalation. Empty when nothing differs, so a direct write that changes neither writes nothing
+/// here. Prepared as the ordinary run-as rule (`actor_chosen`), which accepts the unchanged
+/// run-as as long as it still manages the room's unit.
+pub fn provisioned_room_follow(
+    actor: WorkflowActor,
+    member: crate::entities::transport::PrincipalId,
+    current: &BindingState,
+    direct: &BindingState,
+) -> LifecycleResult<Vec<PreparedBinding>> {
+    let room = Some(RoomMemberBinding {
+        member,
+        actor_chosen: true,
+    });
+    let old = &current.configuration;
+    let source = &direct.configuration;
+    let same_configuration = old.params() == source.params()
+        && old.resources() == source.resources()
+        && old.bundle().compiled().graph().definition().version_id
+            == source.bundle().compiled().graph().definition().version_id;
+    let mut changes = Vec::new();
+    let mut state = current.clone();
+    if !same_configuration {
+        let configuration = Arc::new(ConfiguredBinding::new(
+            BindingConfiguration {
+                id: old.id(),
+                revision: old
+                    .revision()
+                    .get()
+                    .checked_add(1)
+                    .and_then(BindingRevision::new)
+                    .ok_or_else(missing)?,
+                company_id: old.company_id(),
+                params: source.params().clone(),
+                resources: source.resources().clone(),
+                run_as: old.run_as(),
+                message_trigger: old.message_trigger(),
+                escalation: old.escalation(),
+            },
+            source.bundle().clone(),
+        )?);
+        configuration.check_message_trigger(current.association)?;
+        let reconfigured = PreparedBinding {
+            actor,
+            expected: Some(current.revision),
+            state: BindingState {
+                configuration,
+                revision: next_state(current.revision)?,
+                ..current.clone()
+            },
+            room_member: room,
+        };
+        state = reconfigured.state.clone();
+        changes.push(reconfigured);
+    }
+    if state.active != direct.active {
+        let mut activation = provisioned_activation(actor, &state, direct.active)?;
+        activation.room_member = room;
+        changes.push(activation);
+    }
+    Ok(changes)
+}
+
 /// The same revision acting as `run_as`.
 fn running_as(
     configured: &ConfiguredBinding,

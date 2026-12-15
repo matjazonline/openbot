@@ -233,7 +233,7 @@ pub(super) fn render_external_gateways_section(
     }
     out.push_str(
         r##"</select></label>
-      <label class="block text-xs">Connection slug<input class="input input-sm w-full" name="slug" placeholder="composio-crm" maxlength="64" required></label>
+      <label class="block text-xs">Connection slug<input class="input input-sm w-full" name="slug" placeholder="actions-crm" maxlength="64" required></label>
       <label class="block text-xs">Gateway API key<input class="input input-sm w-full" type="password" name="api_key" maxlength="4096" required autocomplete="off" spellcheck="false"></label>
     </div>
     <button class="btn btn-primary btn-sm" type="submit">Connect gateway</button>

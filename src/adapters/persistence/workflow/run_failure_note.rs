@@ -1,8 +1,8 @@
 //! Thread failure note (`plan/.archive/agent-builder-debugging/04-failure-note-in-thread.md`).
 //!
 //! When a root workflow run attached to a thread transitions to `failed`, files one `system_event`
-//! message on that thread in the same transaction. Includes the last tool error from the failing
-//! attempt's harness checkpoint only when the thread's audience may see the run's `content_level`,
+//! message on that thread in the same transaction. Includes the last tool error of the failing
+//! attempt's final model turn only when the thread's audience may see the run's `content_level`,
 //! skipping the checkpoint query completely otherwise.
 use sqlx::PgConnection;
 
@@ -116,11 +116,19 @@ calls AS (
       ) WITH ORDINALITY AS call(value, ordinality)
       LEFT JOIN invocations AS invocation
         ON invocation.invocation_id = call.value->>'invocation_id'
+),
+final_turn AS (
+    SELECT (jsonb_array_length(COALESCE(latest.checkpoint->'turns', '[]'::jsonb)) - 1)::integer
+             AS turn
+      FROM latest_harness AS latest
 )
+-- Only an error of the final model turn: an earlier refusal the model recovered from is not
+-- why the run failed (fix-review 1.6).
 SELECT call.tool_id, call.error_code, call.error_message
   FROM calls AS call
+  JOIN final_turn ON final_turn.turn = call.turn
  WHERE call.error_code IS NOT NULL OR call.error_message IS NOT NULL
- ORDER BY call.turn DESC, call.ordinal DESC
+ ORDER BY call.ordinal DESC
  LIMIT 1";
 
 /// File one `system_event` failure note on the root run's thread, inside the same transaction

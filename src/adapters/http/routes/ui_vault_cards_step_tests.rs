@@ -1089,6 +1089,44 @@ async fn ac6_integration_request_secret_e2e_in_app_teams_dm_expiry_and_in_app_on
     assert_eq!(output["destination"], "https://api.stripe.com");
     assert!(!output.to_string().contains(secret_plaintext));
 
+    // fix-review 3.1: a resubmit of the completed card (a double click, or the back button)
+    // changes nothing: no second account, no replaced value, and the page says it is done.
+    let stored_revision = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT count(*), coalesce(max(revision), 0) FROM integration_accounts WHERE key = 'stripe-billing-key' \
+               AND owner_subject = $1",
+        )
+        .bind(fixture.member.id.to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    let before_resubmit = stored_revision().await;
+    assert_eq!(before_resubmit.0, 1, "the first submit saved one account");
+    let resubmit = submit_request_secret(
+        env.workspace(&fixture, fixture.member.id),
+        Form(RequestSecretForm {
+            company_id: fixture.company.id,
+            app: "static-api-key".into(),
+            destination: "https://api.stripe.com".into(),
+            key: "stripe-billing-key".into(),
+            label: "Stripe Billing API Key".into(),
+            value: SecretString::from("sk_live_ac6_second_value".to_string()),
+            proposal_id: None,
+            run_id: Some(run_id),
+            correlation: Some(correlation.clone()),
+        }),
+    )
+    .await
+    .expect("a resubmit of a completed card renders its notice");
+    let (resubmit_status, resubmit_html) = response_text(resubmit).await;
+    assert_eq!(resubmit_status, StatusCode::OK);
+    assert!(
+        resubmit_html.contains("already been completed"),
+        "{resubmit_html}"
+    );
+    assert_eq!(stored_revision().await, before_resubmit);
+
     // --- Sub-scenario B: Wait expiry via sweep_waits + post-expiry GET ---
     let expiring_run_id = admit_card_workflow(
         &env,
@@ -1168,6 +1206,35 @@ async fn ac6_integration_request_secret_e2e_in_app_teams_dm_expiry_and_in_app_on
     let (exp_status, exp_html) = response_text(expired_get).await;
     assert_eq!(exp_status, StatusCode::OK);
     assert!(exp_html.contains("has expired"));
+
+    // fix-review 3.1: submitting the expired card saves nothing.
+    let expired_post = submit_request_secret(
+        env.workspace(&fixture, fixture.member.id),
+        Form(RequestSecretForm {
+            company_id: fixture.company.id,
+            app: "static-api-key".into(),
+            destination: "https://api.stripe.com".into(),
+            key: "expiring-key".into(),
+            label: "Expiring Key".into(),
+            value: SecretString::from("sk_live_expired_never_saved".to_string()),
+            proposal_id: None,
+            run_id: Some(expiring_run_id),
+            correlation: Some(expiring_corr.clone()),
+        }),
+    )
+    .await
+    .expect("an expired card's submit renders its notice");
+    let (expired_post_status, expired_post_html) = response_text(expired_post).await;
+    assert_eq!(expired_post_status, StatusCode::OK);
+    assert!(expired_post_html.contains("has expired"));
+    let expired_saved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM integration_accounts WHERE key = 'expiring-key' AND owner_subject = $1",
+    )
+    .bind(fixture.member.id.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(expired_saved, 0, "an expired card stores no secret");
 
     assert!(matches!(
         request_secret_page(

@@ -32,8 +32,7 @@ use crate::{
         InboundEventFailure, InboundEventQueue, InboundEventRecord, InboundEventTransition,
         InboundFailureDetail, InboundMessageCommitter, InboundRetentionPolicy, WorkerId,
         chat_kit::{
-            InteractiveCallbackExecution, InteractiveCallbackOutcome, InteractiveCallbackRouter,
-            InteractiveHintResponder,
+            InteractiveCallbackExecution, InteractiveCallbackRouter, InteractiveHintResponder,
         },
     },
 };
@@ -345,17 +344,17 @@ impl InboundEventWorker {
                     .await
                 {
                     Ok(InteractiveCallbackExecution::Completed(outcome)) => {
-                        if let InteractiveCallbackOutcome::UnlinkedActor { hint } = &outcome
+                        if let Some(notice) = outcome.clicker_notice()
                             && let Some(responder) = &self.interactive_hint_responder
                             && let Err(error) = responder
-                                .send_unlinked_actor_hint(event, &callback, hint)
+                                .send_clicker_notice(event, &callback, notice)
                                 .await
                         {
                             warn!(
                                 event_id = %event.id,
                                 transport = event.transport.as_str(),
                                 error = %error,
-                                "Failed to deliver unlinked-actor approval hint"
+                                "Failed to deliver the notice to the person who clicked"
                             );
                         }
                         if outcome.wakes_workflow()

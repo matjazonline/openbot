@@ -40,7 +40,7 @@ mod room;
 pub(crate) use native::NativeWorkflow as AgentWorkflow;
 use native::provision_on;
 pub(crate) use native::{AgentWorkflowOwner, ProvisionedAssistant, provision_agent_workflow_on};
-pub(crate) use room::{provision_room_member_on, set_room_actor_on};
+pub(crate) use room::{follow_direct_binding_on, provision_room_member_on, set_room_actor_on};
 
 use super::action_dispatch::{LockedActionAuthority, SqlActionAuthority, SqlLocalAction};
 use super::http::begin_http;
@@ -672,7 +672,12 @@ async fn agent_write(
                 "'{name}' is not a tool name"
             ))));
         };
-        if is_builtin_provisioning_tool(name.as_str()) {
+        // An agent never grants the tools that create agents or read other runs (fix-review
+        // D1.2): `create_agent` never parks for a person, so nobody would review the grant.
+        if is_builtin_provisioning_tool(name.as_str())
+            || crate::entities::agent_capability::AgentBuiltinTool::parse(name.as_str())
+                .is_some_and(|tool| tool.is_withheld_from_agents())
+        {
             return Ok(Err(ProvisioningRefusal::Invalid(format!(
                 "{name} cannot be granted to a created agent"
             ))));

@@ -627,6 +627,10 @@ fn truncate_utf8_bytes(input: &str, max_bytes: usize) -> String {
 
 #[async_trait]
 impl ChatReconcileQueue for PostgresPersistence {
+    async fn refresh_closed_decision_cards(&self, limit: i64) -> AppResult<usize> {
+        crate::adapters::persistence::interactive::refresh_closed_decision_cards(self, limit).await
+    }
+
     async fn claim_unknown_parts(
         &self,
         owner: Uuid,

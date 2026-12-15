@@ -1,4 +1,5 @@
-//! Transport-specific unlinked-actor approval hint delivery (FXC-P01 D5).
+//! Transport-specific notices to the person who clicked a card (FXC-P01 D5, fix-review D2.2): why
+//! their click changed nothing (`InteractiveCallbackOutcome::clicker_notice`).
 //!
 //! - Slack: posts an ephemeral message to the verified, host-validated `response_url` so only
 //!   the user who clicked sees it.
@@ -6,7 +7,9 @@
 //!   on the clicked binding, delivered through `WhatsAppEgressClient` + `CustomerCareWindowGuard`
 //!   (refused with zero HTTP calls outside the 24h customer-care window).
 //! - Microsoft Teams: handled synchronously in `TeamsWebhookVerifier::verify` via the invoke HTTP
-//!   response body (`application/vnd.microsoft.activity.message`), so this hook is a no-op.
+//!   response body (`application/vnd.microsoft.activity.message`), so this hook is a no-op. That
+//!   response is chosen before settlement, so it says the click was received, not recorded; the
+//!   refreshed card shows the outcome.
 
 use std::sync::Arc;
 
@@ -178,15 +181,15 @@ impl ChatInteractiveHintResponder {
 
 #[async_trait]
 impl InteractiveHintResponder for ChatInteractiveHintResponder {
-    async fn send_unlinked_actor_hint(
+    async fn send_clicker_notice(
         &self,
         event: &InboundEventRecord,
         callback: &InteractiveCallback,
-        hint: &'static str,
+        notice: &'static str,
     ) -> AppResult<()> {
         match event.transport {
-            TransportKind::Slack => self.send_slack_ephemeral_hint(event, hint).await,
-            TransportKind::WhatsApp => self.enqueue_whatsapp_hint(event, callback, hint).await,
+            TransportKind::Slack => self.send_slack_ephemeral_hint(event, notice).await,
+            TransportKind::WhatsApp => self.enqueue_whatsapp_hint(event, callback, notice).await,
             TransportKind::MicrosoftTeams | TransportKind::Email => Ok(()),
         }
     }

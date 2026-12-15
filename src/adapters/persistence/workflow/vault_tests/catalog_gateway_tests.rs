@@ -654,6 +654,22 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
     bad_destructive_ro.read_only = true;
     assert!(bad_destructive_ro.validate().is_err());
 
+    // fix-review 3.4: a read-only label skips approval, so it holds only for GET and HEAD. A
+    // gateway that labels a POST read-only is refused rather than imported as auto-allowed.
+    for method in ["POST", "OPTIONS"] {
+        let mut labelled_write = base_action.clone();
+        labelled_write.method = method.into();
+        assert!(labelled_write.validate().is_err(), "{method}");
+    }
+    let mut head = base_action.clone();
+    head.method = "HEAD".into();
+    assert!(head.validate().is_ok());
+    let mut unlabelled_post = base_action.clone();
+    unlabelled_post.method = "POST".into();
+    unlabelled_post.read_only = false;
+    assert!(unlabelled_post.validate().is_ok());
+    assert!(unlabelled_post.effective_approval_required(false));
+
     let mut bad_schema = base_action.clone();
     bad_schema.input_schema = json!({"type": "object", "properties": {"x": {"type": "bogus"}}});
     assert!(bad_schema.validate().is_err());
@@ -862,9 +878,14 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
         connected.connection.origin.as_str(),
         "https://backend.composio.dev"
     );
+    // Keyed per company (fix-review 3.6), so another company's connect of the same slug by the
+    // same administrator does not collide with this one.
     assert_eq!(
         connected.account.key.as_str(),
-        "gateway-composio-composio-crm"
+        format!(
+            "gateway-{}-composio-composio-crm",
+            company_a.as_uuid().simple()
+        )
     );
     assert!(connected.connection.enabled);
     assert!(

@@ -1,4 +1,5 @@
 //! Restricted messages retain their stable position, author and time, without content sinks.
+use crate::entities::message::ThreadEntryKind;
 use crate::entities::message_view::ThreadMessageView;
 
 pub(crate) fn restricted_message(message: &ThreadMessageView) -> String {
@@ -13,7 +14,13 @@ pub(crate) fn restricted_message(message: &ThreadMessageView) -> String {
         <div class="chat-bubble max-w-2xl text-sm opacity-70">Restricted message</div>{room}
         </div>"#,
         id = message.canonical_id.as_uuid(),
-        role = if message.is_agent() { "agent" } else { "human" },
+        role = if message.entry_kind == ThreadEntryKind::SystemEvent {
+            "system"
+        } else if message.is_agent() {
+            "agent"
+        } else {
+            "human"
+        },
         author = super::escape_html_text(author),
         time = super::format_date_time(message.created_at),
         // Roster facts every room reader may see; no Reply action on what the viewer cannot read.

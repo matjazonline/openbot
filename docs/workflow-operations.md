@@ -719,7 +719,11 @@ LLM cost, and admit workflow runs only on detected change (or when `emit_on_no_c
   `watch.not_watcher_run` for manual, message, schedule, webhook, or `WholeSnapshotHash` runs. If
   the item's digest has already changed or the item is no longer tracked, `watch.skip_item` returns
   `{skipped: false, reason: "digest_mismatch" | "item_not_found", item_key, content_digest}`
-  without failing the run. The `/ui/triggers` watcher inspector shows `skipped_by_run_id` for each
+  without failing the run. What a skip changes: an unchanged item is never reported again anyway,
+  skipped or not, so a skip does not silence later changes. When the skipped item's content
+  changes, the next poll reports it as `updated` and the skip ends. With `track_removals`, a
+  skipped item that disappears upstream produces no `removed` event. The `/ui/triggers` watcher
+  inspector shows `skipped_by_run_id` for each
   skipped row, and **Unskip** / **Reset all skipped** clears `skipped_by_run_id`, sets `status =
   'seen'` with `recheck_pending = true`, and causes the very next poll to report the item again
   (protected against concurrent in-flight poll touches).

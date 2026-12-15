@@ -29,7 +29,7 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
   ──> ActionService (marker-first, leased, approval-gated, budgeted)
   ──> SandboxComputerService (src/application/sandbox/)
         ├── SandboxProvider port (pluggable drivers):
-        │     ├── BYO-VM Company Runner (company-hosted VM paired over outbound WSS/mTLS)
+        │     ├── BYO-VM Company Runner (company-hosted VM, outbound WSS, bearer credential over TLS)
         │     ├── Managed Isolated Runtime (MicroVM: Firecracker/Kata/Fly | K8s Pod + gVisor/Kata)
         │     └── Hardened Docker (dev / single-tenant / or local backend inside a BYO-VM or with gVisor/Kata)
         │           └── Isolated Sandbox (non-root, seccomp, per-sandbox netns/no east-west, egress proxy)
@@ -41,6 +41,22 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
         ├── Parked Run Takeover Gate (extends wait.event + /ui/work "Needs you" item)
         └── Skill Recorder -> Draft Skill / Procedure (reuses skill_library + plan/builder-workflow gate)
 ```
+
+A BYO-VM runner holds one outbound WSS tunnel, and that tunnel terminates on one app instance,
+while the workflow step that drives the runner can run on any instance. Commands therefore go
+through a PostgreSQL command queue (`sandbox_runner_commands`): the calling instance writes the
+command and waits for its result with a deadline; the instance that holds the tunnel is woken by
+`LISTEN/NOTIFY`, claims the command, sends it, and writes the result back. Tunnel ownership is a
+lease fenced by connection generation, and a command lost with a dying owner is resolved through
+the `ActionService` possible-dispatch markers, never by resending it blindly. The live-viewer
+stream (step 03) reaches the runner the same way. See
+[01C](01-sandbox-runtime-port-and-isolation-contract.md#batch-01c--byo-vm-company-runner-company-hosted-vm-over-outbound-wss).
+
+The runner daemon is installed and upgraded by the customer, so its wire protocol is versioned: a
+hello handshake negotiates a protocol version within a supported range, and the server refuses a
+daemon below the minimum with a clear error in `/ui`. The tunnel reuses the Cloudroom local-machine
+connection machinery (`src/adapters/http/routes/local_machine_connection/`) rather than a second
+tunnel stack; 01C lists what is shared and what differs.
 
 ### Integration with existing OpenBots code
 
@@ -63,7 +79,9 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
   workstation/local agent over outbound WSS; Sandbox Computers are controlled, hardened execution
   environments with OpenBots' browser/shell/file/live-viewer/egress contract—either hosted in
   strongly isolated managed runtimes (MicroVM/gVisor) or on a company's own dedicated VM paired via
-  the **BYO-VM Company Runner** (`ByoRunner` driver).
+  the **BYO-VM Company Runner** (`ByoRunner` driver). The two products differ, but the BYO runner
+  tunnel reuses Cloudroom's connection machinery (framing, bounded hello, capacity bound, hashed
+  credentials and revocation, connection fencing, TLS tests) instead of building a second one.
 
 ## Non-negotiable invariants
 
@@ -71,17 +89,33 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
    Docker (`runc`) shares the host Linux kernel and is allowed **only** for local development,
    single-tenant self-hosting, or as the container backend inside a company's own dedicated BYO-VM.
    Multi-company deployments MUST use either **per-company BYO-VM runners** (each company hosts its
-   own VM paired over outbound WSS/mTLS) or a **kernel/hardware-isolated runtime** (Firecracker /
-   Kata MicroVMs or gVisor `runsc`); the server refuses multi-company provisioning on shared plain
-   `runc`. Every sandbox also runs non-root with dropped Linux capabilities, read-only rootfs
+   own VM, connected over an outbound WSS tunnel authenticated by a per-runner bearer credential
+   over TLS) or a **kernel/hardware-isolated runtime** (Firecracker / Kata MicroVMs or gVisor
+   `runsc`); the server refuses multi-company provisioning on shared plain `runc`. Whether the
+   deployment is multi-company is the `SANDBOX_TENANCY=single|multi` setting, default `multi`
+   (see 01B). Every sandbox also runs non-root with dropped Linux capabilities, read-only rootfs
    (writable `/workspace` only), `no-new-privileges`, PID/CPU/memory/disk limits, and zero access to
    host Docker sockets, host filesystem, or OpenBots database/secrets.
-2. **Strict network & east-west isolation.** Every sandbox gets a dedicated per-sandbox internal
-   network (or `icc=false` with zero container-to-container routing) so sandboxes cannot reach each
-   other east-west, and routes outbound HTTP/HTTPS solely through a per-company egress proxy
-   enforcing RFC1918/loopback/cloud-metadata (`169.254.169.254`) blocks and optional company domain
-   allowlists (with explicit opt-in CIDR rules only on a company's own BYO-VM when reaching internal
-   portals). Eval sandbox companies (Plan 01) cannot spawn or wake live network-enabled sandboxes.
+2. **Strict network & east-west isolation — enforced on managed runtimes, runner-enforced on
+   BYO-VMs.** Who enforces it depends on the runtime:
+   - **Managed runtimes (Docker `runsc`/Kata, MicroVM, Kubernetes, and dev/single-tenant `runc`):
+     enforced by OpenBots.** Every sandbox gets a dedicated per-sandbox internal network (or
+     `icc=false` with zero container-to-container routing) so sandboxes cannot reach each other
+     east-west, and routes outbound HTTP/HTTPS solely through a per-company egress proxy enforcing
+     RFC1918/loopback/cloud-metadata (`169.254.169.254`) blocks and optional company domain
+     allowlists.
+   - **BYO-VM runners: runner-enforced and customer-trusted.** The VM, its Docker daemon and its
+     network belong to the company. The runner daemon applies the same per-sandbox network, egress
+     proxy and metadata/loopback blocks by default, and the company admin may opt in to private
+     CIDR rules for internal portals, but OpenBots cannot verify or guarantee any of it. `/ui` (the
+     runner page) and `docs/deploy.md` say exactly this.
+   - **What OpenBots still enforces server-side for BYO:** tenant binding of every tunnel frame
+     (`sandbox_computer.company_id == runner.company_id`); credential injection rules (vault
+     secrets go only to a runner of the secret's company, only for the secret's pinned origin, and
+     never into model context); and knowledge-level limits — nothing above the step's access level
+     is sent to the runner.
+
+   Eval sandbox companies (Plan 01) cannot spawn or wake live network-enabled sandboxes.
 3. **Never bypass anti-bot/CAPTCHA gates automatically.** When a browser session encounters a
    CAPTCHA, MFA prompt, or human-verification gate, the agent must pause and request human takeover
    (`Needs you`) so a real human operator completes it in the visible viewer; automated solving or
@@ -102,7 +136,7 @@ Workflow Engine / Rig Agent Step (server process, zero shell/browser privileges)
 | [02 — Browser, shell, and file workflow steps](02-browser-shell-and-file-workflow-steps.md) | Durable `computer.browser`, `computer.shell`, `computer.file` workflow actions, bounded artifact capture to `ObjectStore`, origin-pinned vault secret injection | 01 (and optional Plan 05 vault origins) |
 | [03 — Live viewer and human takeover gates](03-live-viewer-and-human-takeover-gates.md) | RBAC-scoped live screen viewer proxy, exclusive `Take control` lease, `"Needs you"` parked-run pause/resume integrated with `/ui/work` and `wait.event` | 01–02 |
 | [04 — Teach-by-watching skill recorder](04-teach-by-watching-skill-recorder.md) | Opt-in browser/shell demonstration recorder with `Protected Input` masking, draft skill/procedure synthesizer routed through existing authoring review gates | 02–03 and `skill_library` |
-| [05 — Integration, verification, and operations](05-integration-verification-and-operations.md) | Network/egress & east-west escape tests, multi-tenant runtime guard & BYO-VM runner pairing/revocation tests, competing-operator takeover races, secret-redaction proofs, operator runbook, final full CI gate | 01–04 |
+| [05 — Integration, verification, and operations](05-integration-verification-and-operations.md) | Network/egress & east-west escape tests, multi-tenant runtime guard & BYO-VM runner pairing/revocation tests, two-instance runner routing test, daemon compatibility pair, competing-operator takeover races, secret-redaction proofs, operator runbook, final full CI gate | 01–04 |
 
 ## Verification contract
 

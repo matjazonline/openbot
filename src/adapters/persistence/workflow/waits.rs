@@ -465,10 +465,13 @@ struct SavedEvent {
     payload: Value,
 }
 
+/// Waits the sweeper settles: past a deadline, on a finished run, with a ready local call or
+/// agent turn, or with a matching event recorded but not consumed. The last heals a request that
+/// recorded its event and then failed before resuming the wait (fix-review 3.1).
 async fn select_due(pool: &sqlx::PgPool, limit: u16) -> AppResult<Vec<SweepCandidate>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut *tx).await?;
-    let rows=sqlx::query_as("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id))) ORDER BY wait.deadline,wait.id LIMIT $1")
+    let rows=sqlx::query_as("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id)) OR (wait.event_name IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_wait_events AS event WHERE event.company_id=wait.company_id AND event.run_id=wait.run_id AND event.event_name=wait.event_name AND event.correlation=wait.correlation AND event.consumed_execution_id IS NULL))) ORDER BY wait.deadline,wait.id LIMIT $1")
             .bind(i64::from(limit)).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows)

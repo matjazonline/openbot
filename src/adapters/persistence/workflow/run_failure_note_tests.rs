@@ -423,6 +423,50 @@ async fn run_failure_note_root_run_with_thread_writes_one_system_event_with_step
     );
 }
 
+/// fix-review 1.6: an error the model recovered from is not why the run failed. When the final
+/// model turn's call succeeded, the note names the code and no tool error.
+#[tokio::test]
+async fn run_failure_note_omits_an_error_the_model_recovered_from() {
+    let s = Box::pin(CallSetup::with_tools(
+        destination(None),
+        &[AgentBuiltinTool::ReadRunDiagnostics],
+    ))
+    .await;
+    let root = s.p().test_root_unit(s.company().as_uuid()).await;
+    let unit = create_unit(&s, root, "note-recovered").await;
+    let desk = desk_in_unit(&s, unit, "note-recovered-desk").await;
+    let thread = create_thread(&s, desk, "Recovered thread").await;
+    add_thread_reader(&s, root, desk, thread, AccessLevel::L2).await;
+
+    let claim = admit_and_claim(&s, on_thread(desk, thread), "fn-recovered").await;
+    let step = step_id_of(&s, claim.fence.scope).await;
+    seed_checkpoint_tool_calls(
+        &s,
+        &claim,
+        &[
+            (
+                "plan_blueprint",
+                json!({"document": {}}),
+                json!({"error": {"code": "blueprint.invalid", "message": "an early refusal"}}),
+            ),
+            (
+                "plan_blueprint",
+                json!({"document": {"unit": {}}}),
+                json!({"plan": "accepted"}),
+            ),
+        ],
+    )
+    .await;
+    assert!(release_terminal_failure(&s, &claim, "workflow.run_deadline").await);
+
+    let notes = system_event_notes(&s, thread).await;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(
+        notes[0].clean_text_body,
+        format!("Run failed at step {step}: workflow.run_deadline.")
+    );
+}
+
 #[tokio::test]
 async fn run_failure_note_includes_last_tool_error_when_audience_allows_and_omits_otherwise() {
     let s = Box::pin(CallSetup::with_tools(

@@ -16,12 +16,14 @@ and authenticated HTTP/MCP transports run in the application process. Production
     zero tool grants, inspect discovered tools, and approve reviewed tools
     (`POST /ui/integrations/mcp-connections/{connection_id}/approve-tools`, defaulting to
     **Require approval**).
-  - Optional BYOK external connector gateway bridges (`INTEGRATION_GATEWAY_COMPOSIO_ENABLED`,
-    `INTEGRATION_GATEWAY_PIPEDREAM_ENABLED`, `INTEGRATION_GATEWAY_ACTION_URL`, all disabled by
-    default). Company administrators can connect a company gateway using a vault-stored API key,
-    import selected actions into origin-pinned HTTP operations (writes default to **Require
-    approval**), and disable & revoke both vault grants and imported operations across company
-    administrators.
+  - An optional BYOK external action gateway bridge (`INTEGRATION_GATEWAY_ACTION_URL`, disabled
+    by default) speaking OpenBot's own discovery format. Company administrators can connect a
+    company gateway using a vault-stored API key, import selected actions into origin-pinned
+    HTTP operations (writes default to **Require approval**; only a GET or HEAD action may be
+    labelled read-only), and disable & revoke both vault grants and imported operations across
+    company administrators. The Composio and Pipedream bridges are not available: their
+    discovery and execution do not match those vendors' current APIs, so enabling either stops
+    startup.
   - Bounded OpenAPI/GraphQL operation generation, pinned to one HTTPS origin per company HTTP
     connection. Each operation compiles on its own; one the importer cannot compile is listed
     in the preview with the reason, and the rest import.
@@ -108,8 +110,7 @@ Configure secrets through your deployment's secret store, not checked-in files.
 | `INTEGRATION_NOTION_CLIENT_ID`, `INTEGRATION_NOTION_CLIENT_SECRET` | Optional pair for `notion`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_GITHUB_CLIENT_ID`, `INTEGRATION_GITHUB_CLIENT_SECRET` | Optional pair for `github`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `MCP_DIRECTORY_URL` | Optional public HTTPS URL for a remote MCP server directory index listed and installable in `/ui/integrations` (installed servers remain disabled with zero tool grants until reviewed and approved). Omitted by default, so air-gapped deployments make no outbound catalog fetches. A fetch gives up after 5 seconds, a failure is remembered for 60 seconds, and an invalid entry is skipped. |
-| `INTEGRATION_GATEWAY_COMPOSIO_ENABLED`, `INTEGRATION_GATEWAY_COMPOSIO_API_KEY` | Optional Composio external connector gateway bridge. Disabled by default (air-gapped). Setting `ENABLED=true` exposes BYOK company gateway connect/import/disable in `/ui/integrations` for company administrators; supplying `API_KEY` additionally enables catalog action discovery without per-import key entry (`ENABLED=false` with a non-empty `API_KEY` fails startup). |
-| `INTEGRATION_GATEWAY_PIPEDREAM_ENABLED`, `INTEGRATION_GATEWAY_PIPEDREAM_API_KEY` | Optional Pipedream external connector gateway bridge. Disabled by default; follows the same enablement and validation rules as Composio. |
+| `INTEGRATION_GATEWAY_COMPOSIO_ENABLED`, `INTEGRATION_GATEWAY_COMPOSIO_API_KEY`, `INTEGRATION_GATEWAY_PIPEDREAM_ENABLED`, `INTEGRATION_GATEWAY_PIPEDREAM_API_KEY` | Not available. These bridges do not match the vendors' current APIs (Composio's v1 actions endpoint is retired; Pipedream's needs a project id and a run endpoint), so `ENABLED=true` or any API key stops startup. `ENABLED=false` alone is accepted. |
 | `INTEGRATION_GATEWAY_ACTION_URL`, `INTEGRATION_GATEWAY_ACTION_API_KEY` | Optional self-hosted/custom external action gateway bridge. `URL` must be a public HTTPS origin (validated at startup); omitting `URL` leaves the bridge disabled, and setting `API_KEY` without `URL` fails startup. |
 | `APP_DOMAIN_NAME` | Integration callback base. An explicit URL is used as supplied; otherwise local hosts use HTTP and other hosts HTTPS. Startup rejects an unsafe integration callback URL. |
 | `CREDENTIAL_ENCRYPTION_KEYS` | Comma-separated positive `version:base64-key` entries; each key must decode to 32 bytes. Empty entries, duplicate versions and invalid keys fail loading. |

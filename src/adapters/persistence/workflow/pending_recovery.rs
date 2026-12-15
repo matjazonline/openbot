@@ -19,6 +19,9 @@ pub(super) enum PendingFailure {
     ResponseStepUnowned,
     /// A hand-off naming no call this run consumed as `done` (D7).
     HandOffInvalid,
+    /// A connect card's consent proposal was expired, consumed or did not match at park
+    /// (fix-review 3.2): parking would leave a card that refuses every submit.
+    ProposalUnavailable,
 }
 impl PendingFailure {
     fn code(self) -> &'static str {
@@ -36,6 +39,7 @@ impl PendingFailure {
                 crate::application::workflow::channel_call::RESPONSE_STEP_UNOWNED
             }
             Self::HandOffInvalid => crate::application::workflow::channel_call::HAND_OFF_INVALID,
+            Self::ProposalUnavailable => "integration.proposal_unavailable",
         }
     }
 }

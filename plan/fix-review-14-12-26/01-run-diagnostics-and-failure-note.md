@@ -5,7 +5,7 @@
 > or staged rollouts for existing data.
 
 Source commit: `20b3a61a` (plan `plan/.archive/agent-builder-debugging`, phases 03 and 04).
-Status: proposed, 2026-12-14. Nothing is implemented yet.
+Status: implemented, 2026-12-15, with the deviations listed under Results.
 
 ## Outcome
 
@@ -226,4 +226,42 @@ latest checkpoint (`ORDER BY call.turn DESC, call.ordinal DESC LIMIT 1`).
 
 ## Results
 
-(To be filled in by the implementing session: commands, results, and checks that could not run.)
+Implemented 2026-12-14/15. Environment: `. scratchpad/env.sh` (SQLX_OFFLINE, debug info off, phase-owned database `openbot_fr_author`, dropped and recreated after the migration edit).
+
+**What changed**
+- Visibility (1.1): the conversation clause of `workflow_follow_reviewer_eligible` is now
+  `workflow_run_person_can_view(company, run, person)` in the init migration, and the follow
+  rule calls it. `read_run_diagnostics` requires it for `ById` and both `latest_failed` modes.
+- **Deviation from D1.1, recorded:** a run admitted by a message acts for that message's author;
+  a run not admitted by a message (manual, schedule, webhook) acts for its actor's person
+  (`run.actor_id`). The existing diagnostics tests admit manual runs, and the plan's pure "message
+  author, else own thread" rule would have made those runs read nothing. With no viewer at all,
+  only the caller's own thread and association are readable; there is no desk fallback.
+- Granting (1.2): `create_agent` refuses `read_run_diagnostics`
+  (`AgentBuiltinTool::is_withheld_from_agents`); an agent's Blueprint plan refuses it as well, a
+  person's plan still may grant it (D1.2).
+- Lock scope (1.3): reads run in a `WriteBound::read_only` transaction without the fence; the
+  fenced write re-resolves the target by id and re-checks visibility and level before absorbing.
+  **Deviation:** trails are still read one query per step (now outside the lock); attempts are
+  batched with `ANY($3)`.
+- Window (1.4): newest 50 executions, the terminal execution always included, `omitted_before`
+  counts what was dropped; the byte trimmer drops from the same oldest end and adds to the count.
+- **Deviation:** untrusted content is marked by one `content_notice` field on the result rather
+  than wrapping every text field in an envelope; the tool description says the same.
+- Failure note (1.5, 1.6): a `system_event` renders as plain escaped text in a muted bubble
+  labelled "System" / "System · Internal — not sent", with role `system` in both the full and
+  restricted views. `is_agent()` itself is unchanged, because the simulation filter
+  (`routes/channel/simulation.rs`) depends on it; the system-event split is local to the two
+  views. The note's cause comes only from the final model turn.
+
+**Checks**
+- `cargo test --locked --offline --lib --no-run`: compiles, no warnings from the change.
+- `cargo test --locked --offline --lib -- run_diagnostics agent_address_create_builder_refuses_to_grant_run_diagnostics run_failure_note system_event_failure_note`:
+  all pass, including the new `run_diagnostics_tool_reads_only_conversations_its_person_may_open`,
+  `..._window_keeps_the_failing_step_of_a_long_run`, `..._reads_without_holding_the_company_row`,
+  `..._budget_keeps_the_newest_step_and_counts_dropped_ones`,
+  `agent_address_create_builder_refuses_to_grant_run_diagnostics`,
+  `run_failure_note_omits_an_error_the_model_recovered_from` and
+  `system_event_failure_note_renders_escaped_plain_text_not_an_agent_reply`.
+- Not run: the step 1 reproduction through a scripted-model Builder turn. The visibility test
+  calls the tool through `invoke_direct` on the production persistence, not through a model turn.

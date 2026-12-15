@@ -419,6 +419,29 @@ async fn confirm_connect_and_resume(
         None
     };
 
+    // A closed card changes nothing: no grant, no event; the page says why (fix-review 3.1).
+    if let Some(notice) = card_binding
+        .as_ref()
+        .and_then(|binding| settled_card_notice(&binding.wait_state))
+    {
+        let html = vault_connect_consent_page(&VaultConnectConsentPage {
+            company_id: company.id,
+            company_name: &company.name,
+            app_slug: app_id.as_str(),
+            destination: pinned_origin,
+            scopes: "",
+            oauth_connectable: false,
+            ready_accounts: &[],
+            proposal_id: form.proposal_id,
+            run_id: form.run_id,
+            correlation: clean_correlation,
+            return_target: "/ui/profile/vault",
+            notice: Some(notice),
+            error: None,
+        });
+        return Ok(no_store_html(StatusCode::OK, html));
+    }
+
     // 2. Verify authoritative proposal match BEFORE confirming any grant.
     if let Some(proposal_id) = form.proposal_id {
         verify_proposal_binding(
@@ -713,6 +736,27 @@ async fn submit_request_secret(
         None
     };
 
+    // A closed card saves nothing and confirms nothing (fix-review 3.1).
+    if let Some(notice) = card_binding
+        .as_ref()
+        .and_then(|binding| settled_card_notice(&binding.wait_state))
+    {
+        let html = vault_request_secret_page(&VaultRequestSecretPage {
+            company_id: company.id,
+            company_name: &company.name,
+            key: key.as_str(),
+            app,
+            label: &label,
+            destination: &dest_origin,
+            proposal_id: form.proposal_id,
+            run_id: form.run_id,
+            correlation: clean_correlation,
+            notice: Some(notice),
+            error: None,
+        });
+        return Ok(no_store_html(StatusCode::OK, html));
+    }
+
     // 2. Validate proposal binding BEFORE creating any vault account (prevents orphaned accounts
     //    and blocks cross-company / cross-destination / cross-app proposal spoofing).
     if let Some(proposal_id) = form.proposal_id {
@@ -727,21 +771,21 @@ async fn submit_request_secret(
         .await?;
     }
 
-    let created = workspace
-        .integrations
-        .create_static_account(
-            &owner,
-            StaticAccountInput {
-                key: key.clone(),
-                app: app_id,
-                metadata: AccountMetadata::new(
-                    label.clone(),
-                    Some(format!("Pinned origin: {dest_origin}")),
-                )?,
-                value: form.value,
-            },
-        )
-        .await?;
+    let created = crate::application::integrations::save_static_account_by_key(
+        &*workspace.integrations,
+        &owner,
+        StaticAccountInput {
+            key: key.clone(),
+            app: app_id,
+            metadata: AccountMetadata::new(
+                label.clone(),
+                Some(format!("Pinned origin: {dest_origin}")),
+            )?,
+            value: form.value,
+        },
+    )
+    .await
+    .map_err(AppError::from)?;
 
     if let Some(proposal_id) = form.proposal_id {
         workspace

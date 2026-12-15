@@ -134,6 +134,14 @@ direct binding of its own workflow joins the same way. A local agent's room turn
 `room.step_unsupported`. Removing the agent from the roster deactivates the binding; adding it
 again reactivates it under a new revision. See [rooms](rooms.md#agent-turns).
 
+The member binding follows the direct binding. Every write to the direct binding rewrites the
+agent's member binding in each room it belongs to, in the same transaction, at a new revision: the
+workflow version, parameters (such as `approvers`) and resources are copied again, and
+deactivating or reactivating the direct binding does the same to the room's. The room keeps its
+own automation actor. If a room's copy fails its own checks, the direct write is refused with an
+error naming the room. An agent with two direct bindings on its own workflow cannot join a room
+or answer in one until one is removed (`room.ambiguous_direct_binding`).
+
 ## Memory and knowledge scopes
 
 Memory follows departments (`unit` namespaces) and live company people and agents (`principal`

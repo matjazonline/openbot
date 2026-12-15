@@ -7,6 +7,9 @@
 //! no evidence can come any more, dead-lettered for a person. A transport with no history API
 //! (WhatsApp) is never probed: its signed status receipts settle it, and the sweep only
 //! dead-letters such a part when the receipt window has passed with none.
+//!
+//! The same sweep refreshes approval cards whose decision closed anywhere but in chat (decided on
+//! its page, expired, cancelled), so no card keeps live buttons for a closed decision.
 
 use std::{sync::Arc, time::Duration};
 
@@ -25,6 +28,8 @@ use crate::app_error::AppResult;
 pub const RECONCILE_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 /// Parts leased per sweep; their probes run concurrently.
 pub const RECONCILE_BATCH: i64 = 8;
+/// Closed-decision prompts refreshed per sweep.
+pub const REFRESH_BATCH: i64 = 50;
 /// How long a sweeper holds a part: longer than a batch of concurrent probes can take.
 pub const RECONCILE_LEASE: Duration = Duration::from_secs(5 * 60);
 /// How long a transport without a history probe may take to send its status receipt.
@@ -58,8 +63,18 @@ impl ChatReconcileWorker {
         self.owner
     }
 
-    /// Claims one batch of due parts and settles each. Returns how many were claimed.
+    /// Claims one batch of due parts and settles each, then refreshes approval cards whose
+    /// decision closed off-chat. Returns how many parts were claimed.
     pub async fn sweep_once(&self) -> AppResult<usize> {
+        match self
+            .queue
+            .refresh_closed_decision_cards(REFRESH_BATCH)
+            .await
+        {
+            Ok(0) => {}
+            Ok(refreshed) => info!(refreshed, "Refreshed approval cards of closed decisions"),
+            Err(error) => warn!(%error, "Could not refresh approval cards of closed decisions"),
+        }
         let claimed = self
             .queue
             .claim_unknown_parts(self.owner, RECONCILE_BATCH, RECONCILE_LEASE)

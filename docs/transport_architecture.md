@@ -883,7 +883,13 @@ provider wire schemas, auth verification, and card layouts strictly inside `src/
   `InteractiveCallbackRouter`. Settlement atomically updates `workflow_decisions`, audits the
   callback in `interactive_callback_audits`, and enqueues `InteractiveCardRefreshPayload` deliveries
   so every sibling channel card updates to its settled state; late clicks record `already_settled`
-  without mutating workflow state.
+  without mutating workflow state. A decision that closes anywhere else (its page, expiry,
+  cancellation) is refreshed by `ChatReconcileWorker`'s sweep, and a refresh whose delivery
+  dead-lettered is enqueued again under a new generation. A card is posted only where its readers
+  review the decision (`card_audience_reviews_on`): a bound private or standard Slack/Teams
+  channel, or a direct message whose linked person is a reviewer; never a WhatsApp number or a
+  public or shared channel. A click that changes nothing gets a notice saying why (not a reviewer,
+  already decided, no longer open, needs a note).
 - **WhatsApp 24-hour customer-care window & media bridging:** Genuine external inbound messages
   atomically advance `external_threads.last_inbound_customer_message_at` inside `commit_inbound`
   (never extended by application-originated or relayed messages). `WhatsAppEgressClient` evaluates

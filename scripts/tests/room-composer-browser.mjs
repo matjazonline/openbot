@@ -364,10 +364,25 @@ test('the room composer picks members, keeps spans honest, sends what the server
     await expect(noteNotice).toBeHidden();
     await expect(submitLabel).toHaveText('Send');
 
+    // fix-review 4.2: a browser restores a checked toggle on reload or back/forward without its
+    // change event. The toggle itself decides at send time, so the text still goes to
+    // `/ui/internal-notes`, never to `/ui/reply`.
+    await noteToggle.evaluate((toggle) => { toggle.checked = true; });
+    await composer.focus();
+    await composer.pressSequentially('Restored private context');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sentNotes.length).toBe(2);
+    const restoredParams = new URLSearchParams(sentNotes[1]);
+    assert.equal(restoredParams.get('text_body'), 'Restored private context');
+    assert.ok(restoredParams.get('command_id'), 'a restored note still carries its command_id');
+    assert.equal(restoredParams.get('deliver'), null);
+    assert.equal(sent.length, 4, 'a restored note toggle did not post to /ui/reply');
+    await expect.poll(() => streams.length).toBe(6);
+
     // The stream's final `access` event: the composer is replaced, the pause control goes, and the
     // closed stream is not reopened.
     await page.goto(`${base}${expected.thread_path}`);
-    await expect.poll(() => streams.length).toBe(6);
+    await expect.poll(() => streams.length).toBe(7);
     await expect(page.locator('#thread-composer-form')).toHaveAttribute('data-room-form', '');
     const stream = streams.at(-1);
     stream.end(frame('access', fixture('access.txt')));
@@ -376,7 +391,7 @@ test('the room composer picks members, keeps spans honest, sends what the server
     await expect(page.locator('#room-pause')).toHaveCount(0);
     await expect(page.locator('#internal-note-form')).toHaveCount(0);
     await page.waitForTimeout(1500);
-    assert.equal(streams.length, 6, 'the closed stream was not reopened');
+    assert.equal(streams.length, 7, 'the closed stream was not reopened');
     assert.deepEqual(errors, []);
   } finally {
     for (const response of held) response.destroy();

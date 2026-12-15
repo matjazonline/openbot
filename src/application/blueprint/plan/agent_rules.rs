@@ -11,6 +11,7 @@ use super::super::operation::{
     Refusals, ResolvedTool, Step,
 };
 use crate::application::ports::blueprint::PlanInputs;
+use crate::entities::agent_capability::AgentBuiltinTool;
 use crate::entities::department::DepartmentId;
 use crate::entities::transport::PrincipalId;
 
@@ -63,11 +64,12 @@ pub(super) fn check(
                 "opening a unit to outsiders stays a person's action in the product",
             );
         }
-        if grants_provisioning(operation) {
+        if grants_builtin(operation, AgentBuiltinTool::is_withheld_from_agents) {
             refusals.push(
                 RefusalCode::ProvisioningGrant,
                 path.clone(),
-                "an agent's plan does not grant the tools that create agents or apply blueprints",
+                "an agent's plan does not grant the tools that create agents, apply blueprints \
+                 or read other runs",
             );
         }
         let procedure_id = match operation {
@@ -187,7 +189,7 @@ fn check_procedure_audit(
 /// before apply does (10B-C007 item 15).
 pub(super) fn check_person(steps: &[Step], refusals: &mut Refusals) {
     for (index, step) in steps.iter().enumerate() {
-        if grants_provisioning(&step.operation) {
+        if grants_builtin(&step.operation, AgentBuiltinTool::is_provisioning) {
             refusals.push(
                 RefusalCode::ProvisioningGrant,
                 format!("operations[{index}]"),
@@ -281,15 +283,15 @@ fn opens_changed(changes: &ChannelChanges) -> bool {
             .is_some_and(|change| change.to.iter().any(|entry| !change.from.contains(entry)))
 }
 
-/// An operation that gives an agent a provisioning built-in binding it did not have. A binding is
+/// An operation that gives an agent a `selected` built-in binding it did not have. A binding is
 /// its alias and tool, as the agent save keeps one only when both match: a held tool restated
 /// under another alias is a new binding, which the save refuses (10B-P07-B1-R1-S1).
-fn grants_provisioning(operation: &Operation) -> bool {
+fn grants_builtin(operation: &Operation, selected: fn(AgentBuiltinTool) -> bool) -> bool {
     let provisioning = |tools: &[ResolvedTool]| -> HashSet<(String, String)> {
         tools
             .iter()
             .filter_map(|tool| match tool {
-                ResolvedTool::Builtin { alias, tool } if tool.is_provisioning() => {
+                ResolvedTool::Builtin { alias, tool } if selected(*tool) => {
                     Some((alias.as_str().to_owned(), tool.name().to_owned()))
                 }
                 _ => None,

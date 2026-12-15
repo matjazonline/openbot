@@ -125,17 +125,20 @@ impl DeliveryWorker {
             let Some(result) = self.drain_until_shutdown(&mut shutdown).await else {
                 return;
             };
-            let pause = match result {
+            let (pause, backing_off) = match result {
                 // A full batch probably has more behind it, so go straight back round.
-                Ok(claimed) if claimed as i64 >= DELIVERY_CLAIM_BATCH => Duration::ZERO,
-                Ok(_) => POLL_INTERVAL,
+                Ok(claimed) if claimed as i64 >= DELIVERY_CLAIM_BATCH => (Duration::ZERO, false),
+                Ok(_) => (POLL_INTERVAL, false),
                 Err(error) => {
                     warn!(%error, "The delivery loop could not claim work");
-                    ERROR_BACKOFF
+                    (ERROR_BACKOFF, true)
                 }
             };
 
+            // A wakeup shortens an idle poll only: during an error backoff it would restart the
+            // failing loop at the rate work is parked (fix-review 2.7).
             if pause > Duration::ZERO
+                && !backing_off
                 && let Some(wakeups) = self.wakeups.as_ref()
             {
                 tokio::select! {

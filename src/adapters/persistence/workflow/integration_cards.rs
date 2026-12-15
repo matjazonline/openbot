@@ -302,7 +302,10 @@ pub(super) async fn park_integration_card_on(
             *proposal_id,
             None,
             INTEGRATION_CONNECTED_EVENT,
-            format!("connect-card:{}", scope.execution.as_uuid()),
+            format!(
+                "{CONNECT_CARD_CORRELATION_PREFIX}{}",
+                scope.execution.as_uuid()
+            ),
             *deadline,
         ),
         ParsedCardStep::Secret {
@@ -320,7 +323,10 @@ pub(super) async fn park_integration_card_on(
             *proposal_id,
             Some(secret_key.as_str()),
             INTEGRATION_SECRET_SAVED_EVENT,
-            format!("secret-card:{}", scope.execution.as_uuid()),
+            format!(
+                "{SECRET_CARD_CORRELATION_PREFIX}{}",
+                scope.execution.as_uuid()
+            ),
             *deadline,
         ),
     };
@@ -346,25 +352,35 @@ pub(super) async fn park_integration_card_on(
     };
 
     // Optional binding proposal must exist in this company, match app & destination, and be open.
+    // Its consent then lives as long as the card's wait: a proposal expiring first would leave a
+    // waiting card that refuses every submit until its deadline (fix-review 3.2).
     if let Some(pid) = proposal_id {
         let valid_proposal: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id \
-               FROM integration_binding_proposals \
+            "UPDATE integration_binding_proposals \
+                SET expires_at = GREATEST(expires_at, $5) \
               WHERE id = $1 \
                 AND company_id = $2 \
                 AND app_id = $3 \
                 AND rtrim(destination, '/') = $4 \
                 AND NOT consumed \
-                AND expires_at > clock_timestamp()",
+                AND expires_at > clock_timestamp() \
+              RETURNING id",
         )
         .bind(pid)
         .bind(scope.company.as_uuid())
         .bind(app_id)
         .bind(destination)
+        .bind(deadline)
         .fetch_optional(&mut **tx)
         .await?;
         if valid_proposal.is_none() {
-            return settle_invalid(tx, scope).await;
+            pending_recovery::settle(
+                tx,
+                scope,
+                pending_recovery::PendingFailure::ProposalUnavailable,
+            )
+            .await?;
+            return Ok(None);
         }
     }
 
@@ -858,9 +874,19 @@ pub(super) async fn integration_card_wait_on(
     .bind(run.as_uuid())
     .fetch_one(pool)
     .await?;
-    if has_any {
+    // A card correlation never falls back to the run's ordinary event authorization: once the
+    // pin row is gone (its recipient or card message was deleted) nobody may answer the card
+    // (fix-review 3.3). The wait then ends at its deadline.
+    let card_correlation = clean_correlation.is_some_and(|value| {
+        value.starts_with(CONNECT_CARD_CORRELATION_PREFIX)
+            || value.starts_with(SECRET_CARD_CORRELATION_PREFIX)
+    });
+    if has_any || card_correlation {
         Ok(CardWaitMatch::MissingOrMismatchedCorrelation)
     } else {
         Ok(CardWaitMatch::NoneOnRun)
     }
 }
+
+const CONNECT_CARD_CORRELATION_PREFIX: &str = "connect-card:";
+const SECRET_CARD_CORRELATION_PREFIX: &str = "secret-card:";

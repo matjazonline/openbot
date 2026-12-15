@@ -101,14 +101,11 @@ impl ExternalGatewayAction {
         })?;
         let method = HttpMethodPolicy::parse(&self.method)
             .map_err(|_| AppError::BadRequest("Invalid external gateway HTTP method".into()))?;
-        if self.read_only
-            && matches!(
-                method,
-                HttpMethodPolicy::Delete | HttpMethodPolicy::Put | HttpMethodPolicy::Patch
-            )
-        {
+        // A gateway's `read_only` label skips approval, so it is accepted only where the method
+        // itself cannot change anything (src AGENTS.md, "Check a declared classification").
+        if self.read_only && !matches!(method, HttpMethodPolicy::Get | HttpMethodPolicy::Head) {
             return Err(AppError::BadRequest(
-                "Destructive HTTP methods cannot be classified read-only".into(),
+                "Only GET and HEAD actions can be classified read-only".into(),
             ));
         }
         crate::application::workflow::http::HttpPath::parse(&self.path_template)?;
@@ -434,9 +431,10 @@ impl ExternalConnectorGateway {
     }
 
     /// Connects a company-scoped BYOK external gateway account through `LocalIntegrationGateway`:
-    /// 1. Creates a pinned `workflow_http_connections` row with `bearer: false` (no raw connection bearer).
-    /// 2. Stores the gateway API key in the encrypted vault (`static-api-key` for Composio `X-API-Key`,
-    ///    `static-bearer` for Pipedream / Action Gateway `Bearer`).
+    /// 1. Saves the gateway API key in the encrypted vault under a per-company key, replacing an
+    ///    earlier attempt's value (`static-api-key` for Composio `X-API-Key`, `static-bearer` for
+    ///    Pipedream / Action Gateway `Bearer`).
+    /// 2. Creates a pinned `workflow_http_connections` row with `bearer: false` (no raw connection bearer).
     /// 3. Proposes and confirms an explicit `IntegrationBindings` grant binding the vault account
     ///    to the company connection so all dispatches route through `LocalIntegrationGateway`.
     pub(crate) async fn connect_company_gateway(
@@ -449,8 +447,11 @@ impl ExternalConnectorGateway {
         api_key: SecretString,
     ) -> AppResult<ConnectedExternalGateway> {
         let app = gateway_vault_app(self.gateway);
+        // Keyed per company: the same administrator may connect the same gateway slug in two
+        // companies (fix-review 3.6).
         let account_key = AccountKey::parse(format!(
-            "gateway-{}-{}",
+            "gateway-{}-{}-{}",
+            company.as_uuid().simple(),
             self.gateway.as_str(),
             slug.as_str()
         ))?;
@@ -458,18 +459,19 @@ impl ExternalConnectorGateway {
             format!("{} ({})", self.gateway.display_name(), slug.as_str()),
             Some(format!("Pinned origin: {}", self.origin.as_str())),
         )?;
-        let account = self
-            .vault_gateway
-            .create_static_account(
-                &owner,
-                StaticAccountInput {
-                    app: app.clone(),
-                    key: account_key,
-                    metadata,
-                    value: api_key,
-                },
-            )
-            .await?;
+        // Saved by key, so a reconnect after Disable, or a retry after the connection step below
+        // failed, reuses the account this connect created instead of failing on its key.
+        let account = crate::application::integrations::save_static_account_by_key(
+            &*self.vault_gateway,
+            &owner,
+            StaticAccountInput {
+                app: app.clone(),
+                key: account_key,
+                metadata,
+                value: api_key,
+            },
+        )
+        .await?;
         let created = self
             .connections
             .create_http(

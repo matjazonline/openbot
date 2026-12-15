@@ -5,7 +5,7 @@
 > or staged rollouts for existing data.
 
 Source: commit `2a208483`, phases p02 and p03 of plan `plan/.archive/fix-connections`.
-Status: proposed on 2026-12-14. Nothing is implemented yet.
+Status: implemented in part, 2026-12-15; see Results for what was deferred and why.
 
 ## Outcome
 
@@ -275,4 +275,51 @@ The code intends this, but the docs state none of it.
 
 ## Results
 
-(To be filled in by the implementing session.)
+Implemented 2026-12-14/15. Environment: `. scratchpad/env.sh` (SQLX_OFFLINE, debug info off, phase-owned database `openbot_fr_author`, dropped and recreated after the migration edit).
+
+**What changed**
+- 3.1: both card POSTs read the wait state with the pin and, when it is not `waiting`, render
+  the closed card without side effects. A card's secret is saved through
+  `save_static_account_by_key` (application layer): it replaces the value of an account the
+  recipient already holds under that key (D3.1) instead of failing on the key. The wait sweeper
+  also resumes an event wait whose matching event is recorded but not consumed, so a crash
+  between record and resume heals.
+- 3.2: parking a connect card with a `proposal_id` extends the proposal's expiry to the wait
+  deadline in the park transaction; a proposal already expired, consumed or mismatched fails the
+  step with `integration.proposal_unavailable` (added to the migration's failure-code list).
+- 3.3: a correlation with a card prefix (`connect-card:`, `secret-card:`) never falls back to
+  `authorize_run_event_resume`; without its pin row nobody can answer it.
+- 3.4: `read_only` holds only for GET and HEAD.
+- 3.5: **both vendor bridges removed rather than rewritten.** Checked against the vendors' docs on
+  2026-12-14: Composio's `GET /api/v1/actions` answers 410 (current: `GET /api/v3.1/tools`, cursor
+  pagination, fixed `POST /api/v3.1/tools/execute/{slug}`); Pipedream's listing is
+  `GET /v1/connect/{project_id}/actions` with `x-pd-environment` and runs through
+  `POST /v1/connect/{project_id}/actions/run`. Neither returns `apps[].actions[]` with
+  `method`/`path_template`, and their read-only hints are best-effort. Enabling either, or setting
+  either key, now stops startup; `docs/vault-integrations.md` says they are unavailable. Only the
+  self-hosted action gateway remains, so its pagination, cache and concurrency items were not
+  built (one source, OpenBot's own format).
+- 3.6: the vault key is `gateway-<company>-<kind>-<slug>` and is saved by key, so a reconnect
+  after Disable or a retry after `create_http` failed reuses the account. **Deviation:** the
+  account is not deleted when a later step fails; the retry reuses it instead.
+- 3.7: `docs/workflow-operations.md` says what a skip changes.
+
+**Not done, with reasons**
+- **D3.2 (remove `request_connect` without `proposal_id`):** not done. The AC5 end-to-end test
+  confirms through a real grant without a proposal; requiring one means rebuilding that test
+  around a real company connection and binding proposal.
+- **`integration.recipient_gone`:** not added. With 3.3 an orphaned card cannot be answered and
+  ends at its deadline; failing it early means driving the wait engine from user deletion.
+- **`confirm` idempotency and `record_event` keyed by correlation:** not changed. A second
+  confirm on a completed card now stops at the closed-card check before `confirm` runs.
+- **3.8:** no mounted-router tests and no concurrent-submit race test. The handler-level AC5/AC6
+  tests gained the closed-card cases.
+
+**Checks**
+- `cargo test --locked --offline --lib -- external_gateways_config catalog_gateway ac5_integration ac6_integration integration_card`:
+  pass. AC6 now covers a resubmit of a completed card (no second account, same revision, "already
+  been completed") and a submit of an expired card (no account saved); AC5's second confirm
+  renders the closed state. The gateway test asserts the per-company key and that a `read_only`
+  POST or OPTIONS is refused while HEAD passes.
+- `python3 scripts/integration-boundary.py`, `scripts/check-integration-docs.py`,
+  `scripts/workflow-sample-boundary.py`: passed.
