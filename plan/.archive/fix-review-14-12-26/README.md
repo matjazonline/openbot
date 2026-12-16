@@ -54,8 +54,8 @@ Each finding has a verification status:
 | 06 | [06-sandbox-plan-06-gaps.md](06-sandbox-plan-06-gaps.md) | Plan 06 states instance routing, protocol versioning, the BYO egress boundary and the runner credential. | plan only |
 
 **Follow-up plans.** Two proven findings need redesigns, so each has its own plan:
-- 2.2, settling ambiguous workflow chat replies: `plan/chat-reply-reconciliation.md`.
-- 2.6, opening Slack's modal inside its trigger window: `plan/slack-modal-trigger-window.md`.
+- 2.2, settling ambiguous workflow chat replies: `plan/fix-chat-reply-reconciliation.md`.
+- 2.6, opening Slack's modal inside its trigger window: `plan/fix-slack-modal-trigger-window.md`.
 
 Each phase file's Outcome section records what changed, the deviations, and anything left out
 with its reason.

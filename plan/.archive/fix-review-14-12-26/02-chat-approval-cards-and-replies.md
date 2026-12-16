@@ -235,5 +235,5 @@ Implemented 2026-12-14/15.
 - 2.7: wakeups no longer cut the delivery worker's error backoff short.
 
 **Moved to their own plans:**
-- 2.2: `plan/chat-reply-reconciliation.md`. It needs a new workflow evidence subject.
-- 2.6 (proven): `plan/slack-modal-trigger-window.md`.
+- 2.2: `plan/fix-chat-reply-reconciliation.md`. It needs a new workflow evidence subject.
+- 2.6 (proven): `plan/fix-slack-modal-trigger-window.md`.
