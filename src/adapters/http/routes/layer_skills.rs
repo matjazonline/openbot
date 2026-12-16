@@ -1,5 +1,5 @@
 //! JSON API and HTMX UI endpoints for layer-attached skills on departments, desks, and
-//! workflow steps (`plan/feedback-learning` 04 Batches B & D).
+//! workflow steps (`plan/.archive/feedback-learning` 04 Batches B & D).
 
 use std::sync::Arc;
 

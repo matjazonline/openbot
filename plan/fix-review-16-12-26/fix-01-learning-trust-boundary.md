@@ -4,7 +4,7 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
-Source commit: `8dfd11f2`, plan `plan/feedback-learning`, phases p01–p03.
+Source commit: `8dfd11f2`, [archived feedback-learning plan](../.archive/feedback-learning/README.md), phases p01–p03.
 Status: proposed, 2026-12-16.
 
 ## Outcome

@@ -1,5 +1,5 @@
 //! Transactional persistence and access-scoped read queries for `public.run_practices`
-//! (`plan/feedback-learning/05` Batch A).
+//! (`plan/.archive/feedback-learning/05` Batch A).
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};

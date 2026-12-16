@@ -1,4 +1,4 @@
-//! Worst-case prompt budget test for feedback learning caps (`plan/feedback-learning` 01 A4).
+//! Worst-case prompt budget test for feedback learning caps (`plan/.archive/feedback-learning` 01 A4).
 //! Raising any learning cap in `src/application/learning/limits.rs` must make this test fail first.
 use super::*;
 use crate::application::learning::limits;

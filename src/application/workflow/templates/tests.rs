@@ -235,7 +235,7 @@ fn the_shipped_catalogue_holds_the_reply_mode_templates() {
         );
     }
     // The reply modes, the two role-based procedures (plan 10), and the department learning pass
-    // template (`plan/feedback-learning/03`).
+    // template (`plan/.archive/feedback-learning/03`).
     assert_eq!(catalogue.entries().len(), 5);
     assert!(catalogue.template(LEARNING_REVIEW).is_some());
     assert!(catalogue.template("triage-routing").is_none());

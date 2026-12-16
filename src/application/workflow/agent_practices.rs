@@ -1,5 +1,5 @@
 //! Practices (trusted learnings) frozen into every model step's preparation
-//! (`plan/feedback-learning/01-learning-records-and-prompt-layers.md`).
+//! (`plan/.archive/feedback-learning/01-learning-records-and-prompt-layers.md`).
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

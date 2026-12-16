@@ -1,4 +1,4 @@
-// Feedback learning (plan/feedback-learning 06): the department Learning section, the desk Learning
+// Feedback learning (plan/.archive/feedback-learning 06): the department Learning section, the desk Learning
 // page and the publish view's removed-step practices, as the real router renders them
 // (dump_learning_browser_fixtures, dump_learning_publish_browser_fixtures), served with the
 // production CSP, htmx, CSS and application scripts. Rust route tests cover persistence and

@@ -1,4 +1,4 @@
-//! Phase `p02` (`plan/feedback-learning/02-capturing-feedback.md`) database-backed tests:
+//! Phase `p02` (`plan/.archive/feedback-learning/02-capturing-feedback.md`) database-backed tests:
 //! decision feedback & teach marks, validation refusals, off/room/deskless exclusion,
 //! shared outsider predicate & displayed access level, 500-signal pending cap + dropped
 //! counter + 90-day retention & `retire_tree`, `propose_learning` lifecycle + mid-run flips +

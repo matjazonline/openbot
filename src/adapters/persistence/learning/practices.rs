@@ -108,7 +108,7 @@ async fn load_desk_and_chain_on(
     read_ceiling: AccessLevel,
     groups: &mut Vec<PracticeGroup>,
 ) -> AppResult<()> {
-    // Rooms take no department or desk learnings in v1 (`plan/feedback-learning/README.md`).
+    // Rooms take no department or desk learnings in v1 (`plan/.archive/feedback-learning/README.md`).
     let department_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT channel.department_id FROM channels AS channel \
           WHERE channel.company_id = $1 AND channel.id = $2 AND channel.kind = 'desk'",

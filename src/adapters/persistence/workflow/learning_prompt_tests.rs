@@ -1,6 +1,6 @@
 //! `agent.run` practice rendering, layer order & desk/room isolation, level filtering and
 //! content-level rise, frozen restore after mid-run retirement, and run step inspection
-//! (`plan/feedback-learning` 01 C1–C5).
+//! (`plan/.archive/feedback-learning` 01 C1–C5).
 use super::*;
 use crate::{
     application::{

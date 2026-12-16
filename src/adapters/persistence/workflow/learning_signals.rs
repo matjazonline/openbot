@@ -1,5 +1,5 @@
 //! Capturing feedback signals (`learning_signals`) from decisions, agent suggestions,
-//! and root run failures (`plan/feedback-learning/02-capturing-feedback.md`).
+//! and root run failures (`plan/.archive/feedback-learning/02-capturing-feedback.md`).
 //!
 //! Lock-order invariant (`FBL-P02-B1-G1 / rev 2`):
 //! - Callers never acquire `departments FOR UPDATE` inside `capture_signal_on`.

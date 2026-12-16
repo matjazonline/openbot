@@ -1,5 +1,5 @@
 //! Real-router HTTP JSON API, HTMX UI, CSRF, parent-scope, and cross-tenant contract tests
-//! for feedback learning (`plan/feedback-learning` 01 Batch D).
+//! for feedback learning (`plan/.archive/feedback-learning` 01 Batch D).
 use std::sync::Arc;
 
 use axum::{
@@ -853,7 +853,7 @@ async fn learning_every_ui_write_refuses_cross_origin_cookie_post() {
     }
 }
 
-/// Browser fixtures for `scripts/tests/learning-browser.mjs` (`plan/feedback-learning` 06): the
+/// Browser fixtures for `scripts/tests/learning-browser.mjs` (`plan/.archive/feedback-learning` 06): the
 /// department Learning section and the desk Learning page as the real router renders them, plus
 /// the router's own responses to the mode, add and retire forms the protocol submits.
 #[tokio::test]

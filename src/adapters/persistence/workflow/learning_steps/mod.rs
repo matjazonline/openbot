@@ -1,5 +1,5 @@
 //! PostgreSQL adapter for `learning.gather` and `learning.apply`
-//! (`plan/feedback-learning/03-analysis-review-and-auto-apply.md`).
+//! (`plan/.archive/feedback-learning/03-analysis-review-and-auto-apply.md`).
 //!
 //! Global lock-order DAG (`FBL-P03-B1-G1 / rev 2`):
 //! 1. `lock_fenced_facts` (`lease::lock_fence` -> `companies FOR NO KEY UPDATE` -> own

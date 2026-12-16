@@ -97,10 +97,10 @@ pub enum AgentToolTarget {
     /// `read_run_diagnostics`: read diagnostics and tool call trails for a run in this run's unit
     /// or below it; dispatched directly with reach and knowledge-level consumption checks.
     RunDiagnostics,
-    /// `propose_learning` (`plan/feedback-learning` 02): records a learning suggestion signal
+    /// `propose_learning` (`plan/.archive/feedback-learning` 02): records a learning suggestion signal
     /// into `learning_signals` and commits its receipt into the harness checkpoint.
     ProposeLearning,
-    /// `read_skill` (`plan/feedback-learning` 04): reads frozen instructions from the step's
+    /// `read_skill` (`plan/.archive/feedback-learning` 04): reads frozen instructions from the step's
     /// prepared skill list when total skill instructions exceed `INLINE_SKILL_BYTES`. Never
     /// touches the database and grants no authority.
     ReadSkill,
@@ -363,7 +363,7 @@ impl PreparedAgent {
         Ok(self)
     }
 
-    /// Practices (learnings) frozen for this model step (`plan/feedback-learning` 01).
+    /// Practices (learnings) frozen for this model step (`plan/.archive/feedback-learning` 01).
     /// Accepts every model step; refuses non-step layers on `Classify`/`Decide` and refuses
     /// examples on `AgentRun`.
     pub fn with_practices(mut self, practices: PreparedPractices) -> AppResult<Self> {
@@ -386,7 +386,7 @@ impl PreparedAgent {
         &self.practices
     }
 
-    /// Frozen skills for this model step (`plan/feedback-learning` 04).
+    /// Frozen skills for this model step (`plan/.archive/feedback-learning` 04).
     /// Idempotently strips any prior `read_skill` tool before re-evaluating `skills.mode == OnDemand`
     /// so `candidate_on` -> `frozen::restore_on` produces identical tool lists and preambles.
     pub fn with_skills(mut self, skills: PreparedSkills) -> AppResult<Self> {
@@ -482,7 +482,7 @@ impl PreparedAgent {
     }
 
     /// Remove `propose_learning` before history selection or on frozen restore when the frozen
-    /// preparation did not expose it (`plan/feedback-learning` 02 Batch C).
+    /// preparation did not expose it (`plan/.archive/feedback-learning` 02 Batch C).
     pub fn without_propose_learning(mut self) -> AppResult<Self> {
         if self.history.is_some() {
             return Err(invalid(

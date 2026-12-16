@@ -1,4 +1,4 @@
-//! Phase `p05` (`plan/feedback-learning/05-folding-and-effectiveness.md`) database-backed tests:
+//! Phase `p05` (`plan/.archive/feedback-learning/05-folding-and-effectiveness.md`) database-backed tests:
 //! `run_practices` exactness + recent-use scoping + admin link gating, atomic skill folding
 //! (reviewed + manual + cross-unit ancestor refusal + `ON DELETE SET NULL (folded_into)` cascade),
 //! concurrent Barrier races vs manual retire and skill edit (`learning.changed`), cap-reached

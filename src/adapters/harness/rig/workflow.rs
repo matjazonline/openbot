@@ -210,7 +210,7 @@ impl WorkflowBinding<'_> {
             ));
         };
         // `read_skill` reads only frozen trusted instructions already held in `self.prepared`
-        // (`plan/feedback-learning` 04 C3): zero DB reads, identical replay after live edits.
+        // (`plan/.archive/feedback-learning` 04 C3): zero DB reads, identical replay after live edits.
         if matches!(
             tool.target,
             crate::application::workflow::agent::AgentToolTarget::ReadSkill

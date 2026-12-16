@@ -1,4 +1,4 @@
-//! `learning.apply` transactional handler (`plan/feedback-learning/03` Batch A).
+//! `learning.apply` transactional handler (`plan/.archive/feedback-learning/03` Batch A).
 //!
 //! Enforces the global lock-order DAG (`FBL-P03-B1-G1 / rev 2`):
 //! 1. Optional `pg_advisory_xact_lock('learning_signals:' || company || ':' || parent_id)` when any

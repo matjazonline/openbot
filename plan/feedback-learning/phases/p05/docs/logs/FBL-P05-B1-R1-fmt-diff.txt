@@ -1,2 +1,0 @@
-=== cargo fmt --check ===
-=== git diff HEAD --check ===

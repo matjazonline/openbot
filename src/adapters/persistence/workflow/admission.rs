@@ -4,7 +4,7 @@ use admission_binding::SourceKey;
 /// An admission captures a finite deadline once; replay never renews it. Runtime
 /// cancellation/deadline transitions belong to the later execution owner.
 pub(super) const ADMISSION_DEADLINE_SECONDS: i32 = 24 * 60 * 60;
-/// Learning analysis passes carry a 7-day human review window (`plan/feedback-learning/03`), so
+/// Learning analysis passes carry a 7-day human review window (`plan/.archive/feedback-learning/03`), so
 /// their admitted run window stays open for 8 days and never clamps the review deadline.
 pub(super) const LEARNING_PASS_DEADLINE_SECONDS: i32 = 8 * 24 * 60 * 60;
 

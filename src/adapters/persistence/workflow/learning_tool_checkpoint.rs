@@ -1,4 +1,4 @@
-//! `propose_learning` checkpoint-backed dispatch (`plan/feedback-learning/02-capturing-feedback.md`).
+//! `propose_learning` checkpoint-backed dispatch (`plan/.archive/feedback-learning/02-capturing-feedback.md`).
 //!
 //! Follows `memory_tool_checkpoint.rs`'s exact lock order: `authorize_on` + `lock_owner`
 //! (`companies FOR NO KEY UPDATE` -> `workflow_runs FOR UPDATE`), then verifies the saved

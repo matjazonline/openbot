@@ -57,7 +57,7 @@ pub(super) async fn restore_on(
         None => prepared,
     };
     // Preserve whether `propose_learning` was exposed at freeze time across both `on -> off`
-    // and `off -> on` mid-run desk-mode flips (`plan/feedback-learning` 02 Batch C).
+    // and `off -> on` mid-run desk-mode flips (`plan/.archive/feedback-learning` 02 Batch C).
     let saved_has_propose_learning = saved["tools"].as_array().is_some_and(|tools| {
         tools
             .iter()
@@ -133,7 +133,7 @@ pub(super) async fn freeze_on(
     };
     // Raise the run's content level for frozen practices before history selection so
     // `history.content_level`, `agent_history_exchanges.access_level`, and `audience_on` agree
-    // atomically (`plan/feedback-learning` 01 C1).
+    // atomically (`plan/.archive/feedback-learning` 01 C1).
     if let Some(level) = prepared.practices().max_access_level()
         && level > AccessLevel::PUBLIC
     {

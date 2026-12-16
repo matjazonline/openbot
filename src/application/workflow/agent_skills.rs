@@ -1,4 +1,4 @@
-//! Frozen skills attached to a model step (`plan/feedback-learning` 04 Batches B & C).
+//! Frozen skills attached to a model step (`plan/.archive/feedback-learning` 04 Batches B & C).
 //!
 //! `PreparedSkills` records the exact skill revisions and layers included for a prepared step,
 //! plus any layer skills withheld due to unit reachability (`skill.unit_unavailable`).

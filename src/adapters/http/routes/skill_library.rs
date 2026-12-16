@@ -196,7 +196,7 @@ struct SkillForm {
     /// The unit of a new company skill (Plan07); ignored on update, which keeps the unit.
     #[serde(default)]
     unit_id: Option<String>,
-    /// Optimistic concurrency guard required on company skill edits (`plan/feedback-learning` 04 A2).
+    /// Optimistic concurrency guard required on company skill edits (`plan/.archive/feedback-learning` 04 A2).
     #[serde(default)]
     expected_revision_id: Option<String>,
 }
@@ -687,7 +687,7 @@ struct SkillPayload {
     /// The unit of a new company skill (Plan07); updates keep the skill's unit.
     #[serde(default)]
     unit_id: Option<Uuid>,
-    /// Optimistic concurrency guard required on company skill updates (`plan/feedback-learning` 04 A2).
+    /// Optimistic concurrency guard required on company skill updates (`plan/.archive/feedback-learning` 04 A2).
     #[serde(default)]
     expected_revision_id: Option<Uuid>,
 }

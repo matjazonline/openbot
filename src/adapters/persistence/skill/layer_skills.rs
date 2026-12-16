@@ -1,4 +1,4 @@
-//! Layer-attached skills persistence and step preparation loading (`plan/feedback-learning` 04
+//! Layer-attached skills persistence and step preparation loading (`plan/.archive/feedback-learning` 04
 //! Batches B & C).
 //!
 //! Global lock order (`FBL-P04-B1-G1`):
@@ -797,7 +797,7 @@ pub(crate) async fn detach_layer_skill(
 }
 
 /// Loads and freezes all eligible + withheld skills for a model step during preparation
-/// (`plan/feedback-learning` 04 Batches B & C, `FBL-P04-G1-F2`, `FBL-P04-G1-F3`).
+/// (`plan/.archive/feedback-learning` 04 Batches B & C, `FBL-P04-G1-F2`, `FBL-P04-G1-F3`).
 ///
 /// Order: agent's own pinned skills -> root-to-leaf department skills (desks only) -> desk skills
 /// (desks only) -> step skills. Deduplicates eligible skills by `skill_id` keeping the most
@@ -997,7 +997,7 @@ pub(crate) async fn load_prepared_skills_on(
     record_layer_rows(SkillLayer::Step, step_rows);
 
     // Deduplicate eligible skills by `skill_id`, keeping the MOST SPECIFIC (last) occurrence
-    // (`plan/feedback-learning` 04 C1).
+    // (`plan/.archive/feedback-learning` 04 C1).
     let mut last_index: HashMap<Uuid, usize> = HashMap::new();
     for (idx, item) in ordered_eligible.iter().enumerate() {
         last_index.insert(item.skill_id, idx);

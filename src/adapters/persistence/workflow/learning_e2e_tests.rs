@@ -1,4 +1,4 @@
-//! Phase `p06` (`plan/feedback-learning/06-integration-and-release.md`) end-to-end journeys.
+//! Phase `p06` (`plan/.archive/feedback-learning/06-integration-and-release.md`) end-to-end journeys.
 //!
 //! Each journey drives production entry points with the scripted model: decision submission with
 //! a teach mark, the agent's `propose_learning` tool, the department's provisioned

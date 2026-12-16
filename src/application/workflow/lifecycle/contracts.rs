@@ -62,7 +62,7 @@ pub struct SaveDraft {
 }
 
 /// Action for active step learnings and step skills attached to a removed/changed step during
-/// workflow publication (`plan/feedback-learning/05` Batch D #2).
+/// workflow publication (`plan/.archive/feedback-learning/05` Batch D #2).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum PracticeMoveAction {
