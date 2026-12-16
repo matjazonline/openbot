@@ -742,7 +742,7 @@ CREATE FUNCTION public.guard_workflow_capacity_policy() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    RAISE EXCEPTION 'workflow capacity policy is immutable' USING ERRCODE = '23514', CONSTRAINT='workflow_guard:guard_workflow_capacity_policy';
+    RAISE EXCEPTION 'workflow capacity policy cannot be deleted' USING ERRCODE = '23514', CONSTRAINT='workflow_guard:guard_workflow_capacity_policy';
 END;
 $$;
 
@@ -5387,9 +5387,30 @@ CREATE TABLE public.workflow_capacity_policy (
     singleton boolean DEFAULT true NOT NULL,
     global_limit integer NOT NULL,
     company_limit integer NOT NULL,
+    revision bigint DEFAULT 1 NOT NULL,
+    -- The operator who last changed it; NULL for the default a first claim installs.
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT workflow_capacity_policy_revision_check CHECK ((revision > 0)),
     CONSTRAINT workflow_capacity_policy_check CHECK (((company_limit >= 1) AND (company_limit < global_limit))),
     CONSTRAINT workflow_capacity_policy_global_limit_check CHECK (((global_limit >= 2) AND (global_limit <= 1024))),
     CONSTRAINT workflow_capacity_policy_singleton_check CHECK (singleton)
+);
+
+
+--
+-- Name: workflow_company_capacity; Type: TABLE; Schema: public; Owner: -
+--
+
+-- An operator's own job limit for one company, in place of the policy's company_limit. Written
+-- only under the workflow_capacity_policy row lock every claim takes. A claim clamps it below
+-- global_limit, so lowering the total never has to rewrite these rows.
+CREATE TABLE public.workflow_company_capacity (
+    company_id uuid NOT NULL,
+    job_limit integer NOT NULL,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT workflow_company_capacity_job_limit_check CHECK (((job_limit >= 1) AND (job_limit <= 1023)))
 );
 
 
@@ -7577,6 +7598,14 @@ ALTER TABLE ONLY public.workflow_capacity_policy
 
 
 --
+-- Name: workflow_company_capacity workflow_company_capacity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_company_capacity
+    ADD CONSTRAINT workflow_company_capacity_pkey PRIMARY KEY (company_id);
+
+
+--
 -- Name: workflow_control_commands workflow_control_commands_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9367,10 +9396,10 @@ CREATE TRIGGER workflow_budget_usage_guard BEFORE INSERT OR DELETE OR UPDATE ON 
 
 
 --
--- Name: workflow_capacity_policy workflow_capacity_policy_immutable; Type: TRIGGER; Schema: public; Owner: -
+-- Name: workflow_capacity_policy workflow_capacity_policy_kept; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_capacity_policy_immutable BEFORE DELETE OR UPDATE ON public.workflow_capacity_policy FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_capacity_policy();
+CREATE TRIGGER workflow_capacity_policy_kept BEFORE DELETE ON public.workflow_capacity_policy FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_capacity_policy();
 
 
 --
@@ -11462,6 +11491,30 @@ ALTER TABLE ONLY public.workflow_poll_companies
 
 ALTER TABLE ONLY public.workflow_poll_companies
     ADD CONSTRAINT workflow_poll_companies_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_capacity_policy workflow_capacity_policy_updated_by_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_capacity_policy
+    ADD CONSTRAINT workflow_capacity_policy_updated_by_fk FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: workflow_company_capacity workflow_company_capacity_company_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_company_capacity
+    ADD CONSTRAINT workflow_company_capacity_company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_company_capacity workflow_company_capacity_updated_by_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_company_capacity
+    ADD CONSTRAINT workflow_company_capacity_updated_by_fk FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --

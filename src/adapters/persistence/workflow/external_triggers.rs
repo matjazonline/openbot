@@ -236,6 +236,12 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
     }
 }
 
+/// The runs a company's external triggers hold open, as its ceiling counts them.
+pub(super) const ACTIVE_TRIGGER_RUNS_SQL: &str = "SELECT COUNT(*) FROM workflow_external_trigger_firings AS firing \
+     JOIN workflow_runs AS run ON run.company_id = firing.company_id AND run.id = firing.run_id \
+     WHERE firing.company_id = $1 \
+       AND run.state IN ('queued', 'running') AND run.deadline > clock_timestamp()";
+
 /// Atomic in-transaction per-trigger 60-second burst cap and per-company active run ceiling.
 /// Called inside `PostgresPersistence::admit` AFTER `admission_replay::resolve` and `verify_current`,
 /// while holding the trigger row `FOR UPDATE` lock.
@@ -276,15 +282,10 @@ pub(super) async fn check_quotas_on(
 
     // Finding 03 #3: only runs admitted through external triggers count, which are exactly the
     // runs in the firings ledger; chat, schedule, manual and child runs never block a webhook.
-    let active_runs: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM workflow_external_trigger_firings AS firing \
-         JOIN workflow_runs AS run ON run.company_id = firing.company_id AND run.id = firing.run_id \
-         WHERE firing.company_id = $1 \
-           AND run.state IN ('queued', 'running') AND run.deadline > clock_timestamp()",
-    )
-    .bind(command.company_id().as_uuid())
-    .fetch_one(&mut **tx)
-    .await?;
+    let active_runs: i64 = sqlx::query_scalar(ACTIVE_TRIGGER_RUNS_SQL)
+        .bind(command.company_id().as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
     if active_runs >= i64::from(company_limit) {
         return Err(AppError::TriggerConcurrencyLimit);
     }

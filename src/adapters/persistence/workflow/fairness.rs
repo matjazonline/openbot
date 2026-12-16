@@ -1,7 +1,8 @@
 //! Fair admission uses hints, never a second ownership ledger.
 use super::*;
 use crate::application::workflow::{
-    activation::ActivationRequest, lease::WorkflowWorkerId, polling::FAIR_OPPORTUNITY,
+    activation::ActivationRequest, capacity::WorkflowCapacityPolicy, lease::WorkflowWorkerId,
+    polling::FAIR_OPPORTUNITY,
 };
 use std::collections::HashMap;
 
@@ -24,18 +25,11 @@ pub(super) async fn available(
         .bind(scope.company.as_uuid()).bind(worker.0).bind(scope.run.as_uuid())
         .bind(scope.execution.as_uuid()).bind(scope.job.0).execute(&mut *db).await?;
     // Fresh READ COMMITTED visibility after singleton serialization includes renewals.
-    let live = capacity::live_companies(db, policy.global()).await?;
+    let live = capacity::live_jobs(db, policy.global()).await?;
     if live.len() >= usize::from(policy.global()) {
         return Ok(false);
     }
-    let mut counts = HashMap::<Uuid, usize>::new();
-    for company in live {
-        *counts.entry(company).or_default() += 1;
-    }
-    let full: Vec<Uuid> = counts
-        .into_iter()
-        .filter_map(|(company, count)| (count >= usize::from(policy.company())).then_some(company))
-        .collect();
+    let full = full_companies(policy, &live)?;
     let head = sqlx::query_as::<_, Demand>(&format!("SELECT demand.company_id,demand.ticket,COALESCE(demand.opportunity_until<=clock_timestamp(),false) AS expired FROM workflow_dispatch_demand AS demand WHERE NOT (demand.company_id=ANY($1)) AND {VALID_HINT} ORDER BY (demand.opportunity_until IS NULL),demand.ticket LIMIT 1"))
         .bind(full).fetch_optional(&mut *db).await?;
     let Some(head) = head else {
@@ -53,6 +47,24 @@ pub(super) async fn available(
     sqlx::query("UPDATE workflow_dispatch_demand SET opportunity_until=clock_timestamp()+$2*interval '1 second' WHERE ticket=$1 AND opportunity_until IS NULL")
         .bind(head.ticket).bind(FAIR_OPPORTUNITY.as_secs_f64()).execute(db).await?;
     Ok(false)
+}
+
+/// The companies already running as many jobs as their limit allows.
+fn full_companies(
+    policy: WorkflowCapacityPolicy,
+    live: &[capacity::LiveJob],
+) -> AppResult<Vec<Uuid>> {
+    let mut counts = HashMap::<Uuid, u16>::new();
+    let mut full = Vec::new();
+    for job in live {
+        let count = counts.entry(job.company_id).or_default();
+        *count += 1;
+        // Equality, not "at least": a company past its lowered limit passed through it here.
+        if *count == policy.company_limit(job.own_limit()?) {
+            full.push(job.company_id);
+        }
+    }
+    Ok(full)
 }
 
 async fn remove(db: &mut PgConnection, ticket: i64) -> AppResult<()> {

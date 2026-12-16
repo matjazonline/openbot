@@ -106,10 +106,33 @@ Worker capacity is `WORKFLOW_WORKER_SLOTS` (1–16, default 2) per process. Star
 `DATABASE_MAX_CONNECTIONS >= 14 + 2 × WORKFLOW_WORKER_SLOTS` (default pool 20): fourteen connections
 cover shared workers/listener/headroom including the final-reply publisher, metrics sampler and
 the memory lifecycle and delivery workers; two per workflow slot cover
-work and renewal. Tenant admission limits and fair polling are additional controls; increasing
-slots does not remove them. Mixed-load tests exercise full tenants, unsupported work, poison,
+work and renewal. Job limits and fair polling are additional controls; increasing slots does not
+remove them. Mixed-load tests exercise full tenants, unsupported work, poison,
 waiting and hung work, quiet tenants and sustained refill. Inspect queue age before increasing
 capacity, and retain the lease and stock-stack CI budget alarms.
+
+### Job limits
+
+Two limits bound how many workflow jobs run at once, whatever the number of slots: a total across
+all companies (default 16, at most 1024) and a limit per company (default 2, always below the
+total). Deployment operators (`OPERATOR_EMAILS`) change both at `/ui/operator/companies`, and can
+give one company its own limit on that company's page.
+
+- A change applies to the next job claimed; nothing restarts. Lowering a limit stops no running
+  job: new ones wait until the count is below the limit.
+- A company's own limit must be below the total when it is saved. If the total is lowered under it
+  later, one less than the total applies, so another company can always run a job.
+- The total does not add capacity. At most the sum of every process's `WORKFLOW_WORKER_SLOTS` jobs
+  run at once; the page shows that number and says when it is below the total. Changing the slots
+  needs a restart.
+- The page records who last changed the total and the default, and refuses a save made from an
+  outdated page. Both kinds of change are logged with the operator's account id.
+
+`/ui/operator/companies` lists companies, the busiest first, with running and queued jobs, active
+and waiting runs, and runs failed in the last 24 hours. A company's page adds its current runs
+(workflow, desk, step, state and deadline, never their content), runs finished and model tokens
+used in the last 24 hours, and the active runs its external triggers hold against
+[their ceiling](#external-event-triggers), and links to its queue, latency and delivery metrics.
 
 ## Deliberate fresh cutover
 

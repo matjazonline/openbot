@@ -314,6 +314,12 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         workflow: c.workflow,
         model_usage: p.clone(),
         run_counts: p.clone(),
+        operator_companies: Arc::new(
+            crate::use_cases::operator_companies::OperatorCompanyUseCases::new(
+                p.clone(),
+                p.clone(),
+            ),
+        ),
         thread_activity: p.clone(),
         message_outcomes: p.clone(),
         db: p.pool().clone(),

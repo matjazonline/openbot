@@ -48,6 +48,7 @@ pub mod ui_local_agents;
 pub mod ui_mcp;
 pub mod ui_message_diagnostics;
 pub mod ui_messaging;
+pub mod ui_operator;
 pub mod ui_profile;
 mod ui_room_stream;
 pub mod ui_rooms;
@@ -161,6 +162,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(ui_deliveries::router())
         .merge(ui_integrations::router())
         .merge(ui_messaging::router())
+        .merge(ui_operator::router())
         .merge(ui_profile::router())
         .merge(ui_vault::router())
         .merge(ui_run_counts::router())

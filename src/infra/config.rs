@@ -105,7 +105,8 @@ pub struct AppConfig {
     /// Where picked files are stored, when a bucket has been configured; `None` means this
     /// deployment cannot accept uploads and the pages that offer one say so.
     pub gcs: Option<GcsConfig>,
-    /// Addresses allowed to see the whole system rather than one company on `/ui/dashboard`.
+    /// Addresses allowed to see the whole system rather than one company on `/ui/dashboard`, and
+    /// to set the workflow job limits on `/ui/operator/companies`.
     ///
     /// Deliberately deploy-controlled rather than a database role: root department roles grant
     /// `admin` *within one company*, which is not the same authority as reading every company's
