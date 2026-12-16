@@ -368,10 +368,10 @@ impl WorkflowEngine {
         let persistence = persistence
             .with_channel_reply_notices(notices.clone())
             .with_app_domain(&setup.config.app_domain_name);
-        let catalogue = TemplateCatalogue::shipped(&WorkflowSourceDecoder)
-            .map_err(|error| anyhow::anyhow!("shipped workflow templates: {error:?}"))?;
+        let catalogue = crate::adapters::workflow_source::shipped_catalogue()
+            .map_err(|error| anyhow::anyhow!("shipped workflow templates: {error}"))?;
         let templates = ProvisioningDeployment::new(
-            Arc::new(catalogue),
+            catalogue,
             UNHANDLED_STEP_KINDS,
             &setup.config.app_domain_name,
         );

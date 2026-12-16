@@ -2,8 +2,6 @@
 //! first use), `learning-review` workflow publishing, desk binding activation/deactivation,
 //! `channel_schedules` 1h/6h/24h interval ownership, and status/overview loading
 //! (`plan/feedback-learning/03` Batch B).
-use std::sync::Arc;
-
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -41,7 +39,7 @@ use crate::{
             IdempotencyKey, RelatedAssociation, RelatedChannelId, WorkflowActor,
             compiler::{rebase_workflow_id, retarget_agent},
             lifecycle::StatedConfiguration,
-            templates::{LEARNING_REVIEW, LEARNING_REVIEW_SOURCE, TemplateCatalogue},
+            templates::{LEARNING_REVIEW, LEARNING_REVIEW_SOURCE},
         },
     },
     domain::{
@@ -59,10 +57,10 @@ use crate::{
 };
 
 fn provisioning_deployment(persistence: &PostgresPersistence) -> AppResult<ProvisioningDeployment> {
-    let catalogue = TemplateCatalogue::shipped(&WorkflowSourceDecoder)
-        .map_err(|e| AppError::Internal(format!("Shipped workflow catalogue invalid: {e:?}")))?;
+    let catalogue = crate::adapters::workflow_source::shipped_catalogue()
+        .map_err(|e| AppError::Internal(format!("Shipped workflow catalogue invalid: {e}")))?;
     Ok(ProvisioningDeployment::new(
-        Arc::new(catalogue),
+        catalogue,
         crate::infra::workflow::UNHANDLED_STEP_KINDS,
         persistence
             .app_domain()
