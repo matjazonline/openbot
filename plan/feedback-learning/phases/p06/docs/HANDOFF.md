@@ -16,5 +16,5 @@
   Claude Code binary). Postgres `max_connections=100` is shared with other sessions.
 - **Authorizations:** user — commit and push to `main` once p06 is accepted ("continue and push to main
   when complete", 2026-12-15).
-- **Status (2026-12-16):** accepted on `23e14cc0…` (B R5 PASS); COORDINATION rev 8. Plan complete.
-- **Next action:** `trail check` → commit + push to `main` (SSH, ancestry check first).
+- **Status (2026-12-16):** accepted on `23e14cc0…` (committed `8dfd11f2`), then merged `origin/main` `28f86caa`; F7 fixed; re-accepted on `48cc2d57…` (B R7 PASS). TASK §10.
+- **Next action:** commit the merge, fetch, ancestry check, push to `main` over SSH.

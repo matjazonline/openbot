@@ -1464,6 +1464,89 @@ async fn watch_skip_item_schema_constraints_concurrency_and_lease_fence() {
         "in-flight unchanged poll touch must NOT clobber concurrent watch.skip_item"
     );
 
+    // 3b. The same pair raced for real (fix-review 3.8): the skip and the unchanged poll's commit
+    //     run as concurrent tasks, ten rounds, and the skip survives every ordering.
+    let company = fixture.target.company;
+    for round in 0..10 {
+        sqlx::query(
+            "UPDATE watch_seen_items SET status = 'reported', skipped_by_run_id = NULL, \
+                    recheck_pending = false \
+              WHERE company_id = $1 AND watcher_id = $2 AND item_key = 'G-1'",
+        )
+        .bind(company.as_uuid())
+        .bind(watcher_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        make_due_now(&pool, company.as_uuid(), watcher_id).await;
+        let lease = p
+            .claim_due(worker_id, Duration::from_secs(60), 10)
+            .await
+            .unwrap()[0]
+            .lease;
+        let skip = {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                let mut tx = pool.begin().await.unwrap();
+                super::change_watchers::mark_item_skipped_on(
+                    &mut tx,
+                    company,
+                    ChangeWatcherId::new(watcher_id),
+                    "G-1",
+                    digest,
+                    run_id,
+                )
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
+            })
+        };
+        let poll = {
+            let p = p.clone();
+            tokio::spawn(async move {
+                p.commit_no_change_or_seed(
+                    company,
+                    lease,
+                    BatchedWatchPollCommit {
+                        poll_id: Uuid::new_v4(),
+                        outcome: WatchPollOutcome::NoChange,
+                        items_fetched: 1,
+                        added_count: 0,
+                        updated_count: 0,
+                        removed_count: 0,
+                        snapshot_digest: None,
+                        next_cursor: None,
+                        source_watermark: chrono::Utc::now(),
+                        upsert_items: Vec::new(),
+                        touch_keys: vec!["G-1".into()],
+                        remove_keys: Vec::new(),
+                        mark_baseline_seeded: false,
+                        next_check_after_secs: 300,
+                    },
+                )
+                .await
+                .unwrap()
+            })
+        };
+        let (skipped, polled) = tokio::join!(skip, poll);
+        skipped.unwrap();
+        assert!(polled.unwrap(), "round {round}: the poll commits");
+        let raced: (String, Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT status, skipped_by_run_id, recheck_pending FROM watch_seen_items \
+             WHERE company_id = $1 AND watcher_id = $2 AND item_key = 'G-1'",
+        )
+        .bind(company.as_uuid())
+        .bind(watcher_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (raced.0.as_str(), raced.1, raced.2),
+            ("skipped", Some(run_id.as_uuid()), false),
+            "round {round}: a racing unchanged poll must not clobber watch.skip_item"
+        );
+    }
+
     // 4. `ON DELETE SET NULL (skipped_by_run_id)` preserves `status = 'skipped'` (FXC-P03-G1-S3).
     sqlx::query(
         "DELETE FROM background_tasks \

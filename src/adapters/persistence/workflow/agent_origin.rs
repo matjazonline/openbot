@@ -136,6 +136,7 @@ pub(super) async fn request_on(
         target: agent_action_target(scope.company, tool)?,
         contract,
         arguments,
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: ToolCallOrigin::Agent(origin),

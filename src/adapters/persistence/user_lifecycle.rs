@@ -106,6 +106,8 @@ pub(in crate::adapters::persistence) async fn finish_account_deletion_on(
             .await
             .map_err(AppError::from)?;
     }
+    // Cards in companies the user only belongs to fail now; the pin rows cascade with the user.
+    super::workflow::fail_recipient_card_waits_on(tx, user).await?;
     for company in memberships {
         super::company::retire_member_on(
             tx,

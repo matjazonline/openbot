@@ -267,7 +267,7 @@ impl Registration<'_> {
                     "scopes": array(text(MAX_IDENTIFIER), 0, 32),
                     "deadline": text(MAX_DEADLINE),
                 }),
-                &["app", "destination", "recipient_user_id"],
+                &["app", "destination", "recipient_user_id", "proposal_id"],
                 output,
             ))
         } else {

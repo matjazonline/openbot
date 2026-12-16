@@ -114,7 +114,7 @@ fn notes(name: &str) -> &'static str {
             "Runs the pinned child in sequential rounds, 1..1000 (max_iterations). After each round repeat.exit_when decides with /steps/<self>/output = {result, rounds}; otherwise repeat.next_input is the next round's input. Routes: done (exit true, also on the last round) and exhausted (bound reached, never approval). One repetition is charged per round."
         }
         "integration.request_connect" => {
-            "Send a recipient-pinned ConnectAppCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.connected. Only recipient_user_id may confirm and resume the wait; optional deadline defaults to 24 hours capped by the run deadline."
+            "Send a recipient-pinned ConnectAppCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.connected. proposal_id (a manager's company binding proposal) is required: the card installs the recipient's account on that connection, and parking extends the proposal to the card deadline. Only recipient_user_id may confirm and resume the wait; optional deadline defaults to 24 hours capped by the run deadline."
         }
         "integration.request_secret" => {
             "Send a recipient-pinned RequestSecretCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.secret_saved. Secrets are entered only on OpenBots' authenticated HTTPS vault page and never enter chat transcripts or step output."

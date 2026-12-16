@@ -4,10 +4,67 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
-Status: proposed, 2026-12-14. Raised by the bizi44 Meta ads plan, which had to invent a
+Status: batches 1–2 implemented 2026-12-15 (proposed 2026-12-14). Raised by the bizi44 Meta ads plan, which had to invent a
 `client_key` argument on every write tool because openbot sends none. The fix is generic: any MCP
 server (and, in batch 3, any HTTP API) gets the same key for the same logical write, so it can
 deduplicate without a per-integration convention.
+
+## Implementation record (2026-12-15)
+
+Batches 1 and 2 are implemented; batch 3 is not (see below). Where the build differs from the
+decisions, the reason is given here and the decisions below are left as written.
+
+- **Lineage root:** `workflow_runs.lineage_root_run_id` is written only by the BEFORE INSERT
+  trigger `workflow_lineage_root` (`set_workflow_lineage_root()`), not by admission code, so every
+  insert site, including test fixtures, gets it from one place. `preserve_workflow_parent` keeps
+  it immutable.
+- **Provider key is computed, not stored:** `provider_key()` (`actions/provider_key.rs`) runs at
+  dispatch in `provider_on` (`persistence/workflow/action_receipts.rs`) from the run's lineage
+  root and workflow, the execution's step and the frozen action, all immutable. It is not stored
+  on the intent: the intent table has many raw writers and its key column is bound to the intent
+  key by constraint, and a stored copy would add nothing a recomputation cannot give.
+- **D2 inputs:** the target and tool name stand in for the "contract signature", and an agent
+  call is identified by the agent alone. A re-reviewed tool policy or a republished agent revision
+  between an original and its rerun must not change the key.
+- **D5:** the author key travels on the frozen `ActionRequest` (`idempotency`), is part of the
+  operation digest, and is validated by the `mcp.call` contract (1–128 visible ASCII).
+- **MCP port:** `McpSession::call_keyed` carries the key; `call` is a convenience for keyless calls
+  (reads and adapter-registered integrations). `McpCall::invoke` sends the dispatch key.
+- **Not done, with reason:** the workflow sample runner does not show the key it would send.
+  Samples intercept every write before any server is contacted, so there is no request to
+  compare it with.
+- **Tests through production entry points** (`mcp_idempotency_tests.rs`): reruns go through the
+  run page's rerun handler (`rerun_for_tests`, beside `page_for_tests`); two fires of one schedule
+  go through `ScheduleMaterializer`. A rerun with changed input is admitted with `rerun_of`
+  directly, because the run page always reruns with the original's input.
+- **Batch 3** (HTTP header) is skipped: no HTTP integration needs it yet.
+- **Trigger fallback:** when a parent or rerun original is missing, the trigger keeps the row's
+  own id rather than raising, so the immediate foreign keys (`workflow_parent_execution_fk`,
+  `workflow_rerun_original_fk`) still report the refusal. One test inserts a child run with
+  triggers off (`relay_level_carry_tests.rs`) and now copies the parent's lineage root itself.
+
+### Verification (2026-12-15)
+
+`scripts/check.sh` on the verifying machine (macOS, with `npm ci` and the plugin's test build):
+- Passed: formatting, patch whitespace, transport boundary and its regression tests (ripgrep
+  with PCRE2), workflow-sample and integration boundaries and docs, offline compilation, Clippy,
+  migrations on a fresh database, SQLx metadata, compile tests, conformance inventory, plugin
+  tests and guards, ignored browser fixture producers, lease and blueprint-hold budgets.
+- Database-backed suite: 6051 passed, 1 failed. Stack budget: 6050 passed, 2 failed; the
+  script reports neither as a stack failure.
+  - `room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit` fails the
+    same way on the unchanged base commit e025cf0a.
+  - `cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry`
+    timed out (`Elapsed`) only in the stack-budget pass, under load. It passed in the main suite
+    and alone.
+- Failed for reasons outside this change:
+  - Generated CSS differs from `assets/app.css` on the unchanged base commit too.
+  - The reproducible package gate requires the pinned Node runtime (24.21.0; the machine has 26).
+  - Query statistics: `pg_stat_statements` is not preloaded.
+  - No Docker, no `vector` extension and no sandboxed Chrome, so the image, memory,
+    attribution and Doop gates could not run.
+- Frontend and browser protocols did not run: the Playwright Chromium download never completed
+  on that machine. This change touches no frontend code or markup.
 
 ## What exists today
 

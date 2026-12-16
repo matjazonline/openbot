@@ -994,6 +994,41 @@ pub(crate) async fn page_for_tests(
     }
 }
 
+/// Reruns `run` as `user` through the production rerun handler over `persistence`, and returns
+/// the new run's id: for persistence tests whose rerun must start where the run page starts it.
+#[cfg(test)]
+pub(crate) async fn rerun_for_tests(
+    persistence: &crate::adapters::persistence::PostgresPersistence,
+    user: Uuid,
+    company: Uuid,
+    run: Uuid,
+    command_key: &str,
+) -> AppResult<Uuid> {
+    let workers = crate::infra::workflow::WorkflowEngine::for_tests(persistence.clone());
+    let ui = tests::ui_over(persistence, &workers.services(), user);
+    let body = axum::body::Bytes::from(format!("command_key={command_key}"));
+    let answer = controls::rerun(
+        ui,
+        Path(run),
+        Query(CompanyQuery {
+            company_id: company,
+        }),
+        body,
+    )
+    .await
+    .map_err(|error| AppError::Internal(format!("{error:?}")))?;
+    let pushed = answer
+        .headers()
+        .get("HX-Push-Url")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| AppError::Internal("the rerun was refused".into()))?;
+    pushed
+        .rsplit("run_id=")
+        .next()
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| AppError::Internal(format!("no run in {pushed}")))
+}
+
 #[cfg(test)]
 #[path = "runs_tests.rs"]
 mod tests;

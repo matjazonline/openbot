@@ -803,12 +803,10 @@ async fn workplace_messaging_multi_transport_mirroring_without_echo_loops() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_use_cases.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1413,12 +1411,10 @@ async fn workplace_messaging_cross_channel_approval_sync_and_late_click() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -1924,12 +1920,10 @@ async fn workplace_messaging_two_company_tenant_isolation_and_access_boundaries(
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -2602,12 +2596,10 @@ async fn workplace_messaging_competing_claimants_concurrency_and_rate_pacing() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),

@@ -2,7 +2,7 @@
 
 - Authority: `/Users/mac02/dev/openbot/plan/feedback-learning/COORDINATION.md`
 - Writer: Root session `ddae2b0c-4a52-4aee-b854-8f0a7c58a613` (p01–p05 G1), continued by Claude Code root session `0c991ea6-e25d-4972-8020-3f51d09f26b0` from p05 implementation (worktree `/Users/mac02/dev/openbot`, branch `main`)
-- Revision: 8
+- Revision: 9
 
 ## Plan-wide instructions
 
@@ -19,7 +19,7 @@
 | `p03` | `accepted` (digest `f63c0bbdcb84f6518476de55726685de0dcd055cfd1c8e530adde53f2c5e8de2`) | `ddae2b0c-4a52-4aee-b854-8f0a7c58a613` | `/Users/mac02/dev/openbot` | `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p03/docs/TASK.md`, `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p03/docs/HANDOFF.md` |
 | `p04` | `accepted` (digest `7aaf00002a4ddacd2f0d50a7520613a9269f8fb774ec2ea41866d3be9adeb98e`) | `ddae2b0c-4a52-4aee-b854-8f0a7c58a613` | `/Users/mac02/dev/openbot` | `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p04/docs/TASK.md`, `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p04/docs/HANDOFF.md` |
 | `p05` | `accepted` (digest `4cbe3e174c47c15e38c6968ab392ee5b3b8faae5999689f62c80cb7d07cd7f52`) | `ddae2b0c-…` → `0c991ea6-e25d-4972-8020-3f51d09f26b0` | `/Users/mac02/dev/openbot` | `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p05/docs/TASK.md`, `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p05/docs/HANDOFF.md` |
-| `p06` | `accepted` (digest `23e14cc0e631d127c2cd7d9213c0023b8184f547705ae8148a6eca425048f441`; plan complete) | `0c991ea6-e25d-4972-8020-3f51d09f26b0` | `/Users/mac02/dev/openbot` | `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p06/docs/TASK.md`, `.../p06/docs/HANDOFF.md` |
+| `p06` | `accepted` (digest `48cc2d574ef4338f210322a8999e137fbbf6c5c167a1f9cd0e290e75367a4430` after merging `origin/main` `28f86caa`; plan complete) | `0c991ea6-e25d-4972-8020-3f51d09f26b0` | `/Users/mac02/dev/openbot` | `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p06/docs/TASK.md`, `.../p06/docs/HANDOFF.md` |
 
 ## Cross-phase notices
 
@@ -31,3 +31,4 @@
 - `FBL-N006` (`p05` -> `p06`): `PREPARED_AGENT_VERSION` stays `11`. New/changed contracts: `public.run_practices` (written in the preparation transaction; ModelOnly `proof_on` requires an exact set match), `learnings.folded_into` (`ON DELETE SET NULL (folded_into)`, `retired_reason = 'folded'`), `skill_revisions (company_id, id)` unique key, `workflow_versions.practice_moves` + `PublishDraft.practice_moves` (canonicalized, part of publish idempotency), `learning-review` template `folds` contract (`review.data_schema` requires `items` and `folds`; refusal codes include `learning.fold_out_of_scope`), `PracticeRecentUse.truncated` with `MAX_RECENT_USE_CANDIDATE_RUNS = 200`, `learning::PracticeStep` for `load_practices_on`. Every path that retires or supersedes learnings (publish moves, orphan move/retire, folds) applies the p01 clearance rule. Recorded NOT EXERCISED in p05 (Playwright publish/review views, association-only recent-use hiding, recent-use truncation, committed-then-changed ModelOnly preparation) are candidates for p06's integration/browser checks.
 - `FBL-N007` (`p06` -> plan): 2026-12-15 `origin/main` advanced 5 commits (`9e03e67a`, plan fix-review-14-12-26: `read_run_diagnostics` built-in, thread failure notes) past base `2a208483`. Brought into the uncommitted worktree with `git checkout -m` (16 conflicted files, unions of the new built-in next to `propose_learning`/`read_skill`; recovery keeps both the failure note and the `run_failure` signal; `exactness_tests` counts 17 targets). `node_modules` now installed with `npm ci` (supersedes FBL-N002 for p06); `assets/app.css` regenerated (5 classes from main pages were missing).
 - `FBL-N008` (`p06` -> plan): p06 accepted 2026-12-16 on digest `23e14cc0…` (B R5 PASS); all six phases accepted. Release gate record in `06-integration-and-release.md`. Follow-up `FBL-P06-B1-S2`: the learning pass mode change and onboarding compile the shipped template catalogue per call.
+- `FBL-N009` (`p06` -> plan): 2026-12-16 `origin/main` `28f86caa` merged after acceptance; `FBL-P06-B1-F7` (test catalogue compiled per call inside a lease) fixed with `test_support::shipped_catalogue()`; re-accepted on `48cc2d57…` (B R7 PASS).

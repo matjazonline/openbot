@@ -85,9 +85,15 @@ impl ProposalRow {
         })
     }
 }
-async fn proposal_on(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> AppResult<ProposalRow> {
-    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination FROM integration_binding_proposals AS proposal JOIN companies AS company ON company.id=proposal.company_id WHERE proposal.id=$1 AND NOT proposal.consumed AND proposal.expires_at>clock_timestamp()")
-        .bind(id).fetch_optional(&mut **tx).await?.ok_or_else(denied)
+/// An unexpired proposal that is still open or, with `confirmed_by`, one that person already
+/// confirmed: their retry re-confirms it (fix-review 3.1).
+async fn proposal_on(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    confirmed_by: Option<Uuid>,
+) -> AppResult<ProposalRow> {
+    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination FROM integration_binding_proposals AS proposal JOIN companies AS company ON company.id=proposal.company_id WHERE proposal.id=$1 AND (NOT proposal.consumed OR proposal.confirmed_by=$2) AND proposal.expires_at>clock_timestamp()")
+        .bind(id).bind(confirmed_by).fetch_optional(&mut **tx).await?.ok_or_else(denied)
 }
 pub(super) async fn member_on(
     tx: &mut Transaction<'_, Postgres>,
@@ -119,6 +125,7 @@ struct DestinationRow {
     destination: String,
     revision: i64,
     enabled: bool,
+    integration_account_id: Option<Uuid>,
 }
 async fn destination_on(
     tx: &mut Transaction<'_, Postgres>,
@@ -128,10 +135,10 @@ async fn destination_on(
 ) -> AppResult<DestinationRow> {
     let sql = match kind {
         BindingKind::Http => {
-            "SELECT origin AS destination,revision,enabled FROM workflow_http_connections WHERE company_id=$1 AND id=$2 FOR UPDATE"
+            "SELECT origin AS destination,revision,enabled,integration_account_id FROM workflow_http_connections WHERE company_id=$1 AND id=$2 FOR UPDATE"
         }
         BindingKind::Mcp => {
-            "SELECT endpoint_url AS destination,revision,enabled FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE"
+            "SELECT endpoint_url AS destination,revision,enabled,integration_account_id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE"
         }
     };
     sqlx::query_as(sql)
@@ -181,14 +188,14 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO integration_binding_proposals(id,company_id,connection_id,kind,administrator_id,connection_revision,app_id,destination,app_policy,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes')")
             .bind(id).bind(c.company).bind(c.connection).bind(c.kind.as_str()).bind(actor).bind(c.expected_revision).bind(c.app.as_str()).bind(destination.as_str()).bind(app_policy.as_str()).execute(&mut *tx).await?;
-        let result = proposal_on(&mut tx, id).await?.metadata()?;
+        let result = proposal_on(&mut tx, id, None).await?.metadata()?;
         tx.commit().await?;
         Ok(result)
     }
     async fn proposal(&self, owner: &VerifiedOwner, id: Uuid) -> AppResult<BindingProposal> {
         let user = owner_id(owner)?;
         let mut tx = self.persistence.pool().begin().await?;
-        let proposal = proposal_on(&mut tx, id).await?;
+        let proposal = proposal_on(&mut tx, id, Some(user)).await?;
         member_on(&mut tx, proposal.company_id, user).await?;
         let result = proposal.metadata()?;
         tx.commit().await?;
@@ -273,12 +280,17 @@ impl BindingAuthority for PostgresIntegrationBindings {
             .execute(&mut *tx)
             .await
             .map_err(|_| IntegrationError::Storage)?;
-        let proposal = self.verify_consent_on(&mut tx, &c).await?;
-        // Lock/consume the exact proposal after all its authoritative host owners.
-        let claimed=sqlx::query("UPDATE integration_binding_proposals SET consumed=true WHERE id=$1 AND NOT consumed AND expires_at>clock_timestamp()")
-            .bind(proposal.id).execute(&mut *tx).await.map_err(|_|IntegrationError::Storage)?;
-        if claimed.rows_affected() != 1 {
-            return Err(IntegrationError::Conflict);
+        let Consent { proposal, replay } = self.verify_consent_on(&mut tx, &c).await?;
+        // Lock/consume the exact proposal after all its authoritative host owners. A replay by
+        // its confirmer re-confirms the same account: the grant takes the account's current
+        // authorization and the connection is reinstalled (fix-review 3.1).
+        if !replay {
+            let claimed=sqlx::query("UPDATE integration_binding_proposals SET consumed=true,confirmed_by=$2,confirmed_account_id=$3 WHERE id=$1 AND NOT consumed AND expires_at>clock_timestamp()")
+                .bind(proposal.id).bind(owner_id(&c.owner).map_err(map_error)?).bind(c.account.as_uuid())
+                .execute(&mut *tx).await.map_err(|_|IntegrationError::Storage)?;
+            if claimed.rows_affected() != 1 {
+                return Err(IntegrationError::Conflict);
+            }
         }
         let grant = writer
             .create_confirmed(
@@ -326,11 +338,11 @@ impl PostgresIntegrationBindings {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         c: &OwnerConfirmation,
-    ) -> IntegrationResult<BindingProposal> {
+    ) -> IntegrationResult<Consent> {
         let user = owner_id(&c.owner).map_err(map_error)?;
         let id =
             Uuid::parse_str(c.host_authority.as_str()).map_err(|_| IntegrationError::Denied)?;
-        let row = proposal_on(tx, id).await.map_err(map_error)?;
+        let row = proposal_on(tx, id, Some(user)).await.map_err(map_error)?;
         let proposal = row.metadata().map_err(map_error)?;
         users_on(tx, vec![user, row.administrator_id])
             .await
@@ -351,11 +363,37 @@ impl PostgresIntegrationBindings {
             .await
             .map_err(map_error)?;
         let destination = ApprovedDestination::parse(current.destination)?;
+        // Read again under its lock, after the connection's: a concurrent confirmation that
+        // committed while this one waited is seen here, and its own retry converges.
+        let state: Option<(bool, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT consumed,confirmed_by,confirmed_account_id FROM integration_binding_proposals \
+              WHERE id=$1 AND expires_at>clock_timestamp() FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| IntegrationError::Storage)?;
+        let replay = match state {
+            Some((false, _, _)) => false,
+            Some((true, Some(by), Some(account)))
+                if by == user && account == c.account.as_uuid() =>
+            {
+                true
+            }
+            _ => return Err(IntegrationError::Conflict),
+        };
         if self.vault.registry.policy(&proposal.app)? != proposal.app_policy {
             return Err(IntegrationError::Denied);
         }
+        // A first confirmation needs the connection as proposed; a replay needs it still holding
+        // the account this proposal installed.
+        let unchanged = if replay {
+            current.integration_account_id == Some(c.account.as_uuid())
+        } else {
+            current.revision == proposal.connection_revision
+        };
         if !current.enabled
-            || current.revision != proposal.connection_revision
+            || !unchanged
             || destination != proposal.destination
             || c.app != proposal.app
             || c.destination != destination
@@ -365,6 +403,11 @@ impl PostgresIntegrationBindings {
         {
             return Err(IntegrationError::Denied);
         }
-        Ok(proposal)
+        Ok(Consent { proposal, replay })
     }
+}
+
+struct Consent {
+    proposal: BindingProposal,
+    replay: bool,
 }

@@ -15,6 +15,10 @@ pub struct ActionRequest {
     pub target: ActionTarget,
     pub contract: ToolSnapshot,
     pub arguments: Value,
+    /// An author's business key (`mcp.call` `idempotency_key`); replaces the lineage-scoped
+    /// provider key so the same business write deduplicates across runs.
+    #[serde(default)]
+    pub idempotency: Option<AuthorIdempotencyKey>,
     pub context: ActionPolicyContext,
 }
 

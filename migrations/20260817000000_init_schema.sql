@@ -1496,10 +1496,36 @@ CREATE FUNCTION public.preserve_workflow_parent() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id) IS DISTINCT FROM
-       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id) THEN
+    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id,NEW.lineage_root_run_id) IS DISTINCT FROM
+       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id,OLD.lineage_root_run_id) THEN
         RAISE EXCEPTION 'Admitted workflow parent is immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:preserve_workflow_parent';
     END IF;
+    RETURN NEW;
+END $$;
+
+
+--
+-- Name: set_workflow_lineage_root(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_workflow_lineage_root() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    inherited uuid;
+BEGIN
+    -- The only writer of lineage_root_run_id; any supplied value is replaced.
+    IF NEW.parent_run_id IS NOT NULL THEN
+        SELECT parent.lineage_root_run_id INTO inherited FROM workflow_runs AS parent
+            WHERE parent.company_id=NEW.company_id AND parent.id=NEW.parent_run_id;
+    ELSIF NEW.rerun_of_run_id IS NOT NULL THEN
+        SELECT original.lineage_root_run_id INTO inherited FROM workflow_runs AS original
+            WHERE original.company_id=NEW.company_id AND original.id=NEW.rerun_of_run_id;
+    END IF;
+    -- A missing or foreign parent or original is refused by the immediate foreign keys
+    -- workflow_parent_execution_fk and workflow_rerun_original_fk; keeping the row's own id lets
+    -- that refusal report it, and no committed row can keep this fallback.
+    NEW.lineage_root_run_id := COALESCE(inherited, NEW.id);
     RETURN NEW;
 END $$;
 
@@ -1871,7 +1897,7 @@ CREATE FUNCTION public.valid_inbound_event_error_class(class text) RETURNS boole
 
 CREATE FUNCTION public.valid_inbound_event_ignore_reason(reason text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text]));
+    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text, 'unbound_direct_message'::text]));
 
 
 --
@@ -6184,6 +6210,10 @@ CREATE TABLE public.workflow_runs (
     terminal_wakeup_sequence bigint,
     revision bigint DEFAULT 1 NOT NULL,
     rerun_of_run_id uuid,
+    -- The run a provider idempotency key is scoped to. Set only by workflow_lineage_root:
+    -- a top-level original is its own root; reruns and child runs share their original's or
+    -- parent's, so a redone write reaches the provider with the key of the first attempt.
+    lineage_root_run_id uuid NOT NULL,
     delivery_policy text DEFAULT 'deliver'::text NOT NULL,
     is_learning_pass boolean DEFAULT false NOT NULL,
     finished_at timestamp with time zone,
@@ -6336,7 +6366,7 @@ CREATE TABLE public.workflow_waits (
     CONSTRAINT workflow_wait_correlation CHECK (((correlation IS NULL) OR ((octet_length(correlation) >= 1) AND (octet_length(correlation) <= 256)))),
     CONSTRAINT workflow_wait_deadline CHECK (((reason = 'timer'::text) OR (deadline > created_at))),
     CONSTRAINT workflow_wait_event_name CHECK (((event_name IS NULL) OR ((octet_length(event_name) >= 1) AND (octet_length(event_name) <= 128)))),
-    CONSTRAINT workflow_wait_failure CHECK ((((state = 'failed'::text) = (failure_code IS NOT NULL)) AND ((failure_code IS NULL) OR (failure_code = ANY (ARRAY['activation_limit'::text, 'invalid_output'::text, 'evidence_conflict'::text, 'root_budget_exhausted'::text]))))),
+    CONSTRAINT workflow_wait_failure CHECK ((((state = 'failed'::text) = (failure_code IS NOT NULL)) AND ((failure_code IS NULL) OR (failure_code = ANY (ARRAY['activation_limit'::text, 'invalid_output'::text, 'evidence_conflict'::text, 'root_budget_exhausted'::text, 'recipient_gone'::text]))))),
     CONSTRAINT workflow_wait_intent CHECK (((notification_intent IS NULL) OR ((jsonb_typeof(notification_intent) = 'object'::text) AND ((notification_intent ->> 'version'::text) = '1'::text) AND ((notification_intent ->> 'wait_id'::text) = (id)::text) AND (octet_length((notification_intent)::text) <= 2048)))),
     CONSTRAINT workflow_wait_settlement CHECK (((state = 'waiting'::text) = (settled_at IS NULL))),
     CONSTRAINT workflow_wait_state CHECK ((state = ANY (ARRAY['waiting'::text, 'completed'::text, 'expired'::text, 'failed'::text, 'cancelled'::text]))),
@@ -9540,7 +9570,7 @@ CREATE TRIGGER workflow_message_reopen_immutable BEFORE DELETE OR UPDATE ON publ
 -- Name: workflow_runs workflow_parent_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
+CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id, lineage_root_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
 
 
 --
@@ -9562,6 +9592,13 @@ CREATE CONSTRAINT TRIGGER workflow_child_parent_wait AFTER INSERT ON public.work
 --
 
 CREATE TRIGGER workflow_rerun_original BEFORE INSERT ON public.workflow_runs FOR EACH ROW WHEN ((new.rerun_of_run_id IS NOT NULL)) EXECUTE FUNCTION public.check_workflow_rerun_original();
+
+
+--
+-- Name: workflow_runs workflow_lineage_root; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER workflow_lineage_root BEFORE INSERT ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.set_workflow_lineage_root();
 
 
 --
@@ -16211,7 +16248,13 @@ CREATE TABLE public.integration_binding_proposals (
     app_policy text NOT NULL CHECK (app_policy ~ '^[0-9a-f]{64}$'),
     destination text NOT NULL CHECK (octet_length(destination) BETWEEN 8 AND 2048),
     expires_at timestamptz NOT NULL,
-    consumed boolean NOT NULL DEFAULT false
+    consumed boolean NOT NULL DEFAULT false,
+    -- Who confirmed it, with which account: a retry by the same owner with the same account
+    -- re-confirms instead of failing on the consumed proposal (fix-review 3.1).
+    confirmed_by uuid REFERENCES public.users(id) ON DELETE CASCADE,
+    confirmed_account_id uuid,
+    CHECK ((NOT consumed AND confirmed_by IS NULL AND confirmed_account_id IS NULL)
+        OR (consumed AND confirmed_by IS NOT NULL AND confirmed_account_id IS NOT NULL))
 );
 
 -- Bounded private external-app consent; never Openbot sign-in state.

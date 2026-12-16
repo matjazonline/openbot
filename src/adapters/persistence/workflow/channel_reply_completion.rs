@@ -474,6 +474,7 @@ fn final_action(
         },
         contract: builtin_message_snapshot(scope.company, MessageKind::Reply)?,
         arguments: json!({"source_message":root.message_id,"content":content}),
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             actor: root.actor_id,

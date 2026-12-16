@@ -9,6 +9,7 @@ enum Command {
     Call {
         name: McpToolName,
         args: Value,
+        idempotency_key: Option<String>,
         reply: oneshot::Sender<AppResult<McpCallResult>>,
     },
     Close(oneshot::Sender<AppResult<()>>),
@@ -34,12 +35,18 @@ impl McpSession for ProxySession {
             .await
             .map_err(|_| failed("MCP discovery cancelled"))?
     }
-    async fn call(&self, name: &McpToolName, args: Value) -> AppResult<McpCallResult> {
+    async fn call_keyed(
+        &self,
+        name: &McpToolName,
+        args: Value,
+        idempotency_key: Option<&str>,
+    ) -> AppResult<McpCallResult> {
         let (reply, result) = oneshot::channel();
         self.sender
             .try_send(Command::Call {
                 name: name.clone(),
                 args,
+                idempotency_key: idempotency_key.map(str::to_owned),
                 reply,
             })
             .map_err(|_| failed("MCP session busy or closed"))?;
@@ -75,13 +82,14 @@ pub(super) async fn run(session: Session, mut receiver: Receiver, shutdown: Canc
             Some(Command::Call {
                 name,
                 args,
+                idempotency_key,
                 mut reply,
             }) => {
                 tokio::select! {
                     biased;
                     _ = shutdown.cancelled() => break,
                     _ = reply.closed() => break,
-                    result = session.call(&name,args) => { let _ = reply.send(result); }
+                    result = session.call_keyed(&name,args,idempotency_key.as_deref()) => { let _ = reply.send(result); }
                 }
             }
             Some(Command::Close(reply)) => {

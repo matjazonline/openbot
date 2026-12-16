@@ -35,6 +35,8 @@ mod reconciliation_tests;
 
 #[path = "mcp_agent_tests.rs"]
 mod agent_tests;
+#[path = "mcp_idempotency_tests.rs"]
+mod idempotency_tests;
 #[path = "mcp_snapshot_tests.rs"]
 mod snapshot_tests;
 

@@ -20,7 +20,7 @@ type Dispatch = PostgresActionDispatch<ProvisioningActionAuthority, Provisioning
 
 fn templates() -> ProvisioningDeployment {
     ProvisioningDeployment::new(
-        Arc::new(TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap()),
+        crate::adapters::persistence::test_support::shipped_catalogue(),
         &[],
         "agents.test",
     )
@@ -160,6 +160,7 @@ fn provisioning_action(
             resource_kind: TypeName::parse(PROVISIONING).unwrap(),
         },
         arguments,
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
@@ -895,7 +896,7 @@ async fn provisioning_agent_reference_keeps_its_own_published_binding() {
     )
     .await
     .unwrap();
-    let catalogue = TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap();
+    let catalogue = crate::adapters::persistence::test_support::shipped_catalogue();
     let template = catalogue.template(AUTONOMOUS_RESPONSE).unwrap();
     let workflow = WorkflowId::new(Uuid::new_v4());
     let source = retarget_agent(

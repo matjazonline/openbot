@@ -529,6 +529,38 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
     )
     .await;
 
+    // A connect card installs a manager's company binding proposal (fix-review D3.2).
+    let connection = env
+        .workflow
+        .http_connections()
+        .create_http(
+            CompanyId::new(fixture.company.id),
+            WorkflowActor::authenticated(fixture.owner.id).unwrap(),
+            None,
+            HttpConnectionWrite {
+                slug: HttpConnectionSlug::parse("acme-connect").unwrap(),
+                origin: HttpOrigin::parse("https://api.acme-connect.example").unwrap(),
+                bearer: false,
+            },
+        )
+        .await
+        .expect("create http connection");
+    let proposal = env
+        .integration_bindings
+        .propose(
+            fixture.owner.id,
+            ProposeBinding {
+                company: fixture.company.id,
+                connection: connection.id,
+                kind: BindingKind::Http,
+                app: AppId::parse("static-bearer").unwrap(),
+                expected_revision: connection.revision,
+            },
+        )
+        .await
+        .expect("propose binding");
+    let proposal_id = Some(proposal.id);
+
     let run_id = admit_card_workflow(
         &env,
         &fixture,
@@ -537,6 +569,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
             "app": { "literal": "static-bearer" },
             "destination": { "literal": "https://api.acme-connect.example" },
             "recipient_user_id": { "literal": fixture.member.id.to_string() },
+            "proposal_id": { "literal": proposal.id.to_string() },
             "scopes": { "literal": ["read:items"] }
         }),
         DeliveryPolicy::Deliver,
@@ -683,7 +716,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
                 company_id: fixture.company.id,
                 app: "static-bearer".into(),
                 destination: "https://api.acme-connect.example".into(),
-                proposal_id: None,
+                proposal_id,
                 run_id: Some(run_id),
                 correlation: Some(correlation.clone()),
             }),
@@ -703,7 +736,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
                     owner_account.id.as_uuid(),
                     owner_account.authorization_revision.get()
                 ),
-                proposal_id: None,
+                proposal_id,
                 run_id: Some(run_id),
                 correlation: Some(correlation.clone()),
             }),
@@ -717,23 +750,29 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
         (
             "static-bearer",
             "https://api.acme-connect.example",
-            None,
+            proposal_id,
             None,
         ),
         (
             "static-bearer",
             "https://api.acme-connect.example",
-            None,
+            proposal_id,
             Some("wrong-correlation".to_string()),
         ),
         (
             "static-bearer",
             "https://evil.attacker.example",
-            None,
+            proposal_id,
             Some(correlation.clone()),
         ),
         (
             "static-api-key",
+            "https://api.acme-connect.example",
+            proposal_id,
+            Some(correlation.clone()),
+        ),
+        (
+            "static-bearer",
             "https://api.acme-connect.example",
             None,
             Some(correlation.clone()),
@@ -769,7 +808,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.acme-connect.example".into(),
-            proposal_id: None,
+            proposal_id,
             run_id: Some(run_id),
             correlation: Some(correlation.clone()),
         }),
@@ -777,6 +816,39 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
     .await
     .expect("recipient GET connect card");
     assert_eq!(get_ok.status(), StatusCode::OK);
+
+    // A submit that confirmed the proposal and then failed before recording the event (here:
+    // the confirmation alone) is retried: the recipient's replay with the same account
+    // re-confirms instead of failing on the consumed proposal (fix-review 3.1).
+    let member_owner = verified_owner(&AuthenticatedUser {
+        id: fixture.member.id,
+    });
+    env.integration_bindings
+        .confirm(
+            member_owner.clone(),
+            proposal.id,
+            member_account.id,
+            member_account.authorization_revision,
+        )
+        .await
+        .expect("first confirmation");
+    for (who, account) in [
+        (fixture.owner.id, owner_account.id),
+        (fixture.member.id, owner_account.id),
+    ] {
+        assert!(
+            env.integration_bindings
+                .confirm(
+                    verified_owner(&AuthenticatedUser { id: who }),
+                    proposal.id,
+                    account,
+                    owner_account.authorization_revision,
+                )
+                .await
+                .is_err(),
+            "only the confirmer, with the same account, may replay the proposal"
+        );
+    }
 
     let confirm_1 = confirm_connect_and_resume(
         env.workspace(&fixture, fixture.member.id),
@@ -789,7 +861,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
                 member_account.id.as_uuid(),
                 member_account.authorization_revision.get()
             ),
-            proposal_id: None,
+            proposal_id,
             run_id: Some(run_id),
             correlation: Some(correlation.clone()),
         }),
@@ -815,6 +887,20 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
     .await
     .unwrap();
     assert_eq!(run_state, "succeeded");
+    let (installed, consumed_by): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT connection.integration_account_id, proposal.confirmed_by \
+           FROM workflow_http_connections AS connection \
+           JOIN integration_binding_proposals AS proposal ON proposal.connection_id = connection.id \
+          WHERE connection.company_id = $1 AND connection.id = $2 AND proposal.id = $3",
+    )
+    .bind(fixture.company.id)
+    .bind(connection.id)
+    .bind(proposal.id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(installed, Some(member_account.id.as_uuid()));
+    assert_eq!(consumed_by, Some(fixture.member.id));
     assert_eq!(
         run_output,
         Some(json!({
@@ -838,7 +924,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
                 member_account.id.as_uuid(),
                 member_account.authorization_revision.get()
             ),
-            proposal_id: None,
+            proposal_id,
             run_id: Some(run_id),
             correlation: Some(correlation.clone()),
         }),
@@ -855,7 +941,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.acme-connect.example".into(),
-            proposal_id: None,
+            proposal_id,
             run_id: Some(run_id),
             correlation: Some(correlation.clone()),
         }),
@@ -873,7 +959,7 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
                 company_id: fixture.company.id,
                 app: "static-bearer".into(),
                 destination: "https://api.acme-connect.example".into(),
-                proposal_id: None,
+                proposal_id,
                 run_id: Some(run_id),
                 correlation: Some(correlation),
             }),
@@ -1313,4 +1399,173 @@ async fn ac6_integration_request_secret_e2e_in_app_teams_dm_expiry_and_in_app_on
         deliveries_after, deliveries_before,
         "in_app_only run must enqueue zero external Slack/Teams deliveries"
     );
+}
+
+/// fix-review 3.3: deleting a card's recipient fails the waiting step terminally in the same
+/// transaction, through the production account-deletion port, instead of leaving a card nobody
+/// may answer waiting until its deadline.
+#[tokio::test]
+async fn deleting_the_recipient_fails_the_waiting_card_step() {
+    use crate::application::ports::account_deletion::HostAccountDeletion;
+
+    let _owned = own_database().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let (env, notices) = build_chat_card_env(
+        &fixture.persistence,
+        &fixture.config,
+        Arc::new(Notify::new()),
+    );
+    let pool = env.persistence.pool();
+    let run_id = admit_card_workflow(
+        &env,
+        &fixture,
+        "integration.request_secret",
+        json!({
+            "app": { "literal": "static-api-key" },
+            "secret_key": { "literal": "stripe-billing-key" },
+            "credential_label": { "literal": "Stripe Billing API Key" },
+            "destination": { "literal": "https://api.stripe.com" },
+            "recipient_user_id": { "literal": fixture.member.id.to_string() }
+        }),
+        DeliveryPolicy::InAppOnly,
+    )
+    .await;
+    drive_worker_until_idle(&env.persistence, &notices, fixture.company.id, run_id).await;
+    let wait_id: Uuid = sqlx::query_scalar(
+        "SELECT wait_id FROM workflow_integration_card_waits WHERE company_id = $1 AND run_id = $2",
+    )
+    .bind(fixture.company.id)
+    .bind(run_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+
+    HostAccountDeletion::delete_user_account(env.persistence.as_ref(), fixture.member.id)
+        .await
+        .expect("delete the recipient's account");
+
+    let (wait_state, failure_code): (String, Option<String>) = sqlx::query_as(
+        "SELECT state, failure_code FROM workflow_waits WHERE company_id = $1 AND id = $2",
+    )
+    .bind(fixture.company.id)
+    .bind(wait_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (wait_state.as_str(), failure_code.as_deref()),
+        ("failed", Some("recipient_gone"))
+    );
+    let run_state: String =
+        sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2")
+            .bind(fixture.company.id)
+            .bind(run_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(run_state, "failed");
+    let pins: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_integration_card_waits WHERE company_id = $1 AND run_id = $2",
+    )
+    .bind(fixture.company.id)
+    .bind(run_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(pins, 0, "the pin goes with the recipient");
+}
+
+/// fix-review 3.8: two submits of one secret card race. Both requests succeed, the card's key
+/// holds one account, the event is recorded once, and the run resumes once.
+#[tokio::test]
+async fn two_concurrent_submits_of_one_secret_card_resume_it_once() {
+    let _owned = own_database().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let (env, notices) = build_chat_card_env(
+        &fixture.persistence,
+        &fixture.config,
+        Arc::new(Notify::new()),
+    );
+    let pool = env.persistence.pool();
+    let run_id = admit_card_workflow(
+        &env,
+        &fixture,
+        "integration.request_secret",
+        json!({
+            "app": { "literal": "static-api-key" },
+            "secret_key": { "literal": "raced-key" },
+            "credential_label": { "literal": "Raced key" },
+            "destination": { "literal": "https://api.stripe.com" },
+            "recipient_user_id": { "literal": fixture.member.id.to_string() }
+        }),
+        DeliveryPolicy::InAppOnly,
+    )
+    .await;
+    drive_worker_until_idle(&env.persistence, &notices, fixture.company.id, run_id).await;
+    let correlation: String = sqlx::query_scalar(
+        "SELECT correlation FROM workflow_integration_card_waits WHERE company_id = $1 AND run_id = $2",
+    )
+    .bind(fixture.company.id)
+    .bind(run_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let submit = |value: &str| {
+        submit_request_secret(
+            env.workspace(&fixture, fixture.member.id),
+            Form(RequestSecretForm {
+                company_id: fixture.company.id,
+                app: "static-api-key".into(),
+                destination: "https://api.stripe.com".into(),
+                key: "raced-key".into(),
+                label: "Raced key".into(),
+                value: SecretString::from(value.to_string()),
+                proposal_id: None,
+                run_id: Some(run_id),
+                correlation: Some(correlation.clone()),
+            }),
+        )
+    };
+    let (first, second) = tokio::join!(submit("first-value"), submit("second-value"));
+    for response in [first, second] {
+        let (status, html) = response_text(response.expect("each submit succeeds")).await;
+        assert_eq!(status, StatusCode::OK, "{html}");
+    }
+
+    let accounts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM integration_accounts WHERE owner_subject = $1 AND key = 'raced-key'",
+    )
+    .bind(fixture.member.id.to_string())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(accounts, 1, "the key holds one account");
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_wait_events WHERE company_id = $1 AND run_id = $2 AND correlation = $3",
+    )
+    .bind(fixture.company.id)
+    .bind(run_id)
+    .bind(&correlation)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(events, 1, "the card's event is recorded once");
+
+    drive_worker_until_idle(&env.persistence, &notices, fixture.company.id, run_id).await;
+    let (run_state, finishes): (String, i64) = sqlx::query_as(
+        "SELECT run.state, (SELECT count(*) FROM workflow_executions AS execution \
+                             WHERE execution.company_id = run.company_id \
+                               AND execution.run_id = run.id AND execution.step_id = 'finish') \
+           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2",
+    )
+    .bind(fixture.company.id)
+    .bind(run_id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!((run_state.as_str(), finishes), ("succeeded", 1));
 }

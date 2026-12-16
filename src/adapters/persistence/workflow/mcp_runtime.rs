@@ -38,6 +38,7 @@ fn request(
         },
         contract,
         arguments,
+        idempotency: None,
         context: context(facts),
     })
 }
@@ -71,6 +72,14 @@ impl McpActionPreparation for PostgresPersistence {
             .as_str()
             .ok_or_else(crate::application::workflow::mcp::invalid)?;
         let mut result = request(scope, &facts, &slot, tool, field("arguments")?.clone())?;
+        result.idempotency = inputs
+            .get("idempotency_key")
+            .map(|key| {
+                key.as_str()
+                    .ok_or_else(crate::application::workflow::mcp::invalid)
+                    .and_then(AuthorIdempotencyKey::parse)
+            })
+            .transpose()?;
         super::native_mcp::live_on(&mut tx, &result).await?;
         let connection = connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
             .await?

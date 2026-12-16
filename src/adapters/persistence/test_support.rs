@@ -876,23 +876,28 @@ pub async fn company_person(
     (user, principal)
 }
 
-pub fn provisioning_templates() -> super::workflow::provisioning::ProvisioningDeployment {
-    // Compiled once per test process, as production compiles it once at startup: compiling every
-    // shipped template on each call cost a debug build hundreds of milliseconds, which the timed
-    // blueprint applies (`blueprint_apply_timing_`) counted as apply cost.
+/// The shipped template catalogue, compiled once per test process as production compiles it
+/// once at startup. Compiling it costs a debug build hundreds of milliseconds, which tests that
+/// build a deployment per call counted inside their leases and timed regions
+/// (`blueprint_apply_timing_`, `provisioning_refusals_commit_a_receipt_and_no_effect`).
+pub fn shipped_catalogue()
+-> std::sync::Arc<crate::application::workflow::templates::TemplateCatalogue> {
     static CATALOGUE: std::sync::OnceLock<
         std::sync::Arc<crate::application::workflow::templates::TemplateCatalogue>,
     > = std::sync::OnceLock::new();
-    let catalogue = CATALOGUE.get_or_init(|| {
+    std::sync::Arc::clone(CATALOGUE.get_or_init(|| {
         std::sync::Arc::new(
             crate::application::workflow::templates::TemplateCatalogue::shipped(
                 &crate::adapters::workflow_source::WorkflowSourceDecoder,
             )
             .unwrap(),
         )
-    });
+    }))
+}
+
+pub fn provisioning_templates() -> super::workflow::provisioning::ProvisioningDeployment {
     super::workflow::provisioning::ProvisioningDeployment::new(
-        std::sync::Arc::clone(catalogue),
+        shipped_catalogue(),
         &[],
         "agents.test",
     )

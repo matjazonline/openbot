@@ -562,6 +562,22 @@ fn starts_with_ignore_case(value: &str, prefix: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
 
+/// `UUIDv8(SHA-256(parts concatenated))`, RFC 9562 version 8 (custom), variant 10: the id a
+/// keyed operation derives, so a retry with the same key names the same record. Each caller puts
+/// its own domain prefix first, so keys of different kinds never alias.
+pub fn keyed_uuid(parts: &[&[u8]]) -> uuid::Uuid {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for part in parts {
+        digest.update(part);
+    }
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest.finalize()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

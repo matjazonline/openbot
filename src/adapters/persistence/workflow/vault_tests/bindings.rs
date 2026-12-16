@@ -42,9 +42,21 @@ async fn vault_binding_owner_confirmation_and_admin_cannot_use_another_owners_ac
         .await
         .unwrap();
     assert_eq!(grant.owner, owner_for_user(user));
+    // The confirmer's retry with the same account converges on the same grant instead of failing
+    // on the consumed proposal (fix-review 3.1); the administrator still cannot use it.
+    let replayed = host
+        .confirm(
+            owner(user),
+            proposal.id,
+            account.id,
+            account.authorization_revision,
+        )
+        .await
+        .unwrap();
+    assert_eq!((replayed.id, replayed.account), (grant.id, grant.account));
     assert!(
         host.confirm(
-            owner(user),
+            owner(setup.fixture.target.actor.user_id()),
             proposal.id,
             account.id,
             account.authorization_revision

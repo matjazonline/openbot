@@ -372,3 +372,30 @@ fn memory_scope_step_scope_must_be_a_literal() {
         assert_eq!(&*error.field_path, "/steps/start/with/scope");
     }
 }
+
+#[test]
+fn workflow_registry_mcp_idempotency_key_is_optional_and_bounded() {
+    let mut keyed = example("mcp.call").unwrap();
+    changed(&mut keyed, |v| {
+        v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":"ad-42:2026-12-15T10"});
+    });
+    compile_example(&keyed).unwrap();
+    for invalid in [
+        json!(""),
+        json!("has space"),
+        json!("x".repeat(129)),
+        json!(7),
+    ] {
+        let mut keyed = example("mcp.call").unwrap();
+        changed(&mut keyed, |v| {
+            v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":invalid});
+        });
+        assert!(compile_example(&keyed).is_err(), "{invalid}");
+    }
+    // tool.call has no such input.
+    let mut tool = example("tool.call").unwrap();
+    changed(&mut tool, |v| {
+        v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":"k"});
+    });
+    assert!(compile_example(&tool).is_err());
+}

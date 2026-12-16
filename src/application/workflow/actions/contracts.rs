@@ -37,6 +37,32 @@ pub struct ActionPolicyContext {
     pub origin: crate::application::agent::ToolCallOrigin,
 }
 
+/// 1–128 visible ASCII characters, chosen by a workflow author. Never sent as written: it only
+/// feeds the provider key, scoped to the company, target and tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct AuthorIdempotencyKey(String);
+impl AuthorIdempotencyKey {
+    pub fn parse(value: impl Into<String>) -> AppResult<Self> {
+        let value = value.into();
+        if value.is_empty() || value.len() > 128 || !value.bytes().all(|c| (33..=126).contains(&c))
+        {
+            return Err(AppError::BadRequest(
+                "An idempotency key is 1 to 128 visible ASCII characters".into(),
+            ));
+        }
+        Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl<'de> Deserialize<'de> for AuthorIdempotencyKey {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        Self::parse(String::deserialize(decoder)?).map_err(serde::de::Error::custom)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct ModelToolCallId(String);

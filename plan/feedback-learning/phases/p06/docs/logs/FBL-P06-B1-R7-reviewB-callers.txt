@@ -1,0 +1,109 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 83 tests
+test adapters::http::pages::workflow_decision::tests::learning_pass_decision_review_view_renders_items_outsider_restricted_sources_and_approve_gate ... ok
+test adapters::http::routes::onboarding::authorization_tests::onboarding_page_hides_foreign_companies_and_refuses_members ... ok
+test adapters::http::routes::onboarding::authorization_tests::onboarding_submission_key_is_required_and_denials_propagate ... ok
+test adapters::http::routes::onboarding::tests::onboarding_pages_render_each_step ... ok
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject ... ok
+test adapters::http::routes::onboarding::authorization_tests::delegated_admin_routes_onboarding_hides_from_leads_and_admins ... ok
+test adapters::http::routes::assistant_channels::tests::assistant_channel_route_maps_results_and_refusals ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_a_reviewer_role_held_only_by_an_agent_is_refused ... ok
+test adapters::http::routes::onboarding::tests::agent_direct_address_onboarding_completion_reads_back_the_principal ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_change_a_unit_from_its_export ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_creates_and_replays_the_first_department ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_share_a_unit_with_another_company ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_names_the_department_on_a_resubmission ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_taken_address_rejects_and_commits_nothing ... ok
+test adapters::persistence::department::tests::blueprint_journey_documents::blueprint_journey_recreate_a_company_from_its_root ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_without_a_keyed_model_is_rejected ... ok
+test adapters::persistence::onboarding::tests::department_lead_desk_onboarding_address_collision_with_an_agent_is_rejected ... ok
+test adapters::persistence::onboarding::tests::onboarding_cancellation_drops_provider_and_releases_company_lock ... ok
+test adapters::persistence::onboarding::tests::onboarding_denials_and_invalid_selection_have_no_provider_effects ... ok
+test adapters::persistence::onboarding::tests::onboarding_library_model_lookup_failure_remains_an_infrastructure_error ... ok
+test adapters::persistence::onboarding::tests::onboarding_new_key_after_rename_creates_a_fresh_principal ... ok
+test adapters::persistence::onboarding::tests::onboarding_new_owner_with_new_key_does_not_replay_the_previous_owners_command ... ok
+test adapters::persistence::onboarding::tests::onboarding_one_connection_progresses_with_real_custom_library_and_competitor ... ok
+test adapters::persistence::onboarding::tests::onboarding_provider_failure_releases_transaction_for_retry ... ok
+test adapters::persistence::onboarding::tests::onboarding_same_key_custom_competitors_wait_for_company_and_generate_once ... ok
+test adapters::persistence::onboarding::tests::onboarding_same_key_replays_and_new_key_after_agent_rename_is_fresh ... ok
+test adapters::persistence::onboarding::tests::onboarding_prompt_and_operation_timeouts_cancel_and_allow_retry ... ok
+test adapters::persistence::onboarding::tests::onboarding_second_principal_workflow_error_rolls_back_every_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::access_mode_provisioned_assistant_has_root_audience_from_initial_commit ... ok
+test adapters::persistence::onboarding::tests::onboarding_selection_is_bounded_and_custom_fields_are_paired ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::assistant_channel_command_replays_by_key_and_refuses_a_changed_request ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::assistant_channel_commands_race_to_one_assistant ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::autonomous_provisioning::autonomous_agent_provisioning_failed_final_command_rolls_back_initial_revision_then_competing_retries_publish_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_can_staff_a_separate_reviewed_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_refusals_are_tool_errors ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_places_the_agent_in_a_department ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_refuses_implicit_desk_configuration ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_refuses_to_grant_run_diagnostics ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_returns_direct_binding_without_a_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_competing_builder_claimants_make_one_direct_binding ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::root_membership_builder_infers_no_working_department_but_accepts_an_explicit_root ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::channel_reply_native_tests::channel_reply_authoring_native_bootstrap_selects_once_and_replay_preserves_clear ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::channel_reply_native_tests::channel_reply_authoring_native_competing_commands_share_one_selection ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::channel_reply_native_tests::channel_reply_authoring_native_invalid_custom_end_rolls_back_every_resource ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::directory::department_directory_filters_by_one_department ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::directory::department_directory_lists_departments_roles_and_desks ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::directory::department_directory_picker_entries_name_departments_and_the_desk ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::knowledge_provisioning_tests::knowledge_run_level_provisioning_rechecks_pending_intent_before_any_local_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_agent_reference_keeps_its_own_published_binding ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_competing_claimants_create_one_assistant ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_in_a_child_run_acts_for_the_roots_requester ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_agents_and_models ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_lists_an_oversized_directory_within_its_bound ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_losing_an_address_race_is_a_conflict_refusal ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_stale_fences_write_nothing ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_transient_fault_leaves_no_marker_receipt_or_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_model_default_agent_builder_model_follows_the_placement_reach ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::unit_resource_selection_agent_builder_skills_follow_the_placement_reach ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_authority_revocations_run_as_and_reviewer ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_busy_returns_busy_without_overwriting_active_pass ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_auto_rules_per_scope_including_step_across_two_desks_different_modes ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_empty_makes_zero_llm_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dropped ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_excludes_own_failures_from_signal_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_gather_worst_case_budget_stays_within_workflow_context_limits ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_idempotent_replay_of_gather_and_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_level_ceiling_skips_above_level_and_guards_target_above_ceiling ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_move_up_creates_parent_suggestion_with_trimmed_rationale ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_outsider_and_public_desk_always_route_to_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_capture_during_gather_claim ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_desk_auto_to_review_during_auto_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_add_vs_pass_add_last_slot ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_retire_vs_apply_edit ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_move_up_vs_parent_cap_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_two_passes_start_together ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_review_submit_vs_deadline_expiry ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_shared_source_across_auto_and_review_stays_claimed_for_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal' (117526427) panicked at src/adapters/persistence/workflow/blueprint_journey_tests.rs:287:5:
+{"content":"{\"error\":{\"code\":\"blueprint.too_large\",\"message\":\"The apply ran past its time bound and changed nothing. This approval is spent: propose part of the document first.\"}}","role":"tool","tool_call_id":"call_2"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal
+
+test result: FAILED. 82 passed; 1 failed; 0 ignored; 0 measured; 6106 filtered out; finished in 167.27s
+
+error: test failed, to rerun pass `--lib`
+exit=101

@@ -242,10 +242,11 @@ impl McpSession for LiveSession {
         Box::pin(self.inner.discover()).await
     }
 
-    async fn call(
+    async fn call_keyed(
         &self,
         name: &crate::entities::mcp::McpToolName,
         arguments: Value,
+        idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if let Some(index) = self.company {
@@ -254,7 +255,7 @@ impl McpSession for LiveSession {
             assert!(calls.len() < 64, "bounded live workflow call inventory");
             calls.push(name.clone());
         }
-        let result = Box::pin(self.inner.call(name, arguments)).await?;
+        let result = Box::pin(self.inner.call_keyed(name, arguments, idempotency_key)).await?;
         if self.observe(name.as_str(), &result) {
             return Err(AppError::ServiceUnavailable(
                 "declared test loss after actual Doop acceptance".into(),

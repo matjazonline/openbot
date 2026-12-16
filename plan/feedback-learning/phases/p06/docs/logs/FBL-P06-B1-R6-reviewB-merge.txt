@@ -1,0 +1,153 @@
+    Blocking waiting for file lock on build directory
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20m 21s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 126 tests
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_capture_parse_teach_form_handles_grouped_labels_and_rejects_mismatch ... ok
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject ... ok
+test adapters::http::pages::workflow_decision::tests::learning_pass_decision_review_view_renders_items_outsider_restricted_sources_and_approve_gate ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac4_card_dead_letter_reconcile_and_composite_fk ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac2_teams_channel_decision_card_posts_to_thread_records_and_settles ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac3_non_chat_room_and_in_app_only_suppress_chat_cards ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac1_slack_dm_decision_card_sync_and_follow_settle_and_confidentiality ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac5_unlinked_and_non_person_hint_across_slack_teams_whatsapp ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac6_slack_request_changes_modal_terminal_errors_and_link_code_burn ... ok
+test adapters::persistence::workflow::tests::admission_tests::chat_approval_card_tests::ac7_competing_linked_clicks_across_slack_and_teams_shared_prompt ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_refuses_to_grant_run_diagnostics ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_concurrent_step_skill_edits_serialize_against_4kib_write_skew ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect ... FAILED
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_classifier_and_decision_step_4kib_cap_and_isolation ... ok
+test adapters::persistence::workflow::tests::mcp_tests::agent_tests::authoring_journey::autonomous_agent_authoring_one_typed_mcp_agent_runs_in_two_workflows_and_views_retain_revisions ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_required_tools_refused_visibility_and_position_compaction ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_unit_unavailable_withheld_step_warning_and_room_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_competing_settlement_and_cancel ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_page_teach_fieldset ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_off_room_and_deskless_write_none ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_pending_cap_dropped_counter_and_retention ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_feedback_teach_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_outsider_predicate_and_access_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_propose_learning_lifecycle_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_teach_validation_refusals ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_auto_desk_learning_from_teach_reaches_only_its_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_learnings_reach_a_nested_desk_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_classifier_correction_reaches_classify_not_agent_run ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_renamed_step_moves_its_learnings ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_public_desk_feedback_is_reviewed_and_edited_text_applied ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_authority_revocations_run_as_and_reviewer ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_auto_rules_per_scope_including_step_across_two_desks_different_modes ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_busy_returns_busy_without_overwriting_active_pass ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dropped ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_empty_makes_zero_llm_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_excludes_own_failures_from_signal_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_idempotent_replay_of_gather_and_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_gather_worst_case_budget_stays_within_workflow_context_limits ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_level_ceiling_skips_above_level_and_guards_target_above_ceiling ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_move_up_creates_parent_suggestion_with_trimmed_rationale ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_outsider_and_public_desk_always_route_to_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_capture_during_gather_claim ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_desk_auto_to_review_during_auto_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_add_vs_pass_add_last_slot ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_retire_vs_apply_edit ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_move_up_vs_parent_cap_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_two_passes_start_together ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_enforces_knowledge_level_and_raises_caller_content_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_review_submit_vs_deadline_expiry ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_latest_failed_prefers_thread_then_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_shared_source_across_auto_and_review_stays_claimed_for_review ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_latest_failed_works_on_direct_address_builder_runs ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_post_read_recheck_blocks_concurrent_level_rise_and_absorbs_allowed_rise ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_failed_run_in_unit_and_child_unit_through_runtime ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_without_holding_the_company_row ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_stale_fence_returns_ownership_lost_without_raising_level ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_succeeded_run_with_retried_failure_has_no_top_level_failure_code ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_refuses_sibling_parent_and_missing_runs_identically ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_window_keeps_the_failing_step_of_a_long_run ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_without_grant_cannot_call_it ... ok
+test adapters::persistence::workflow::tests::watch_skip_tests::watch_skip_item_batched_child_run_mismatch_missing_and_fencing ... ok
+test application::workflow::registry::contract_tests::workflow_registry_choice_resource_child_deadline_and_schema_errors ... ok
+test application::workflow::registry::contract_tests::workflow_registry_native_schema_resources_survive_nested_contracts ... ok
+test application::workflow::registry::contract_tests::workflow_registry_per_step_schemas_and_choices_remain_distinct ... ok
+test application::workflow::registry::contract_tests::workflow_registry_static_declarations_and_nested_configuration_are_checked ... ok
+test application::workflow::registry::decision_tests::workflow_registry_action_approval_allows_dynamic_deadline_but_validates_it ... ok
+test application::workflow::registry::decision_tests::workflow_registry_action_approval_reviewers_are_static_and_bounded ... ok
+test application::workflow::registry::decision_tests::workflow_registry_decision_object_cannot_be_disclosed_as_message_content ... ok
+test application::workflow::registry::decision_tests::workflow_registry_decision_reviewers_static_nested_and_bounded ... ok
+test application::workflow::registry::decision_tests::workflow_registry_event_name_is_literal_and_has_one_schema ... ok
+test application::workflow::registry::review1_tests::workflow_registry_classifier_contract_excludes_scalar_loopholes ... ok
+test application::workflow::registry::review1_tests::workflow_registry_dialects_follow_active_custom_targets_only ... ok
+test application::workflow::registry::review1_tests::workflow_registry_expansion_rejects_reused_facts_before_specialization ... ok
+test application::workflow::registry::review1_tests::workflow_registry_mcp_all_protocol_content_variants_and_bounds ... ok
+test application::workflow::registry::review1_tests::workflow_registry_shared_actions_advertise_durable_suspension ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_child_params_are_static_and_resources_match_by_slot ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_dynamic_http_and_deadline_checks_are_authoritative_and_redacted ... ok
+test adapters::persistence::workflow::tests::watch_skip_tests::watch_skip_item_per_item_e2e_digest_change_reset_and_inspector ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_facts_bounded_unique_and_identity_sensitive ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_human_feedback_and_repeat_output_constraints ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_each_type_validates_dynamic_required_inputs ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_mcp_output_and_downstream_structured_reference ... ok
+test application::workflow::registry::runtime_tests::workflow_registry_mcp_idempotency_key_is_optional_and_bounded ... ok
+test application::workflow::registry::schema_tests::workflow_registry_nested_schema_refs_ids_and_data_keywords_preserve_native_meaning ... ok
+test application::workflow::registry::schema_tests::workflow_registry_metadata_matches_effect_families_and_never_claims_authorization ... ok
+test application::workflow::registry::schema_tests::workflow_registry_semantic_errors_locate_literal_values_without_leaking_them ... ok
+test application::workflow::registry::tests::workflow_registry_agent_action_approval_uses_shared_static_policy ... ok
+test application::workflow::registry::tests::workflow_registry_context_history_replaces_context_load ... ok
+test application::workflow::registry::schema_tests::workflow_registry_schema_budget_retains_external_recursion_depth_node_byte_rejection ... ok
+test adapters::persistence::workflow::tests::watch_skip_tests::watch_skip_item_schema_constraints_concurrency_and_lease_fence ... ok
+test application::workflow::registry::watch::tests::watch_skip_item_compiler_gate_accepts_per_item_and_batched_and_rejects_non_watcher_schemas ... ok
+test application::workflow::run_diagnostics::tests::run_diagnostics_tool_budget_drops_results_first_then_arguments ... ok
+test application::workflow::run_diagnostics::tests::run_diagnostics_tool_budget_keeps_the_newest_step_and_counts_dropped_ones ... ok
+test application::workflow::run_diagnostics::tests::run_diagnostics_tool_request_parser_accepts_only_valid_selectors ... ok
+test application::workflow::templates::agent_workflow::tests::an_approving_workflow_parks_the_drafts_protected_calls_for_its_approvers ... ok
+test application::workflow::templates::agent_workflow::tests::channel_call_authoring_template_accepts_response_ends ... ok
+test application::workflow::templates::agent_workflow::tests::channel_reply_authoring_custom_end_requires_terminal_no_reply ... ok
+test application::workflow::registry::tests::workflow_registry_exact_catalogue_and_help_examples_compile ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_join_the_base_in_their_slots ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_that_would_break_the_base_are_refused ... ok
+test application::workflow::templates::agent_workflow::tests::the_largest_composition_fits_the_base_step_limit ... ok
+test application::workflow::templates::agent_workflow::tests::the_base_composes_to_itself_and_the_reviewed_mode_to_its_template ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance ... ok
+test application::workflow::templates::tests::validation::workflow_templates_catalogue_preflights_all_entries_and_aggregate_before_decoding ... ok
+test application::workflow::templates::tests::validation::workflow_templates_offered_source_errors_remain_located_and_actionable ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_block_scalar_identity ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_enforces_exact_source_byte_boundary ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_preserves_literal_comment_quotes_and_child_pins ... ok
+test application::workflow::templates::tests::validation::workflow_templates_reject_nil_template_root ... ok
+test application::workflow::templates::tests::workflow_templates_company_declarations_remain_unpublished_source_only ... ok
+test application::workflow::templates::tests::workflow_templates_copy_snapshots_survive_update_withdrawal_and_company_isolation ... ok
+test application::workflow::templates::tests::workflow_templates_real_membership_authorizes_before_lookup_or_preparation ... ok
+test application::workflow::templates::tests::workflow_templates_stale_missing_colliding_and_revoked_copies_do_not_overwrite ... ok
+test application::workflow::registry::tests::workflow_registry_every_type_rejects_missing_invalid_and_unknown_fields ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_offers_the_role_procedures_unchanged ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_holds_the_reply_mode_templates ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect' (117422550) panicked at src/adapters/persistence/workflow/provisioning_dispatch_tests.rs:183:49:
+called `Result::unwrap()` on an `Err` value: Conflict("Workflow lifecycle revision or command conflict")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::provisioning_refusals_commit_a_receipt_and_no_effect
+
+test result: FAILED. 125 passed; 1 failed; 0 ignored; 0 measured; 6063 filtered out; finished in 198.06s
+
+error: test failed, to rerun pass `--lib`
+exit=101

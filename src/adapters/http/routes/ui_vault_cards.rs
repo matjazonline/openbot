@@ -989,10 +989,19 @@ async fn record_and_resume_event_wait(
     else {
         return Ok(false);
     };
+    // Keyed by the card correlation, so a retry after the event was recorded is a duplicate,
+    // not a second event (fix-review 3.1). A different payload on retry is refused as a reuse.
     let event = WorkflowEvent {
         company: req.company,
         run: req.run,
-        id: WorkflowEventId(Uuid::new_v4()),
+        id: WorkflowEventId(crate::domain::entities::value_objects::keyed_uuid(&[
+            b"workflow.card_event\0",
+            req.company.as_uuid().as_bytes(),
+            req.run.as_uuid().as_bytes(),
+            req.event_name.as_bytes(),
+            b"\0",
+            req.correlation.as_bytes(),
+        ])),
         name: WorkflowEventName(req.event_name.to_string()),
         correlation: WorkflowEventCorrelation(req.correlation.to_string()),
         payload: req.payload,

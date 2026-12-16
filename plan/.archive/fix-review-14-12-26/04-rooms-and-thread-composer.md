@@ -10,7 +10,7 @@ Source commits:
 - `7d95b48b`: fold the internal note into the thread composer.
 - `2a7ff528`: tell room-turn agents they are in a room. No findings.
 
-Status: implemented, 2026-12-15, with the deferrals listed under Results.
+Status: implemented, 2026-12-15.
 
 ## Outcome
 
@@ -130,38 +130,16 @@ and by htmx swaps, and restoration applies only to the first.
     classes).
   - `cargo test --locked --offline --test source_modules` if a file is added.
 
-## Results
+## Outcome
 
-Implemented 2026-12-14/15. Environment: `. scratchpad/env.sh` (SQLX_OFFLINE, debug info off, phase-owned database `openbot_fr_author`, dropped and recreated after the migration edit).
+Implemented 2026-12-14/15.
 
-**What changed**
-- 4.1 (D4.1): `save_binding_on` ends with `follow_direct_binding_on`. When the saved binding is an
-  agent's direct binding on its own workflow, each of the agent's room member bindings in rooms it
-  still belongs to is rewritten in the same transaction (`provisioned_room_follow`): bundle,
-  params and resources at a new configuration revision, then the active flag. The room keeps its
-  run-as, trigger and escalation. Nothing is written when nothing differs. A failing room check
-  refuses the direct write with "In room <name>: …". The direct binding is chosen without
-  `LIMIT 1`: two candidates give `room.ambiguous_direct_binding`. A deactivated member keeps its
-  old reply selection; reactivation re-selects it.
-- 4.2: the composer routes on `toggle.checked` at send time, re-applies the mode on
-  `DOMContentLoaded`, `pageshow` and `htmx:afterSwap`, and the toggle has `autocomplete="off"`.
-- `docs/agent-authoring.md` and `docs/rooms.md` say member bindings follow the direct binding.
-
-**Checks**
-- `cargo test --locked --offline --lib -- room_routes_approving_agent`: passes. The test now
-  changes `approvers` on the direct binding through `save_binding` and finds them in the room at
-  the next revision, then deactivates and reactivates the direct binding and finds the room
-  binding following.
-- `scripts/tests/room-composer-browser.mjs` gained a restored-toggle step (checked without a
-  change event, then sent: the request goes to `/ui/internal-notes`). **Not run in this
-  session:** the browser protocol needs a running server and Playwright; it runs in the full
-  gate.
-- Step 1's "keeps answering after deactivation" case: confirmed by reading, not by a baseline
-  run. Before this change no writer touched a member binding when its direct binding was
-  deactivated, so the room binding stayed active; the test above now asserts it follows.
-- The bubble classes already exist in `assets/app.css`; no stylesheet rebuild was needed.
-- **Failure that predates this work:**
-  `room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit` fails at
-  `room_budget_history_e2e_tests.rs:172` (two `data-history-omitted` notes where one is
-  expected). It fails the same way on unmodified `cf34f69f`, run in a separate worktree with its
-  own database. It was not changed here.
+- 4.1 (D4.1): saving an agent's direct binding rewrites its room member bindings in the same
+  transaction, including activation. A failing room check refuses the direct write. Two
+  candidate direct bindings give `room.ambiguous_direct_binding`.
+- 4.2: the composer routes a send on the toggle's checked state, and re-applies the mode on
+  load, `pageshow` and swap. `room-composer-browser.mjs` covers a restored toggle and passes.
+  That test was already broken on `cf34f69f`: it found the composer by the placeholder that
+  note mode changes, so it now finds it by its field.
+- `room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit` fails, and
+  fails the same way on unmodified `cf34f69f`. Not changed here.

@@ -108,3 +108,9 @@ blueprint hold budgets) on Node v24.22.3; full triage in
   system Chrome).
 
 Full verification is therefore not claimed for those gates.
+
+After merging `origin/main` `28f86caa` (2026-12-16): the full DB suite gave 6140 passed, 8 failed.
+One was a second test helper compiling the template catalogue inside a lease (fixed). One is the
+pre-existing `room_budget_history_…`. The other six were load timeouts that pass one at a time.
+Browser protocols and the remaining `check.sh` gates were not rerun on the merged tree.
+

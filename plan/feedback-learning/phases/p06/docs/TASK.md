@@ -212,3 +212,39 @@ filters `blueprint provisioning templates company_agent` 305 passed, 0 failed
 **Not fully verified:** the plugin package, query statistics, Docker image, Python ≥ 3.11 service
 and Doop gates could not run on this machine; the pre-existing failures above remain red on main.
 
+## 10. Integration of the new `origin/main` (rounds `FBL-P06-B1-R6`, `-R7`)
+
+After acceptance on `23e14cc0…` the work was committed locally as `8dfd11f2`. The fetch before
+pushing found `origin/main` at `28f86caa` (`71297006` stable MCP idempotency key; `28f86caa` finish
+fix-review-14-12-26). `git merge --no-ff --no-commit 28f86caa` applied without textual conflicts
+(16 files changed on both sides, including the init migration).
+
+| Check | Result | Log |
+| --- | --- | --- |
+| fmt, `git diff --cached --check`, fresh migrate, `sqlx prepare --check -- --all-targets` (no drift), clippy `--all-targets -D warnings`, `source_modules` 8/8 | PASS | `FBL-P06-R6-merge-gates.txt` |
+| Full DB lib suite on the R6 tree (`c787939d…`, Node 24) | 6140 passed, 8 failed, 41 ignored (5334 s) | `FBL-P06-R6-merge-full-suite.txt` |
+| B R6 review | CHANGES REQUIRED: `FBL-P06-B1-F7`; merge integration itself found no conflict | REVIEW.md |
+
+**F7** (B): `provisioning_refusals_commit_a_receipt_and_no_effect` compiled the shipped catalogue per
+dispatch inside a 3 s lease; the fifth template made it overrun. This corrects the "load" class given
+to it in §7 and §9. Fix: `test_support::shipped_catalogue()` (one `Arc<TemplateCatalogue>` per test
+process), used by `provisioning_templates()` and by every test helper that built a deployment from a
+per-call compile (provisioning dispatch, agent API, assistant channels, onboarding authorization,
+room turn e2e, message ingress, persistence onboarding); holds, domains and refused kinds unchanged.
+Evidence: the test alone 5/5 at load 7–11 (`FBL-P06-R7-provisioning-alone-*.txt`); helper callers
+362 passed, 2 failed (`FBL-P06-R7-helper-callers.txt`; `room_budget_history_…` pre-existing,
+`blueprint_journey_build_for_a_goal` below); fmt/clippy PASS (`FBL-P06-R7-{fmt-diff,clippy}.txt`).
+B R7 PASS on `48cc2d57…`.
+
+Full-suite failures on the R6 tree, rerun on the R7 tree: `provisioning_refusals_…` (F7, fixed);
+`room_budget_history_…` (pre-existing on main); `learning_fold_retires_absorbed_…`, five
+`doop_agent_*` document tests and `blueprint_journey_build_for_a_goal` — persistence-bound and lease
+timeouts under load (warnings `lease.renew`/`checkpoint.update` `not_applied`; the journey's apply
+uses the production hold). In a parallel rerun at load up to 14, 19 of 22 passed
+(`FBL-P06-R7-merge-failures-rerun.txt`). Single-threaded at load 7–10 all five remaining passed
+(`FBL-P06-R7-merge-failures-serial.txt`). B saw the journey pass 3/3 alone. The journey's
+load sensitivity is recorded on this tree (§7); it was not run on `28f86caa` alone.
+
+Not rerun on the merged tree: browser protocols and the rest of `check.sh` (stack, lease and
+blueprint hold budgets, service gates).
+

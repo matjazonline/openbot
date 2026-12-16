@@ -90,14 +90,16 @@ async fn integration_service_contract_wire_grant_requires_original_host_consent_
     let Reply::Grant { grant } = grant else {
         panic!("genuine consent must create grant");
     };
+    // Its confirmer's retry re-confirms the same grant instead of failing on the consumed
+    // proposal (fix-review 3.1); the re-confirmation advances the grant's revision.
     let c = confirmation(&f, &proposal);
-    assert!(
-        matches!(
-            round_trip(gateway.as_ref(), &owner, grant_command(&c), Some(c)).await,
-            Reply::Failure { .. }
-        ),
-        "host proposal is consumed only once"
-    );
+    let Reply::Grant { grant: replayed } =
+        round_trip(gateway.as_ref(), &owner, grant_command(&c), Some(c)).await
+    else {
+        panic!("the confirmer's retry converges on the grant");
+    };
+    assert_eq!(replayed.id, grant.id);
+    let grant = replayed;
     assert!(matches!(
         round_trip(
             gateway.as_ref(),

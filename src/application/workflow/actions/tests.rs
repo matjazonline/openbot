@@ -31,6 +31,7 @@ pub(crate) fn request(scope: ActionScope) -> ActionRequest {
             },
         },
         arguments: json!({"value":1}),
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,

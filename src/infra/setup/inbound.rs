@@ -36,14 +36,12 @@ pub(super) fn build(
                 f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
-                f.persistence.clone(),
                 threads.clone(),
             ),
         ))
         .map_err(|error| anyhow::anyhow!("Could not register the Slack inbound decoder: {error}"))?
         .register(Arc::new(
             crate::adapters::protocols::teams::TeamsInboundDecoder::new(
-                f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
                 f.persistence.clone(),
