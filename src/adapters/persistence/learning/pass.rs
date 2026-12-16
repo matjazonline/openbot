@@ -1,7 +1,7 @@
 //! Department learning-pass lifecycle: analyst agent resolution (copying `learning-analyst` on
 //! first use), `learning-review` workflow publishing, desk binding activation/deactivation,
 //! `channel_schedules` 1h/6h/24h interval ownership, and status/overview loading
-//! (`plan/feedback-learning/03` Batch B).
+//! (`plan/.archive/feedback-learning/03` Batch B).
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;

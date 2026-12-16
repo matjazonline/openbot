@@ -20,7 +20,7 @@ use crate::{
 pub const AGENT_BUILDER_ID: Uuid = Uuid::from_u128(0xa6e17b15_871a_4cb7_81b9_62b70a51f155);
 pub const AGENT_BUILDER_SLUG: &str = "agent-builder";
 
-/// Stable identity of the built-in feedback-learning analyst agent (`plan/feedback-learning/03`).
+/// Stable identity of the built-in feedback-learning analyst agent (`plan/.archive/feedback-learning/03`).
 pub const LEARNING_ANALYST_ID: Uuid = Uuid::from_u128(0x4b7d2f0c_91e3_4c1a_9f22_6d8e1a30b517);
 pub const LEARNING_ANALYST_SLUG: &str = "learning-analyst";
 

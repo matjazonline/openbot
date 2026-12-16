@@ -1,6 +1,6 @@
 //! Classifier (`ai.classify`) and `decision.agent` (`ModelOnly`) step-skill 4 KiB cap,
 //! layer isolation, attach/revision/publish enforcement, and frozen restore
-//! (`plan/feedback-learning` 04 Batch B7 & C).
+//! (`plan/.archive/feedback-learning` 04 Batch B7 & C).
 
 use super::*;
 use crate::{

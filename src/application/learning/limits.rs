@@ -1,5 +1,5 @@
 //! Caps and payload bounds for feedback learnings
-//! (`plan/feedback-learning/01-learning-records-and-prompt-layers.md`).
+//! (`plan/.archive/feedback-learning/01-learning-records-and-prompt-layers.md`).
 //!
 //! Raising any cap here must first trip the worst-case prompt budget test in
 //! `src/application/workflow/agent_practices.rs` (see `AGENTS.md`: "A raised limit...").

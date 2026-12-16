@@ -1,5 +1,5 @@
 //! Shared outsider-audience predicate for workflow runs
-//! (`plan/feedback-learning/02-capturing-feedback.md` Batch A.2 and gate `AWC-P05-D1 F9`).
+//! (`plan/.archive/feedback-learning/02-capturing-feedback.md` Batch A.2 and gate `AWC-P05-D1 F9`).
 //!
 //! Keeps `channel_call` discovery semantics intact (an internal run on a public desk is
 //! not treated as answering an outsider by this helper; `learning_signals` additionally

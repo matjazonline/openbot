@@ -1,5 +1,5 @@
 //! Schemas and static compiler gate for `learning.gather` and `learning.apply`
-//! (`plan/feedback-learning/03-analysis-review-and-auto-apply.md`).
+//! (`plan/.archive/feedback-learning/03-analysis-review-and-auto-apply.md`).
 use std::collections::{BTreeSet, VecDeque};
 
 use super::*;

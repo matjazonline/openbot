@@ -1,6 +1,6 @@
 //! Comprehensive database-backed tests for immutable skill revisions, layer-attached skills,
 //! inline vs on-demand (`read_skill`) preparation, frozen replay, and step inspection
-//! (`plan/feedback-learning` 04 Batches A–D).
+//! (`plan/.archive/feedback-learning` 04 Batches A–D).
 
 use super::*;
 use crate::{

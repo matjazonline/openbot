@@ -14,7 +14,7 @@ pub const REVIEWED_SUPPORT: &str = "reviewed-support";
 pub const ROLE_LEAD_RESPONSE: &str = "role-lead-response";
 /// A goal's procedure: the lead plans, the deciding sponsor approves, the lead dispatches.
 pub const GOAL_PLAN_APPROVE_DISPATCH: &str = "goal-plan-approve-dispatch";
-/// A department's feedback-learning analysis pass (plan/feedback-learning 03).
+/// A department's feedback-learning analysis pass (plan/.archive/feedback-learning 03).
 pub const LEARNING_REVIEW: &str = "learning-review";
 const ROLE_LEAD_RESPONSE_SOURCE: &str = include_str!("role-lead-response.yaml");
 const GOAL_PLAN_APPROVE_DISPATCH_SOURCE: &str = include_str!("goal-plan-approve-dispatch.yaml");

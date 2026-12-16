@@ -1,7 +1,0 @@
-..........
-----------------------------------------------------------------------
-Ran 10 tests in 0.125s
-
-OK
-memory image passed: non-root, offline/read-only model, RSS budget, database refusal
-exit=0

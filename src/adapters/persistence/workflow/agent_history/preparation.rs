@@ -389,7 +389,7 @@ pub(super) async fn candidate_on(
     } else {
         None
     };
-    // Load practices read-only for every model step kind (`plan/feedback-learning` 01 C1).
+    // Load practices read-only for every model step kind (`plan/.archive/feedback-learning` 01 C1).
     // Uses the step's actual audience boundary (`PrivateSession`/`ChildBranch` vs `Thread`)
     // without failing read-only candidate loads before `restore_on` / `audience_on` runs.
     // Raising `workflow_runs.content_level` happens only when freezing a new preparation

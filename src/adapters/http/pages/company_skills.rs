@@ -1,6 +1,6 @@
 //! Shared skill-library editor for company owners and platform operators, including
 //! immutable revision history, diffing (`diff_block`), restore, and access-scoped usage
-//! (`plan/feedback-learning` 04 Batch D).
+//! (`plan/.archive/feedback-learning` 04 Batch D).
 
 use std::collections::BTreeMap;
 

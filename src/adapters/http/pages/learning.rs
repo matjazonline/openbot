@@ -1,5 +1,5 @@
 //! HTML views for managing feedback learnings and modes across department workspace,
-//! desk settings, and workflow authoring (`plan/feedback-learning` 01 Batch D).
+//! desk settings, and workflow authoring (`plan/.archive/feedback-learning` 01 Batch D).
 use std::collections::{BTreeMap, BTreeSet};
 
 use uuid::Uuid;
@@ -60,7 +60,7 @@ fn status_alert(
 }
 
 /// Renders recent-use count and accessible runs for a learning or skill revision
-/// (`plan/feedback-learning` 05 Batch A). Links to `/ui/workflow-runs` are rendered
+/// (`plan/.archive/feedback-learning` 05 Batch A). Links to `/ui/workflow-runs` are rendered
 /// only when `usage.can_open_runs` is true (company admin/owner).
 pub fn practice_recent_use_fragment(company_id: Uuid, usage: &PracticeRecentUse) -> String {
     let run_noun = if usage.run_count == 1 && !usage.truncated {
@@ -700,7 +700,7 @@ pub fn desk_learning_card(
 }
 
 /// Step learnings tab on the workflow authoring page, grouped by `step_key` with orphan detection
-/// for both removed steps and removed classifier/decision labels (`plan/feedback-learning` 05 D).
+/// for both removed steps and removed classifier/decision labels (`plan/.archive/feedback-learning` 05 D).
 pub fn workflow_learnings_panel(
     company_id: Uuid,
     overview: &WorkflowLearningOverview,
@@ -929,7 +929,7 @@ pub fn workflow_learnings_panel(
     )
 }
 
-/// Parameters for rendering the manual fold-learnings-into-skill panel (`plan/feedback-learning` 05 B).
+/// Parameters for rendering the manual fold-learnings-into-skill panel (`plan/.archive/feedback-learning` 05 B).
 pub struct FoldPanelContext<'a> {
     pub container_id: &'a str,
     pub title: &'a str,

@@ -1,5 +1,5 @@
 //! Database-backed tests for feedback learning storage, modes, authority, caps, concurrency,
-//! and cascades (`plan/feedback-learning/01-learning-records-and-prompt-layers.md`).
+//! and cascades (`plan/.archive/feedback-learning/01-learning-records-and-prompt-layers.md`).
 use std::sync::Arc;
 
 use sqlx::PgPool;

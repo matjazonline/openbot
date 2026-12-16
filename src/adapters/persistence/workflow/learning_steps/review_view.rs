@@ -1,4 +1,4 @@
-//! Viewer-gated projection of a `learning_review` human decision (`plan/feedback-learning/03`
+//! Viewer-gated projection of a `learning_review` human decision (`plan/.archive/feedback-learning/03`
 //! Batch B #4).
 use std::collections::BTreeSet;
 

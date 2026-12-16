@@ -1,4 +1,4 @@
-//! Phase `p03` (`plan/feedback-learning/03-analysis-review-and-auto-apply.md`) database-backed tests:
+//! Phase `p03` (`plan/.archive/feedback-learning/03-analysis-review-and-auto-apply.md`) database-backed tests:
 //! `learning.gather` and `learning.apply` handlers, full `learning-review` template runs with
 //! scripted LLM, empty/busy/deferral/drop, level ceiling & target guard, per-scope auto rules
 //! (including multi-desk / cross-department step scope), outsider & public-desk review routing,

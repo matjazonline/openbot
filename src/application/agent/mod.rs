@@ -64,7 +64,7 @@ pub struct SkillSnapshot {
     pub unit_id: uuid::Uuid,
     /// Trusted library identity for revocation checks; never model input.
     pub skill_id: uuid::Uuid,
-    /// Pinned immutable skill revision identity (`plan/feedback-learning` 04 A4).
+    /// Pinned immutable skill revision identity (`plan/.archive/feedback-learning` 04 A4).
     pub revision_id: uuid::Uuid,
     pub revision_number: i32,
     /// Unique skill slug (canonical identifier).

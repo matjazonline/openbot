@@ -10,6 +10,7 @@ implementation commits in `main` were checked on 2026-11-08 before archival.
 | [03 — Channel handles and send](03-channel-handles-send/01-contracts-and-response-ownership.md) | 7 of 7 | [Phase 07 and combined integration PASS](03-channel-handles-send/phases/p07/docs/REVIEW.md) | `4ab45555f8316ec7a8b1b64e8c05b77ff7d9a29d` |
 | [04 — Autonomous agent history](04-autonomous-agent-history/01-contracts-and-conversation-identity.md) | 7 of 7 | [Publication integration PASS](04-autonomous-agent-history/integration/publication/docs/REVIEW.md) | `ace526fd8259ec53c5199ffa7555a1a99dcba58e` |
 | [fix-app — Architecture and data-model fixes](fix-app/README.md) | 8 of 8 | [Final combined integration PASS](fix-app/integration/p08-main/docs/REVIEW.md) | `73799dc6ac685008d5c97f154e861d11ae15bfa0` |
+| [Feedback learning](feedback-learning/README.md) | 6 of 6 | [Phase 06 acceptance](feedback-learning/COORDINATION.md#phase-directory) | `8dfd11f2` |
 
 Final acceptance used the user's targeted-test policy. Archival does not imply a
 new full-suite run, deployment, or resolution of unrelated recorded limitations.
@@ -17,7 +18,7 @@ new full-suite run, deployment, or resolution of unrelated recorded limitations.
 Original plans and review evidence are preserved. Early planning statements such
 as “proposed” describe their original state; the final acceptance records above
 establish completion. Historical commands and absolute paths remain as recorded.
-Relative evidence paths and their file hashes remain valid after the move.
+The feedback-learning archive retains the phase reviews and release summary. Its detailed logs are available in Git history.
 
 Earlier archives remain alongside these plans: `fix-01-run-agent-query`,
 `fix-02-run-child-duplicates`, `fix-03-run-board-finished-columns`, `new-board-view`,

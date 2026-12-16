@@ -100,9 +100,9 @@ pub enum AgentBuiltinTool {
     PlanBlueprint,
     /// Apply a planned blueprint; always approved by a person first (plan 10 05B).
     ApplyBlueprint,
-    /// Suggest a lasting practice for the desk, department, or step (`plan/feedback-learning` 02).
+    /// Suggest a lasting practice for the desk, department, or step (`plan/.archive/feedback-learning` 02).
     ProposeLearning,
-    /// Read frozen instructions of a skill listed on demand (`plan/feedback-learning` 04).
+    /// Read frozen instructions of a skill listed on demand (`plan/.archive/feedback-learning` 04).
     /// Reserved and automatically injected by `PreparedAgent` when skill instructions exceed
     /// `INLINE_SKILL_BYTES`; cannot be manually bound on an agent.
     ReadSkill,

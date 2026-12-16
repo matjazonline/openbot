@@ -1,4 +1,4 @@
-//! `learning.gather` transactional handler (`plan/feedback-learning/03` Batch A).
+//! `learning.gather` transactional handler (`plan/.archive/feedback-learning/03` Batch A).
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, SecondsFormat, Utc};

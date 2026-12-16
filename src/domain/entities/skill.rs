@@ -67,7 +67,7 @@ pub struct SkillSummary {
     pub required_tool_count: usize,
 }
 
-/// How a skill revision came into existence (`plan/feedback-learning` 04 Batch D).
+/// How a skill revision came into existence (`plan/.archive/feedback-learning` 04 Batch D).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillRevisionSource {
@@ -192,7 +192,7 @@ pub struct LayerSkillAttachment {
 }
 
 /// Non-blocking warning when attaching a step skill that a bound desk in another department
-/// would withhold (`plan/feedback-learning` 04 B5).
+/// would withhold (`plan/.archive/feedback-learning` 04 B5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayerSkillWarning {
     pub code: String,

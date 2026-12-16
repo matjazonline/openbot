@@ -1,5 +1,5 @@
 //! Trusted learning records for departments, desks, and workflow steps
-//! (`plan/feedback-learning/01-learning-records-and-prompt-layers.md`).
+//! (`plan/.archive/feedback-learning/01-learning-records-and-prompt-layers.md`).
 use std::fmt;
 
 use chrono::{DateTime, Utc};
@@ -397,7 +397,7 @@ pub struct FoldResult {
     pub retired_learnings: Vec<LearningId>,
 }
 
-/// Kind of captured feedback signal (`plan/feedback-learning/02-capturing-feedback.md`).
+/// Kind of captured feedback signal (`plan/.archive/feedback-learning/02-capturing-feedback.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LearningSignalKind {

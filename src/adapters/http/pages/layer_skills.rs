@@ -1,5 +1,5 @@
 //! HTML cards for attaching, ordering, and detaching layer skills on departments, desks,
-//! and workflow steps (`plan/feedback-learning` 04 Batch D).
+//! and workflow steps (`plan/.archive/feedback-learning` 04 Batch D).
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -759,7 +759,7 @@ async fn learning_workflow_tab_renders_learnings_and_orphans() {
     assert!(page.contains("removed_step"), "{page}");
 }
 
-/// Browser fixture for `scripts/tests/learning-browser.mjs` (`plan/feedback-learning` 06): the
+/// Browser fixture for `scripts/tests/learning-browser.mjs` (`plan/.archive/feedback-learning` 06): the
 /// validated publish preview of a draft that renames the workflow's only model step, so the step's
 /// learning is listed under "Steps or labels removed in this version" with a move choice.
 #[tokio::test]

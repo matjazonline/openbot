@@ -84,7 +84,7 @@ impl TeachScope {
     }
 }
 
-/// Optional teaching mark attached to a decision submission (`plan/feedback-learning` 02 Batch B).
+/// Optional teaching mark attached to a decision submission (`plan/.archive/feedback-learning` 02 Batch B).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TeachMark {

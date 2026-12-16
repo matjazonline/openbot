@@ -1,5 +1,5 @@
 //! `ai.classify` and `decision.agent` (`ModelOnly`) practice isolation, level filtering,
-//! content-level rise, version-10 enforcement, and frozen restore (`plan/feedback-learning` 01 C1–C4).
+//! content-level rise, version-10 enforcement, and frozen restore (`plan/.archive/feedback-learning` 01 C1–C4).
 use super::*;
 use crate::{
     app_error::AppError,
@@ -128,7 +128,7 @@ async fn learning_model_only_step_isolation_and_examples() {
         )
         .await
         .unwrap();
-        // `decision.agent` labels are its `routes.choices` keys (`plan/feedback-learning` 05
+        // `decision.agent` labels are its `routes.choices` keys (`plan/.archive/feedback-learning` 05
         // F6), so `billing` is an orphaned label there and only `approve` may render.
         luc.add_manual(
             own,

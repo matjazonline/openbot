@@ -125,7 +125,7 @@ pub struct ChannelSchedule {
     #[serde(default)]
     pub last_error: Option<String>,
     /// When set, this schedule is owned by a department's feedback-learning pass and must be
-    /// managed from that department's Learning section (`plan/feedback-learning/03` Batch B #6).
+    /// managed from that department's Learning section (`plan/.archive/feedback-learning/03` Batch B #6).
     #[serde(default)]
     pub learning_department_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,

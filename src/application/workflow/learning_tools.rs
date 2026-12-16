@@ -1,4 +1,4 @@
-//! `propose_learning` (`plan/feedback-learning/02-capturing-feedback.md` Batch C):
+//! `propose_learning` (`plan/.archive/feedback-learning/02-capturing-feedback.md` Batch C):
 //! built-in agent tool that records a `suggestion` feedback signal for a desk with
 //! learning enabled, without altering the agent's current instructions.
 use crate::app_error::{AppError, AppResult};

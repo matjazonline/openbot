@@ -108,7 +108,7 @@ pub enum ToolKind<'a> {
     GoalStatus,
     /// The name-only, exactly verified read-only `read_run_diagnostics` built-in.
     RunDiagnostics,
-    /// The name-only, exactly verified `propose_learning` built-in (`plan/feedback-learning` 02).
+    /// The name-only, exactly verified `propose_learning` built-in (`plan/.archive/feedback-learning` 02).
     Learning,
     /// A tool reached through one of the workflow's resource slots (MCP or slot-bound HTTP).
     Slot(&'a ResourceName),

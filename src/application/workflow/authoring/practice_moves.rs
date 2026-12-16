@@ -1,5 +1,5 @@
 //! Shared model-step and label extraction plus disappearing-step analysis for workflow
-//! publication and orphan step learning views (`plan/feedback-learning/05` Batch D).
+//! publication and orphan step learning views (`plan/.archive/feedback-learning/05` Batch D).
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;

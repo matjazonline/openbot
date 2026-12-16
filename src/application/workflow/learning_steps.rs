@@ -1,4 +1,4 @@
-//! `learning.gather` and `learning.apply` workflow step runtime (`plan/feedback-learning/03`).
+//! `learning.gather` and `learning.apply` workflow step runtime (`plan/.archive/feedback-learning/03`).
 //!
 //! Both step kinds run inside a single lease-fenced database transaction and record an exact
 //! durable receipt in `learning_step_receipts` keyed by `(company_id, run_id, execution_id)` so

@@ -1,5 +1,5 @@
 //! Skill persistence with immutable revisions and layer attachments
-//! (`plan/feedback-learning` 04 Batches A & B).
+//! (`plan/.archive/feedback-learning` 04 Batches A & B).
 
 pub(crate) mod layer_skills;
 pub(crate) mod revisions;
@@ -254,7 +254,7 @@ fn copied_slug(original: &str, suffix: u8) -> String {
 }
 
 /// Copy one library row inside the caller's transaction, retrying only slug occupancy.
-/// Creates the new company skill with revision number 1 (`plan/feedback-learning` 04 A5).
+/// Creates the new company skill with revision number 1 (`plan/.archive/feedback-learning` 04 A5).
 pub(crate) async fn copy_library_skill_on(
     transaction: &mut Transaction<'_, Postgres>,
     company_id: Uuid,

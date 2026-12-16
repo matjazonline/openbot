@@ -297,7 +297,7 @@ impl WorkflowServices {
     }
 
     /// The decision page's structured learning-proposal review view for `viewer`
-    /// (`plan/feedback-learning/03` Batch B #4); `None` for any other decision.
+    /// (`plan/.archive/feedback-learning/03` Batch B #4); `None` for any other decision.
     pub async fn learning_review(
         &self,
         company: crate::domain::workflow::CompanyId,

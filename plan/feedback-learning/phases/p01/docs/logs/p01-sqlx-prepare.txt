@@ -1,5 +1,0 @@
-    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 48s
-query data written to .sqlx in the current directory; please check this into version control
-    Checking open_bots v0.1.0 (/Users/mac02/dev/openbot)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.55s

@@ -1,5 +1,5 @@
 //! JSON API and HTMX UI endpoints for feedback learnings and learning modes
-//! (`plan/feedback-learning` 01 Batch D).
+//! (`plan/.archive/feedback-learning` 01 Batch D).
 mod api;
 mod ui;
 

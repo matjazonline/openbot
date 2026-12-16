@@ -1,5 +1,5 @@
 //! Immutable skill revision helpers, layer constraint checks, revision listing, and
-//! access-scoped "Where used" queries (`plan/feedback-learning` 04 Batches A, B & D).
+//! access-scoped "Where used" queries (`plan/.archive/feedback-learning` 04 Batches A, B & D).
 
 use std::collections::BTreeSet;
 

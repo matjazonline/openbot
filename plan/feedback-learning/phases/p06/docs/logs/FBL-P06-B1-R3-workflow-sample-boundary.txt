@@ -1,2 +1,0 @@
-workflow sample capability boundary passed
-exit=0

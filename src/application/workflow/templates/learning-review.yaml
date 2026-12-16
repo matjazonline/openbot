@@ -1,4 +1,4 @@
-# Department feedback-learning analysis pass (plan/feedback-learning 03 & 05).
+# Department feedback-learning analysis pass (plan/.archive/feedback-learning 03 & 05).
 # Runs on a department's own desk on a schedule. Empty/busy passes finish before any model call;
 # the analyst agent never writes learnings or skills directly — deterministic `learning.apply`
 # steps enforce scope modes, outsider rules, caps, folds, and database-verified human approval.

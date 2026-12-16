@@ -239,7 +239,7 @@ pub struct SelectedAgentSummary {
 }
 
 /// One practice frozen into a model step, projected for the viewer's access level
-/// (`plan/feedback-learning` 01 C5).
+/// (`plan/.archive/feedback-learning` 01 C5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepPracticeView {
     pub id: Uuid,
@@ -252,7 +252,7 @@ pub struct StepPracticeView {
     pub restricted: bool,
 }
 
-/// One skill revision frozen into a model step (`plan/feedback-learning` 04 C4).
+/// One skill revision frozen into a model step (`plan/.archive/feedback-learning` 04 C4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepSkillView {
     pub skill_id: Uuid,
@@ -385,7 +385,7 @@ impl StepView {
     pub fn project(&mut self, visibility: crate::application::knowledge::PayloadVisibility) {
         // Per-practice level redaction runs unconditionally before `visibility.is_visible()`,
         // so both unrestricted and `payload_restricted` step views expose metadata while hiding
-        // any practice text above the viewer's clearance (`plan/feedback-learning` 01 C5).
+        // any practice text above the viewer's clearance (`plan/.archive/feedback-learning` 01 C5).
         for practice in &mut self.practices {
             if practice.access_level > visibility.viewer {
                 practice.text = None;

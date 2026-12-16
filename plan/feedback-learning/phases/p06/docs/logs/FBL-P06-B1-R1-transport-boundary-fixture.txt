@@ -1,2 +1,0 @@
-runtime boundary gate regression tests passed
-exit=0
