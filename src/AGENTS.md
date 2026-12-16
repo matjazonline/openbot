@@ -258,6 +258,10 @@ oldest.
   applies, for the person the work is done for. That covers agent tools, reports and exports.
   Tenant scope, unit reach and knowledge level are not conversation visibility:
   `read_run_diagnostics` handed one person another person's private agent thread.
+- Leveled text keeps its level wherever it is copied. A container that absorbs it (a skill
+  revision, a summary, an export) carries the highest level it absorbed and is filtered by the
+  reader's ceiling; content of an inexact run is labelled at the run's ceiling, as memory does.
+  Folding learnings into a skill dropped their level, so a level-6 rule reached public desks.
 - A check made on a value holds only for that value. Re-reading it afterwards needs the check
   again; otherwise use the checked copy. The change-watcher re-read its connection after DNS
   pinning and never checked the new origin.

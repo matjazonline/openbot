@@ -26,6 +26,13 @@ deliver, recipients. Read such a control from the control itself in `htmx:config
 it into separate client state. The browser restores a checkbox but not a `dataset`, so a restored
 "Internal note" toggle would post a private note as a reply.
 
+# A fragment inside a page controller is tested on the real page
+
+A section rendered inside a page that owns its own request handling (the department workspace's
+`workspace.js` claims every htmx request under `#department-workspace`) is tested in that page,
+not in a bare fixture. The Learning tab passed its fixture and never showed a write's result on
+the real page.
+
 # Every user action needs visible progress feedback
 
 When an interaction starts work that does not finish immediately, the UI must visibly acknowledge

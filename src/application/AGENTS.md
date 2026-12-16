@@ -93,3 +93,8 @@ Output meant for reviewers, such as approval cards, decision links and internal 
 to conversations whose readers are reviewers. Decide this from the stored conversation kind, not
 from where the trigger arrived: cards went to WhatsApp customers. A tool that reads other runs or
 other people's conversations is granted by a human, never by an agent through `create_agent`.
+
+Whether model output skips review is decided by code from everything the model was shown, never
+from what the model cites or omits: auto-applied learnings checked only the cited sources, so a
+pass that read outsider text applied a change that cited an internal one. Text that becomes a
+trusted instruction renders as delimited data, not spliced into the instruction section.
