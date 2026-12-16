@@ -1,12 +1,12 @@
 ---
 name: implement-astra-reviewed-2-3
-description: "Execute complex implementation with Sol 6.1/xhigh authorship and independent Astra/high review, using large cohesive batches, selective architecture gates, phase-local progress and review evidence, isolated concurrent workstreams, and context continuity. Use when an implementation request selects this workflow; not for standalone planning or review."
+description: "Execute complex implementation with Sol 6.1/xhigh authorship and independent Astra 6.3/high review, using large cohesive batches, selective architecture gates, phase-local progress and review evidence, isolated concurrent workstreams, and context continuity. Use when an implementation request selects this workflow; not for standalone planning or review."
 ---
 
 # Implement Astra Reviewed 2.3
 
 Successor to `implement-astra-reviewed-2.1`, using Sol 6.1/xhigh for the root/developer
-and retaining independent Astra/high review, large review batches, selective gates,
+and independent Astra 6.3/high review, large review batches, selective gates,
 and context continuity. Each independently scheduled phase has its own records,
 artifact identity, and resource ownership. This skill
 is self-contained; do not load the other variants. Savings and quality must be
@@ -17,7 +17,7 @@ measured, not assumed. User preferences override these defaults.
 | Role | Model / effort | Ownership |
 | --- | --- | --- |
 | Developer / Author (A; root by default) | `gpt-6.1-sol` / `xhigh` | Investigation, consequential decisions, implementation, fixtures, tests, and every correction. |
-| Reviewer (B) | `gpt-6-astra` / `high` | Independent review of requirements, architecture, code, and verification; review notes and findings. Does not edit project files or author the design. |
+| Reviewer (B) | `gpt-6.3-astra` / `high` | Independent review of requirements, architecture, code, and verification; review notes and findings. Does not edit project files or author the design. |
 | Root | `gpt-6.1-sol` / `xhigh` requested; record actual session settings | Scope, assignments, resources, acceptance, and user updates; also A when running the requested settings. |
 
 - When authoritative session information or the user confirms root runs
@@ -32,7 +32,7 @@ measured, not assumed. User preferences override these defaults.
   actual settings; never infer them from a role label or claim instructions
   changed them.
 - After resolving root's role, spawn B as a direct child with
-  `model: "gpt-6-astra"` and `reasoning_effort: "high"`. Only if needed, spawn A
+  `model: "gpt-6.3-astra"` and `reasoning_effort: "high"`. Only if needed, spawn A
   as a direct child with `model: "gpt-6.1-sol"` and `reasoning_effort: "xhigh"`.
   Use the available Codex tool schema: `spawn_agent` with `fork_context: false`;
   on hosts exposing `fork_turns` instead, use `fork_turns: "none"`.
