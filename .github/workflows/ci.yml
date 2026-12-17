@@ -274,6 +274,12 @@ jobs:
         run: |
           cargo test --locked --offline --lib department_workspace_export_browser_fixtures -- --ignored
           node --test scripts/tests/departments-browser.mjs
+      - name: Feedback learning browser protocol
+        env:
+          LEARNING_BROWSER_FIXTURES: /tmp/learning-browser
+        run: |
+          cargo test --locked --offline --lib -- --ignored dump_learning_browser_fixtures dump_learning_publish_browser_fixtures
+          node --test scripts/tests/learning-browser.mjs
       - name: Database-backed test suite (isolated network)
         run: scripts/test-network-isolation.sh cargo test --locked --offline --all-targets
       - name: Decision browser forms

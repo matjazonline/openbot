@@ -257,6 +257,10 @@ pub(super) async fn check_readiness(
                 authority::builtin_run_diagnostics_tool(tool)?;
                 continue;
             }
+            ToolKind::Learning => {
+                authority::builtin_propose_learning_tool(tool)?;
+                continue;
+            }
             ToolKind::Memory => {
                 authority::builtin_memory_tool(tx, tool, super::workflow_tools::ToolCheck::Run)
                     .await?;

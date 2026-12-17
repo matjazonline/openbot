@@ -473,17 +473,19 @@ async fn building_projection_caps_desks_seats_counts_agents_separately_and_keeps
     .execute(p.pool())
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO skills (id, company_id, unit_id, slug, name, description, instructions, created_by) \
-         VALUES ($1, $2, $3, 'triage', 'Triage', 'Triage requests', 'Handle triage', $4)",
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        p.pool(),
+        Uuid::new_v4(),
+        org.company,
+        org.ops.id.as_uuid(),
+        "triage",
+        "Triage",
+        "Triage requests",
+        "Handle triage",
+        json!([]),
+        &[],
     )
-    .bind(Uuid::new_v4())
-    .bind(org.company)
-    .bind(org.ops.id.as_uuid())
-    .bind(json!({"actor_type": "system", "actor_id": null, "actor_name": "Test"}))
-    .execute(p.pool())
-    .await
-    .unwrap();
+    .await;
 
     // Seed 7 person members on Ops (> MEMBER_PREVIEW = 5) to prove the people cap and lead output.
     let mut ops_people = Vec::new();

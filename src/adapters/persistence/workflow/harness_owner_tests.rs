@@ -75,9 +75,13 @@ async fn native_for(f: AdmissionFixture, scope: ActivationRequest) -> NativeFixt
     }
 }
 
-/// The selection fields the store's current-authority check reads.
+/// The selection fields the store's current-authority check reads, in a model-only preparation of
+/// the current version (no tools, inline skills), as the checkpoint link check requires.
 fn prepared(agent: uuid::Uuid) -> Value {
-    json!({"history":null,"selection":{"agent":{"agent_id":agent,"tools":[],"skills":[],
+    json!({"version":crate::application::workflow::agent::PREPARED_AGENT_VERSION,
+        "history":null,"tools":[],
+        "skills":crate::application::workflow::agent::PreparedSkills::empty(),
+        "selection":{"agent":{"agent_id":agent,"tools":[],"skills":[],
         "model":{"provider":"openai","model":"fixture","max_output_tokens":512}},"skills":[]}})
 }
 

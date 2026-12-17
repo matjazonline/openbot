@@ -560,6 +560,20 @@ impl RunViews for PostgresPersistence {
                 .await?,
         );
         let agent = selected_agent_summary(self, company, run, &row).await?;
+        let model_step = match self.run_bundle(company, run).await? {
+            Some(bundle) => StepId::parse(&row.step_id).ok().and_then(|id| {
+                bundle
+                    .compiled()
+                    .graph()
+                    .definition()
+                    .steps
+                    .get(&id)
+                    .and_then(|step| registry::ModelStep::of(step.step_type.as_str()))
+            }),
+            None => None,
+        };
+        let practices = load_step_practices(self, company, run, execution).await?;
+        let skills = load_step_skills(self, company, run, execution, model_step).await?;
         let calls = self
             .call_provenance(
                 company,
@@ -587,6 +601,8 @@ impl RunViews for PostgresPersistence {
                 .any(|entry| entry.arguments_truncated || entry.result_truncated);
         let mut view = StepView {
             agent,
+            practices,
+            skills,
             calls,
             payload_restricted: false,
             execution,
@@ -747,6 +763,38 @@ async fn selected_agent_summary(
         summary.assignments.clear();
     }
     Ok(Some(summary))
+}
+
+async fn load_step_practices(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    run: RunId,
+    execution: Uuid,
+) -> AppResult<Vec<crate::application::workflow::run_views::StepPracticeView>> {
+    crate::adapters::persistence::learning::run_practices::load_step_practices_from_run_practices(
+        persistence,
+        company,
+        run,
+        execution,
+    )
+    .await
+}
+
+async fn load_step_skills(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    run: RunId,
+    execution: Uuid,
+    model_step: Option<registry::ModelStep>,
+) -> AppResult<crate::application::workflow::run_views::StepSkillsView> {
+    crate::adapters::persistence::learning::run_practices::load_step_skills_from_run_practices(
+        persistence,
+        company,
+        run,
+        execution,
+        model_step,
+    )
+    .await
 }
 
 fn action_call_keys(

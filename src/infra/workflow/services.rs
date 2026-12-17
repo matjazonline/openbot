@@ -296,6 +296,25 @@ impl WorkflowServices {
         .await
     }
 
+    /// The decision page's structured learning-proposal review view for `viewer`
+    /// (`plan/.archive/feedback-learning/03` Batch B #4); `None` for any other decision.
+    pub async fn learning_review(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        viewer: crate::application::workflow::WorkflowActor,
+        decision: crate::application::workflow::decisions::DecisionId,
+    ) -> crate::app_error::AppResult<
+        Option<crate::application::workflow::learning_steps::LearningReviewView>,
+    > {
+        crate::adapters::persistence::workflow::learning_steps::review_view::load_learning_review(
+            &self.persistence,
+            company,
+            viewer,
+            decision,
+        )
+        .await
+    }
+
     pub fn escalations(
         &self,
     ) -> &dyn crate::application::workflow::escalation::WorkflowEscalations {

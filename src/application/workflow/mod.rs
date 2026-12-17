@@ -42,6 +42,8 @@ pub mod history;
 pub mod http;
 pub mod jev;
 pub mod knowledge;
+pub mod learning_steps;
+pub mod learning_tools;
 pub mod lease;
 pub mod lifecycle;
 pub mod manual;

@@ -73,6 +73,7 @@ impl DocumentRun<'_> {
                 choice: "approve".into(),
                 feedback: String::new(),
                 data: json!({}),
+                teach: None,
             })
             .await
             .unwrap();

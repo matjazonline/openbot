@@ -114,6 +114,7 @@ async fn channel_reply_views_child_review_wakes_and_reconciles_the_unchanged_par
             choice: choice.into(),
             feedback: "Private feedback".into(),
             data: json!("edited"),
+            teach: None,
         })
         .await
         .unwrap();
@@ -273,6 +274,7 @@ async fn channel_reply_views_nested_review_emits_a_root_wakeup_without_an_ancest
         choice: "continue".into(),
         feedback: "Private".into(),
         data: json!("edited"),
+        teach: None,
     })
     .await
     .unwrap();

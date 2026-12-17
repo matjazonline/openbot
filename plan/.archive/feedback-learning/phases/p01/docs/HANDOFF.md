@@ -1,0 +1,21 @@
+# Handoff — feedback-learning / p01
+
+- **Phase ID:** `p01` (`01-learning-records-and-prompt-layers.md`)
+- **Workflow:** `implement-neon-reviewed-2-4`
+- **Status:** `accepted` (`FBL-P01-B1-R2` **PASS**, verified digest `40c8a19173b3975df3651e7f4f4af5f7032d6deefda81d76a100db93dc1a94a0`)
+- **Authoritative records:**
+  - Coordination: `/Users/mac02/dev/openbot/plan/feedback-learning/COORDINATION.md` (rev `2`, pinned `logs/FBL-P01-B1-R2-coord-r1.md`)
+  - Task: `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p01/docs/TASK.md`
+  - Review: `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p01/docs/REVIEW.md`
+  - Evidence manifest: `/Users/mac02/dev/openbot/plan/feedback-learning/phases/p01/docs/logs/FBL-P01-B1-R2.evidence.json`
+- **Worktree / branch / commits:** `/Users/mac02/dev/openbot`, branch `main`, start `2a208483183cabf58229d4edfda9fd271556113f`, HEAD `2a208483183cabf58229d4edfda9fd271556113f`, accepted digest `40c8a19173b3975df3651e7f4f4af5f7032d6deefda81d76a100db93dc1a94a0`, preserved pre-existing changes: none.
+- **Snapshot exclusions:** `plan/feedback-learning/COORDINATION.md`, `plan/feedback-learning/phases/p01/docs`
+- **Agents & settings:**
+  - Root / Author (A): `ddae2b0c-4a52-4aee-b854-8f0a7c58a613`, Gemini 4 Neon (High)
+  - Reviewer (B): `39841c5f-81e6-487a-a630-c79276c7a4ef` (fallback `gemini-4-neon-high`, **terminated after acceptance**).
+- **Authorizations:** User authorized sequential implementation of `p01`–`p06` in `/Users/mac02/dev/openbot` on `main`, resetting Reviewer (B) at every phase boundary. No commit/push authorization granted.
+- **Accepted work:** Architecture gate `FBL-P01-B1-G1 / rev 2` (**PASS**); implementation batch `FBL-P01-B1-R2` (**PASS**, digest `40c8a19173b3975df3651e7f4f4af5f7032d6deefda81d76a100db93dc1a94a0`, 18/18 `learning_` tests + 226/226 affected tests + all repo gates green; `tailwindcss` CLI `NOT EXERCISED` due to absent `node_modules/` with independent static audit confirming 0 missing classes).
+- **Unfinished work:** `p02`–`p06`.
+- **Open findings:** None.
+- **Resources:** Temporary DB `open_bots_learning_p01` dropped cleanly on exit.
+- **Next action:** Advance to Phase `p02` (`02-capturing-feedback.md`) with a fresh Reviewer (B).

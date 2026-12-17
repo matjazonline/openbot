@@ -78,7 +78,12 @@ impl McpSession for Discovery {
     async fn discover(&self) -> AppResult<Vec<McpDiscoveredTool>> {
         Ok(self.tools.lock().unwrap().clone())
     }
-    async fn call(&self, _: &McpToolName, _: Value) -> AppResult<McpCallResult> {
+    async fn call_keyed(
+        &self,
+        _: &McpToolName,
+        _: Value,
+        _: Option<&str>,
+    ) -> AppResult<McpCallResult> {
         Err(AppError::Internal(
             "Operation review must not call an external tool".into(),
         ))

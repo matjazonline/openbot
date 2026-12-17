@@ -6,10 +6,9 @@
 //! - WhatsApp: enqueues a durable `NewBindingNotificationDelivery` (`WhatsAppWirePayload::SendText`)
 //!   on the clicked binding, delivered through `WhatsAppEgressClient` + `CustomerCareWindowGuard`
 //!   (refused with zero HTTP calls outside the 24h customer-care window).
-//! - Microsoft Teams: handled synchronously in `TeamsWebhookVerifier::verify` via the invoke HTTP
-//!   response body (`application/vnd.microsoft.activity.message`), so this hook is a no-op. That
-//!   response is chosen before settlement, so it says the click was received, not recorded; the
-//!   refreshed card shows the outcome.
+//! - Microsoft Teams: the invoke HTTP response (`TeamsWebhookVerifier::verify`) is chosen before
+//!   settlement, so it says only that the click was received. The outcome follows as a durable
+//!   message in a personal chat with the bot; in a channel the refreshed card shows it.
 
 use std::sync::Arc;
 
@@ -23,6 +22,7 @@ use crate::{
         },
         protocols::{
             slack::{SlackApiClient, SlackAppConfig, ingress::extract_interaction_json},
+            teams::{TEAMS_WIRE_PAYLOAD_VERSION, TeamsWirePayload},
             whatsapp::{
                 WHATSAPP_WIRE_PAYLOAD_VERSION, WhatsAppWirePayload, config::normalize_e164_phone,
             },
@@ -30,11 +30,14 @@ use crate::{
     },
     app_error::{AppError, AppResult},
     application::ports::integration::ChannelBindingPersistence,
-    entities::transport::{DeliveryId, InteractiveCallback, TransportKind},
+    entities::transport::{
+        ChannelBinding, DeliveryId, ExternalConversationKind, InteractiveCallback, TransportKind,
+    },
     transport::{
         ContentDigest, DeliveryKey, InboundEventRecord, MAX_DELIVERY_ATTEMPTS,
         NewBindingNotificationDelivery, NewDelivery, PartIndex, PartKey, RenderedPart,
-        TransportPayload, chat_kit::InteractiveHintResponder,
+        TransportPayload,
+        chat_kit::{InteractiveHintResponder, UNLINKED_ACTOR_APPROVAL_HINT},
     },
 };
 
@@ -104,6 +107,19 @@ impl ChatInteractiveHintResponder {
         Ok(())
     }
 
+    /// The clicked binding, when it is active and of `transport`.
+    async fn clicked_binding(
+        &self,
+        callback: &InteractiveCallback,
+        transport: TransportKind,
+    ) -> AppResult<Option<ChannelBinding>> {
+        let binding = self
+            .persistence
+            .get_binding(callback.company_id, callback.binding_id)
+            .await?;
+        Ok(binding.filter(|binding| binding.is_active() && binding.transport == transport))
+    }
+
     async fn enqueue_whatsapp_hint(
         &self,
         event: &InboundEventRecord,
@@ -111,21 +127,16 @@ impl ChatInteractiveHintResponder {
         hint: &'static str,
     ) -> AppResult<()> {
         let Some(binding) = self
-            .persistence
-            .get_binding(callback.company_id, callback.binding_id)
+            .clicked_binding(callback, TransportKind::WhatsApp)
             .await?
         else {
             return Ok(());
         };
-        if !binding.is_active() || binding.transport != TransportKind::WhatsApp {
-            return Ok(());
-        }
         let Some(installation_id) = callback.installation_id.or(binding.installation_id) else {
             return Ok(());
         };
         let recipient_e164 = normalize_e164_phone(callback.actor_identity.subject().as_str())
             .map_err(AppError::BadRequest)?;
-        let delivery_id = DeliveryId::random();
         let wire = WhatsAppWirePayload::SendText {
             installation_id,
             binding_id: binding.id,
@@ -142,23 +153,93 @@ impl ChatInteractiveHintResponder {
         .map_err(|error| AppError::Internal(format!("Failed encoding WhatsApp hint: {error}")))?;
         let bytes =
             serde_json::to_vec(&wire).map_err(|error| AppError::Internal(error.to_string()))?;
+        self.enqueue_notice(event, callback, &binding, payload, &bytes)
+            .await
+    }
+
+    /// Teams has no message only one person sees, so the follow-up goes only to a personal chat
+    /// with the bot, whose one reader is the clicker. In a channel the invoke answer stays
+    /// neutral and the refreshed card shows the outcome; a channel reply would tell everyone.
+    /// Microsoft: <https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages>.
+    async fn enqueue_teams_notice(
+        &self,
+        event: &InboundEventRecord,
+        callback: &InteractiveCallback,
+        notice: &'static str,
+    ) -> AppResult<()> {
+        // An unlinked clicker already got this hint in the invoke response, which the webhook
+        // can choose before settlement.
+        if notice == UNLINKED_ACTOR_APPROVAL_HINT {
+            return Ok(());
+        }
+        let Some(binding) = self
+            .clicked_binding(callback, TransportKind::MicrosoftTeams)
+            .await?
+        else {
+            return Ok(());
+        };
+        let personal = binding.access_grant.as_ref().is_some_and(|grant| {
+            grant.external_conversation_kind == ExternalConversationKind::DirectMessage
+        });
+        if !personal {
+            return Ok(());
+        }
+        let Some(installation_id) = callback.installation_id.or(binding.installation_id) else {
+            return Ok(());
+        };
+        let wire = TeamsWirePayload::PostActivity {
+            installation_id,
+            conversation_id: binding.external_endpoint_key.as_str().to_string(),
+            reply_to_id: None,
+            text: notice.to_string(),
+            plain_text: true,
+            personal: true,
+        };
+        let payload = TransportPayload::encode(
+            TransportKind::MicrosoftTeams,
+            TEAMS_WIRE_PAYLOAD_VERSION,
+            &wire,
+        )
+        .map_err(|error| AppError::Internal(format!("Failed encoding Teams notice: {error}")))?;
+        let bytes =
+            serde_json::to_vec(&wire).map_err(|error| AppError::Internal(error.to_string()))?;
+        self.enqueue_notice(event, callback, &binding, payload, &bytes)
+            .await
+    }
+
+    /// One durable notice per inbound event on the clicked binding.
+    async fn enqueue_notice(
+        &self,
+        event: &InboundEventRecord,
+        callback: &InteractiveCallback,
+        binding: &ChannelBinding,
+        payload: TransportPayload,
+        bytes: &[u8],
+    ) -> AppResult<()> {
+        let delivery_id = DeliveryId::random();
         let part = RenderedPart {
             index: PartIndex::new(0),
-            key: PartKey::parse(format!("whatsapp:{}:p0", delivery_id.as_uuid()))
-                .map_err(|error| AppError::Internal(error.to_string()))?,
+            key: PartKey::parse(format!(
+                "{}:{}:p0",
+                binding.transport.as_str(),
+                delivery_id.as_uuid()
+            ))
+            .map_err(|error| AppError::Internal(error.to_string()))?,
             payload,
-            digest: ContentDigest::sha256_of(&bytes),
+            digest: ContentDigest::sha256_of(bytes),
         };
-        let idempotency_key =
-            DeliveryKey::parse(format!("notification:unlinked-hint:{}", event.id.as_uuid()))
-                .map_err(|error| AppError::Internal(error.to_string()))?;
+        let idempotency_key = DeliveryKey::parse(format!(
+            "notification:clicker-notice:{}",
+            event.id.as_uuid()
+        ))
+        .map_err(|error| AppError::Internal(error.to_string()))?;
         let delivery = NewBindingNotificationDelivery {
             id: delivery_id,
             company_id: callback.company_id,
             target: binding.target,
             destination_binding_id: binding.id,
             correlation_id: event.correlation_id,
-            transport: TransportKind::WhatsApp,
+            transport: binding.transport,
             idempotency_key,
             max_attempts: MAX_DELIVERY_ATTEMPTS,
             parts: NewDelivery::frozen_parts(vec![part])
@@ -190,7 +271,10 @@ impl InteractiveHintResponder for ChatInteractiveHintResponder {
         match event.transport {
             TransportKind::Slack => self.send_slack_ephemeral_hint(event, notice).await,
             TransportKind::WhatsApp => self.enqueue_whatsapp_hint(event, callback, notice).await,
-            TransportKind::MicrosoftTeams | TransportKind::Email => Ok(()),
+            TransportKind::MicrosoftTeams => {
+                self.enqueue_teams_notice(event, callback, notice).await
+            }
+            TransportKind::Email => Ok(()),
         }
     }
 }

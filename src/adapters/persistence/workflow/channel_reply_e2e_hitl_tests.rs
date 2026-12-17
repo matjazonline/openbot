@@ -331,6 +331,7 @@ async fn submit_final_review(d: &Deployment, view: DecisionView, choice: &str) {
         choice: choice.into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     };
     let mut stale = command.clone();
     stale.expected_artifact = "0".repeat(64);

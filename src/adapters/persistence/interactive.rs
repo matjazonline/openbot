@@ -311,6 +311,16 @@ impl InteractiveCallbackStore for PostgresPersistence {
             .map_err(AppError::from)?;
 
         let Some(prompt_row) = prompt_row else {
+            // A click can land before the sender records the prompt it answers. The first
+            // attempt of a fenced event is retried once, after the inbox's first backoff,
+            // before the clicker is told it is no longer open (fix-review 2.4).
+            if first_fenced_attempt(&mut tx, fence).await? {
+                tx.rollback().await.map_err(AppError::from)?;
+                return Ok(InteractiveCallbackExecution::Retryable {
+                    class: InboundEventErrorClass::Dependency,
+                    detail: "Interactive prompt delivery not recorded yet; retrying once".into(),
+                });
+            }
             insert_audit_row(
                 &mut tx,
                 callback,
@@ -432,6 +442,7 @@ impl InteractiveCallbackStore for PostgresPersistence {
             choice: callback.action_id.clone(),
             feedback: callback.note.clone().unwrap_or_default(),
             data: json!({}),
+            teach: None,
         };
 
         let submit_result = Box::pin(submit_on_typed(
@@ -642,6 +653,27 @@ impl PostgresPersistence {
             },
         ))
     }
+}
+
+/// Whether `fence` is a live first attempt of its inbound event.
+async fn first_fenced_attempt(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: Option<&ExecutionLease<InboundEventId>>,
+) -> AppResult<bool> {
+    let Some(fence) = fence else {
+        return Ok(false);
+    };
+    let attempts: Option<i32> = sqlx::query_scalar(
+        "SELECT attempt_count FROM inbound_events \
+          WHERE id = $1 AND status = 'processing' AND execution_id = $2 AND owner_worker_id = $3",
+    )
+    .bind(fence.row.as_uuid())
+    .bind(fence.execution.as_uuid())
+    .bind(fence.owner.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    Ok(attempts == Some(0))
 }
 
 async fn complete_fenced_event_if_present(

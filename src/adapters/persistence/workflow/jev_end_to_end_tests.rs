@@ -154,6 +154,7 @@ async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
                     choice: "accept".into(),
                     feedback: String::new(),
                     data: json!({"path":"human"}),
+                    teach: None,
                 })
                 .await
                 .unwrap();

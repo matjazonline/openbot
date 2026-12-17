@@ -258,6 +258,7 @@ pub(super) async fn provision_workflow_on(
             expected: draft.revision(),
             version,
             key: IdempotencyKey::parse(format!("provision:{}", version.as_uuid()))?,
+            practice_moves: Vec::new(),
         },
         draft,
         bundle,

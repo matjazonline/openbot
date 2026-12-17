@@ -80,6 +80,7 @@ impl FinalFixture {
             choice: choice.into(),
             feedback: String::new(),
             data: json!({}),
+            teach: None,
         }
     }
     async fn new(kind: &str, approval: bool) -> Self {

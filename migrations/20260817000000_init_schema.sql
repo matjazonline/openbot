@@ -937,13 +937,23 @@ CREATE TABLE public.channels (
     -- Who receives email copies of the desk's chat messages (finding 01 #4): only addresses a
     -- desk editor listed for exactly that purpose. Empty means no email mirror.
     chat_mirror_emails text[] DEFAULT '{}'::text[] NOT NULL,
+    learning_mode text,
+    learning_revision bigint DEFAULT 0 NOT NULL,
+    learning_mode_changed_by uuid,
+    learning_mode_changed_at timestamp with time zone,
+    learning_mode_change_reason text,
     CONSTRAINT channels_chat_mirror_emails_check CHECK ((cardinality(chat_mirror_emails) <= 10)),
     CONSTRAINT channels_kind_check CHECK ((kind = ANY (ARRAY['desk'::text, 'room'::text]))),
     -- A room admits its roster only: never public intake or third parties pulled in by CC.
     CONSTRAINT channels_room_access CHECK ((kind = 'desk'::text) OR ((access_mode = 'members'::text) AND (NOT add_3rd_party))),
     CONSTRAINT channels_access_mode_check CHECK ((access_mode = ANY (ARRAY['members'::text, 'public'::text]))),
     CONSTRAINT channels_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
-    CONSTRAINT channels_name_not_blank CHECK ((btrim(name) <> ''::text))
+    CONSTRAINT channels_name_not_blank CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT channels_learning_mode_check CHECK ((learning_mode IS NULL) OR (learning_mode = ANY (ARRAY['off'::text, 'review'::text, 'auto'::text]))),
+    CONSTRAINT channels_learning_revision_check CHECK ((learning_revision >= 0)),
+    CONSTRAINT channels_room_learning_mode_check CHECK ((kind = 'desk'::text) OR ((learning_mode IS NULL) AND (learning_revision = 0))),
+    CONSTRAINT channels_public_learning_mode_check CHECK ((learning_mode IS DISTINCT FROM 'auto'::text) OR (access_mode <> 'public'::text)),
+    CONSTRAINT channels_learning_mode_audit_check CHECK (((learning_revision = 0) AND (learning_mode_changed_by IS NULL) AND (learning_mode_changed_at IS NULL) AND (learning_mode_change_reason IS NULL)) OR ((learning_revision > 0) AND (learning_mode_changed_by IS NOT NULL) AND (learning_mode_changed_at IS NOT NULL) AND (learning_mode_change_reason IS NOT NULL) AND (char_length(btrim(learning_mode_change_reason)) BETWEEN 1 AND 500)))
 );
 
 
@@ -1486,10 +1496,36 @@ CREATE FUNCTION public.preserve_workflow_parent() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id) IS DISTINCT FROM
-       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id) THEN
+    IF (NEW.parent_run_id,NEW.parent_execution_id,NEW.rerun_of_run_id,NEW.lineage_root_run_id) IS DISTINCT FROM
+       (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id,OLD.lineage_root_run_id) THEN
         RAISE EXCEPTION 'Admitted workflow parent is immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:preserve_workflow_parent';
     END IF;
+    RETURN NEW;
+END $$;
+
+
+--
+-- Name: set_workflow_lineage_root(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_workflow_lineage_root() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    inherited uuid;
+BEGIN
+    -- The only writer of lineage_root_run_id; any supplied value is replaced.
+    IF NEW.parent_run_id IS NOT NULL THEN
+        SELECT parent.lineage_root_run_id INTO inherited FROM workflow_runs AS parent
+            WHERE parent.company_id=NEW.company_id AND parent.id=NEW.parent_run_id;
+    ELSIF NEW.rerun_of_run_id IS NOT NULL THEN
+        SELECT original.lineage_root_run_id INTO inherited FROM workflow_runs AS original
+            WHERE original.company_id=NEW.company_id AND original.id=NEW.rerun_of_run_id;
+    END IF;
+    -- A missing or foreign parent or original is refused by the immediate foreign keys
+    -- workflow_parent_execution_fk and workflow_rerun_original_fk; keeping the row's own id lets
+    -- that refusal report it, and no committed row can keep this fallback.
+    NEW.lineage_root_run_id := COALESCE(inherited, NEW.id);
     RETURN NEW;
 END $$;
 
@@ -1861,7 +1897,7 @@ CREATE FUNCTION public.valid_inbound_event_error_class(class text) RETURNS boole
 
 CREATE FUNCTION public.valid_inbound_event_ignore_reason(reason text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text]));
+    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text, 'unbound_direct_message'::text]));
 
 
 --
@@ -4590,20 +4626,11 @@ CREATE TABLE public.skills (
     -- The owning unit of a company skill; library skills (no company) have none (Plan07).
     unit_id uuid,
     slug public.citext NOT NULL,
-    name text NOT NULL,
-    description text NOT NULL,
-    -- One prompt text; its byte bound is the workflow publication bound on prompt text.
-    instructions text NOT NULL,
-    files jsonb DEFAULT '[]'::jsonb NOT NULL CONSTRAINT skills_files_shape CHECK (public.valid_skill_files(files)),
-    -- Workflow tools the agent must grant for this skill (06-D5); never a grant itself.
-    required_tools text[] DEFAULT '{}'::text[] NOT NULL CONSTRAINT skills_required_tools_shape CHECK (public.valid_workflow_type_names(required_tools)),
+    current_revision_id uuid NOT NULL,
     created_by jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT skills_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
-    CONSTRAINT skills_description_bounded CHECK (((btrim(description) <> ''::text) AND (char_length(description) <= 500))),
-    CONSTRAINT skills_instructions_bounded CHECK (((btrim(instructions) <> ''::text) AND (octet_length(instructions) <= 16384))),
-    CONSTRAINT skills_name_bounded CHECK (((btrim(name) <> ''::text) AND (char_length(name) <= 120))),
     CONSTRAINT skills_slug_format CHECK (((char_length((slug)::text) <= 120) AND ((slug)::text = lower((slug)::text)) AND ((slug)::text ~ '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'::text))),
     CONSTRAINT skills_unit_check CHECK (((company_id IS NULL) = (unit_id IS NULL)))
 );
@@ -6220,7 +6247,12 @@ CREATE TABLE public.workflow_runs (
     terminal_wakeup_sequence bigint,
     revision bigint DEFAULT 1 NOT NULL,
     rerun_of_run_id uuid,
+    -- The run a provider idempotency key is scoped to. Set only by workflow_lineage_root:
+    -- a top-level original is its own root; reruns and child runs share their original's or
+    -- parent's, so a redone write reaches the provider with the key of the first attempt.
+    lineage_root_run_id uuid NOT NULL,
     delivery_policy text DEFAULT 'deliver'::text NOT NULL,
+    is_learning_pass boolean DEFAULT false NOT NULL,
     finished_at timestamp with time zone,
     CONSTRAINT workflow_runs_address_target_check CHECK (num_nonnulls(channel_id, principal_id) <= 1),
     CONSTRAINT workflow_runs_bundle_fk FOREIGN KEY (company_id,bundle_digest)
@@ -6268,8 +6300,10 @@ CREATE TABLE public.workflow_versions (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     agent_ids uuid[] NOT NULL,
     max_context_bytes integer NOT NULL,
+    practice_moves jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT workflow_versions_agent_ids_check CHECK ((array_position(agent_ids, NULL::uuid) IS NULL)),
     CONSTRAINT workflow_versions_max_context_bytes_check CHECK (((max_context_bytes >= 1) AND (max_context_bytes <= 1048576))),
+    CONSTRAINT workflow_versions_practice_moves_array CHECK ((jsonb_typeof(practice_moves) = 'array'::text)),
     CONSTRAINT workflow_versions_bundle_check CHECK (((octet_length(bundle) >= 1) AND (octet_length(bundle) <= 4194304))),
     CONSTRAINT workflow_versions_command_key_check CHECK (((octet_length(command_key) >= 1) AND (octet_length(command_key) <= 128))),
     CONSTRAINT workflow_versions_content_hash_check CHECK ((content_hash ~ '^[0-9a-f]{64}$'::text)),
@@ -6369,7 +6403,7 @@ CREATE TABLE public.workflow_waits (
     CONSTRAINT workflow_wait_correlation CHECK (((correlation IS NULL) OR ((octet_length(correlation) >= 1) AND (octet_length(correlation) <= 256)))),
     CONSTRAINT workflow_wait_deadline CHECK (((reason = 'timer'::text) OR (deadline > created_at))),
     CONSTRAINT workflow_wait_event_name CHECK (((event_name IS NULL) OR ((octet_length(event_name) >= 1) AND (octet_length(event_name) <= 128)))),
-    CONSTRAINT workflow_wait_failure CHECK ((((state = 'failed'::text) = (failure_code IS NOT NULL)) AND ((failure_code IS NULL) OR (failure_code = ANY (ARRAY['activation_limit'::text, 'invalid_output'::text, 'evidence_conflict'::text, 'root_budget_exhausted'::text]))))),
+    CONSTRAINT workflow_wait_failure CHECK ((((state = 'failed'::text) = (failure_code IS NOT NULL)) AND ((failure_code IS NULL) OR (failure_code = ANY (ARRAY['activation_limit'::text, 'invalid_output'::text, 'evidence_conflict'::text, 'root_budget_exhausted'::text, 'recipient_gone'::text]))))),
     CONSTRAINT workflow_wait_intent CHECK (((notification_intent IS NULL) OR ((jsonb_typeof(notification_intent) = 'object'::text) AND ((notification_intent ->> 'version'::text) = '1'::text) AND ((notification_intent ->> 'wait_id'::text) = (id)::text) AND (octet_length((notification_intent)::text) <= 2048)))),
     CONSTRAINT workflow_wait_settlement CHECK (((state = 'waiting'::text) = (settled_at IS NULL))),
     CONSTRAINT workflow_wait_state CHECK ((state = ANY (ARRAY['waiting'::text, 'completed'::text, 'expired'::text, 'failed'::text, 'cancelled'::text]))),
@@ -7687,6 +7721,7 @@ CREATE INDEX workflow_decisions_history ON public.workflow_decisions(company_id,
 -- Failed schedule materializations in the work list's refusal window (P08-D4 §D4.2).
 CREATE INDEX schedule_runs_failed_recent ON public.schedule_runs(company_id, created_at DESC) WHERE materialization_status = 'failed';
 ALTER TABLE ONLY public.workflow_decisions ADD UNIQUE(company_id,run_id,execution_id,id);
+ALTER TABLE ONLY public.workflow_decisions ADD CONSTRAINT workflow_decisions_company_run_id_key UNIQUE (company_id, run_id, id);
 ALTER TABLE ONLY public.workflow_decisions ADD UNIQUE(company_id,wait_id);
 
 
@@ -9582,7 +9617,7 @@ CREATE TRIGGER workflow_message_reopen_immutable BEFORE DELETE OR UPDATE ON publ
 -- Name: workflow_runs workflow_parent_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
+CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id, lineage_root_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
 
 
 --
@@ -9604,6 +9639,13 @@ CREATE CONSTRAINT TRIGGER workflow_child_parent_wait AFTER INSERT ON public.work
 --
 
 CREATE TRIGGER workflow_rerun_original BEFORE INSERT ON public.workflow_runs FOR EACH ROW WHEN ((new.rerun_of_run_id IS NOT NULL)) EXECUTE FUNCTION public.check_workflow_rerun_original();
+
+
+--
+-- Name: workflow_runs workflow_lineage_root; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER workflow_lineage_root BEFORE INSERT ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.set_workflow_lineage_root();
 
 
 --
@@ -12827,7 +12869,7 @@ CREATE TABLE public.agent_capability_bindings (
         (kind='builtin' AND builtin IS NOT NULL AND builtin IN ('message_send','message_reply','list_company_agents','create_agent','create_desk_for_agent',
             'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel_call',
-            'goal_status','read_run_diagnostics')
+            'goal_status','read_run_diagnostics','propose_learning')
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=1)
         OR (kind='http' AND http_connection_id IS NOT NULL AND operation_name IS NOT NULL
             AND num_nonnulls(builtin,http_connection_id,mcp_connection_id,operation_name,reviewed_version,remote_name,workflow_registration,workflow_id,version_id,params)=2)
@@ -12839,7 +12881,7 @@ CREATE TABLE public.agent_capability_bindings (
         NOT (alias LIKE 'message.%' OR alias IN ('list_company_agents','create_agent','create_desk_for_agent',
             'read_unit_blueprint','plan_blueprint','apply_blueprint','search_knowledge',
             'search_memory','memory_timeline','memory_details','save_memory','read_escalation','respond_to_escalation','channel.call',
-            'goal.status','read_run_diagnostics'))
+            'goal.status','read_run_diagnostics','propose_learning','read_skill'))
         OR (kind='builtin' AND alias=CASE builtin WHEN 'message_send' THEN 'message.send' WHEN 'message_reply' THEN 'message.reply'
             WHEN 'channel_call' THEN 'channel.call' WHEN 'goal_status' THEN 'goal.status' ELSE builtin END))
 );
@@ -12909,12 +12951,15 @@ CREATE TABLE public.agent_revision_skills (
     revision_id uuid NOT NULL,
     assignment_id uuid NOT NULL,
     skill_id uuid NOT NULL,
+    skill_revision_id uuid NOT NULL,
     position smallint NOT NULL CHECK(position BETWEEN 0 AND 15),
     PRIMARY KEY(company_id,revision_id,assignment_id),
     UNIQUE(company_id,revision_id,position),
     FOREIGN KEY(company_id,agent_id,revision_id) REFERENCES public.agent_revisions(company_id,agent_id,id) ON DELETE CASCADE,
     FOREIGN KEY(company_id,agent_id,assignment_id,skill_id) REFERENCES public.agent_skill_assignments(company_id,agent_id,id,skill_id) DEFERRABLE INITIALLY DEFERRED
 );
+CREATE INDEX agent_revision_skills_skill_rev_idx
+    ON public.agent_revision_skills(company_id,skill_id,skill_revision_id);
 CREATE TABLE public.agent_active_revisions (
     company_id uuid NOT NULL,
     agent_id uuid NOT NULL,
@@ -13137,13 +13182,25 @@ BEGIN
         HAVING min(position)<>0 OR max(position)<>count(*)-1) THEN
         RAISE EXCEPTION 'agent revision bindings must exactly match immutable content' USING ERRCODE='23514';
     END IF;
-    SELECT coalesce(jsonb_agg(jsonb_build_object('assignment_id',item->'assignment_id','skill_id',item->'skill'->'skill_id') ORDER BY position),'[]')
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'assignment_id',item->'assignment_id',
+        'skill_id',item->'skill'->'skill_id',
+        'skill_revision_id',item->'skill'->'revision_id'
+    ) ORDER BY position),'[]')
         INTO expected FROM jsonb_array_elements(saved->'skills') WITH ORDINALITY AS declared(item,position);
-    SELECT coalesce(jsonb_agg(jsonb_build_object('assignment_id',assignment_id,'skill_id',skill_id) ORDER BY position),'[]')
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'assignment_id',assignment_id,
+        'skill_id',skill_id,
+        'skill_revision_id',skill_revision_id
+    ) ORDER BY position),'[]')
         INTO actual FROM public.agent_revision_skills WHERE company_id=owner_company AND revision_id=revision;
     IF expected IS DISTINCT FROM actual OR EXISTS(SELECT 1 FROM public.agent_revision_skills
         WHERE company_id=owner_company AND revision_id=revision GROUP BY revision_id
-        HAVING min(position)<>0 OR max(position)<>count(*)-1) THEN
+        HAVING min(position)<>0 OR max(position)<>count(*)-1)
+        OR EXISTS(SELECT 1 FROM public.agent_revision_skills AS member
+            WHERE member.company_id=owner_company AND member.revision_id=revision
+              AND NOT EXISTS(SELECT 1 FROM public.skill_revisions AS rev
+                  WHERE rev.company_id=member.company_id AND rev.skill_id=member.skill_id AND rev.id=member.skill_revision_id)) THEN
         RAISE EXCEPTION 'agent revision skills must exactly match immutable content' USING ERRCODE='23514';
     END IF;
     RETURN NULL;
@@ -15353,7 +15410,7 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
         WHERE checkpoint.company_id=exchange.company_id AND checkpoint.id=exchange.checkpoint_id
             AND checkpoint.task_id=exchange.job_id AND checkpoint.workflow_run_id=exchange.run_id
             AND checkpoint.workflow_execution_id=exchange.execution_id AND checkpoint.agent_id=exchange.agent_id
-            AND checkpoint.workflow_prepared->>'version'='9'
+            AND checkpoint.workflow_prepared->>'version'='11'
             AND ((exchange.payload_retained AND checkpoint.workflow_prepared=exchange.frozen_preparation)
                 OR (NOT exchange.payload_retained AND exchange.preparation_digest=sha256(convert_to(checkpoint.workflow_prepared::text,'UTF8'))))
             AND checkpoint.checkpoint->'seed'=checkpoint.workflow_prepared->'history'->'seed'
@@ -15395,6 +15452,17 @@ CREATE FUNCTION public.agent_history_preparation_valid(owner public.agent_histor
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE document jsonb:=owner.frozen_preparation;
         history jsonb:=document->'history';
+        practices jsonb:=document->'practices';
+        skills jsonb:=document->'skills';
+        skill_item jsonb;
+        withheld_item jsonb;
+        skill_bytes bigint:=0;
+        tool_item jsonb;
+        has_read_skill boolean:=false;
+        practice_group jsonb;
+        practice_entry jsonb;
+        highest_practice smallint:=0;
+        practice_level smallint;
         source record;
         selected jsonb;
         pair jsonb;
@@ -15407,6 +15475,18 @@ BEGIN
         OR jsonb_typeof(history) IS DISTINCT FROM 'object'
         OR jsonb_typeof(history->'selected') IS DISTINCT FROM 'array'
         OR jsonb_typeof(history->'seed') IS DISTINCT FROM 'array'
+        OR jsonb_typeof(practices) IS DISTINCT FROM 'object'
+        OR (practices-ARRAY['groups']::text[])<>'{}'::jsonb
+        OR jsonb_typeof(practices->'groups') IS DISTINCT FROM 'array'
+        OR jsonb_typeof(skills) IS DISTINCT FROM 'object'
+        OR NOT (skills ? 'mode' AND skills ? 'items' AND skills ? 'withheld')
+        OR (skills-ARRAY['mode','items','withheld']::text[])<>'{}'::jsonb
+        OR skills->>'mode' NOT IN ('inline','on_demand')
+        OR jsonb_typeof(skills->'items') IS DISTINCT FROM 'array'
+        OR jsonb_typeof(skills->'withheld') IS DISTINCT FROM 'array'
+        OR jsonb_array_length(skills->'items')>128
+        OR jsonb_array_length(skills->'withheld')>128
+        OR jsonb_typeof(document->'tools') IS DISTINCT FROM 'array'
         OR octet_length(document::text)>2097152 OR octet_length((history->'seed')::text)>65536
         OR jsonb_array_length(history->'selected')>16
         OR jsonb_array_length(history->'selected')<>jsonb_array_length(history->'seed')
@@ -15425,7 +15505,7 @@ BEGIN
           AND execution.completed_at IS NULL FOR SHARE OF run NOWAIT;
     PERFORM 1 FROM public.agent_history_conversations WHERE company_id=owner.company_id
         AND id=owner.conversation_id AND active_exchange_id=owner.id FOR UPDATE;
-    IF NOT FOUND OR document->>'version' IS DISTINCT FROM '9'
+    IF NOT FOUND OR document->>'version' IS DISTINCT FROM '11'
         OR document->>'mcp_error_policy' NOT IN ('observe','fail_step')
         OR document->>'mcp_error_policy' IS DISTINCT FROM
             (CASE WHEN source.frozen_inputs ? 'mcp_error_policy'
@@ -15439,6 +15519,86 @@ BEGIN
         OR document->'selection'->>'manifest' IS DISTINCT FROM owner.manifest_id::text
         OR (history->>'content_level')::smallint IS DISTINCT FROM source.content_level
     THEN RETURN false; END IF;
+    FOR skill_item IN SELECT value FROM jsonb_array_elements(skills->'items') LOOP
+        IF jsonb_typeof(skill_item) IS DISTINCT FROM 'object'
+            OR NOT (skill_item ? 'skill_id' AND skill_item ? 'revision_id' AND skill_item ? 'revision_number'
+                    AND skill_item ? 'slug' AND skill_item ? 'name' AND skill_item ? 'description'
+                    AND skill_item ? 'instructions' AND skill_item ? 'layer')
+            OR (skill_item-ARRAY['skill_id','revision_id','revision_number','slug','name','description','instructions','layer']::text[])<>'{}'::jsonb
+            OR jsonb_typeof(skill_item->'skill_id') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(skill_item->'revision_id') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(skill_item->'revision_number') IS DISTINCT FROM 'number'
+            OR (skill_item->>'revision_number') !~ '^[1-9][0-9]*$'
+            OR jsonb_typeof(skill_item->'slug') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(skill_item->'name') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(skill_item->'description') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(skill_item->'instructions') IS DISTINCT FROM 'string'
+            OR octet_length(skill_item->>'instructions') NOT BETWEEN 1 AND 16384
+            OR skill_item->>'layer' NOT IN ('agent','department','desk','step')
+        THEN RETURN false; END IF;
+        BEGIN
+            PERFORM (skill_item->>'skill_id')::uuid, (skill_item->>'revision_id')::uuid;
+        EXCEPTION WHEN invalid_text_representation THEN RETURN false; END;
+        skill_bytes:=skill_bytes+octet_length(skill_item->>'instructions');
+    END LOOP;
+    FOR withheld_item IN SELECT value FROM jsonb_array_elements(skills->'withheld') LOOP
+        IF jsonb_typeof(withheld_item) IS DISTINCT FROM 'object'
+            OR NOT (withheld_item ? 'skill_id' AND withheld_item ? 'revision_id' AND withheld_item ? 'revision_number'
+                    AND withheld_item ? 'slug' AND withheld_item ? 'name'
+                    AND withheld_item ? 'layer' AND withheld_item ? 'reason')
+            OR (withheld_item-ARRAY['skill_id','revision_id','revision_number','slug','name','layer','reason']::text[])<>'{}'::jsonb
+            OR jsonb_typeof(withheld_item->'skill_id') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(withheld_item->'revision_id') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(withheld_item->'revision_number') IS DISTINCT FROM 'number'
+            OR (withheld_item->>'revision_number') !~ '^[1-9][0-9]*$'
+            OR jsonb_typeof(withheld_item->'slug') IS DISTINCT FROM 'string'
+            OR jsonb_typeof(withheld_item->'name') IS DISTINCT FROM 'string'
+            OR withheld_item->>'layer' NOT IN ('department','desk','step')
+            OR withheld_item->>'reason' IS DISTINCT FROM 'skill.unit_unavailable'
+        THEN RETURN false; END IF;
+        BEGIN
+            PERFORM (withheld_item->>'skill_id')::uuid, (withheld_item->>'revision_id')::uuid;
+        EXCEPTION WHEN invalid_text_representation THEN RETURN false; END;
+    END LOOP;
+    IF (skills->>'mode'='inline' AND skill_bytes>8192)
+        OR (skills->>'mode'='on_demand' AND skill_bytes<=8192)
+    THEN RETURN false; END IF;
+    FOR tool_item IN SELECT value FROM jsonb_array_elements(document->'tools') LOOP
+        IF jsonb_typeof(tool_item) IS DISTINCT FROM 'object'
+            OR jsonb_typeof(tool_item->'target') IS DISTINCT FROM 'object'
+        THEN RETURN false; END IF;
+        IF tool_item->'target'->>'kind'='read_skill' THEN
+            IF has_read_skill OR tool_item->>'name' IS DISTINCT FROM 'read_skill'
+                OR (tool_item ? 'origin' AND tool_item->'origin' IS NOT NULL)
+            THEN RETURN false; END IF;
+            has_read_skill:=true;
+        ELSE
+            IF NOT (tool_item ? 'origin') OR jsonb_typeof(tool_item->'origin') IS DISTINCT FROM 'object'
+            THEN RETURN false; END IF;
+        END IF;
+    END LOOP;
+    IF has_read_skill IS DISTINCT FROM (skills->>'mode'='on_demand') THEN RETURN false; END IF;
+    FOR practice_group IN SELECT value FROM jsonb_array_elements(practices->'groups') LOOP
+        IF jsonb_typeof(practice_group) IS DISTINCT FROM 'object'
+            OR NOT (practice_group ? 'scope' AND practice_group ? 'entries')
+            OR (practice_group-ARRAY['scope','entries']::text[])<>'{}'::jsonb
+            OR jsonb_typeof(practice_group->'scope') IS DISTINCT FROM 'object'
+            OR jsonb_typeof(practice_group->'entries') IS DISTINCT FROM 'array'
+        THEN RETURN false; END IF;
+        FOR practice_entry IN SELECT value FROM jsonb_array_elements(practice_group->'entries') LOOP
+            IF jsonb_typeof(practice_entry) IS DISTINCT FROM 'object'
+                OR NOT (practice_entry ? 'id' AND practice_entry ? 'kind' AND practice_entry ? 'text'
+                        AND practice_entry ? 'access_level' AND practice_entry ? 'origin')
+                OR (practice_entry-ARRAY['id','kind','text','label','access_level','origin']::text[])<>'{}'::jsonb
+                OR jsonb_typeof(practice_entry->'access_level') IS DISTINCT FROM 'number'
+                OR (practice_entry->>'access_level') !~ '^[0-9]$'
+            THEN RETURN false; END IF;
+            practice_level:=(practice_entry->>'access_level')::smallint;
+            IF practice_level > source.knowledge_ceiling THEN RETURN false; END IF;
+            highest_practice:=GREATEST(highest_practice,practice_level);
+        END LOOP;
+    END LOOP;
+    IF source.content_level < COALESCE(highest_practice,0) THEN RETURN false; END IF;
     FOR ordinal IN 0..jsonb_array_length(history->'selected')-1 LOOP
         selected:=history->'selected'->ordinal;
         pair:=history->'seed'->ordinal;
@@ -16154,7 +16314,13 @@ CREATE TABLE public.integration_binding_proposals (
     app_policy text NOT NULL CHECK (app_policy ~ '^[0-9a-f]{64}$'),
     destination text NOT NULL CHECK (octet_length(destination) BETWEEN 8 AND 2048),
     expires_at timestamptz NOT NULL,
-    consumed boolean NOT NULL DEFAULT false
+    consumed boolean NOT NULL DEFAULT false,
+    -- Who confirmed it, with which account: a retry by the same owner with the same account
+    -- re-confirms instead of failing on the consumed proposal (fix-review 3.1).
+    confirmed_by uuid REFERENCES public.users(id) ON DELETE CASCADE,
+    confirmed_account_id uuid,
+    CHECK ((NOT consumed AND confirmed_by IS NULL AND confirmed_account_id IS NULL)
+        OR (consumed AND confirmed_by IS NOT NULL AND confirmed_account_id IS NOT NULL))
 );
 
 -- Bounded private external-app consent; never Openbot sign-in state.
@@ -16245,6 +16411,19 @@ CREATE TABLE public.departments (
     -- date is allowed on a goal only, and the root is always standing.
     kind text NOT NULL DEFAULT 'standing',
     target_date date,
+    learning_mode text NOT NULL DEFAULT 'off',
+    learning_revision bigint NOT NULL DEFAULT 0,
+    learning_mode_changed_by uuid,
+    learning_mode_changed_at timestamp with time zone,
+    learning_mode_change_reason text,
+    learning_signals_dropped bigint NOT NULL DEFAULT 0,
+    learning_pass_run_id uuid,
+    learning_pass_workflow_id uuid,
+    learning_pass_binding_id uuid,
+    learning_pass_schedule_id uuid,
+    learning_analyst_agent_id uuid,
+    learning_last_skipped_above_level integer NOT NULL DEFAULT 0,
+    learning_last_signals_dropped bigint NOT NULL DEFAULT 0,
     CONSTRAINT departments_pkey PRIMARY KEY (id),
     CONSTRAINT departments_company_id_id_key UNIQUE (company_id, id),
     CONSTRAINT departments_company_slug_key UNIQUE (company_id, slug),
@@ -16266,7 +16445,13 @@ CREATE TABLE public.departments (
     CONSTRAINT departments_root_archive CHECK (NOT (is_root AND archived_at IS NOT NULL)),
     CONSTRAINT departments_kind CHECK (kind IN ('standing', 'goal')),
     CONSTRAINT departments_goal_target CHECK (kind = 'goal' OR target_date IS NULL),
-    CONSTRAINT departments_root_standing CHECK (NOT (is_root AND kind = 'goal'))
+    CONSTRAINT departments_root_standing CHECK (NOT (is_root AND kind = 'goal')),
+    CONSTRAINT departments_learning_mode_check CHECK (learning_mode IN ('off', 'review', 'auto')),
+    CONSTRAINT departments_learning_revision_check CHECK (learning_revision >= 0),
+    CONSTRAINT departments_learning_signals_dropped_check CHECK (learning_signals_dropped >= 0),
+    CONSTRAINT departments_learning_last_skipped_check CHECK (learning_last_skipped_above_level >= 0),
+    CONSTRAINT departments_learning_last_dropped_check CHECK (learning_last_signals_dropped >= 0),
+    CONSTRAINT departments_learning_mode_audit_check CHECK (((learning_revision = 0) AND (learning_mode_changed_by IS NULL) AND (learning_mode_changed_at IS NULL) AND (learning_mode_change_reason IS NULL)) OR ((learning_revision > 0) AND (learning_mode_changed_by IS NOT NULL) AND (learning_mode_changed_at IS NOT NULL) AND (learning_mode_change_reason IS NOT NULL) AND (char_length(btrim(learning_mode_change_reason)) BETWEEN 1 AND 500)))
 );
 CREATE UNIQUE INDEX departments_one_root ON public.departments(company_id) WHERE is_root;
 CREATE INDEX departments_parent_idx ON public.departments USING btree (company_id, parent_id)
@@ -23893,3 +24078,614 @@ CREATE TABLE public.workflow_integration_card_waits (
 
 CREATE INDEX workflow_integration_card_waits_run_idx
     ON public.workflow_integration_card_waits (company_id, run_id);
+
+-- Feedback learning (plan/feedback-learning 01): effective desk mode and trusted learning records.
+CREATE FUNCTION public.learning_mode_effective(p_company_id uuid, p_channel_id uuid)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN channel.kind <> 'desk' THEN 'off'::text
+        WHEN channel.access_mode = 'public'
+             AND COALESCE(channel.learning_mode, department.learning_mode) = 'auto'
+            THEN 'review'::text
+        ELSE COALESCE(channel.learning_mode, department.learning_mode)
+    END
+    FROM public.channels AS channel
+    JOIN public.departments AS department
+      ON department.company_id = channel.company_id
+     AND department.id = channel.department_id
+    WHERE channel.company_id = p_company_id
+      AND channel.id = p_channel_id;
+$$;
+
+CREATE TABLE public.learnings (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    scope text NOT NULL,
+    department_id uuid,
+    channel_id uuid,
+    workflow_id uuid,
+    step_key text,
+    kind text NOT NULL,
+    text text NOT NULL,
+    label text,
+    access_level public.access_level DEFAULT 0 NOT NULL,
+    origin text NOT NULL,
+    decision_id uuid,
+    pass_run_id uuid,
+    created_by jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    retired_at timestamp with time zone,
+    retired_by jsonb,
+    retired_reason text,
+    replaces_id uuid,
+    folded_into uuid,
+    CONSTRAINT learnings_pkey PRIMARY KEY (id),
+    CONSTRAINT learnings_company_id_id_key UNIQUE (company_id, id),
+    CONSTRAINT learnings_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT learnings_department_fk FOREIGN KEY (company_id, department_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learnings_channel_fk FOREIGN KEY (company_id, channel_id)
+        REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learnings_workflow_fk FOREIGN KEY (company_id, workflow_id)
+        REFERENCES public.workflow_definitions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learnings_decision_fk FOREIGN KEY (company_id, decision_id)
+        REFERENCES public.workflow_decisions(company_id, id),
+    CONSTRAINT learnings_pass_run_fk FOREIGN KEY (company_id, pass_run_id)
+        REFERENCES public.workflow_runs(company_id, id),
+    CONSTRAINT learnings_replaces_fk FOREIGN KEY (company_id, replaces_id)
+        REFERENCES public.learnings(company_id, id),
+    CONSTRAINT learnings_scope_check CHECK (
+        (scope = 'department'::text AND department_id IS NOT NULL AND channel_id IS NULL AND workflow_id IS NULL AND step_key IS NULL)
+        OR (scope = 'desk'::text AND channel_id IS NOT NULL AND department_id IS NULL AND workflow_id IS NULL AND step_key IS NULL)
+        OR (scope = 'step'::text AND workflow_id IS NOT NULL AND step_key IS NOT NULL AND btrim(step_key) = step_key AND octet_length(step_key) BETWEEN 1 AND 128 AND department_id IS NULL AND channel_id IS NULL)
+    ),
+    CONSTRAINT learnings_kind_check CHECK (
+        (kind = 'rule'::text AND label IS NULL)
+        OR (kind = 'example'::text AND scope = 'step'::text AND label IS NOT NULL AND btrim(label) = label AND octet_length(label) BETWEEN 1 AND 140)
+    ),
+    CONSTRAINT learnings_text_check CHECK (
+        btrim(text) = text AND octet_length(text) BETWEEN 1 AND 512
+    ),
+    CONSTRAINT learnings_origin_check CHECK (
+        (origin = 'manual'::text AND decision_id IS NULL AND pass_run_id IS NULL)
+        OR (origin = 'reviewed'::text AND decision_id IS NOT NULL AND pass_run_id IS NULL)
+        OR (origin = 'automatic'::text AND pass_run_id IS NOT NULL AND decision_id IS NULL)
+    ),
+    CONSTRAINT learnings_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
+    CONSTRAINT learnings_state_check CHECK (
+        (state = 'active'::text AND retired_at IS NULL AND retired_by IS NULL AND retired_reason IS NULL AND folded_into IS NULL)
+        OR (state = 'retired'::text AND retired_at IS NOT NULL AND retired_by IS NOT NULL AND public.valid_creation_provenance(retired_by) AND retired_reason IN ('manual', 'superseded', 'folded', 'orphan_retired') AND (folded_into IS NULL OR retired_reason = 'folded'::text))
+    ),
+    CONSTRAINT learnings_not_self_replace CHECK (replaces_id IS NULL OR replaces_id <> id)
+);
+
+CREATE UNIQUE INDEX learnings_one_active_replacement
+    ON public.learnings (company_id, replaces_id)
+    WHERE state = 'active'::text AND replaces_id IS NOT NULL;
+
+CREATE INDEX learnings_active_department_idx
+    ON public.learnings (company_id, department_id, created_at, id)
+    WHERE state = 'active'::text AND scope = 'department'::text;
+
+CREATE INDEX learnings_active_desk_idx
+    ON public.learnings (company_id, channel_id, created_at, id)
+    WHERE state = 'active'::text AND scope = 'desk'::text;
+
+CREATE INDEX learnings_active_step_idx
+    ON public.learnings (company_id, workflow_id, step_key, kind, created_at, id)
+    WHERE state = 'active'::text AND scope = 'step'::text;
+
+CREATE FUNCTION public.guard_learning_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    channel_kind text;
+    replaced record;
+BEGIN
+    IF NEW.scope = 'desk' THEN
+        SELECT kind INTO channel_kind
+          FROM public.channels
+         WHERE company_id = NEW.company_id AND id = NEW.channel_id;
+        IF channel_kind IS DISTINCT FROM 'desk' THEN
+            RAISE EXCEPTION 'Desk learnings require a desk channel' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    IF NEW.replaces_id IS NOT NULL THEN
+        SELECT scope, department_id, channel_id, workflow_id, step_key, kind INTO replaced
+          FROM public.learnings
+         WHERE company_id = NEW.company_id AND id = NEW.replaces_id;
+        IF NOT FOUND
+            OR replaced.scope IS DISTINCT FROM NEW.scope
+            OR replaced.department_id IS DISTINCT FROM NEW.department_id
+            OR replaced.channel_id IS DISTINCT FROM NEW.channel_id
+            OR replaced.workflow_id IS DISTINCT FROM NEW.workflow_id
+            OR (NEW.scope <> 'step' AND replaced.step_key IS DISTINCT FROM NEW.step_key)
+            OR replaced.kind IS DISTINCT FROM NEW.kind
+        THEN
+            RAISE EXCEPTION 'Replacement learning must match scope and kind' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER learnings_guard_insert
+    BEFORE INSERT ON public.learnings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_learning_insert();
+
+CREATE FUNCTION public.guard_learning_immutability() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.state <> 'active' THEN
+        IF OLD.state = 'retired'
+            AND OLD.retired_reason = 'folded'
+            AND OLD.folded_into IS NOT NULL
+            AND NEW.folded_into IS NULL
+            AND (to_jsonb(NEW) - ARRAY['folded_into']::text[]) = (to_jsonb(OLD) - ARRAY['folded_into']::text[])
+            AND NOT EXISTS (
+                SELECT 1
+                  FROM public.skill_revisions
+                 WHERE company_id = OLD.company_id
+                   AND id = OLD.folded_into
+            )
+        THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'Retired learnings are immutable' USING ERRCODE = '23514';
+    END IF;
+    IF (to_jsonb(NEW) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into']::text[])
+        IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into']::text[])
+    THEN
+        RAISE EXCEPTION 'Learnings are immutable except for retirement' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.state = 'retired' AND (NEW.retired_reason = 'folded') IS DISTINCT FROM (NEW.folded_into IS NOT NULL) THEN
+        RAISE EXCEPTION 'Folded retirements must record folded_into skill revision' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER learnings_guard_immutability
+    BEFORE UPDATE ON public.learnings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_learning_immutability();
+
+-- Feedback learning (plan/feedback-learning 02): captured feedback signals queued for analysis.
+CREATE FUNCTION public.valid_learning_signal_author(author jsonb) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    RETURN (
+        jsonb_typeof(author) = 'object'::text
+        AND (author - ARRAY['actor_type'::text, 'actor_id'::text, 'actor_name'::text]) = '{}'::jsonb
+        AND jsonb_typeof(author -> 'actor_type'::text) = 'string'::text
+        AND (author ->> 'actor_type'::text) IN ('user', 'agent', 'system')
+        AND jsonb_typeof(author -> 'actor_name'::text) = 'string'::text
+        AND btrim(author ->> 'actor_name'::text) <> ''::text
+        AND CASE (author ->> 'actor_type'::text)
+            WHEN 'system'::text THEN
+                (author ? 'actor_id'::text) AND ((author -> 'actor_id'::text) = 'null'::jsonb)
+            WHEN 'user'::text THEN
+                jsonb_typeof(author -> 'actor_id'::text) = 'string'::text
+                AND (author ->> 'actor_id'::text) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text
+            WHEN 'agent'::text THEN
+                jsonb_typeof(author -> 'actor_id'::text) = 'string'::text
+                AND (author ->> 'actor_id'::text) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text
+            ELSE false
+        END
+    );
+
+CREATE TABLE public.learning_signals (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    department_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    workflow_id uuid,
+    step_key text,
+    kind text NOT NULL,
+    decision_id uuid,
+    text text NOT NULL,
+    reason text,
+    scope_hint text,
+    expected_label text,
+    author jsonb NOT NULL,
+    external boolean NOT NULL,
+    access_level public.access_level DEFAULT 0 NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    pass_run_id uuid,
+    deferrals smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    handled_at timestamp with time zone,
+    CONSTRAINT learning_signals_pkey PRIMARY KEY (id),
+    CONSTRAINT learning_signals_company_id_id_key UNIQUE (company_id, id),
+    CONSTRAINT learning_signals_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT learning_signals_department_fk FOREIGN KEY (company_id, department_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT learning_signals_channel_fk FOREIGN KEY (company_id, channel_id)
+        REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_signals_run_fk FOREIGN KEY (company_id, run_id)
+        REFERENCES public.workflow_runs(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_signals_workflow_fk FOREIGN KEY (company_id, workflow_id)
+        REFERENCES public.workflow_definitions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_signals_decision_fk FOREIGN KEY (company_id, run_id, decision_id)
+        REFERENCES public.workflow_decisions(company_id, run_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_signals_pass_run_fk FOREIGN KEY (company_id, pass_run_id)
+        REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (pass_run_id),
+    CONSTRAINT learning_signals_kind_check CHECK (
+        kind IN ('decision_feedback', 'teach', 'suggestion', 'run_failure')
+    ),
+    CONSTRAINT learning_signals_text_check CHECK (
+        btrim(text) = text AND octet_length(text) BETWEEN 1 AND 4096
+    ),
+    CONSTRAINT learning_signals_reason_check CHECK (
+        (kind = 'suggestion'::text
+            AND reason IS NOT NULL
+            AND btrim(reason) = reason
+            AND char_length(reason) BETWEEN 1 AND 500
+            AND octet_length(text) <= 512)
+        OR (kind <> 'suggestion'::text AND reason IS NULL)
+    ),
+    CONSTRAINT learning_signals_step_key_check CHECK (
+        step_key IS NULL
+        OR (workflow_id IS NOT NULL AND btrim(step_key) = step_key AND octet_length(step_key) BETWEEN 1 AND 128)
+    ),
+    CONSTRAINT learning_signals_scope_hint_check CHECK (
+        scope_hint IS NULL
+        OR scope_hint IN ('desk', 'department')
+        OR (scope_hint = 'step'::text AND workflow_id IS NOT NULL AND step_key IS NOT NULL)
+    ),
+    CONSTRAINT learning_signals_expected_label_check CHECK (
+        expected_label IS NULL
+        OR (kind = 'teach'::text
+            AND scope_hint = 'step'::text
+            AND step_key IS NOT NULL
+            AND btrim(expected_label) = expected_label
+            AND octet_length(expected_label) BETWEEN 1 AND 140)
+    ),
+    CONSTRAINT learning_signals_decision_shape_check CHECK (
+        (kind IN ('decision_feedback', 'teach') AND decision_id IS NOT NULL)
+        OR (kind IN ('suggestion', 'run_failure') AND decision_id IS NULL)
+    ),
+    CONSTRAINT learning_signals_author_shape_check CHECK (
+        public.valid_learning_signal_author(author)
+        AND (
+            (kind IN ('decision_feedback', 'teach') AND (author ->> 'actor_type') = 'user')
+            OR (kind = 'suggestion'::text AND (author ->> 'actor_type') IN ('agent', 'system'))
+            OR (kind = 'run_failure'::text AND (author ->> 'actor_type') = 'system')
+        )
+    ),
+    CONSTRAINT learning_signals_state_check CHECK (
+        (state = 'pending'::text AND pass_run_id IS NULL AND handled_at IS NULL)
+        OR (state = 'claimed'::text AND pass_run_id IS NOT NULL AND handled_at IS NULL)
+        OR (state IN ('handled', 'dropped') AND handled_at IS NOT NULL)
+    ),
+    CONSTRAINT learning_signals_deferrals_check CHECK (deferrals >= 0 AND deferrals <= 10)
+);
+
+CREATE UNIQUE INDEX learning_signals_one_decision_idx
+    ON public.learning_signals (company_id, decision_id)
+    WHERE decision_id IS NOT NULL;
+
+CREATE UNIQUE INDEX learning_signals_one_failure_per_run_idx
+    ON public.learning_signals (company_id, run_id)
+    WHERE kind = 'run_failure'::text;
+
+CREATE INDEX learning_signals_pending_dept_idx
+    ON public.learning_signals (company_id, department_id, created_at, id)
+    WHERE state = 'pending'::text;
+
+CREATE INDEX learning_signals_run_suggestions_idx
+    ON public.learning_signals (company_id, run_id, created_at, id)
+    WHERE kind = 'suggestion'::text;
+
+CREATE INDEX learning_signals_pass_claimed_idx
+    ON public.learning_signals (company_id, pass_run_id)
+    WHERE state = 'claimed'::text;
+
+CREATE INDEX learning_signals_retention_idx
+    ON public.learning_signals (handled_at, id)
+    WHERE state IN ('handled', 'dropped');
+
+CREATE FUNCTION public.guard_learning_signal_desk_kind() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    channel_kind text;
+BEGIN
+    SELECT kind INTO channel_kind
+      FROM public.channels
+     WHERE company_id = NEW.company_id AND id = NEW.channel_id;
+    IF channel_kind IS DISTINCT FROM 'desk' THEN
+        RAISE EXCEPTION 'Learning signals require a desk channel' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER learning_signals_guard_desk_kind
+    BEFORE INSERT ON public.learning_signals
+    FOR EACH ROW EXECUTE FUNCTION public.guard_learning_signal_desk_kind();
+
+-- Feedback learning (plan/feedback-learning 03): analysis pass provenance, step receipts, and department pass pointers.
+ALTER TABLE ONLY public.departments
+    ADD CONSTRAINT departments_learning_pass_run_fk FOREIGN KEY (company_id, learning_pass_run_id)
+        REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (learning_pass_run_id),
+    ADD CONSTRAINT departments_learning_pass_workflow_fk FOREIGN KEY (company_id, learning_pass_workflow_id)
+        REFERENCES public.workflow_definitions(company_id, id) ON DELETE SET NULL (learning_pass_workflow_id),
+    ADD CONSTRAINT departments_learning_pass_binding_fk FOREIGN KEY (company_id, learning_pass_binding_id)
+        REFERENCES public.workflow_bindings(company_id, id) ON DELETE SET NULL (learning_pass_binding_id),
+    ADD CONSTRAINT departments_learning_pass_schedule_fk FOREIGN KEY (company_id, learning_pass_schedule_id)
+        REFERENCES public.channel_schedules(company_id, id) ON DELETE SET NULL (learning_pass_schedule_id),
+    ADD CONSTRAINT departments_learning_analyst_agent_fk FOREIGN KEY (company_id, learning_analyst_agent_id)
+        REFERENCES public.agents(company_id, id) ON DELETE SET NULL (learning_analyst_agent_id);
+
+CREATE UNIQUE INDEX departments_learning_pass_schedule_unique
+    ON public.departments (company_id, learning_pass_schedule_id)
+    WHERE learning_pass_schedule_id IS NOT NULL;
+
+CREATE TABLE public.learning_sources (
+    company_id uuid NOT NULL,
+    learning_id uuid NOT NULL,
+    signal_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT learning_sources_pkey PRIMARY KEY (company_id, learning_id, signal_id),
+    CONSTRAINT learning_sources_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT learning_sources_learning_fk FOREIGN KEY (company_id, learning_id)
+        REFERENCES public.learnings(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_sources_signal_fk FOREIGN KEY (company_id, signal_id)
+        REFERENCES public.learning_signals(company_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX learning_sources_signal_idx
+    ON public.learning_sources (company_id, signal_id);
+
+CREATE TABLE public.learning_step_receipts (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    step_kind text NOT NULL,
+    output jsonb NOT NULL,
+    raised_content_level public.access_level DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT learning_step_receipts_pkey PRIMARY KEY (company_id, run_id, execution_id),
+    CONSTRAINT learning_step_receipts_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT learning_step_receipts_run_fk FOREIGN KEY (company_id, run_id)
+        REFERENCES public.workflow_runs(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_step_receipts_execution_fk FOREIGN KEY (company_id, run_id, execution_id)
+        REFERENCES public.workflow_executions(company_id, run_id, id) ON DELETE CASCADE,
+    CONSTRAINT learning_step_receipts_kind_check CHECK (step_kind IN ('learning.gather', 'learning.apply'))
+);
+
+-- Feedback learning (plan/feedback-learning 04): immutable skill revisions and layer-attached skills.
+CREATE TABLE public.skill_revisions (
+    id uuid NOT NULL,
+    company_id uuid,
+    skill_id uuid NOT NULL,
+    number integer NOT NULL,
+    name text NOT NULL,
+    description text NOT NULL,
+    instructions text NOT NULL,
+    files jsonb DEFAULT '[]'::jsonb NOT NULL CONSTRAINT skill_revisions_files_shape CHECK (public.valid_skill_files(files)),
+    required_tools text[] DEFAULT '{}'::text[] NOT NULL CONSTRAINT skill_revisions_required_tools_shape CHECK (public.valid_workflow_type_names(required_tools)),
+    created_by jsonb NOT NULL,
+    decision_id uuid,
+    restored_from_id uuid,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT skill_revisions_pkey PRIMARY KEY (id),
+    CONSTRAINT skill_revisions_company_id_id_key UNIQUE (company_id, id),
+    CONSTRAINT skill_revisions_skill_number_key UNIQUE (skill_id, number),
+    CONSTRAINT skill_revisions_skill_id_key UNIQUE (skill_id, id),
+    CONSTRAINT skill_revisions_number_check CHECK (number >= 1),
+    CONSTRAINT skill_revisions_name_bounded CHECK (((btrim(name) <> ''::text) AND (char_length(name) <= 120))),
+    CONSTRAINT skill_revisions_description_bounded CHECK (((btrim(description) <> ''::text) AND (char_length(description) <= 500))),
+    CONSTRAINT skill_revisions_instructions_bounded CHECK (((btrim(instructions) <> ''::text) AND (octet_length(instructions) <= 16384))),
+    CONSTRAINT skill_revisions_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
+    CONSTRAINT skill_revisions_decision_company_check CHECK ((decision_id IS NULL) OR (company_id IS NOT NULL)),
+    CONSTRAINT skill_revisions_restored_self_check CHECK ((restored_from_id IS NULL) OR (restored_from_id <> id)),
+    CONSTRAINT skill_revisions_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT skill_revisions_skill_fk FOREIGN KEY (skill_id)
+        REFERENCES public.skills(id) ON DELETE CASCADE,
+    CONSTRAINT skill_revisions_company_skill_fk FOREIGN KEY (company_id, skill_id)
+        REFERENCES public.skills(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT skill_revisions_decision_fk FOREIGN KEY (company_id, decision_id)
+        REFERENCES public.workflow_decisions(company_id, id),
+    CONSTRAINT skill_revisions_restored_from_fk FOREIGN KEY (skill_id, restored_from_id)
+        REFERENCES public.skill_revisions(skill_id, id)
+);
+
+CREATE INDEX skill_revisions_skill_number_desc_idx
+    ON public.skill_revisions (skill_id, number DESC);
+
+CREATE INDEX skill_revisions_decision_idx
+    ON public.skill_revisions (company_id, decision_id)
+    WHERE decision_id IS NOT NULL;
+
+ALTER TABLE ONLY public.skills
+    ADD CONSTRAINT skills_current_revision_fk FOREIGN KEY (id, current_revision_id)
+        REFERENCES public.skill_revisions(skill_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.learnings
+    ADD CONSTRAINT learnings_folded_into_fk FOREIGN KEY (company_id, folded_into)
+        REFERENCES public.skill_revisions(company_id, id) ON DELETE SET NULL (folded_into);
+
+-- Feedback learning (plan/feedback-learning 05 Batch A): exact practices and skill revisions
+-- followed by each prepared workflow execution; cascades with workflow_executions.
+CREATE TABLE public.run_practices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    learning_id uuid,
+    skill_revision_id uuid,
+    layer text NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT run_practices_pkey PRIMARY KEY (id),
+    CONSTRAINT run_practices_execution_fk FOREIGN KEY (company_id, run_id, execution_id)
+        REFERENCES public.workflow_executions(company_id, run_id, id) ON DELETE CASCADE,
+    CONSTRAINT run_practices_learning_fk FOREIGN KEY (company_id, learning_id)
+        REFERENCES public.learnings(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT run_practices_skill_revision_fk FOREIGN KEY (company_id, skill_revision_id)
+        REFERENCES public.skill_revisions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT run_practices_target_xor CHECK (
+        (learning_id IS NOT NULL AND skill_revision_id IS NULL)
+        OR (learning_id IS NULL AND skill_revision_id IS NOT NULL)
+    ),
+    CONSTRAINT run_practices_layer_check CHECK (
+        layer IN ('department', 'desk', 'step', 'agent')
+    )
+);
+
+CREATE UNIQUE INDEX run_practices_exec_learning_uidx
+    ON public.run_practices (company_id, run_id, execution_id, learning_id)
+    WHERE learning_id IS NOT NULL;
+
+CREATE UNIQUE INDEX run_practices_exec_skill_rev_uidx
+    ON public.run_practices (company_id, run_id, execution_id, skill_revision_id)
+    WHERE skill_revision_id IS NOT NULL;
+
+CREATE INDEX run_practices_exec_idx
+    ON public.run_practices (company_id, run_id, execution_id);
+
+CREATE INDEX run_practices_learning_recent_idx
+    ON public.run_practices (company_id, learning_id, created_at DESC, run_id DESC)
+    WHERE learning_id IS NOT NULL;
+
+CREATE INDEX run_practices_skill_rev_recent_idx
+    ON public.run_practices (company_id, skill_revision_id, created_at DESC, run_id DESC)
+    WHERE skill_revision_id IS NOT NULL;
+
+CREATE TABLE public.layer_skills (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    skill_id uuid NOT NULL,
+    layer text NOT NULL,
+    department_id uuid,
+    channel_id uuid,
+    workflow_id uuid,
+    step_key text,
+    "position" smallint NOT NULL,
+    created_by jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT layer_skills_pkey PRIMARY KEY (id),
+    CONSTRAINT layer_skills_layer_check CHECK (layer IN ('department', 'desk', 'step')),
+    CONSTRAINT layer_skills_position_check CHECK ("position" BETWEEN 0 AND 7),
+    CONSTRAINT layer_skills_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
+    CONSTRAINT layer_skills_target_shape_check CHECK (
+        (layer = 'department' AND department_id IS NOT NULL AND channel_id IS NULL AND workflow_id IS NULL AND step_key IS NULL)
+        OR (layer = 'desk' AND department_id IS NULL AND channel_id IS NOT NULL AND workflow_id IS NULL AND step_key IS NULL)
+        OR (layer = 'step' AND department_id IS NULL AND channel_id IS NULL AND workflow_id IS NOT NULL
+            AND step_key IS NOT NULL AND btrim(step_key) <> ''::text AND octet_length(step_key) <= 128)
+    ),
+    CONSTRAINT layer_skills_target_skill_unique UNIQUE NULLS NOT DISTINCT (company_id, layer, department_id, channel_id, workflow_id, step_key, skill_id),
+    CONSTRAINT layer_skills_target_position_unique UNIQUE NULLS NOT DISTINCT (company_id, layer, department_id, channel_id, workflow_id, step_key, "position") DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT layer_skills_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT layer_skills_skill_fk FOREIGN KEY (company_id, skill_id)
+        REFERENCES public.skills(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT layer_skills_department_fk FOREIGN KEY (company_id, department_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT layer_skills_channel_fk FOREIGN KEY (company_id, channel_id)
+        REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT layer_skills_workflow_fk FOREIGN KEY (company_id, workflow_id)
+        REFERENCES public.workflow_definitions(company_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX layer_skills_skill_idx
+    ON public.layer_skills (company_id, skill_id, layer);
+
+CREATE INDEX layer_skills_department_idx
+    ON public.layer_skills (company_id, department_id, "position")
+    WHERE layer = 'department';
+
+CREATE INDEX layer_skills_desk_idx
+    ON public.layer_skills (company_id, channel_id, "position")
+    WHERE layer = 'desk';
+
+CREATE INDEX layer_skills_step_idx
+    ON public.layer_skills (company_id, workflow_id, step_key, "position")
+    WHERE layer = 'step';
+
+CREATE FUNCTION public.guard_skill_revision_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.skills WHERE id = OLD.skill_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'skill revisions are immutable' USING ERRCODE = '23514';
+END $$;
+
+CREATE TRIGGER skill_revisions_immutable
+    BEFORE UPDATE OR DELETE ON public.skill_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_skill_revision_immutable();
+
+CREATE FUNCTION public.guard_skill_revision_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE owner_company uuid;
+        prev_number integer;
+BEGIN
+    SELECT company_id INTO owner_company FROM public.skills WHERE id = NEW.skill_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'skill does not exist' USING ERRCODE = '23503';
+    END IF;
+    IF NEW.company_id IS DISTINCT FROM owner_company THEN
+        RAISE EXCEPTION 'skill revision company must match owning skill' USING ERRCODE = '23514';
+    END IF;
+    SELECT COALESCE(MAX(number), 0) INTO prev_number
+      FROM public.skill_revisions
+     WHERE skill_id = NEW.skill_id;
+    IF NEW.number <> prev_number + 1 THEN
+        RAISE EXCEPTION 'skill revision numbers must increment sequentially from 1' USING ERRCODE = '23514';
+    END IF;
+    IF cardinality(NEW.required_tools) > 0 AND NEW.company_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.layer_skills
+         WHERE company_id = NEW.company_id AND skill_id = NEW.skill_id
+    ) THEN
+        RAISE EXCEPTION 'skill.tools_on_layer: cannot add required_tools while skill is attached to a layer' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER skill_revisions_guard_insert
+    BEFORE INSERT ON public.skill_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_skill_revision_insert();
+
+CREATE FUNCTION public.guard_skill_current_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.company_id IS NOT NULL AND NEW.current_revision_id IS DISTINCT FROM OLD.current_revision_id THEN
+        IF EXISTS (
+            SELECT 1 FROM public.layer_skills
+             WHERE company_id = NEW.company_id AND skill_id = NEW.id
+        ) AND EXISTS (
+            SELECT 1 FROM public.skill_revisions
+             WHERE skill_id = NEW.id AND id = NEW.current_revision_id
+               AND cardinality(required_tools) > 0
+        ) THEN
+            RAISE EXCEPTION 'skill.tools_on_layer: cannot select revision with required_tools while attached to a layer' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER skills_guard_current_revision_tools
+    BEFORE UPDATE OF current_revision_id ON public.skills
+    FOR EACH ROW EXECUTE FUNCTION public.guard_skill_current_revision();
+
+CREATE FUNCTION public.guard_layer_skill_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.layer = 'desk' AND NOT EXISTS (
+        SELECT 1 FROM public.channels
+         WHERE company_id = NEW.company_id AND id = NEW.channel_id AND kind = 'desk'
+    ) THEN
+        RAISE EXCEPTION 'Layer skills require a desk channel' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.skills AS skill
+        JOIN public.skill_revisions AS rev
+          ON rev.skill_id = skill.id AND rev.id = skill.current_revision_id
+        WHERE skill.company_id = NEW.company_id
+          AND skill.id = NEW.skill_id
+          AND cardinality(rev.required_tools) > 0
+    ) THEN
+        RAISE EXCEPTION 'skill.tools_on_layer: a layer skill must have no required_tools' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER layer_skills_guard_write
+    BEFORE INSERT OR UPDATE ON public.layer_skills
+    FOR EACH ROW EXECUTE FUNCTION public.guard_layer_skill_write();

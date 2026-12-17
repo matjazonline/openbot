@@ -94,6 +94,7 @@ async fn publish(engine: &WorkflowEngine, target: DefinitionTarget, connection: 
             expected: saved.revision(),
             version,
             key: IdempotencyKey::parse(format!("verify-{}", target.workflow.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

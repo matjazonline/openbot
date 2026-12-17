@@ -85,5 +85,11 @@ mod native;
 #[path = "agent_history_department_tests.rs"]
 mod department;
 
+#[path = "learning_prompt_tests.rs"]
+mod learning_prompt;
+
+#[path = "layer_skill_tests.rs"]
+mod layer_skill;
+
 #[path = "agent_history_private_context_tests.rs"]
 mod private;

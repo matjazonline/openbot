@@ -65,7 +65,36 @@ pub(super) async fn read_on(
     let comments = comments(tx, company, decision).await?;
     let subject = subject(&row.subject_kind)?;
     let step = StepId::parse(&row.step_id).map_err(|_| invalid())?;
-    let choices = choices(tx, scope, context.binding_id, &step, subject).await?;
+    let learning_enabled =
+        super::super::learning_signals::run_desk_learning_enabled_on(&mut *tx, company, scope.run)
+            .await?;
+    let saved_binding = if subject == DecisionSubject::Business || learning_enabled {
+        Some(
+            admission_binding::read_saved_binding(
+                tx,
+                company,
+                WorkflowBindingId::new(context.binding_id),
+                scope.run.as_uuid(),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let choices = choices(
+        saved_binding
+            .as_ref()
+            .map(|binding| binding.bundle().as_ref()),
+        &step,
+        subject,
+    )?;
+    let teach_options = if learning_enabled {
+        saved_binding.as_ref().map(|binding| DecisionTeachOptions {
+            model_steps: model_step_teach_options(binding.bundle()),
+        })
+    } else {
+        None
+    };
     let proposal = proposal(tx, company, decision, subject, &row.proposal).await?;
     let history = history::read(tx, scope, &context).await?;
     // Inside a call the source is the call's own request on the desk thread this view opens,
@@ -107,6 +136,7 @@ pub(super) async fn read_on(
             proposal,
             comments,
             history,
+            teach_options,
         },
     )?;
     visibility::project_on(tx, company, actor, &mut view).await?;
@@ -124,6 +154,7 @@ struct DecisionReadParts {
     proposal: Value,
     comments: Vec<DecisionCommentView>,
     history: history::History,
+    teach_options: Option<DecisionTeachOptions>,
 }
 
 fn assemble(
@@ -187,6 +218,7 @@ fn assemble(
         choices: parts.choices,
         submission,
         comments: parts.comments,
+        teach_options: parts.teach_options,
     })
 }
 
@@ -199,25 +231,16 @@ fn subject(value: &str) -> AppResult<DecisionSubject> {
     }
 }
 
-async fn choices(
-    tx: &mut Transaction<'_, Postgres>,
-    scope: ActivationRequest,
-    binding: Uuid,
+fn choices(
+    bundle: Option<&PublishedBundle>,
     step: &StepId,
     subject: DecisionSubject,
 ) -> AppResult<Vec<String>> {
     if subject != DecisionSubject::Business {
         return Ok(vec!["approve".into(), "reject".into()]);
     }
-    let binding = admission_binding::read_saved_binding(
-        tx,
-        scope.company,
-        WorkflowBindingId::new(binding),
-        scope.run.as_uuid(),
-    )
-    .await?;
-    match binding
-        .bundle()
+    let bundle = bundle.ok_or_else(invalid)?;
+    match bundle
         .compiled()
         .graph()
         .definition()
@@ -231,6 +254,59 @@ async fn choices(
             .collect()),
         _ => Err(invalid()),
     }
+}
+
+/// Compute `max(run.content_level, max(visible related history run content_level))` for the
+/// submitting reviewer so captured decision signals inherit the highest level displayed on
+/// the decision page (`02-capturing-feedback.md` Batch A.3).
+pub(super) async fn displayed_level_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    actor: WorkflowActor,
+) -> AppResult<crate::entities::access_level::AccessLevel> {
+    #[derive(sqlx::FromRow)]
+    struct RunLineage {
+        channel_id: Option<Uuid>,
+        thread_id: Option<Uuid>,
+        parent_run_id: Option<Uuid>,
+        parent_execution_id: Option<Uuid>,
+    }
+    let lineage: RunLineage = sqlx::query_as(
+        "SELECT channel_id, thread_id, parent_run_id, parent_execution_id \
+           FROM workflow_runs WHERE company_id = $1 AND id = $2",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .fetch_one(&mut **tx)
+    .await?;
+    let related = history::related_run_ids_on(
+        tx,
+        scope,
+        lineage.channel_id,
+        lineage.thread_id,
+        lineage.parent_run_id,
+        lineage.parent_execution_id,
+    )
+    .await?;
+    let levels = crate::adapters::persistence::view_visibility::run_levels_on(
+        &mut **tx,
+        scope.company,
+        actor,
+        &related,
+    )
+    .await?;
+    let own = levels
+        .get(&scope.run.as_uuid())
+        .copied()
+        .ok_or_else(invalid)?;
+    let mut highest = own.content;
+    for (run_id, visibility) in levels {
+        if run_id != scope.run.as_uuid() && visibility.is_visible() && visibility.content > highest
+        {
+            highest = visibility.content;
+        }
+    }
+    Ok(highest)
 }
 
 async fn proposal(

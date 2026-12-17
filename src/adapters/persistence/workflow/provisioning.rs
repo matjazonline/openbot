@@ -13,8 +13,8 @@ mod blueprint;
 pub(in crate::adapters::persistence) use blueprint::{
     CarriedWrite, DeskBinding, ProcedureWrite, Responder, TemplateCopy, binding_state_on,
     carried_procedure_on, configure_binding_on, extract_published_procedure_audit_on,
-    provision_responder_on, publish_procedure_on, publish_template_copy_on, republish_responder_on,
-    set_binding_active_on,
+    provision_responder_on, publish_draft_on as publish_learning_draft_on, publish_procedure_on,
+    publish_template_copy_on, republish_responder_on, set_binding_active_on,
 };
 #[path = "provisioning_blueprint_tools.rs"]
 mod blueprint_tools;
@@ -184,6 +184,7 @@ impl ProvisioningPreparation for PostgresPersistence {
             },
             contract: tool,
             arguments,
+            idempotency: None,
             context: context(&facts),
         };
         tx.commit().await?;
@@ -556,14 +557,11 @@ impl ProvisioningKey {
     }
     /// `UUIDv8(SHA-256("p08.provisioning" ‖ seed ‖ role))`.
     fn id(&self, role: &str) -> Uuid {
-        let digest =
-            Sha256::digest([b"p08.provisioning".as_slice(), &self.0, role.as_bytes()].concat());
-        let mut bytes = [0_u8; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        // RFC 9562 version 8 (custom), variant 10, as the manual trigger id.
-        bytes[6] = (bytes[6] & 0x0f) | 0x80;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        Uuid::from_bytes(bytes)
+        crate::domain::entities::value_objects::keyed_uuid(&[
+            b"p08.provisioning",
+            &self.0,
+            role.as_bytes(),
+        ])
     }
 }
 

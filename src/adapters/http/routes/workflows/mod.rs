@@ -39,6 +39,8 @@ mod reconciliations;
 mod tools;
 mod ui;
 #[cfg(test)]
+pub(crate) use ui::rerun_for_tests;
+#[cfg(test)]
 pub(crate) use ui::run_page_for_tests;
 
 /// A save carries a source of up to `MAX_SOURCE_BYTES` (256 KiB) as a JSON string, which escaping
@@ -340,17 +342,12 @@ fn page_json(items: Vec<Value>, next: Option<Uuid>) -> Json<Value> {
 /// `UUIDv8(SHA-256(domain ‖ company ‖ key))`: the identity a keyed create derives, so a retry
 /// with the key names the same record.
 fn keyed_id(domain: &str, company: CompanyId, key: &str) -> Uuid {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(domain.as_bytes());
-    digest.update(b"\0");
-    digest.update(company.as_uuid().as_bytes());
-    digest.update(key.as_bytes());
-    let mut bytes = [0_u8; 16];
-    bytes.copy_from_slice(&digest.finalize()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x80;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Uuid::from_bytes(bytes)
+    crate::domain::entities::value_objects::keyed_uuid(&[
+        domain.as_bytes(),
+        b"\0",
+        company.as_uuid().as_bytes(),
+        key.as_bytes(),
+    ])
 }
 
 fn revision<T>(value: u64, parse: impl FnOnce(u64) -> Option<T>) -> AppResult<T> {

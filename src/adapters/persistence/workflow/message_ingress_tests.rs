@@ -126,12 +126,7 @@ impl Deployment {
         .unwrap();
         let templates =
             crate::adapters::persistence::workflow::provisioning::ProvisioningDeployment::new(
-                Arc::new(
-                    crate::application::workflow::templates::TemplateCatalogue::shipped(
-                        &crate::adapters::workflow_source::WorkflowSourceDecoder,
-                    )
-                    .unwrap(),
-                ),
+                crate::adapters::persistence::test_support::shipped_catalogue(),
                 &[],
                 APP_DOMAIN,
             );

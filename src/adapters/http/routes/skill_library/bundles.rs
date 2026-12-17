@@ -5,6 +5,7 @@ pub(super) fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     Arc<SkillUseCases>: axum::extract::FromRef<S>,
+    Arc<LearningUseCases>: axum::extract::FromRef<S>,
     Arc<UserUseCases>: axum::extract::FromRef<S>,
     Arc<AppConfig>: axum::extract::FromRef<S>,
 {
@@ -33,25 +34,46 @@ where
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
 }
 
-async fn upload(mut multipart: Multipart) -> AppResult<SkillWrite> {
-    let field = multipart
-        .next_field()
-        .await
-        .map_err(|_| bad_upload())?
-        .ok_or_else(bad_upload)?;
-    if field.name() != Some("bundle") {
-        return Err(bad_upload());
+struct UploadedBundle {
+    write: SkillWrite,
+    expected_revision_id: Option<Uuid>,
+}
+
+async fn upload_with_revision(
+    mut multipart: Multipart,
+    allow_expected_revision: bool,
+) -> AppResult<UploadedBundle> {
+    let mut bundle_bytes: Option<Vec<u8>> = None;
+    let mut expected_revision_id: Option<Uuid> = None;
+    while let Some(field) = multipart.next_field().await.map_err(|_| bad_upload())? {
+        match field.name() {
+            Some("bundle") => {
+                if bundle_bytes.is_some() {
+                    return Err(bad_upload());
+                }
+                bundle_bytes = Some(field.bytes().await.map_err(|_| bad_upload())?.to_vec());
+            }
+            Some("expected_revision_id") if allow_expected_revision => {
+                if expected_revision_id.is_some() {
+                    return Err(bad_upload());
+                }
+                let raw = field.text().await.map_err(|_| bad_upload())?;
+                expected_revision_id = Some(Uuid::parse_str(raw.trim()).map_err(|_| {
+                    AppError::BadRequest("Invalid expected_revision_id field.".into())
+                })?);
+            }
+            _ => return Err(bad_upload()),
+        }
     }
-    let bytes = field.bytes().await.map_err(|_| bad_upload())?;
-    if multipart
-        .next_field()
-        .await
-        .map_err(|_| bad_upload())?
-        .is_some()
-    {
-        return Err(bad_upload());
-    }
-    super::archive::decode(&bytes)
+    let bytes = bundle_bytes.ok_or_else(bad_upload)?;
+    Ok(UploadedBundle {
+        write: super::archive::decode(&bytes)?,
+        expected_revision_id,
+    })
+}
+
+async fn upload(multipart: Multipart) -> AppResult<SkillWrite> {
+    Ok(upload_with_revision(multipart, false).await?.write)
 }
 
 fn bad_upload() -> AppError {
@@ -63,6 +85,7 @@ fn missing() -> AppError {
 
 async fn company_import(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path(company): Path<Uuid>,
     multipart: Multipart,
@@ -74,6 +97,7 @@ async fn company_import(
     };
     company_result(
         &skills,
+        &learning,
         CompanySkillOwner {
             actor: user.id,
             company,
@@ -86,6 +110,7 @@ async fn company_import(
 
 async fn company_replace(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company, id)): Path<(Uuid, Uuid)>,
     multipart: Multipart,
@@ -95,12 +120,22 @@ async fn company_replace(
         .get_company(user.id, company, id)
         .await?
         .ok_or_else(missing)?;
-    let result = match upload(multipart).await {
-        Ok(write) => skills.update_company(user.id, company, id, write).await,
+    let result = match upload_with_revision(multipart, true).await {
+        Ok(uploaded) => match uploaded.expected_revision_id {
+            Some(expected) => {
+                skills
+                    .update_company(user.id, company, id, expected, uploaded.write)
+                    .await
+            }
+            None => Err(AppError::BadRequest(
+                "expected_revision_id is required when replacing a company skill bundle.".into(),
+            )),
+        },
         Err(error) => Err(error),
     };
     company_result(
         &skills,
+        &learning,
         CompanySkillOwner {
             actor: user.id,
             company,
@@ -118,6 +153,7 @@ struct CompanySkillOwner {
 
 async fn company_result(
     skills: &SkillUseCases,
+    learning: &LearningUseCases,
     owner: CompanySkillOwner,
     existing: Option<&Skill>,
     result: AppResult<Skill>,
@@ -130,6 +166,7 @@ async fn company_result(
     Ok(Html(
         company_page(
             skills,
+            learning,
             owner.actor,
             owner.company,
             &PageQuery::default(),
@@ -166,8 +203,8 @@ async fn library_replace(
         .library_skill_for(&caller, id)
         .await?
         .ok_or_else(missing)?;
-    let result = match upload(multipart).await {
-        Ok(write) => skills.update_library(&caller, id, write).await,
+    let result = match upload_with_revision(multipart, true).await {
+        Ok(uploaded) => skills.update_library(&caller, id, uploaded.write).await,
         Err(error) => Err(error),
     };
     library_result(&skills, &caller, Some(&existing), result).await

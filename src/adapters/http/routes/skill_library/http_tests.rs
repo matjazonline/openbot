@@ -22,12 +22,18 @@ use tower::ServiceExt;
 #[derive(Clone)]
 struct TestState {
     skills: Arc<SkillUseCases>,
+    learning: Arc<LearningUseCases>,
     users: Arc<UserUseCases>,
     config: Arc<AppConfig>,
 }
 impl FromRef<TestState> for Arc<SkillUseCases> {
     fn from_ref(s: &TestState) -> Self {
         s.skills.clone()
+    }
+}
+impl FromRef<TestState> for Arc<LearningUseCases> {
+    fn from_ref(s: &TestState) -> Self {
+        s.learning.clone()
     }
 }
 impl FromRef<TestState> for Arc<UserUseCases> {
@@ -58,6 +64,7 @@ async fn app(f: &Fixture) -> (Router, Arc<SessionAuthority>) {
             f.persistence.clone(),
             f.persistence.clone(),
         )),
+        learning: Arc::new(LearningUseCases::new(f.persistence.clone())),
         users: Arc::new(UserUseCases::new(
             Arc::new(crate::infra::argon2_password_hasher()),
             f.persistence.clone(),
@@ -250,11 +257,14 @@ fn dump_skill_bundle_browser_fixtures() {
     );
     std::fs::create_dir_all(&directory).unwrap();
     let now = chrono::Utc::now();
+    let rev1_id = Uuid::from_u128(903);
     let skill = Skill {
         unit_id: None,
         id: Uuid::from_u128(901),
         company_id: Some(Uuid::from_u128(902)),
         slug: crate::entities::value_objects::SkillSlug::parse("script-directory").unwrap(),
+        current_revision_id: rev1_id,
+        revision_number: 1,
         name: "Script directory".into(),
         description: "Use its bundled script.".into(),
         instructions: "Run scripts/check.py with assets/data.bin.\n".into(),
@@ -267,10 +277,28 @@ fn dump_skill_bundle_browser_fixtures() {
             .unwrap(),
             SkillFile::from_bytes("assets/data.bin".into(), b"\0\xff\r\n", false).unwrap(),
         ],
+        required_tools: Vec::new(),
         created_by: crate::entities::creation::CreationProvenance::system(),
         created_at: now,
         updated_at: now,
     };
+    let revisions = [crate::entities::skill::SkillRevision {
+        id: rev1_id,
+        company_id: skill.company_id,
+        skill_id: skill.id,
+        number: 1,
+        name: skill.name.clone(),
+        description: skill.description.clone(),
+        instructions: skill.instructions.clone(),
+        files: skill.files.clone(),
+        required_tools: Vec::new(),
+        created_by: skill.created_by.clone(),
+        decision_id: None,
+        restored_from_id: None,
+        restored_from_number: None,
+        created_at: now,
+    }];
+    let where_used = crate::entities::skill::SkillWhereUsed::default();
     let draft = pages::SkillDraft::stored(&skill);
     let summaries = [crate::entities::skill::SkillSummary::from(&skill)];
     let render = |error, notice| {
@@ -285,6 +313,11 @@ fn dump_skill_bundle_browser_fixtures() {
             error,
             notice,
             editable: true,
+            detail: pages::SkillDetailPanels {
+                revisions: &revisions,
+                where_used: Some(&where_used),
+                revision_usage: None,
+            },
         })
     };
     std::fs::write(
@@ -310,6 +343,78 @@ fn dump_skill_bundle_browser_fixtures() {
     std::fs::write(
         directory.join("skill.zip"),
         archive::encode(&skill).unwrap(),
+    )
+    .unwrap();
+    // Feedback learning 04/06: revision history with compare and restore (`skill-history.html`),
+    // the diff fragment the compare form loads, and the section after restoring Rev #1.
+    let revision =
+        |id: u128, number: i32, instructions: &str, restored_from: Option<(Uuid, i32)>| {
+            crate::entities::skill::SkillRevision {
+                id: Uuid::from_u128(id),
+                number,
+                instructions: instructions.into(),
+                restored_from_id: restored_from.map(|(id, _)| id),
+                restored_from_number: restored_from.map(|(_, number)| number),
+                ..revisions[0].clone()
+            }
+        };
+    let first = revision(903, 1, "Ask for the policy number first.\n", None);
+    let second = revision(904, 2, "Ask for photos of the damage first.\n", None);
+    let restored = revision(
+        905,
+        3,
+        "Ask for the policy number first.\n",
+        Some((first.id, 1)),
+    );
+    let history = |current: &crate::entities::skill::SkillRevision,
+                   revisions: &[crate::entities::skill::SkillRevision],
+                   notice: Option<&str>| {
+        let stored = Skill {
+            current_revision_id: current.id,
+            revision_number: current.number,
+            instructions: current.instructions.clone(),
+            ..skill.clone()
+        };
+        let draft = pages::SkillDraft::stored(&stored);
+        let summaries = [crate::entities::skill::SkillSummary::from(&stored)];
+        pages::company_skills_section(&pages::SkillSection {
+            units: &[],
+            default_unit: None,
+            company_id: skill.company_id,
+            skills: &summaries,
+            next_url: None,
+            previous_url: None,
+            draft: Some(&draft),
+            error: None,
+            notice,
+            editable: true,
+            detail: pages::SkillDetailPanels {
+                revisions,
+                where_used: Some(&where_used),
+                revision_usage: None,
+            },
+        })
+    };
+    std::fs::write(
+        directory.join("skill-history.html"),
+        pages::base_layout(
+            "Skill history",
+            &history(&second, &[second.clone(), first.clone()], None),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("skill-diff.html"),
+        pages::skill_revision_diff_fragment(&first, &second),
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("skill-restored.html"),
+        history(
+            &restored,
+            &[restored.clone(), second.clone(), first.clone()],
+            Some("Skill revision restored."),
+        ),
     )
     .unwrap();
     std::fs::write(directory.join("app.js"), pages::application_javascript()).unwrap();

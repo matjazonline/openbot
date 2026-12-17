@@ -209,6 +209,43 @@ impl WorkflowBinding<'_> {
                 .await?,
             ));
         };
+        // `read_skill` reads only frozen trusted instructions already held in `self.prepared`
+        // (`plan/.archive/feedback-learning` 04 C3): zero DB reads, identical replay after live edits.
+        if matches!(
+            tool.target,
+            crate::application::workflow::agent::AgentToolTarget::ReadSkill
+        ) {
+            let requested = call
+                .arguments
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            let result = match self.prepared.skills().find_by_slug(requested) {
+                Some(skill) => json!({
+                    "skill_id": skill.skill_id,
+                    "revision_id": skill.revision_id,
+                    "revision_number": skill.revision_number,
+                    "slug": skill.slug,
+                    "name": skill.name,
+                    "layer": skill.layer,
+                    "instructions": skill.instructions,
+                }),
+                None => json!({
+                    "error": {
+                        "code": "unknown_skill",
+                        "message": "Skill is not listed in this step's available skills"
+                    }
+                }),
+            };
+            return Ok(Progress::Continue(
+                self.update(
+                    &prepared,
+                    WorkflowCheckpointUpdate::InvocationResult { invocation, result },
+                )
+                .await?,
+            ));
+        }
         let id = ModelToolCallId::parse(invocation.0.to_string())?;
         match self
             .tools

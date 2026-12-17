@@ -114,6 +114,7 @@ async fn delegated_admin_definition_prepared_writers_recheck_current_binding_aut
             expected: DraftRevision::new(1).unwrap(),
             version: VersionId::new(Uuid::new_v4()),
             key: IdempotencyKey::parse("prepared-stale").unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

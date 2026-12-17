@@ -27,6 +27,9 @@ fn browser(f: &Fixture, user: &User) -> Browser {
             f.persistence.clone(),
         )),
         companies: f.companies.clone(),
+        learning: Some(Arc::new(
+            crate::application::learning::LearningUseCases::new(f.persistence.clone()),
+        )),
         config: f.config.clone(),
     }
 }

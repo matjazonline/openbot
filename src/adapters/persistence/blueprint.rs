@@ -753,6 +753,7 @@ struct SkillRow {
     id: Uuid,
     unit_id: Uuid,
     slug: String,
+    current_revision_id: Uuid,
     name: String,
     description: String,
     instructions: String,
@@ -849,14 +850,18 @@ pub(super) async fn skills(
 ) -> AppResult<Vec<(Uuid, SkillRecord)>> {
     let query = |filter: &str| {
         format!(
-            "SELECT id, unit_id, slug::text AS slug, name, description, instructions, \
-                    required_tools, jsonb_array_length(files) AS files \
-             FROM skills WHERE company_id = $1 AND {filter} ORDER BY slug LIMIT $3"
+            "SELECT skill.id, skill.unit_id, skill.slug::text AS slug, skill.current_revision_id, \
+                    rev.name, rev.description, rev.instructions, \
+                    rev.required_tools, jsonb_array_length(rev.files) AS files \
+             FROM skills AS skill \
+             JOIN skill_revisions AS rev \
+               ON rev.skill_id = skill.id AND rev.id = skill.current_revision_id \
+             WHERE skill.company_id = $1 AND {filter} ORDER BY skill.slug LIMIT $3"
         )
     };
     let rows: Vec<SkillRow> = match scope {
         SkillScope::OwnedBy(ids) => {
-            sqlx::query_as(&query("unit_id = ANY($2)"))
+            sqlx::query_as(&query("skill.unit_id = ANY($2)"))
                 .bind(company)
                 .bind(ids)
                 .bind(past(bound))
@@ -864,7 +869,7 @@ pub(super) async fn skills(
                 .await?
         }
         SkillScope::Slugs(slugs) => {
-            sqlx::query_as(&query("slug::text = ANY($2)"))
+            sqlx::query_as(&query("skill.slug::text = ANY($2)"))
                 .bind(company)
                 .bind(slugs)
                 .bind(past(bound))
@@ -879,6 +884,7 @@ pub(super) async fn skills(
                 SkillRecord {
                     unit: DepartmentId::new(row.unit_id),
                     slug: SkillSlug::from(row.slug),
+                    current_revision_id: row.current_revision_id,
                     name: row.name,
                     description: row.description,
                     instructions: row.instructions,

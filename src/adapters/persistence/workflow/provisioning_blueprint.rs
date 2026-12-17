@@ -266,7 +266,7 @@ pub(in crate::adapters::persistence) async fn publish_template_copy_on(
 }
 
 /// Compile `draft` as provisioning compiles it and publish it as `version`.
-pub(super) async fn publish_draft_on(
+pub(in crate::adapters::persistence) async fn publish_draft_on(
     tx: &mut Transaction<'_, Postgres>,
     templates: &ProvisioningDeployment,
     draft: &CompanyWorkflowDraft,
@@ -289,6 +289,7 @@ pub(super) async fn publish_draft_on(
             expected: draft.revision(),
             version,
             key,
+            practice_moves: Vec::new(),
         },
         draft.clone(),
         bundle,
@@ -571,6 +572,7 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
             expected: draft.revision(),
             version,
             key,
+            practice_moves: Vec::new(),
         },
         draft,
         bundle,

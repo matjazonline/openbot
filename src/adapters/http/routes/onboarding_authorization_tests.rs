@@ -33,13 +33,9 @@ async fn onboarding_page_hides_foreign_companies_and_refuses_members() {
 
 #[tokio::test]
 async fn onboarding_submission_key_is_required_and_denials_propagate() {
-    use crate::adapters::{
-        persistence::{
-            onboarding::PostgresOnboarding, workflow::provisioning::ProvisioningDeployment,
-        },
-        workflow_source::WorkflowSourceDecoder,
+    use crate::adapters::persistence::{
+        onboarding::PostgresOnboarding, workflow::provisioning::ProvisioningDeployment,
     };
-    use crate::application::workflow::templates::TemplateCatalogue;
     let Some(f) = Fixture::new().await else {
         return;
     };
@@ -49,7 +45,7 @@ async fn onboarding_submission_key_is_required_and_denials_propagate() {
         Arc::new(PostgresOnboarding::new(
             f.persistence.as_ref().clone(),
             ProvisioningDeployment::new(
-                Arc::new(TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap()),
+                crate::adapters::persistence::test_support::shipped_catalogue(),
                 &[],
                 "agents.test",
             ),

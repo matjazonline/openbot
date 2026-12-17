@@ -105,6 +105,99 @@ pub(in crate::adapters::persistence) async fn authorize_association_with_locks(
     Ok(())
 }
 
+/// Non-locking MVCC association visibility check for read-only views (matches
+/// [`authorize_association_with_locks`] without taking `FOR SHARE` row locks).
+pub(in crate::adapters::persistence) async fn authorize_association_read(
+    tx: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    association: RelatedAssociation,
+) -> AppResult<()> {
+    let Some(target) = association.target() else {
+        return Ok(());
+    };
+    match target {
+        AddressTarget::Desk(channel) => {
+            let mode: String = sqlx::query_scalar(
+                "SELECT access_mode FROM channels WHERE company_id = $1 AND id = $2",
+            )
+            .bind(company.as_uuid())
+            .bind(channel)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(missing)?;
+            let owner: bool =
+                sqlx::query_scalar("SELECT user_id = $2 FROM companies WHERE id = $1")
+                    .bind(company.as_uuid())
+                    .bind(actor.user_id())
+                    .fetch_one(&mut *tx)
+                    .await?;
+            match mode.as_str() {
+                "public" => {}
+                "members" if owner => {}
+                "members" => {
+                    sqlx::query_scalar::<_, Uuid>(
+                        "SELECT access_grant.principal_id FROM channel_principal_grants AS access_grant \
+                         JOIN principals AS principal ON principal.company_id = access_grant.company_id \
+                           AND principal.id = access_grant.principal_id \
+                         JOIN users AS account ON account.id = principal.user_id \
+                         WHERE access_grant.company_id = $1 AND access_grant.channel_id = $2 \
+                           AND principal.user_id = $3 \
+                           AND (access_grant.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL) \
+                           AND access_grant.capability = 'view'",
+                    )
+                    .bind(company.as_uuid())
+                    .bind(channel)
+                    .bind(actor.user_id())
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or_else(missing)?;
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        AddressTarget::Principal(principal) => {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM principals WHERE company_id = $1 AND id = $2",
+            )
+            .bind(company.as_uuid())
+            .bind(principal.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(missing)?;
+            let visible: bool = sqlx::query_scalar(
+                "SELECT direct_thread_can_view($1,$2,$3,actor.id) FROM principals AS actor \
+                 WHERE actor.company_id=$1 AND actor.user_id=$4 AND actor.kind='person'",
+            )
+            .bind(company.as_uuid())
+            .bind(principal.as_uuid())
+            .bind(association.thread_id().map(RelatedThreadId::as_uuid))
+            .bind(actor.user_id())
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(missing)?;
+            if !visible {
+                return Err(missing());
+            }
+        }
+    }
+    if let Some(thread) = association.thread_id() {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM threads WHERE company_id=$1 AND id=$2 \
+             AND channel_id IS NOT DISTINCT FROM $3::uuid \
+             AND principal_id IS NOT DISTINCT FROM $4::uuid",
+        )
+        .bind(company.as_uuid())
+        .bind(thread.as_uuid())
+        .bind(target.desk_id())
+        .bind(target.principal_id().map(|id| id.as_uuid()))
+        .fetch_optional(tx)
+        .await?
+        .ok_or_else(missing)?;
+    }
+    Ok(())
+}
+
 /// Runtime association view check for a live run (Plan 11 04F): delegates to
 /// [`authorize_association_with_locks`], and when a non-owner `run_as` runs an agent's own
 /// direct-address reply (`channel_reply_owners` on an agent principal thread), admits that run

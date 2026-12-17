@@ -16,10 +16,14 @@ use uuid::Uuid;
 use crate::{
     adapters::http::{auth::AuthenticatedUser, pages},
     app_error::{AppError, AppResult},
-    domain::entities::{
-        skill::{MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillSummary},
-        user::Caller,
-        value_objects::EmailAddress,
+    application::learning::LearningUseCases,
+    domain::{
+        entities::{
+            skill::{MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillSummary},
+            user::Caller,
+            value_objects::EmailAddress,
+        },
+        workflow::CompanyId,
     },
     infra::config::AppConfig,
     use_cases::{
@@ -51,6 +55,7 @@ pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     Arc<SkillUseCases>: axum::extract::FromRef<S>,
+    Arc<LearningUseCases>: axum::extract::FromRef<S>,
     Arc<UserUseCases>: axum::extract::FromRef<S>,
     Arc<AppConfig>: axum::extract::FromRef<S>,
 {
@@ -76,6 +81,14 @@ where
         .route(
             "/ui/companies/{company_id}/skills/{skill_id}/move",
             post(move_company_skill),
+        )
+        .route(
+            "/ui/companies/{company_id}/skills/{skill_id}/diff",
+            get(diff_company_skill),
+        )
+        .route(
+            "/ui/companies/{company_id}/skills/{skill_id}/revisions/{revision_id}/restore",
+            post(restore_company_skill),
         )
         .route(
             "/ui/skill-library",
@@ -183,6 +196,9 @@ struct SkillForm {
     /// The unit of a new company skill (Plan07); ignored on update, which keeps the unit.
     #[serde(default)]
     unit_id: Option<String>,
+    /// Optimistic concurrency guard required on company skill edits (`plan/.archive/feedback-learning` 04 A2).
+    #[serde(default)]
+    expected_revision_id: Option<String>,
 }
 
 /// An optional unit id from a form; an empty value means none was chosen.
@@ -195,11 +211,23 @@ pub(super) fn form_unit(value: Option<&str>) -> AppResult<Option<Uuid>> {
         .transpose()
 }
 
+fn form_revision(value: Option<&str>) -> AppResult<Option<Uuid>> {
+    value
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            Uuid::parse_str(value)
+                .map_err(|_| AppError::BadRequest("Invalid expected skill revision.".into()))
+        })
+        .transpose()
+}
+
 impl SkillForm {
     fn into_draft(self, id: Option<Uuid>) -> AppResult<pages::SkillDraft> {
         Ok(pages::SkillDraft {
             unit_id: form_unit(self.unit_id.as_deref())?,
             id,
+            current_revision_id: form_revision(self.expected_revision_id.as_deref())?,
+            revision_number: None,
             slug: self.slug,
             name: self.name,
             description: self.description,
@@ -220,8 +248,10 @@ fn write_from_draft(draft: &pages::SkillDraft) -> SkillWrite {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn company_page(
     skills: &SkillUseCases,
+    learning: &LearningUseCases,
     user_id: Uuid,
     company_id: Uuid,
     query: &PageQuery,
@@ -233,6 +263,29 @@ async fn company_page(
         .list_company_page(user_id, company_id, page_request(query)?)
         .await?;
     let (units, default_unit) = skills.unit_choices(user_id, company_id).await?;
+    let (revisions, where_used, revision_usage) = match draft.and_then(|d| d.id) {
+        Some(skill_id) => {
+            let revisions = skills.list_revisions(user_id, company_id, skill_id).await?;
+            let where_used = skills.where_used(user_id, company_id, skill_id).await?;
+            let rev_ids: Vec<Uuid> = revisions.iter().map(|r| r.id).collect();
+            let usage = if rev_ids.is_empty() {
+                None
+            } else {
+                Some(
+                    learning
+                        .skill_revision_recent_use(
+                            user_id,
+                            CompanyId::new(company_id),
+                            skill_id,
+                            &rev_ids,
+                        )
+                        .await?,
+                )
+            };
+            (revisions, Some(where_used), usage)
+        }
+        None => (Vec::new(), None, None),
+    };
     let base = format!("/ui/companies?company_id={company_id}&tab=skills");
     let (previous, next) = page_urls(&base, query, &page);
     Ok(pages::company_skills_section(&pages::SkillSection {
@@ -246,6 +299,11 @@ async fn company_page(
         editable: true,
         units: &units,
         default_unit,
+        detail: pages::SkillDetailPanels {
+            revisions: &revisions,
+            where_used: where_used.as_ref(),
+            revision_usage: revision_usage.as_ref(),
+        },
     }))
 }
 
@@ -272,23 +330,29 @@ async fn library_page(
         editable: true,
         units: &[],
         default_unit: None,
+        detail: pages::SkillDetailPanels::default(),
     }))
 }
 
 async fn company_section(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path(company_id): Path<Uuid>,
     Query(query): Query<PageQuery>,
 ) -> AppResult<Html<String>> {
     skills.verify_skill_manager(user.id, company_id).await?;
     Ok(Html(
-        company_page(&skills, user.id, company_id, &query, None, None, None).await?,
+        company_page(
+            &skills, &learning, user.id, company_id, &query, None, None, None,
+        )
+        .await?,
     ))
 }
 
 async fn company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Html<String>> {
@@ -300,6 +364,7 @@ async fn company_skill(
     Ok(Html(
         company_page(
             &skills,
+            &learning,
             user.id,
             company_id,
             &PageQuery::default(),
@@ -313,15 +378,17 @@ async fn company_skill(
 
 async fn create_company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path(company_id): Path<Uuid>,
     Form(form): Form<SkillForm>,
 ) -> AppResult<Response> {
-    save_company(&skills, user.id, company_id, None, form).await
+    save_company(&skills, &learning, user.id, company_id, None, form).await
 }
 
 async fn update_company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
     Form(form): Form<SkillForm>,
@@ -332,11 +399,20 @@ async fn update_company_skill(
         .get_company(user.id, company_id, skill_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Skill not found in this company.".into()))?;
-    save_company(&skills, user.id, company_id, Some(skill_id), form).await
+    save_company(
+        &skills,
+        &learning,
+        user.id,
+        company_id,
+        Some(skill_id),
+        form,
+    )
+    .await
 }
 
 async fn save_company(
     skills: &SkillUseCases,
+    learning: &LearningUseCases,
     user_id: Uuid,
     company_id: Uuid,
     skill_id: Option<Uuid>,
@@ -345,7 +421,14 @@ async fn save_company(
     let draft = form.into_draft(skill_id)?;
     let write = write_from_draft(&draft);
     let saved = match skill_id {
-        Some(id) => skills.update_company(user_id, company_id, id, write).await,
+        Some(id) => {
+            let expected = draft.current_revision_id.ok_or_else(|| {
+                AppError::BadRequest("Expected skill revision is required to save edits.".into())
+            })?;
+            skills
+                .update_company(user_id, company_id, id, expected, write)
+                .await
+        }
         None => {
             skills
                 .create_company(user_id, company_id, draft.unit_id, write)
@@ -353,22 +436,27 @@ async fn save_company(
         }
     };
     match saved {
-        Ok(_) => Ok(Html(
-            company_page(
-                skills,
-                user_id,
-                company_id,
-                &PageQuery::default(),
-                None,
-                None,
-                Some("Skill saved."),
+        Ok(skill) => {
+            let stored = pages::SkillDraft::stored(&skill);
+            Ok(Html(
+                company_page(
+                    skills,
+                    learning,
+                    user_id,
+                    company_id,
+                    &PageQuery::default(),
+                    Some(&stored),
+                    None,
+                    Some("Skill saved."),
+                )
+                .await?,
             )
-            .await?,
-        )
-        .into_response()),
+            .into_response())
+        }
         Err(AppError::BadRequest(message) | AppError::Conflict(message)) => Ok(Html(
             company_page(
                 skills,
+                learning,
                 user_id,
                 company_id,
                 &PageQuery::default(),
@@ -385,6 +473,7 @@ async fn save_company(
 
 async fn delete_company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
 ) -> AppResult<Html<String>> {
@@ -392,6 +481,7 @@ async fn delete_company_skill(
     Ok(Html(
         company_page(
             &skills,
+            &learning,
             user.id,
             company_id,
             &PageQuery::default(),
@@ -418,6 +508,7 @@ struct UnitPick {
 /// Move a company skill to another unit the person manages (Plan07 01B.4).
 async fn move_company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
     Form(pick): Form<UnitPick>,
@@ -434,6 +525,7 @@ async fn move_company_skill(
     Ok(Html(
         company_page(
             &skills,
+            &learning,
             user.id,
             company_id,
             &PageQuery::default(),
@@ -447,6 +539,7 @@ async fn move_company_skill(
 
 async fn copy_company_skill(
     State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path(company_id): Path<Uuid>,
     Form(pick): Form<LibraryPick>,
@@ -462,6 +555,7 @@ async fn copy_company_skill(
     Ok(Html(
         company_page(
             &skills,
+            &learning,
             user.id,
             company_id,
             &PageQuery::default(),
@@ -495,6 +589,94 @@ async fn company_library_browser(
     )))
 }
 
+#[derive(Deserialize)]
+struct DiffQuery {
+    from: Uuid,
+    to: Uuid,
+}
+
+async fn diff_company_skill(
+    State(skills): State<Arc<SkillUseCases>>,
+    user: AuthenticatedUser,
+    Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<DiffQuery>,
+) -> AppResult<Html<String>> {
+    let revisions = skills.list_revisions(user.id, company_id, skill_id).await?;
+    let from = revisions
+        .iter()
+        .find(|rev| rev.id == query.from)
+        .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))?;
+    let to = revisions
+        .iter()
+        .find(|rev| rev.id == query.to)
+        .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))?;
+    Ok(Html(pages::skill_revision_diff_fragment(from, to)))
+}
+
+#[derive(Deserialize)]
+struct RestoreForm {
+    expected_revision_id: Uuid,
+}
+
+async fn restore_company_skill(
+    State(skills): State<Arc<SkillUseCases>>,
+    State(learning): State<Arc<LearningUseCases>>,
+    user: AuthenticatedUser,
+    Path((company_id, skill_id, revision_id)): Path<(Uuid, Uuid, Uuid)>,
+    Form(form): Form<RestoreForm>,
+) -> AppResult<Response> {
+    let existing = skills
+        .get_company(user.id, company_id, skill_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Skill not found in this company.".into()))?;
+    match skills
+        .restore_company(
+            user.id,
+            company_id,
+            skill_id,
+            form.expected_revision_id,
+            revision_id,
+        )
+        .await
+    {
+        Ok(restored) => {
+            let draft = pages::SkillDraft::stored(&restored);
+            Ok(Html(
+                company_page(
+                    &skills,
+                    &learning,
+                    user.id,
+                    company_id,
+                    &PageQuery::default(),
+                    Some(&draft),
+                    None,
+                    Some("Skill revision restored."),
+                )
+                .await?,
+            )
+            .into_response())
+        }
+        Err(AppError::BadRequest(message) | AppError::Conflict(message)) => {
+            let draft = pages::SkillDraft::stored(&existing);
+            Ok(Html(
+                company_page(
+                    &skills,
+                    &learning,
+                    user.id,
+                    company_id,
+                    &PageQuery::default(),
+                    Some(&draft),
+                    Some(&message),
+                    None,
+                )
+                .await?,
+            )
+            .into_response())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct SkillPayload {
     slug: String,
@@ -505,6 +687,9 @@ struct SkillPayload {
     /// The unit of a new company skill (Plan07); updates keep the skill's unit.
     #[serde(default)]
     unit_id: Option<Uuid>,
+    /// Optimistic concurrency guard required on company skill updates (`plan/.archive/feedback-learning` 04 A2).
+    #[serde(default)]
+    expected_revision_id: Option<Uuid>,
 }
 
 impl From<SkillPayload> for SkillWrite {
@@ -741,6 +926,7 @@ mod tests {
     fn the_body_limit_admits_the_largest_valid_skill_as_json() {
         let payload = SkillPayload {
             unit_id: None,
+            expected_revision_id: None,
             slug: "s".repeat(120),
             name: "\u{1}".repeat(120),
             description: "\u{1}".repeat(500),
@@ -768,6 +954,7 @@ mod tests {
             .collect();
         let payload = SkillPayload {
             unit_id: None,
+            expected_revision_id: None,
             slug: "s".repeat(120),
             name: "\u{1}".repeat(120),
             description: "\u{1}".repeat(500),

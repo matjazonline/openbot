@@ -170,6 +170,10 @@ Saving checks local configuration, not connectivity or authentication. Refresh t
 and disabled definitions; bearer connections require a token first. Discovery grants nothing.
 Refresh revokes grants for removed/changed schemas; review and re-grant them before use. Execution
 rechecks discovery fingerprints and definition and credential revisions before dispatch.
+A call to a tool reviewed as a write carries `_meta["openbot/idempotency-key"]`, the same for every
+rerun of the step that sends the same arguments (see
+[the workflow language](workflow-language-v1.md)). A server may deduplicate by it; openbot still
+never resends a call whose outcome is unknown.
 Endpoint/auth changes clear the token. Library export/copy does not transfer company connections or
 secrets.
 

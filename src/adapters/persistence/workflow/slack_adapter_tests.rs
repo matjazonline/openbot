@@ -1144,7 +1144,7 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
         })
         .await;
     }
-    let (origin_str, origin, server) = start_mock_slack(mock).await;
+    let (origin_str, origin, server) = start_mock_slack(mock.clone()).await;
     let signing_secret = "ing-secret-123";
     let (service, api, config, _) = slack_service(&p, &origin_str, origin, signing_secret);
     let now = Utc::now();
@@ -1218,7 +1218,6 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     let threads = thread_use_cases(&p);
     let decoder = Arc::new(SlackInboundDecoder::new(
         api.clone(),
-        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),
@@ -1324,7 +1323,8 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     }))
     .await;
 
-    // 4. Slack DM to explicitly addressed agent principal `@helper-bot`.
+    // 4. A linked member's DM to the app in a conversation no binding covers (fix-review 2.5):
+    //    nothing could answer it there, so it admits no run and the member gets a hint.
     post_event(json!({
         "type": "event_callback",
         "team_id": "T_ING_01",
@@ -1435,7 +1435,14 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     .unwrap();
     assert_eq!(room_addressed, vec![agent_principal]);
 
-    // Verify DM routed directly to `agent_principal`'s direct thread (NOT a desk).
+    // Verify the unbound DM was refused: ignored, no direct thread, one hint in the DM.
+    let dm_reason: Option<String> = sqlx::query_scalar(
+        "SELECT ignore_reason FROM inbound_events WHERE external_event_key = 'slack-ev:Ev_DM_AGENT'",
+    )
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(dm_reason.as_deref(), Some("unbound_direct_message"));
     let dm_threads: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM threads WHERE company_id = $1 AND principal_id = $2 AND channel_id IS NULL",
     )
@@ -1444,9 +1451,19 @@ async fn slack_ingress_reply_before_root_self_echo_subtypes_room_mentions_and_ag
     .fetch_one(p.pool())
     .await
     .unwrap();
+    assert_eq!(dm_threads, 0, "an unbound DM admits nothing");
+    let hints: Vec<Value> = mock
+        .posted_messages
+        .lock()
+        .await
+        .iter()
+        .filter(|post| post["channel"] == "D_OWNER_DM")
+        .cloned()
+        .collect();
+    assert_eq!(hints.len(), 1, "{hints:?}");
     assert_eq!(
-        dm_threads, 1,
-        "Slack DM @agent_slug must land on agent principal direct thread"
+        hints[0]["text"],
+        crate::adapters::protocols::slack::ingress::UNBOUND_DIRECT_MESSAGE_HINT
     );
 
     // Verify members-only desk refused the unlinked outsider and admitted only the linked member.
@@ -2115,7 +2132,6 @@ async fn slack_interactivity_block_kit_approval_settles_decision_updates_card_an
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 threads,
             )))
             .unwrap(),
@@ -2325,7 +2341,6 @@ async fn slack_link_code_redeems_only_from_a_dm_and_is_burned_when_exposed() {
     );
     let decoder = Arc::new(SlackInboundDecoder::new(
         api.clone(),
-        p.clone(),
         p.clone(),
         p.clone(),
         p.clone(),

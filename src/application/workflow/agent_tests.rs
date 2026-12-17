@@ -10,6 +10,9 @@ mod department;
 #[path = "agent_room_budget_tests.rs"]
 mod room_budget;
 
+#[path = "agent_practices_tests.rs"]
+mod practices;
+
 use crate::application::workflow::registry::ModelStep;
 use crate::application::workflow::{
     agent::{AgentToolTarget, PreparedAgent, PreparedStep},

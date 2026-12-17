@@ -169,6 +169,7 @@ async fn workflow_role_reviewer_pinned_child_reused_step_reads_its_admission_cap
             choice: view.choices[0].clone(),
             data: json!(null),
             feedback: String::new(),
+            teach: None,
         })
         .await
         .unwrap();

@@ -142,6 +142,8 @@ fn workflow_registry_each_type_validates_dynamic_required_inputs() {
             // The scope is a literal (E4); the dynamic inputs are the query and the facts.
             "memory.load" => ("query", json!("")),
             "memory.save" => ("facts", json!([])),
+            "learning.gather" => continue, // max_signals is a literal 1..=25 checked at compile time.
+            "learning.apply" => ("changes", json!("not-an-array")),
             "jev.evaluate" => ("state", json!(true)),
             "ai.classify" => continue, // Context is intentionally schema-free JSON; declaration must be static.
             "agent.run" | "decision.agent" => ("agent", json!(3)),
@@ -369,4 +371,31 @@ fn memory_scope_step_scope_must_be_a_literal() {
         assert_eq!(error.code, "registry.literal", "{name}");
         assert_eq!(&*error.field_path, "/steps/start/with/scope");
     }
+}
+
+#[test]
+fn workflow_registry_mcp_idempotency_key_is_optional_and_bounded() {
+    let mut keyed = example("mcp.call").unwrap();
+    changed(&mut keyed, |v| {
+        v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":"ad-42:2026-12-15T10"});
+    });
+    compile_example(&keyed).unwrap();
+    for invalid in [
+        json!(""),
+        json!("has space"),
+        json!("x".repeat(129)),
+        json!(7),
+    ] {
+        let mut keyed = example("mcp.call").unwrap();
+        changed(&mut keyed, |v| {
+            v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":invalid});
+        });
+        assert!(compile_example(&keyed).is_err(), "{invalid}");
+    }
+    // tool.call has no such input.
+    let mut tool = example("tool.call").unwrap();
+    changed(&mut tool, |v| {
+        v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":"k"});
+    });
+    assert!(compile_example(&tool).is_err());
 }

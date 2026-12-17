@@ -59,15 +59,17 @@ pub(super) async fn update(
             .required_tools
             .as_ref()
             .map(|change| change.to.clone()),
-        created_by: None,
+        created_by: Some(CreationProvenance::user(context.actor().user_id())),
     };
     crate::adapters::persistence::skill::update_company_skill_on(
         tx,
         context.actor(),
         context.company(),
-        record.unit,
+        Some(record.unit),
         skill,
+        record.current_revision_id,
         &write,
+        None,
     )
     .await?;
     Ok(())

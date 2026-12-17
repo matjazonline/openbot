@@ -45,6 +45,11 @@ async fn autonomous_agent_dispatch_mcp_without_workflow_slot_and_replay() {
     assert_eq!(outcome.completed_result().unwrap(), json!("Ada"));
     assert_eq!(server.calls(), 1);
     assert_eq!(server.arguments(), vec![json!({"customer_id":"c-42"})]);
+    assert_eq!(
+        server.idempotency_keys(),
+        vec![None],
+        "a read carries no key"
+    );
     assert!(
         server
             .auth()
@@ -70,15 +75,65 @@ async fn autonomous_agent_dispatch_mcp_without_workflow_slot_and_replay() {
     assert_eq!(action_counts(&p).await, counts(1, 1, 1));
 }
 
+#[tokio::test]
+async fn autonomous_agent_mcp_write_sends_a_provider_key_once_across_replay() {
+    let server = mcp_server(Call::Json).await;
+    let (fixture, agent) = Box::pin(published_mcp_agent_with(
+        &server,
+        crate::application::agent::ActionEffect::Write,
+    ))
+    .await;
+    let p = fixture.persistence.clone();
+    let claim = claim_without_slots(&fixture).await;
+    let llm = scripted_llm(vec![
+        LlmTurn::tool_call(TOOL, json!({"customer_id":"c-42"})),
+        LlmTurn::text("\"Ada\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(agent.as_uuid(), &llm.base_url);
+    let mcp = Arc::new(McpRuntime::new(
+        p.clone(),
+        guarded_client(&server.url),
+        lease(),
+    ));
+    let runtime = mcp_agent_runtime(&p, mcp);
+    let kind = WorkflowStepKind("agent.run".into());
+    let outcome = Box::pin(runtime.execute(&kind, &claim)).await;
+    assert_eq!(outcome.completed_result().unwrap(), json!("Ada"));
+    let keys = server.idempotency_keys();
+    assert_eq!(keys.len(), 1);
+    assert!(
+        keys[0]
+            .as_deref()
+            .is_some_and(|key| key.starts_with("openbot-write:v1:")),
+        "{keys:?}"
+    );
+    let replay = Box::pin(runtime.execute(&kind, &claim)).await;
+    assert_eq!(replay.completed_result().unwrap(), json!("Ada"));
+    assert_eq!(server.calls(), 1, "replay makes no second call");
+    assert_eq!(llm.finish().await.unwrap(), 2);
+}
+
 async fn published_mcp_agent(
     server: &McpServer,
+) -> (Fixture, crate::entities::agent_capability::AgentId) {
+    Box::pin(published_mcp_agent_with(
+        server,
+        crate::application::agent::ActionEffect::Read,
+    ))
+    .await
+}
+
+async fn published_mcp_agent_with(
+    server: &McpServer,
+    effect: crate::application::agent::ActionEffect,
 ) -> (Fixture, crate::entities::agent_capability::AgentId) {
     let mut fixture = Fixture::new().await;
     fixture.persistence = PostgresPersistence::with_credential_cipher(
         fixture.persistence.pool().clone(),
         CredentialCipher::for_test(),
     );
-    let (_connection, _) = Box::pin(configured(&fixture, &server.url)).await;
+    let (_connection, _) = Box::pin(configured_with(&fixture, &server.url, effect)).await;
     let p = fixture.persistence.clone();
     let company = fixture.target.company;
     let agent = AgentPersistence::create(
@@ -281,7 +336,7 @@ async fn refused_agent_calls(
         .bind(fixture.target.company.as_uuid()).bind(fence.run.as_uuid()).bind(fence.execution.as_uuid()).bind(fence.job.0).fetch_one(p.pool()).await.unwrap();
     let saved = &checkpoint["invocations"][0]["call"];
     for variant in 0..10 {
-        let mut origin = original;
+        let mut origin = original.unwrap();
         let mut target = connection;
         let mut tool = TypeName::parse(TOOL).unwrap();
         let mut arguments = saved["arguments"].clone();

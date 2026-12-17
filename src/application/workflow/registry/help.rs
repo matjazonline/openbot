@@ -114,13 +114,19 @@ fn notes(name: &str) -> &'static str {
             "Runs the pinned child in sequential rounds, 1..1000 (max_iterations). After each round repeat.exit_when decides with /steps/<self>/output = {result, rounds}; otherwise repeat.next_input is the next round's input. Routes: done (exit true, also on the last round) and exhausted (bound reached, never approval). One repetition is charged per round."
         }
         "integration.request_connect" => {
-            "Send a recipient-pinned ConnectAppCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.connected. Only recipient_user_id may confirm and resume the wait; optional deadline defaults to 24 hours capped by the run deadline."
+            "Send a recipient-pinned ConnectAppCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.connected. proposal_id (a manager's company binding proposal) is required: the card installs the recipient's account on that connection, and parking extends the proposal to the card deadline. Only recipient_user_id may confirm and resume the wait; optional deadline defaults to 24 hours capped by the run deadline."
         }
         "integration.request_secret" => {
             "Send a recipient-pinned RequestSecretCard in-app (and to the recipient's verified exclusive Slack/Teams DM when external delivery is enabled) and park on integration.secret_saved. Secrets are entered only on OpenBots' authenticated HTTPS vault page and never enter chat transcripts or step output."
         }
         "watch.skip_item" => {
             "Mark one item from the owning item_collection change-watcher as skipped in watch_seen_items when its stored content_digest still matches. Requires a watcher-compatible input_schema (including in child workflows called via workflow.call/flow.repeat) and a run started by an item_collection change-watcher; manual, message, schedule, webhook, and WholeSnapshotHash runs fail terminally with watch.not_watcher_run. A newer digest or absent item returns {skipped: false, reason: digest_mismatch | item_not_found} rather than failing the run."
+        }
+        "learning.gather" => {
+            "Claim up to max_signals (literal 1–25) pending feedback signals for the run's department desk at or below the run's read ceiling, return deferred signals from finished passes (dropping at 2 deferrals), raise the run's content level to the highest claimed signal level, and output bounded signals (2 KiB each), active learnings with 30-day effectiveness counts (runs_with, signals_after, idle), desks, step metadata, caps with fold_due indicators, editable fold_skills for near-cap scopes, and skipped_above_level. Proceeds with state=ready when any scope has fold_due=true even with zero claimed signals. Enforces one active pass per department (returning state=busy otherwise) and requires a desk association (failing learning.scope_unavailable otherwise)."
+        }
+        "learning.apply" => {
+            "Deterministically validate and apply proposed learning changes (add, edit, retire, move_up), fold proposals (up to 2 per pass, absorbing 1–20 active learnings into a new or attached layer skill revision), and mark handled signals. Without approval_step, applies only items whose scope is in auto mode (public desks, external sources, cap-reached adds with reason=fold_needed, and every fold proposal always route to needs_review / needs_review_folds) and whose run_as manages the scope. With literal approval_step naming a strictly earlier decision.human step, reads that submitted approve decision directly from the database and applies only digest-matching items and folds the submitter is authorized and cleared to apply."
         }
         "wait.event" | "wait.timer" => {
             "RFC3339 deadline required; future-relative validation needs runtime clock. Durable suspension, no sleeping worker. Events are run-scoped by literal name and correlation, consumed once and atomically; repeated waits must carry the iteration in the correlation."

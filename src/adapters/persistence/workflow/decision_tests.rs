@@ -23,14 +23,14 @@ pub(super) fn decision_source(principals: &[Uuid]) -> Value {
 }
 
 pub(in crate::adapters::persistence) struct DecisionFixture {
-    pub(super) admission: AdmissionFixture,
+    pub(in crate::adapters::persistence::workflow::tests) admission: AdmissionFixture,
     pub(in crate::adapters::persistence) scope: ActivationRequest,
     pub(in crate::adapters::persistence) users: Vec<Uuid>,
     pub(in crate::adapters::persistence) principals: Vec<Uuid>,
-    pub(super) notices: DecisionNotices,
+    pub(in crate::adapters::persistence::workflow::tests) notices: DecisionNotices,
 }
 impl DecisionFixture {
-    pub(super) fn new(
+    pub(in crate::adapters::persistence::workflow::tests) fn new(
         count: usize,
         error_route: Option<&str>,
     ) -> impl std::future::Future<Output = Self> {
@@ -120,7 +120,12 @@ impl DecisionFixture {
             .await
             .unwrap()
     }
-    pub(super) fn submit(&self, view: &DecisionView, index: usize, key: &str) -> SubmitDecision {
+    pub(in crate::adapters::persistence::workflow::tests) fn submit(
+        &self,
+        view: &DecisionView,
+        index: usize,
+        key: &str,
+    ) -> SubmitDecision {
         SubmitDecision {
             company: self.scope.company,
             actor: self.actor(index),
@@ -131,6 +136,7 @@ impl DecisionFixture {
             choice: "accept".into(),
             feedback: String::new(),
             data: json!("accepted"),
+            teach: None,
         }
     }
     async fn counts(&self) -> Value {

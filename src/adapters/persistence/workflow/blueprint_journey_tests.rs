@@ -107,6 +107,7 @@ async fn approve(d: &Deployment, actor: WorkflowActor, decision: Uuid, key: &str
             choice: "approve".into(),
             feedback: String::new(),
             data,
+            teach: None,
         })
         .await
         .unwrap();

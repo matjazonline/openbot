@@ -3,8 +3,6 @@ use crate::adapters::persistence::workflow::provisioning::{
     AssistantChannelService, ProvisioningDeployment,
 };
 use crate::adapters::persistence::{PostgresPersistence, test_support::test_pool};
-use crate::adapters::workflow_source::WorkflowSourceDecoder;
-use crate::application::workflow::templates::TemplateCatalogue;
 use crate::use_cases::{
     agent::{AgentPersistence, AgentWrite},
     company::{CompanyModelConnectionWrite, CompanyPersistence, CompanyWrite},
@@ -69,7 +67,7 @@ impl Fixture {
             .unwrap();
         }
         let templates = ProvisioningDeployment::new(
-            Arc::new(TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap()),
+            crate::adapters::persistence::test_support::shipped_catalogue(),
             &[],
             "agents.test",
         );

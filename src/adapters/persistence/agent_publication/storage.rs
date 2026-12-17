@@ -132,9 +132,10 @@ pub(super) async fn insert_revision_on(
     }
     for (position, assigned) in definition.skills.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,position) VALUES($1,$2,$3,$4,$5,$6)"
+            "INSERT INTO agent_revision_skills(company_id,agent_id,revision_id,assignment_id,skill_id,skill_revision_id,position) VALUES($1,$2,$3,$4,$5,$6,$7)"
         ).bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).bind(id.as_uuid())
             .bind(assigned.assignment_id.as_uuid()).bind(assigned.skill.skill_id)
+            .bind(assigned.skill.revision_id)
             .bind(i16::try_from(position).map_err(|_| invalid())?).execute(&mut *db).await?;
     }
     Ok(PublishedAgentRevision {

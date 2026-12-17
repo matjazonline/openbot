@@ -19,6 +19,8 @@ mod department_workspace;
 pub(crate) use department_workspace::serve_for_tests as department_workspace_get;
 pub mod health;
 mod knowledge;
+pub mod layer_skills;
+pub mod learning;
 mod live_updates;
 pub mod local_agents;
 pub mod local_machine_connection;
@@ -126,6 +128,8 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(mcp::router())
         .merge(connection_levels::router())
         .merge(knowledge::router())
+        .merge(layer_skills::router())
+        .merge(learning::router())
         .merge(ui_mcp::router())
         .merge(ui_local_agents::router())
         .merge(company_invite::router())

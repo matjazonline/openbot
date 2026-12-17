@@ -183,6 +183,9 @@ fn parse_card_step(
                 }
                 Some(_) => return Err(()),
             };
+            // A connect card always installs a company binding proposal: without one the
+            // account it returns has no consumer (fix-review D3.2).
+            let proposal_id = Some(proposal_id.ok_or(())?);
             Ok(ParsedCardStep::Connect {
                 app_slug: app_id.as_str().to_owned(),
                 app_display_name,
@@ -890,3 +893,52 @@ pub(super) async fn integration_card_wait_on(
 
 const CONNECT_CARD_CORRELATION_PREFIX: &str = "connect-card:";
 const SECRET_CARD_CORRELATION_PREFIX: &str = "secret-card:";
+
+/// Fails every card still waiting on `user`, in the account deletion's transaction, before the
+/// pin row cascades away with the user (fix-review 3.3). Nobody else may answer a card, so the
+/// step fails terminally with `workflow.recipient_gone` instead of waiting out its deadline.
+pub(in crate::adapters::persistence) async fn fail_recipient_card_waits_on(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Uuid,
+) -> AppResult<()> {
+    let waiting: Vec<(Uuid, Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT card.company_id, card.run_id, card.execution_id, job.id, card.wait_id \
+           FROM workflow_integration_card_waits AS card \
+           JOIN workflow_waits AS wait \
+             ON wait.company_id = card.company_id AND wait.run_id = card.run_id \
+            AND wait.execution_id = card.execution_id AND wait.id = card.wait_id \
+           JOIN background_tasks AS job \
+             ON job.company_id = card.company_id AND job.workflow_execution_id = card.execution_id \
+          WHERE card.recipient_user_id = $1 AND wait.state = 'waiting' \
+          ORDER BY card.company_id, card.run_id, card.execution_id",
+    )
+    .bind(user)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (company, run, execution, job, card_wait) in waiting {
+        let scope = ActivationRequest {
+            company: CompanyId::new(company),
+            run: RunId::new(run),
+            execution: ExecutionId::new(execution),
+            job: WorkflowJobId(job),
+        };
+        if waits::lock(tx, scope, waits::LockPurpose::Transition)
+            .await?
+            .is_none()
+        {
+            continue;
+        }
+        // Re-read under the locks: a submit or the deadline may have settled it meanwhile.
+        let current = waits::row(tx, scope, waits::WaitSelection::Execution).await?;
+        if current.is_some_and(|wait| wait.id == card_wait && wait.state == "waiting") {
+            // Boxed: the failure files a note and may open an escalation case.
+            Box::pin(wait_commit::fail(
+                tx,
+                scope,
+                crate::application::workflow::waits::WaitFailureReason::RecipientGone,
+            ))
+            .await?;
+        }
+    }
+    Ok(())
+}

@@ -110,8 +110,10 @@ results, PNG image and embedded PDF carrier are captured under `src/adapters/mcp
 The complete static `get_guide` is retained as `guide.json` in the runner output and
 the checked-in replay fixtures. The three ordered document-guide Skills preserve
 all 29,947 UTF-8 bytes at section boundaries, within each existing 16 KiB Skill bound.
-The editor retains its five selected tools and receives the full guide through those
-published Skills. The curated operation selection in `catalog.json` is unchanged;
+The editor retains its five selected Doop operations and receives the full guide through those
+published Skills. Together they exceed the 8 KiB inline skill limit, so its prompt lists them and
+it reads each through the built-in `read_skill` tool, which returns the guide's full text from the
+run's frozen preparation. The curated operation selection in `catalog.json` is unchanged;
 refresh changed discovered contracts and explicitly review them before publication.
 
 Actual private screenshot/PNG/JPG and small/large PDF captures come from the same

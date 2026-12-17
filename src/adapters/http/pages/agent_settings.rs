@@ -1093,9 +1093,12 @@ mod capability_tests {
         Skill {
             unit_id: None,
             files: Vec::new(),
+            required_tools: Vec::new(),
             id: Uuid::new_v4(),
             company_id,
             slug: SkillSlug::parse(&name.to_ascii_lowercase()).unwrap(),
+            current_revision_id: Uuid::new_v4(),
+            revision_number: 1,
             name: name.into(),
             description: format!("{name} description"),
             instructions: "Reply".into(),

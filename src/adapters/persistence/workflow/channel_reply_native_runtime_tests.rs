@@ -93,6 +93,7 @@ async fn channel_reply_authoring_native_real_review_closes_reject_and_publishes_
                 choice: choice.into(),
                 feedback: "Reviewed privately".into(),
                 data: json!({"body":"Exact edited answer"}),
+                teach: None,
             })
             .await
             .unwrap();

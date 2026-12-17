@@ -522,6 +522,28 @@ A room turn reads and writes like a run on a desk of the room's department, whic
 the answering agent comes from; a room owns no namespace of its own
 ([rooms](rooms.md#scopes-billing-and-goals)).
 
+## Learnings and layer skills
+
+A department and each of its desks carry learnings: short rules, and for classifier steps corrected
+examples, that model steps on those desks follow. A desk follows the learnings of its own
+department and of every department above it, from the root down, then its own, then those of the
+workflow step being prepared. Skills can also be attached to a department, a desk or a workflow
+step; they reach `agent.run` steps on the layer's desks and never grant tools.
+[Feedback learning](learning.md) describes modes, the analysis pass, caps, folding and levels.
+
+| Layer | Learnings and layer skills managed by | Where |
+| --- | --- | --- |
+| Department (including the root) | Whoever manages that department | The department's Learning section in the Departments workspace |
+| Desk | Whoever manages the desk's department | The Learning card in the desk's settings |
+| Workflow step | Whoever manages the workflow definition | The workflow's Learnings panel |
+
+The learning mode (`off`, `review` or `auto`) is set per department, and a desk's managers may
+override it for that desk; public desks cannot be set to `auto`. The department's analysis pass
+runs on the department's own desk as the manager who last turned it on or changed a learning
+mode or the pass settings, and its review decisions go to
+the department's lead and reviewer role holders. Pass runs count against the department's spend
+cap. Rooms have no learnings, and feedback given in a room writes no signal.
+
 ## Administration
 
 A department's **head** is the holder of its `lead` role, or its deciding sponsor when that

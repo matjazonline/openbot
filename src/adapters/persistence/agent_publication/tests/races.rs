@@ -136,7 +136,7 @@ async fn autonomous_agent_publication_capture_holds_draft_and_shared_text_until_
     );
     edit.rollback().await.unwrap();
     let mut text = bounded(f.p.pool()).await;
-    let error = sqlx::query("UPDATE skills SET instructions='Concurrent shared text' WHERE id=$1")
+    let error = sqlx::query("UPDATE skills SET updated_at=CURRENT_TIMESTAMP WHERE id=$1")
         .bind(skill.id)
         .execute(&mut *text)
         .await

@@ -317,11 +317,12 @@ async fn route_failure(
         if target == TransitionTarget::End
             || activation.ordinal < u64::try_from(run.max_steps).map_err(|_| invalid())?
         {
+            let failed_end = target == TransitionTarget::End;
             let completion = PureCompletion {
                 response_disposition: ResponseDisposition::Automatic,
                 output: serde_json::Value::Null,
                 route: RouteSelection::FinalError,
-                state: if target == TransitionTarget::End {
+                state: if failed_end {
                     RunState::Failed
                 } else {
                     RunState::Running
@@ -342,11 +343,13 @@ async fn route_failure(
                 None,
             )
             .await?;
-            if completion.state == RunState::Failed {
+            if failed_end {
                 // Authored final_error: $end routes bypass escalations::run_failed_on so the
                 // escalation ladder stays suppressed, but the thread still gets its failure note.
                 // Box off the recovery async stack to keep the 2 MiB thread-stack budget.
                 Box::pin(super::run_failure_note::file_on(db, scope, failure.code())).await?;
+                super::learning_signals::capture_run_failure_on(db, scope, failure.code().as_str())
+                    .await?;
             }
             true
         } else {

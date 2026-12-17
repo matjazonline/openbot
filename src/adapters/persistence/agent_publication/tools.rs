@@ -278,6 +278,12 @@ fn builtin(company: CompanyId, tool: AgentBuiltinTool) -> AppResult<ToolSnapshot
         AgentBuiltinTool::ReadRunDiagnostics => {
             crate::application::workflow::run_diagnostics::builtin_run_diagnostics_snapshot(company)
         }
+        AgentBuiltinTool::ProposeLearning => {
+            crate::application::workflow::learning_tools::builtin_propose_learning_snapshot(company)
+        }
+        AgentBuiltinTool::ReadSkill => Err(AppError::BadRequest(
+            "read_skill is reserved for step-prepared skill loading and cannot be bound".into(),
+        )),
     }
 }
 

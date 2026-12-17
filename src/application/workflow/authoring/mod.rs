@@ -8,6 +8,7 @@ mod diff;
 mod graph;
 mod needs;
 mod params;
+mod practice_moves;
 
 pub use catalogue::{CatalogueEntry, catalogue_reference};
 pub use diff::{DiffLine, LineDiff, MAX_DIFF_CELLS, line_diff};
@@ -16,6 +17,11 @@ pub use needs::{McpNeed, PublicationNeeds, ToolNeed, publication_needs};
 pub use params::{
     MAX_PARAMETER_FIELDS, ParameterField, ParameterInput, field_value, fields_for,
     parameter_fields, parameters_from_fields, parameters_from_json,
+};
+pub use practice_moves::{
+    DisappearingPracticesSummary, DisappearingStepGroup, ModelStepDescriptor,
+    analyze_disappearing_practices, extract_labels_from_compiled_step, extract_model_step_labels,
+    extract_model_step_labels_from_str, is_step_learning_orphaned,
 };
 
 #[cfg(test)]

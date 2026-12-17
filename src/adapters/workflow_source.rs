@@ -23,6 +23,25 @@ impl crate::application::workflow::compiler::SourceEncoder for WorkflowSourceDec
         encode(source)
     }
 }
+/// The shipped template catalogue compiled with this decoder, once per process. Startup makes the
+/// first call, so a template that does not compile still stops it; later callers (the learning
+/// pass, which runs under the company and department locks) reuse that compile instead of
+/// repeating it.
+pub fn shipped_catalogue()
+-> Result<std::sync::Arc<crate::application::workflow::templates::TemplateCatalogue>, String> {
+    static CATALOGUE: std::sync::OnceLock<
+        Result<std::sync::Arc<crate::application::workflow::templates::TemplateCatalogue>, String>,
+    > = std::sync::OnceLock::new();
+    CATALOGUE
+        .get_or_init(|| {
+            crate::application::workflow::templates::TemplateCatalogue::shipped(
+                &WorkflowSourceDecoder,
+            )
+            .map(std::sync::Arc::new)
+            .map_err(|error| format!("{error:?}"))
+        })
+        .clone()
+}
 const MAX_NODES: usize = 8192;
 const MAX_SCALAR_BYTES: usize = 262_144;
 const MAX_DEPTH: usize = 48;
@@ -224,6 +243,13 @@ fn plain(node: &SourceNode) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shipped_catalogue_is_compiled_once_and_shared_by_every_caller() {
+        let first = shipped_catalogue().unwrap();
+        let second = shipped_catalogue().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+    }
 
     #[test]
     fn workflow_yaml_encoding_keeps_order_and_decodes_to_the_same_values() {

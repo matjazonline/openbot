@@ -229,6 +229,7 @@ pub(super) fn built() -> Built {
             skills: vec![SkillRecord {
                 unit: team.id,
                 slug: SkillSlug::from("team-skill"),
+                current_revision_id: Uuid::new_v4(),
                 name: "Team skill".into(),
                 description: "How the team works.".into(),
                 instructions: "Work.\n".into(),

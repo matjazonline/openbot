@@ -572,6 +572,7 @@ async fn publish_and_claim_gateway_tool(
         expected: saved.revision(),
         version: VersionId::new(Uuid::new_v4()),
         key: IdempotencyKey::parse(format!("gw-pub-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     };
     definitions.publish(publication.clone()).await.unwrap();
     let target = Box::pin(bound(

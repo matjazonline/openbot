@@ -2,6 +2,7 @@ use super::*;
 
 pub(super) struct Facts {
     pub bundle: Arc<PublishedBundle>,
+    pub workflow_id: WorkflowId,
     pub kind: ModelStep,
     pub step: StepId,
     pub activation: i64,
@@ -14,6 +15,7 @@ pub(super) struct Facts {
 #[derive(sqlx::FromRow)]
 struct FactsRow {
     actor_id: Uuid,
+    workflow_id: Uuid,
     bundle: Vec<u8>,
     step_id: String,
     activation: i64,
@@ -31,7 +33,7 @@ pub(super) async fn facts_on(
     actor: WorkflowActor,
 ) -> AppResult<Facts> {
     let row = sqlx::query_as::<_, FactsRow>(
-        "SELECT run.actor_id,stored.bundle,execution.step_id,execution.activation,execution.frozen_inputs, \
+        "SELECT run.actor_id,run.workflow_id,stored.bundle,execution.step_id,execution.activation,execution.frozen_inputs, \
          run.parent_run_id,run.channel_id,run.principal_id,run.thread_id FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id \
@@ -57,6 +59,7 @@ pub(super) async fn facts_on(
     let kind = ModelStep::of(definition.step_type.as_str()).ok_or_else(invalid)?;
     Ok(Facts {
         bundle,
+        workflow_id: WorkflowId::new(row.workflow_id),
         kind,
         step,
         activation: row.activation,

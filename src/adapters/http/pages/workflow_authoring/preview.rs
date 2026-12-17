@@ -19,6 +19,8 @@ pub struct PreviewView<'a> {
     pub agent_names: &'a BTreeMap<Uuid, String>,
     /// The editor's connection choices, to name the selected ones.
     pub options: &'a crate::application::workflow::reads::PublicationOptions,
+    /// Active step learnings and skills affected by removed steps or labels (`05` Batch D #1–2).
+    pub disappearing: &'a crate::application::workflow::authoring::DisappearingPracticesSummary,
 }
 
 fn routes_text(routes: &Routes) -> String {
@@ -207,6 +209,7 @@ fn frozen_tools(bundle: &PublishedBundle) -> String {
                 ToolKind::ChannelCall => "desk call".to_owned(),
                 ToolKind::GoalStatus => "goal status".to_owned(),
                 ToolKind::RunDiagnostics => "run diagnostics".to_owned(),
+                ToolKind::Learning => "learning suggestion".to_owned(),
                 ToolKind::Slot(slot) => format!("through slot {}", slot.as_str()),
                 ToolKind::Http => "company HTTP operation".to_owned(),
                 ToolKind::Workflow(pin) => format!(
@@ -274,16 +277,67 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
             r#"<table class="table table-xs"><thead class="text-base-content"><tr><th>Slot</th><th>Kind</th><th>Contract</th></tr></thead><tbody>{rows}</tbody></table><p class="text-xs opacity-70">Each binding selects a company resource for every slot before it can be activated.</p>"#
         )
     };
+    let disappearing_html = if view.disappearing.groups.is_empty() {
+        String::new()
+    } else {
+        let mut rows = String::new();
+        for g in &view.disappearing.groups {
+            let mut opts = r#"<option value="">Leave orphaned</option>"#.to_owned();
+            if g.step_removed {
+                for (target_key, target_kind) in &view.disappearing.target_steps {
+                    opts.push_str(&format!(
+                        r#"<option value="move:{k}">Move to {k_txt} ({kind})</option>"#,
+                        k = escape_html_attr(target_key),
+                        k_txt = escape_html_text(target_key),
+                        kind = escape_html_text(target_kind.kind()),
+                    ));
+                }
+                opts.push_str(
+                    r#"<option value="retire">Retire learnings &amp; detach skills</option>"#,
+                );
+            } else {
+                opts.push_str(r#"<option value="retire">Retire removed-label examples</option>"#);
+            }
+            let detail = if g.step_removed {
+                format!(
+                    "{} rule(s), {} example(s), {} step skill(s) — step removed",
+                    g.rule_count, g.example_count, g.skill_count
+                )
+            } else {
+                format!(
+                    "Removed label(s): {} ({} example(s) affected)",
+                    g.missing_labels.join(", "),
+                    g.example_count
+                )
+            };
+            rows.push_str(&format!(
+                r#"<div class="flex flex-wrap items-center justify-between gap-2 rounded-box bg-base-200 p-2 text-xs">
+                    <div><span class="font-mono font-semibold">{step}</span> · <span>{detail}</span></div>
+                    <select name="practice_move:{step_attr}" class="select select-sm" aria-label="Action for step {step_attr}">{opts}</select>
+                </div>"#,
+                step = escape_html_text(&g.step_key),
+                step_attr = escape_html_attr(&g.step_key),
+                detail = escape_html_text(&detail),
+            ));
+        }
+        format!(
+            r#"<div id="publish-disappearing-practices" class="space-y-2 rounded-box border border-base-300 bg-base-100 p-3">
+                <p class="text-xs font-semibold">Steps or labels removed in this version</p>
+                <p class="text-xs opacity-70">Choose whether to move active step learnings and step skills to a replacement step, retire them, or leave them orphaned (they will apply again if a later version restores the step key or label).</p>
+                {rows}
+            </div>"#
+        )
+    };
     format!(
         r##"<section id="workflow-preview" class="mt-6 space-y-5 rounded-box border border-base-300 p-4" aria-labelledby="workflow-preview-title">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h3 id="workflow-preview-title" class="text-lg font-semibold">Revision {revision} is valid</h3>
-                    <p class="font-mono text-xs opacity-60">content {hash}</p>
-                </div>
-                <form hx-post="/ui/workflows/{workflow}/publish?company_id={company_id}"
-                    hx-target="#workflow-pane" hx-swap="outerHTML"
-                    hx-disabled-elt="find button[type='submit']">
+            <form hx-post="/ui/workflows/{workflow}/publish?company_id={company_id}"
+                hx-target="#workflow-pane" hx-swap="outerHTML"
+                hx-disabled-elt="find button[type='submit']" class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h3 id="workflow-preview-title" class="text-lg font-semibold">Revision {revision} is valid</h3>
+                        <p class="font-mono text-xs opacity-60">content {hash}</p>
+                    </div>
                     <input type="hidden" name="expected_revision" value="{revision}">
                     <input type="hidden" name="command_key" value="{key}">
                     <input type="hidden" name="previewed_dependencies" value="{dependencies}">
@@ -293,8 +347,9 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
                         <span class="[.htmx-request_&]:hidden">Publish revision {revision}</span>
                         <span class="hidden [.htmx-request_&]:inline">Publishing…</span>
                     </button>
-                </form>
-            </div>
+                </div>
+                {disappearing_html}
+            </form>
             <p class="text-xs opacity-70">Publishing creates an immutable version. It does not activate it or move any binding: bindings keep their versions until you reconfigure them.</p>
             <div class="space-y-2"><h4 class="font-semibold">Graph</h4>{graph}</div>
             <div class="space-y-2"><h4 class="font-semibold">Steps</h4>

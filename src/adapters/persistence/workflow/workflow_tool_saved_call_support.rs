@@ -102,7 +102,7 @@ async fn pending_channel_call(
         .unwrap();
     Some(
         crate::application::workflow::channel_call::ChannelCallToolCall {
-            origin: tool.origin,
+            origin: tool.origin?,
             call: ToolCallId::new(pending.invocation_id.0),
             arguments: pending.arguments.clone(),
         },
@@ -139,7 +139,7 @@ async fn pending(
         .find(|tool| tool.declared.as_str() == pending.tool_id.as_str())
         .unwrap();
     Some(WorkflowToolCall {
-        origin: ToolCallOrigin::Agent(tool.origin),
+        origin: ToolCallOrigin::Agent(tool.origin?),
         name: tool.name.clone(),
         pin: pin.clone(),
         call: ToolCallId::new(pending.invocation_id.0),

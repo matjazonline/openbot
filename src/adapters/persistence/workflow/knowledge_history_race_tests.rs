@@ -63,6 +63,7 @@ fn request(
             resource_kind: TypeName::parse("messaging").unwrap(),
         },
         arguments: json!({"content":{"subject":"Racing branch","body":body},"destinations":[{"kind":kind,"id":destination.to_string()}]}),
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,

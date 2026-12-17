@@ -45,7 +45,10 @@ impl SkillHistory {
                 files: Vec::new(),
                 company_id: f.binding.target.company,
                 skill_id: skill.id,
+                revision_id: skill.current_revision_id,
+                revision_number: skill.revision_number,
                 name: TypeName::parse(skill.slug.as_str()).unwrap(),
+                display_name: skill.name.clone(),
                 instructions: skill.instructions.clone(),
                 required_tools: Vec::new(),
             },
@@ -164,12 +167,38 @@ async fn autonomous_agent_storage_skill_delete_preserves_history_and_cannot_revi
     saved.assert_retired().await;
     let replacement = add_skill(&saved.f).await;
     // Reusing a deleted resource UUID cannot reconnect the old immutable assignment.
-    sqlx::query("UPDATE skills SET id=$2,instructions='Replacement shared text.' WHERE id=$1")
-        .bind(replacement.id)
-        .bind(saved.skill.id)
-        .execute(p.pool())
-        .await
-        .unwrap();
+    {
+        let mut tx = p.pool().begin().await.unwrap();
+        sqlx::query("DELETE FROM skills WHERE id=$1")
+            .bind(replacement.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let rev_id = Uuid::new_v4();
+        let provenance =
+            serde_json::to_value(crate::entities::creation::CreationProvenance::system()).unwrap();
+        sqlx::query("INSERT INTO skills(id,company_id,unit_id,slug,current_revision_id,created_by) VALUES($1,$2,$3,$4,$5,$6)")
+            .bind(saved.skill.id)
+            .bind(saved.f.binding.target.company.as_uuid())
+            .bind(replacement.unit_id)
+            .bind(replacement.slug.as_str())
+            .bind(rev_id)
+            .bind(&provenance)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO skill_revisions(id,company_id,skill_id,number,name,description,instructions,created_by) VALUES($1,$2,$3,1,$4,$5,'Replacement shared text.',$6)")
+            .bind(rev_id)
+            .bind(saved.f.binding.target.company.as_uuid())
+            .bind(saved.skill.id)
+            .bind(&replacement.name)
+            .bind(&replacement.description)
+            .bind(&provenance)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
     native_rejection(
         sqlx::query("UPDATE agent_skill_assignments SET live_skill_id=skill_id WHERE id=$1")
             .bind(saved.assignment)

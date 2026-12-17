@@ -810,6 +810,7 @@ pub enum BindingRecord {
 pub struct SkillRecord {
     pub unit: DepartmentId,
     pub slug: SkillSlug,
+    pub current_revision_id: Uuid,
     pub name: String,
     pub description: String,
     pub instructions: String,

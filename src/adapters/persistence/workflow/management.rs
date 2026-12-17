@@ -57,6 +57,21 @@ pub(in crate::adapters::persistence) async fn authorize_target_on(
     Ok(level)
 }
 
+/// Non-locking MVCC read authorization for management overview reads.
+/// Avoids taking `companies FOR NO KEY UPDATE` on `GET` page views.
+pub(in crate::adapters::persistence) async fn authorize_target_read_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    target: ManagementTarget,
+) -> AppResult<crate::entities::access_level::LevelActor> {
+    let level = authority::authorize_person_read_on(db, company, actor).await?;
+    super::super::administration::management_role_on(db, actor.user_id(), company, target)
+        .await?
+        .ok_or_else(missing)?;
+    Ok(level)
+}
+
 /// Captures can prepare a new draft; existing definitions always use their stored/bound owner.
 pub(in crate::adapters::persistence) fn authorize_publication_on(
     db: &mut PgConnection,

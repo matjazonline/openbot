@@ -47,6 +47,14 @@ mod goal_trail_tests;
 mod ingress_tests;
 #[path = "message_intent_tests.rs"]
 mod intent_tests;
+#[path = "learning_capture_tests.rs"]
+mod learning_capture_tests;
+#[path = "learning_e2e_tests.rs"]
+mod learning_e2e_tests;
+#[path = "learning_fold_tests.rs"]
+mod learning_fold_tests;
+#[path = "learning_pass_tests.rs"]
+mod learning_pass_tests;
 #[path = "message_park_continuation_tests.rs"]
 mod park_continuation_tests;
 #[path = "message_race_tests.rs"]

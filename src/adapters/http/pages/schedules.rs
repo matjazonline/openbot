@@ -249,17 +249,13 @@ pub(crate) fn schedule_runs_column_fragment(props: &ScheduleRunsColumnProps<'_>)
     let prev_page = props.page.saturating_sub(1).max(1);
     let next_page = props.page + 1;
 
-    format!(
-        r##"
-        <section id="schedule-runs-column"{PANE_SKELETON} class="ui-pane-stacked flex w-80 shrink-0 flex-col border-r border-base-300 bg-base-100">
-            <div class="border-b border-base-300 p-4 space-y-2">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                        <h2 class="truncate text-base font-bold">{schedule_name}</h2>
-                        <p class="truncate text-xs opacity-60 font-mono">#{channel_name}</p>
-                    </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                        <form hx-post="/ui/schedules/{schedule_id}/run-now"
+    let actions = if let Some(dept_id) = schedule.learning_department_id {
+        format!(
+            r##"<a class="btn btn-outline btn-xs" href="/ui/departments/{dept_id}?company_id={company_id}&amp;tab=learning">Manage in Department Learning</a>"##,
+        )
+    } else {
+        format!(
+            r##"<form hx-post="/ui/schedules/{schedule_id}/run-now"
                             hx-target="#schedule-runs-live" hx-swap="outerHTML" class="inline">
                             <input type="hidden" name="company_id" value="{company_id}">
                             <input type="hidden" name="page" value="{page}">
@@ -281,7 +277,24 @@ pub(crate) fn schedule_runs_column_fragment(props: &ScheduleRunsColumnProps<'_>)
                             hx-get="/ui/schedules/{schedule_id}/edit?company_id={company_id}"
                             hx-target="#schedule-pane" hx-swap="outerHTML" hx-sync="#schedule-pane:replace">
                             Edit
-                        </button>
+                        </button>"##,
+            schedule_id = schedule.id,
+            page = props.page,
+            command_key = Uuid::new_v4(),
+        )
+    };
+
+    format!(
+        r##"
+        <section id="schedule-runs-column"{PANE_SKELETON} class="ui-pane-stacked flex w-80 shrink-0 flex-col border-r border-base-300 bg-base-100">
+            <div class="border-b border-base-300 p-4 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <h2 class="truncate text-base font-bold">{schedule_name}</h2>
+                        <p class="truncate text-xs opacity-60 font-mono">#{channel_name}</p>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        {actions}
                     </div>
                 </div>
                 <div class="flex items-center justify-between text-xs pt-1">
@@ -311,7 +324,6 @@ pub(crate) fn schedule_runs_column_fragment(props: &ScheduleRunsColumnProps<'_>)
         channel_name = escape_html_text(channel_name),
         company_id = company_id,
         cadence = escape_html_text(&schedule.cadence_label()),
-        command_key = Uuid::new_v4(),
         next_run = escape_html_text(&next_run_label(schedule)),
         error_banner = schedule_error_banner(schedule),
         rows = rows,
@@ -542,6 +554,20 @@ fn schedule_channel_field(props: &ScheduleFormPaneProps<'_>) -> String {
 
 pub fn schedule_form_pane(props: &ScheduleFormPaneProps<'_>) -> String {
     let company_id = props.company_id;
+    if let Some(schedule) = props.schedule
+        && let Some(dept_id) = schedule.learning_department_id
+    {
+        return format!(
+            r##"<section id="schedule-pane" class="flex-1 overflow-y-auto p-6 bg-base-100">
+                <div class="max-w-lg space-y-4">
+                    <h2 class="text-lg font-bold">{name}</h2>
+                    <p class="text-sm opacity-80">This schedule runs a department feedback-learning pass. Its interval (1 hour, 6 hours, or 24 hours) and analyst agent are managed from the department's Learning section.</p>
+                    <a class="btn btn-primary btn-sm" href="/ui/departments/{dept_id}?company_id={company_id}&amp;tab=learning">Open Department Learning</a>
+                </div>
+            </section>"##,
+            name = escape_html_text(&schedule.name),
+        );
+    }
     let (is_edit, title, action_url) = match props.schedule {
         Some(s) => (
             true,

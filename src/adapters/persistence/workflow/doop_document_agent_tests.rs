@@ -7,6 +7,10 @@ fn answer() -> String {
 
 fn draft_turns() -> Vec<LlmTurn> {
     vec![
+        // The guides are listed, not inlined: the editor reads each through `read_skill` first.
+        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-1"})),
+        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-2"})),
+        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-3"})),
         LlmTurn::tool_call("get_canvas", json!({"canvas_id":"canvas-a"})),
         LlmTurn::tool_call(
             "create_frame",
@@ -92,18 +96,39 @@ async fn doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canv
     let arguments = d.server.arguments();
     assert_eq!(arguments[1]["workspace_id"], "workspace-a");
     assert_eq!(arguments[1]["name"], input()["title"]);
-    assert_editor_request(&llm.observed());
-    assert_eq!(llm.finish().await.unwrap(), 4);
+    let observed = llm.observed();
+    assert_editor_request(&observed);
+    // After the three reads the model holds every guide in full, from the frozen preparation.
+    let read: Vec<Value> = observed[3]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+        .collect();
+    assert_eq!(read.len(), 3, "{read:?}");
+    for (index, (result, guide)) in read.iter().zip(GUIDES).enumerate() {
+        assert_eq!(result["slug"], format!("doop-document-guide-{}", index + 1));
+        assert_eq!(
+            result["instructions"].as_str().unwrap().trim(),
+            guide.trim()
+        );
+    }
+    assert_eq!(llm.finish().await.unwrap(), 7);
     d.client.shutdown().await.unwrap();
 }
 
 fn assert_editor_request(observed: &[Value]) {
     assert!(!observed[0].to_string().contains("Synthetic project brief"));
     assert!(observed[0].to_string().contains("single canvas_id"));
+    // The three guides (about 30 KB) exceed `INLINE_SKILL_BYTES`, so the editor gets them on
+    // demand: listed by slug, readable in full through `read_skill`, and not inlined.
     let first = observed[0]["messages"].to_string();
-    for guide in GUIDES {
+    assert!(GUIDES.concat().len() > crate::domain::entities::skill::INLINE_SKILL_BYTES);
+    for (index, guide) in GUIDES.iter().enumerate() {
+        assert!(first.contains(&format!("- doop-document-guide-{} (agent): ", index + 1)));
         let encoded = serde_json::to_string(guide.trim()).unwrap();
-        assert!(first.contains(&encoded[1..encoded.len() - 1]));
+        assert!(!first.contains(&encoded[1..encoded.len() - 1]));
     }
     assert!(observed[0].to_string().contains("canvas-a"));
     let mut actual: Vec<_> = observed[0]["tools"]
@@ -114,6 +139,7 @@ fn assert_editor_request(observed: &[Value]) {
         .collect();
     actual.sort();
     let mut expected: Vec<_> = editor_tools().into_iter().map(|n| n.to_string()).collect();
+    expected.push("read_skill".into());
     expected.sort();
     assert_eq!(actual, expected);
     assert!(!json!(observed).to_string().contains(TOKEN));

@@ -16,6 +16,8 @@ pub(super) use selection::{
     CANDIDATES_SQL as SELECTION_CANDIDATES_SQL, COUNT_SQL as SELECTION_COUNT_SQL,
 };
 mod preparation;
+#[cfg(test)]
+pub(super) use preparation::proof_for_test;
 mod recall;
 pub(super) mod turn_waits;
 mod turns;

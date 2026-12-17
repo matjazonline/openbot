@@ -4,7 +4,7 @@ use super::*;
 use crate::adapters::workflow_http::{HttpProvider, NoLocal};
 use crate::application::workflow::decisions::*;
 
-pub(super) fn protected(
+pub(in crate::adapters::persistence::workflow::tests) fn protected(
     origin: &str,
     entrance: Entrance,
 ) -> impl std::future::Future<Output = Setup> {
@@ -156,7 +156,11 @@ pub(super) async fn view(setup: &Setup) -> DecisionView {
     .unwrap()
 }
 
-pub(super) fn submission(setup: &Setup, view: &DecisionView, choice: &str) -> SubmitDecision {
+pub(in crate::adapters::persistence::workflow::tests) fn submission(
+    setup: &Setup,
+    view: &DecisionView,
+    choice: &str,
+) -> SubmitDecision {
     SubmitDecision {
         company: setup.fixture.target.company,
         actor: setup.fixture.target.actor,
@@ -167,6 +171,7 @@ pub(super) fn submission(setup: &Setup, view: &DecisionView, choice: &str) -> Su
         choice: choice.into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     }
 }
 
@@ -526,7 +531,7 @@ mod resolution_tests;
 mod sql_tests;
 
 #[path = "action_approval_continuation_tests.rs"]
-mod continuation_tests;
+pub(in crate::adapters::persistence::workflow::tests) mod continuation_tests;
 
 #[path = "action_approval_review_tests.rs"]
 mod review_tests;

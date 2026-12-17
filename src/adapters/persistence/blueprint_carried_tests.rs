@@ -137,6 +137,7 @@ async fn editor_publish(
             expected: DraftRevision::new(revision).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("editor:{}", version.as_uuid())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .map(|_| version)

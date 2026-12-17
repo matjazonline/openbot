@@ -77,6 +77,7 @@ pub(crate) async fn publish(
             expected: DraftRevision::new(1).unwrap(),
             version,
             key: IdempotencyKey::parse(format!("publish-{}", workflow.as_uuid().simple())).unwrap(),
+            practice_moves: Vec::new(),
         })
         .await
         .unwrap();

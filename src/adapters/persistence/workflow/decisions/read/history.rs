@@ -65,6 +65,58 @@ pub(super) async fn read(
     Ok(History { items, truncated })
 }
 
+/// Related runs eligible for display in this decision's history panel (same sibling-round and
+/// channel/thread filter as [`read`]).
+pub(super) async fn related_run_ids_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    channel_id: Option<Uuid>,
+    thread_id: Option<Uuid>,
+    parent_run_id: Option<Uuid>,
+    parent_execution_id: Option<Uuid>,
+) -> AppResult<Vec<Uuid>> {
+    let mut rounds: Vec<Uuid> = match (parent_run_id, parent_execution_id) {
+        (Some(parent), Some(execution)) => sqlx::query_scalar(
+            "SELECT child_run_id FROM workflow_waits WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 \
+             AND reason='child_run' AND child_ordinal IS NOT NULL ORDER BY child_ordinal DESC LIMIT $4",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(parent)
+        .bind(execution)
+        .bind(ROUND_LIMIT)
+        .fetch_all(&mut **tx)
+        .await?,
+        _ => Vec::new(),
+    };
+    rounds.push(scope.run.as_uuid());
+    if let Some(parent) = parent_run_id {
+        rounds.push(parent);
+    }
+    rounds.sort();
+    rounds.dedup();
+    let eligible: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT decision.run_id \
+           FROM unnest($2::uuid[]) AS related(run_id) \
+           JOIN workflow_runs AS run ON run.company_id=$1 AND run.id=related.run_id \
+           JOIN workflow_decisions AS decision ON decision.company_id=$1 AND decision.run_id=run.id \
+          WHERE run.channel_id IS NOT DISTINCT FROM $3::uuid \
+            AND run.thread_id IS NOT DISTINCT FROM $4::uuid",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(&rounds)
+    .bind(channel_id)
+    .bind(thread_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut out = eligible;
+    if !out.contains(&scope.run.as_uuid()) {
+        out.push(scope.run.as_uuid());
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,

@@ -13,8 +13,6 @@ use crate::domain::workflow::{
     CompanyId, RunId, TriggerId, TriggerRef, TriggerSource, WorkflowBindingId,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use uuid::Uuid;
 
 /// Re-reads of a binding reconfigured between preparation and commit.
 const MAX_STALE_RETRIES: usize = 3;
@@ -112,21 +110,17 @@ pub fn manual_key(client_key: &str) -> AppResult<IdempotencyKey> {
 /// A manual start's trigger is named by its key, so repeating the key names the same trigger
 /// and a different key never aliases it (the source key of a manual admission is its trigger).
 pub fn manual_trigger(company: CompanyId, key: &IdempotencyKey) -> TriggerId {
-    let mut digest = Sha256::new();
-    digest.update(b"workflow.manual\0");
-    digest.update(company.as_uuid().as_bytes());
-    digest.update(key.as_str().as_bytes());
-    let mut bytes = [0_u8; 16];
-    bytes.copy_from_slice(&digest.finalize()[..16]);
-    // RFC 9562 version 8 (custom), variant 10.
-    bytes[6] = (bytes[6] & 0x0f) | 0x80;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    TriggerId::new(Uuid::from_bytes(bytes))
+    TriggerId::new(crate::domain::entities::value_objects::keyed_uuid(&[
+        b"workflow.manual\0",
+        company.as_uuid().as_bytes(),
+        key.as_str().as_bytes(),
+    ]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
 
     #[test]
     fn manual_trigger_is_stable_per_company_and_key() {

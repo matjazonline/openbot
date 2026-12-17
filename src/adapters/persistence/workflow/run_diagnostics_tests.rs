@@ -1199,6 +1199,63 @@ async fn run_diagnostics_tool_latest_failed_works_on_direct_address_builder_runs
     assert_eq!(res["diagnostics"]["failure_code"], "agent.budget");
 }
 
+/// Records `claim`'s run as admitted by a message `author` wrote in the run's own conversation,
+/// the way a message intent admits it in production.
+async fn admitted_by_message_of(s: &CallSetup, claim: &ClaimedWorkflow, author: Uuid) {
+    use sha2::Digest;
+    let (message, intent) = (Uuid::new_v4(), Uuid::new_v4());
+    let company = s.company().as_uuid();
+    sqlx::query(
+        "INSERT INTO messages (id, company_id, author_principal_id, subject, clean_text_body, \
+            direction, role, correlation_id, content_hash, audience, access_level, content_exact) \
+         VALUES ($1, $2, $3, 'Help', 'why did my run fail?', 'inbound', 'human', $4, $5, \
+            'external_conversation', 0, NULL)",
+    )
+    .bind(message)
+    .bind(company)
+    .bind(author)
+    .bind(Uuid::new_v4())
+    .bind(sha2::Sha256::digest(message.as_bytes()).to_vec())
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO thread_messages (id, company_id, channel_id, principal_id, thread_id, \
+            message_id, entry_kind) \
+         SELECT gen_random_uuid(), run.company_id, run.channel_id, run.principal_id, run.thread_id, \
+                $3, 'conversation' \
+           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2",
+    )
+    .bind(company)
+    .bind(claim.fence.scope.run.as_uuid())
+    .bind(message)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO workflow_message_intents (company_id, id, message_id, channel_id, principal_id, \
+            thread_id, role, mentioned, admissible, origin, hop_count, trace_targets, \
+            delivery_policy, correlation_id) \
+         SELECT run.company_id, $3, $4, run.channel_id, run.principal_id, run.thread_id, 'to', \
+                false, true, 'external', 0, '[]'::jsonb, 'deliver', $3 \
+           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2",
+    )
+    .bind(company)
+    .bind(claim.fence.scope.run.as_uuid())
+    .bind(intent)
+    .bind(message)
+    .execute(s.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE workflow_runs SET trigger_id = $3 WHERE company_id = $1 AND id = $2")
+        .bind(company)
+        .bind(claim.fence.scope.run.as_uuid())
+        .bind(intent)
+        .execute(s.pool())
+        .await
+        .unwrap();
+}
+
 async fn principal_of(s: &CallSetup, user: Uuid) -> Uuid {
     sqlx::query_scalar(
         "SELECT id FROM principals WHERE company_id = $1 AND user_id = $2 AND kind = 'person'",
@@ -1309,6 +1366,54 @@ async fn run_diagnostics_tool_reads_only_conversations_its_person_may_open() {
     assert!(
         owned["diagnostics"]["content_notice"].is_string(),
         "{owned}"
+    );
+
+    // The reported scenario through the production entry point (fix-review 1.1 step 1): the
+    // Builder's model asks for Bob's run in a turn it runs for Alice, through
+    // `WorkflowAgentRuntime`, and the tool result the model sees is the uniform refusal. The
+    // direct callers above finish first, so the binding has a slot for this one.
+    for done in [&alice_caller, &owner_caller] {
+        s.p()
+            .complete_io(FencedWorkflowResult {
+                fence: done.fence,
+                output: json!("ok"),
+                policy: lease(),
+            })
+            .await
+            .unwrap()
+            .expect("the direct caller completes");
+    }
+    // As in production, the run keeps its configured actor (here the owner, who may open every
+    // thread) and works for the author of the message that admitted it: Alice.
+    let model_caller = admit_and_claim(&s, alice_thread, "private-alice-model").await;
+    admitted_by_message_of(&s, &model_caller, principal_of(&s, alice_user).await).await;
+    let mut llm = scripted_llm(vec![
+        LlmTurn::tool_call(READ_RUN_DIAGNOSTICS, json!({"run_id": bob_run})),
+        LlmTurn::text("\"refused\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(s.tool.agent, &llm.base_url);
+    let runtime = s.tool.runtime();
+    let outcome = Box::pin(runtime.execute(&kind(), &model_caller)).await;
+    let WorkflowHandlerOutcome::Completed(Ok(_)) = outcome else {
+        panic!("the Builder turn should finish after the refusal: {outcome:?}");
+    };
+    let _offered = llm.requests.recv().await.unwrap();
+    let second = llm.requests.recv().await.unwrap();
+    let tool_message = second["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|message| message["role"] == "tool")
+        .expect("the diagnostics tool result");
+    let seen: Value = serde_json::from_str(tool_message["content"].as_str().unwrap()).unwrap();
+    assert_eq!(seen["error"]["code"], RUN_DIAGNOSTICS_NOT_FOUND, "{seen}");
+    assert!(
+        !tool_message["content"]
+            .as_str()
+            .unwrap()
+            .contains("bob's refusal"),
+        "Bob's thread content never reaches Alice's turn"
     );
 }
 

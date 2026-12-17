@@ -63,6 +63,19 @@ impl Registration<'_> {
                     ),
                 ))
             }
+            "learning.gather" => {
+                self.literal("max_signals")?;
+                Ok(learning::gather_contract())
+            }
+            "learning.apply" => {
+                if self.parsed.definition.steps[self.id]
+                    .inputs
+                    .contains_key("approval_step")
+                {
+                    self.literal("approval_step")?;
+                }
+                Ok(learning::apply_contract())
+            }
             "ai.classify" | "agent.run" | "data.map" | "channel.no_reply" => self.schema_output(),
             "decision.rule" | "decision.human" | "decision.agent" => self.decision(),
             "integration.request_connect" | "integration.request_secret" => self.integration_card(),
@@ -254,7 +267,7 @@ impl Registration<'_> {
                     "scopes": array(text(MAX_IDENTIFIER), 0, 32),
                     "deadline": text(MAX_DEADLINE),
                 }),
-                &["app", "destination", "recipient_user_id"],
+                &["app", "destination", "recipient_user_id", "proposal_id"],
                 output,
             ))
         } else {

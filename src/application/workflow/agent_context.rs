@@ -129,6 +129,12 @@ impl PreparedTool {
                 AgentToolTarget::RunDiagnostics => {
                     super::super::run_diagnostics::DESCRIPTION.into()
                 }
+                AgentToolTarget::ProposeLearning => {
+                    super::super::learning_tools::DESCRIPTION.into()
+                }
+                AgentToolTarget::ReadSkill => {
+                    "Read the full frozen instructions of one listed skill from this step's prepared skill list.".into()
+                }
                 _ => format!("Workflow tool {}", self.name),
             },
             parameters: self.input_schema.clone(),

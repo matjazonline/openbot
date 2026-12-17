@@ -573,11 +573,13 @@ async fn relay_level_run_asked_admission_history_memory_and_child_follow_carried
                company_id, id, binding_id, binding_revision, workflow_id, version_id, \
                channel_id, principal_id, thread_id, actor_id, trigger_id, correlation_id, \
                bundle_digest, input, params, resources, max_steps, max_context_bytes, deadline, \
-               parent_run_id, parent_execution_id, knowledge_ceiling, content_level, content_exact \
+               parent_run_id, parent_execution_id, knowledge_ceiling, content_level, content_exact, \
+               lineage_root_run_id \
              ) SELECT company_id, $3, binding_id, binding_revision, workflow_id, version_id, \
                channel_id, principal_id, thread_id, actor_id, trigger_id, correlation_id, \
                bundle_digest, input, params, resources, max_steps, max_context_bytes, deadline, \
-               id, $4, knowledge_ceiling, content_level, content_exact \
+               id, $4, knowledge_ceiling, content_level, content_exact, \
+               lineage_root_run_id \
              FROM workflow_runs WHERE company_id=$1 AND id=$2",
         )
         .bind(company.as_uuid())

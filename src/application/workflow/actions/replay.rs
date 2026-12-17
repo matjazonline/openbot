@@ -59,10 +59,21 @@ impl ProviderReplayContract {
 pub struct ProviderInvocation {
     contract: Option<ProviderReplayContract>,
     key: Option<ActionIdempotencyKey>,
+    /// Sent to providers that accept one, whatever the replay contract: deduplication is the
+    /// provider's choice and never lets openbot resend an uncertain write.
+    provider_key: Option<ProviderIdempotencyKey>,
 }
 impl ProviderInvocation {
     pub fn idempotency_key(&self) -> Option<&ActionIdempotencyKey> {
         self.key.as_ref()
+    }
+    pub fn provider_key(&self) -> Option<&ProviderIdempotencyKey> {
+        self.provider_key.as_ref()
+    }
+    /// The value comes only from [`super::provider_key`], whose key type has no public constructor.
+    pub(crate) fn with_provider_key(mut self, key: Option<ProviderIdempotencyKey>) -> Self {
+        self.provider_key = key;
+        self
     }
     pub(crate) fn proof(&self) -> AppResult<Value> {
         serde_json::to_value(&self.contract).map_err(|_| super::contracts::invalid())
@@ -79,6 +90,7 @@ pub(crate) fn prepare_provider(
         return Ok(ProviderInvocation {
             contract: None,
             key: None,
+            provider_key: None,
         });
     }
     let contract = registered.ok_or_else(super::contracts::invalid)?;
@@ -96,6 +108,7 @@ pub(crate) fn prepare_provider(
     Ok(ProviderInvocation {
         contract: Some(contract.clone()),
         key,
+        provider_key: None,
     })
 }
 

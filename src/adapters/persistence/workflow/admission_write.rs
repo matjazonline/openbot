@@ -195,14 +195,23 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         RunDeadline::AdmissionWindow => None,
         RunDeadline::Inherited(deadline) => Some(deadline),
     };
+    let is_learning_pass = definition
+        .steps
+        .values()
+        .any(|step| step.step_type.as_str() == "learning.gather");
+    let admission_deadline_secs = if is_learning_pass {
+        admission::LEARNING_PASS_DEADLINE_SECONDS
+    } else {
+        admission::ADMISSION_DEADLINE_SECONDS
+    };
     sqlx::query(
         "INSERT INTO workflow_runs (company_id, id, binding_id, binding_revision, workflow_id, version_id, \
          channel_id, thread_id, actor_id, trigger_id, correlation_id, bundle_digest, input, params, resources, \
          max_steps, max_context_bytes, deadline, parent_run_id, parent_execution_id, rerun_of_run_id, \
          delivery_policy, knowledge_ceiling, content_level, content_exact, escalation, principal_id, native_mcp_call_id, \
-         goal_unit_id) \
+         goal_unit_id, is_learning_pass) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, \
-         COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30)",
+         COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31)",
     ).bind(row.company.as_uuid()).bind(row.run.as_uuid())
         .bind(row.binding.id().as_uuid()).bind(revision(row.binding.revision().get())?)
         .bind(definition.workflow_id.as_uuid()).bind(definition.version_id.as_uuid()).bind(association.channel_id).bind(association.thread_id)
@@ -212,7 +221,7 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         .bind(i32::try_from(definition.limits.max_steps).map_err(|_| invalid())?)
         .bind(i32::try_from(definition.limits.max_context_bytes).map_err(|_| invalid())?)
         .bind(inherited)
-        .bind(f64::from(admission::ADMISSION_DEADLINE_SECONDS))
+        .bind(f64::from(admission_deadline_secs))
         .bind(row.parent.map(|parent| parent.run.as_uuid()))
         .bind(row.parent.map(|parent| parent.execution.as_uuid()))
         .bind(row.rerun_of.map(|original| original.as_uuid()))
@@ -222,6 +231,7 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         .bind(association.principal_id)
         .bind(row.native_mcp_call.map(crate::domain::local_agents::NativeMcpCallId::as_uuid))
         .bind(row.goal.map(crate::entities::department::DepartmentId::as_uuid))
+        .bind(is_learning_pass)
         .execute(db).await?;
     Ok(())
 }

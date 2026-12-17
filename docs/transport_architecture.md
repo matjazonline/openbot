@@ -294,9 +294,20 @@ does persistence write `interactive_prompt_deliveries`. Clicking a Slack `reques
 (`modal_opened` ignore reason; terminal `views.open` codes dead-letter on attempt 1; submitted notes
 and Teams `openbot_note` values burn exposed identity link codes at decode time). Unlinked or
 non-person clicks never settle decisions or open modals and receive a transport-appropriate hint:
-an ephemeral POST to a strictly host-validated Slack `response_url`, a synchronous Teams `invoke`
-response message (with malformed `from.aadObjectId` rejected `400 Bad Request`), or a durable
-WhatsApp `SendText` reply gated by `CustomerCareWindowGuard` and woken via shared `delivery_wakeups`.
+an ephemeral POST to a strictly host-validated Slack `response_url`, or a durable WhatsApp
+`SendText` reply gated by `CustomerCareWindowGuard` and woken via shared `delivery_wakeups`. Teams
+answers the `invoke` with neutral text saying the click was received (malformed `from.aadObjectId`
+is rejected `400 Bad Request`). In a personal chat with the bot, the outcome then follows as a
+durable message, since its one reader is the clicker. Teams has no message only one person in a
+channel can see, so in a channel the refreshed card shows the outcome instead. Every click that
+changed nothing gets this notice, not only unlinked ones. A click that arrives before its prompt is
+recorded is retried once, after the inbox's first backoff, before it is answered as no longer open.
+
+A direct message to the app in a Slack DM or Teams personal chat that no binding covers admits no
+run, because no reply could reach that conversation (ignore reason `unbound_direct_message`). In
+Slack, a verified member gets one reply in the DM pointing them to OpenBots or a connected
+channel. In Teams the message is ignored without a reply, since the decoder holds no connector
+client.
 
 A mirror is someone else's words, so it always says whose (finding 01 #4). A verified member shows
 as `Name (member, via Slack)`; anyone else shows the identity the provider authenticated, with any

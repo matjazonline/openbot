@@ -20,7 +20,7 @@ type Dispatch = PostgresActionDispatch<ProvisioningActionAuthority, Provisioning
 
 fn templates() -> ProvisioningDeployment {
     ProvisioningDeployment::new(
-        Arc::new(TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap()),
+        crate::adapters::persistence::test_support::shipped_catalogue(),
         &[],
         "agents.test",
     )
@@ -160,6 +160,7 @@ fn provisioning_action(
             resource_kind: TypeName::parse(PROVISIONING).unwrap(),
         },
         arguments,
+        idempotency: None,
         context: ActionPolicyContext {
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
@@ -895,7 +896,7 @@ async fn provisioning_agent_reference_keeps_its_own_published_binding() {
     )
     .await
     .unwrap();
-    let catalogue = TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap();
+    let catalogue = crate::adapters::persistence::test_support::shipped_catalogue();
     let template = catalogue.template(AUTONOMOUS_RESPONSE).unwrap();
     let workflow = WorkflowId::new(Uuid::new_v4());
     let source = retarget_agent(
@@ -1000,8 +1001,19 @@ async fn unit_resource_selection_agent_builder_skills_follow_the_placement_reach
     let billing = f.persistence().test_unit(tenant, "billing").await;
     // A sibling the agent could join instead.
     f.persistence().test_unit(tenant, "support").await;
-    sqlx::query("INSERT INTO skills(id,company_id,slug,name,description,instructions,created_by,required_tools,unit_id) VALUES(gen_random_uuid(),$1,'billing-policy','Billing','Billing policy','Bill politely.','{\"actor_type\":\"system\",\"actor_id\":null,\"actor_name\":\"Fixture\"}','{}',$2)")
-        .bind(tenant).bind(billing).execute(pool).await.unwrap();
+    crate::adapters::persistence::test_support::insert_raw_company_skill(
+        pool,
+        Uuid::new_v4(),
+        tenant,
+        billing,
+        "billing-policy",
+        "Billing",
+        "Billing policy",
+        "Bill politely.",
+        json!([]),
+        &[],
+    )
+    .await;
     let with = |slug: &str, department: Option<&str>| {
         let mut arguments = spec(slug);
         arguments["skills"] = json!(["billing-policy"]);

@@ -355,6 +355,7 @@ impl Fixture {
             expected: DraftRevision::new(1).unwrap(),
             version: VersionId::new(Uuid::new_v4()),
             key: IdempotencyKey::parse("publication").unwrap(),
+            practice_moves: Vec::new(),
         }
     }
 }

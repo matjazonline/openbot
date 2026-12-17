@@ -54,7 +54,7 @@ pub(super) fn dependencies(run: &RunView, company_id: Uuid, access: &super::Call
     format!(
         r#"<section class="space-y-2"><h3 class="font-semibold">Captured dependencies</h3>
         {scope}
-        <p class="text-xs opacity-70">Published definitions describe available capabilities; model-only steps use no tools or skills.</p>
+        <p class="text-xs opacity-70">Published definitions describe available capabilities; model-only steps use no tools or agent skills (only inline step skills apply).</p>
         <details><summary class="cursor-pointer">Agent revisions and workflow versions</summary>{agents}<ul>{workflows}</ul>{cut}</details></section>{calls}"#,
         cut = truncation(
             selected.agents_truncated || selected.workflows_truncated,

@@ -112,7 +112,9 @@ test('the room composer picks members, keeps spans honest, sends what the server
     await page.goto(`${base}${expected.thread_path}`);
     await expect.poll(() => streams.length).toBe(1);
 
-    const composer = page.getByRole('combobox', { name: /Write a message/ });
+    // Found by its field, not its accessible name: note mode swaps the placeholder that names it.
+    const composer = page.locator('#thread-composer-form textarea[name="text_body"]');
+    await expect(page.getByRole('combobox', { name: /Write a message/ })).toHaveCount(1);
     const members = page.getByRole('listbox', { name: 'Room members' });
     const recipients = page.locator('#thread-composer-form [data-room-recipients]');
     const replyTarget = page.locator('#thread-composer-form [data-room-reply-target]');

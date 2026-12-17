@@ -7,6 +7,7 @@ pub mod company_load;
 pub mod department_workspace;
 pub mod integrations;
 pub mod knowledge;
+pub mod learning;
 pub mod local_agents;
 pub mod memory;
 pub mod message_outcomes;

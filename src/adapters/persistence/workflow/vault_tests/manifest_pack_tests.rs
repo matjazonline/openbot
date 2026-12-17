@@ -125,6 +125,7 @@ async fn claim_request_on(
         expected: saved.revision(),
         version: VersionId::new(Uuid::new_v4()),
         key: IdempotencyKey::parse(format!("pub-{}", Uuid::new_v4().simple())).unwrap(),
+        practice_moves: Vec::new(),
     };
     definitions.publish(publication.clone()).await.unwrap();
     let version = publication.version;

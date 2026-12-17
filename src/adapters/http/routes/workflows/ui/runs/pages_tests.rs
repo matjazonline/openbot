@@ -60,6 +60,8 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
                 assignments: Vec::new(),
             },
         ),
+        practices: Vec::new(),
+        skills: Default::default(),
         calls: Default::default(),
         channel_calls: Default::default(),
         payload_restricted: false,

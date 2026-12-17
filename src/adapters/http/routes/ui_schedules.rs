@@ -411,6 +411,18 @@ async fn edit_schedule_pane(
         .await?
         .ok_or_else(|| AppError::NotFound("Schedule not found".into()))?;
 
+    if schedule.learning_department_id.is_some() {
+        return Ok(Html(pages::schedule_form_pane(
+            &pages::ScheduleFormPaneProps {
+                company_id: company.id,
+                channels: &[],
+                schedule: Some(&schedule),
+                bindings: &[],
+                error: None,
+            },
+        )));
+    }
+
     let channels = workspace
         .channel_use_cases
         .list_managed_channels(workspace.user_id, company.id)
@@ -659,6 +671,7 @@ mod tests {
             last_run_at: None,
             next_run_at: Some(Utc::now()),
             last_error: None,
+            learning_department_id: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }

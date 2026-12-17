@@ -128,8 +128,8 @@ async fn unit_resource_schema_keys_checks_and_default_unit() {
     let provenance = r#"'{"actor_type":"system","actor_id":null,"actor_name":"Fixture"}'"#;
     let skill = |unit: &str, owner: &str| {
         format!(
-            "INSERT INTO skills(id,company_id,unit_id,slug,name,description,instructions,created_by) \
-             VALUES(gen_random_uuid(),{owner},{unit},'shape','Shape','Shape','Shape.',{provenance})"
+            "INSERT INTO skills(id,company_id,unit_id,slug,current_revision_id,created_by) \
+             VALUES(gen_random_uuid(),{owner},{unit},'shape',gen_random_uuid(),{provenance})"
         )
     };
     // Every company skill has a unit and a library skill has none (a CHECK); the unit is the
@@ -359,7 +359,13 @@ async fn unit_resource_authority_each_write_follows_the_resource_unit() {
     );
     refused(
         cases
-            .update_company(sibling, company, skill.id, skill_write("taken"))
+            .update_company(
+                sibling,
+                company,
+                skill.id,
+                skill.current_revision_id,
+                skill_write("taken"),
+            )
             .await,
     );
     refused(cases.delete_company(sibling, company, skill.id).await);
@@ -498,7 +504,13 @@ async fn unit_resource_authority_each_write_follows_the_resource_unit() {
         Some(field_skill.id)
     );
     cases
-        .update_company(member, company, field_skill.id, skill_write("field-skill"))
+        .update_company(
+            member,
+            company,
+            field_skill.id,
+            field_skill.current_revision_id,
+            skill_write("field-skill"),
+        )
         .await
         .unwrap();
     let listed: Vec<Uuid> = connections
@@ -825,7 +837,13 @@ async fn unit_resource_authority_root_lead_level_ceiling_refresh_and_placed_defa
         .unwrap();
     assert_eq!(skill.unit_id, Some(root));
     cases
-        .update_company(root_lead, company, skill.id, skill_write("root-guide"))
+        .update_company(
+            root_lead,
+            company,
+            skill.id,
+            skill.current_revision_id,
+            skill_write("root-guide"),
+        )
         .await
         .unwrap();
     let server = connections

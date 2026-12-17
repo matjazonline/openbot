@@ -1829,12 +1829,93 @@ async fn chat_kit_interactivity_unlinked_inactive_stale_and_competing_claimants(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let _ = stop_tx.send(());
-    let _ = handle.await;
     assert_eq!(
         final_status, "dead_letter",
         "forged cross-company callback must be terminally refused by InboundEventWorker"
     );
+
+    // 8. A click that lands before its prompt is recorded is retried once before it is
+    //    answered "no longer open" (fix-review 2.4): the first attempt leaves no audit row and
+    //    goes back to the inbox; the second settles as `prompt_not_found`.
+    let early_cb = InteractiveCallback {
+        company_id,
+        installation_id: Some(slack_inst.id),
+        actor_identity: QualifiedIdentity::new(
+            TransportKind::Slack,
+            IdentityNamespace::parse(slack_inst.external_tenant_key.as_str()).unwrap(),
+            IdentitySubject::parse("U-EARLY").unwrap(),
+        ),
+        binding_id: slack_bind.id,
+        external_message_key: ExternalMessageKey::parse("1700000300.000100").unwrap(),
+        prompt_id: InteractivePromptId::random(),
+        action_id: "accept".into(),
+        note: None,
+        callback_correlation_id: "cb-early".into(),
+    };
+    let early = p
+        .store_authenticated(AuthenticatedInboundEvent {
+            company_id,
+            installation_id: Some(slack_inst.id),
+            transport: TransportKind::Slack,
+            external_event_key: ExternalEventKey::parse("EvEarlyCb1").unwrap(),
+            correlation_id: crate::entities::correlation::CorrelationId::new(),
+            payload: InboundEventPayload::parse(serde_json::to_vec(&early_cb).unwrap()).unwrap(),
+            content_type: Some(InboundContentType::parse("application/json").unwrap()),
+            safe_header_facts: SafeHeaderFacts::parse(BTreeMap::new()).unwrap(),
+            received_at: Utc::now(),
+        })
+        .await
+        .unwrap();
+    let early_state = async || -> (String, i32, i64) {
+        let (status, attempts): (String, i32) =
+            sqlx::query_as("SELECT status, attempt_count FROM inbound_events WHERE id = $1")
+                .bind(early.event_id().as_uuid())
+                .fetch_one(p.pool())
+                .await
+                .unwrap();
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM interactive_callback_audits \
+              WHERE company_id = $1 AND callback_correlation_id = 'cb-early' \
+                AND outcome = 'prompt_not_found'",
+        )
+        .bind(company_id)
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        (status, attempts, audits)
+    };
+    let mut seen = early_state().await;
+    for _ in 0..200 {
+        seen = early_state().await;
+        if seen.0 == "retryable" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        seen,
+        ("retryable".to_string(), 1, 0),
+        "first attempt retries"
+    );
+    sqlx::query("UPDATE inbound_events SET available_at = CURRENT_TIMESTAMP WHERE id = $1")
+        .bind(early.event_id().as_uuid())
+        .execute(p.pool())
+        .await
+        .unwrap();
+    for _ in 0..200 {
+        seen = early_state().await;
+        if seen.0 == "completed" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        seen,
+        ("completed".to_string(), 1, 1),
+        "second attempt answers"
+    );
+    let _ = stop_tx.send(());
+    let _ = handle.await;
 }
 
 /// A stand-in engine for the sweep: answers every probe with `outcome`, and says whether its
@@ -2234,4 +2315,125 @@ async fn chat_reconcile_sweep_claims_disjointly_fences_settlement_and_yields_to_
     wa_worker.sweep_once().await.unwrap();
     assert_eq!(state(late_part).await.0, "dead");
     let _ = late_delivery;
+}
+
+/// fix-review 2.4: a reviewer decides on the web while another clicks the chat card. Exactly one
+/// settles the decision. When the web wins, the click is told it was already decided and the
+/// card is refreshed; when the click wins, the web submit is refused.
+#[tokio::test]
+async fn chat_kit_web_decision_and_chat_click_race_settles_once() {
+    let f = Box::pin(DecisionFixture::configured(2, |source| {
+        source["steps"]["start"]["with"]["data_schema"] = json!({"literal": true});
+    }))
+    .await;
+    let view = f.park().await;
+    let p = f.persistence();
+    let company_id = f.scope.company.as_uuid();
+    let owner_id = f.admission.binding.target.actor.user_id();
+    let desk = create_channel(
+        p,
+        company_id,
+        ChannelWrite {
+            name: "Race".into(),
+            slug: format!("race-{}", Uuid::new_v4().simple()),
+            ..ChannelWrite::default()
+        },
+    )
+    .await
+    .unwrap();
+    let slack_inst = install_chat(p, company_id, owner_id, TransportKind::Slack).await;
+    let slack_bind = bind_chat_desk(p, company_id, desk.id, owner_id, &slack_inst, "C-RACE").await;
+    let prompt_id = InteractivePromptId::random();
+    p.record_prompt_delivery(NewInteractivePromptDelivery {
+        company_id,
+        prompt_id,
+        binding_id: slack_bind.id,
+        transport: TransportKind::Slack,
+        prompt_kind: InteractivePromptKind::HumanDecision,
+        decision_binding: Some(
+            InteractiveDecisionBinding::parse(
+                view.decision.0,
+                view.revision,
+                view.artifact_digest.clone(),
+            )
+            .unwrap(),
+        ),
+        external_thread_key: None,
+        external_message_key: ExternalMessageKey::parse("1700000500.000100").unwrap(),
+    })
+    .await
+    .unwrap();
+    let rev1_slack = QualifiedIdentity::new(
+        TransportKind::Slack,
+        IdentityNamespace::parse(slack_inst.external_tenant_key.as_str()).unwrap(),
+        IdentitySubject::parse("U-REV1-RACE").unwrap(),
+    );
+    link_verified_identity(p, company_id, f.principals[1], &rev1_slack, "verified").await;
+    let router = Arc::new(InteractiveCallbackRouter::new(Arc::new(p.clone())));
+    let click = InteractiveCallback {
+        company_id,
+        installation_id: Some(slack_inst.id),
+        actor_identity: rev1_slack,
+        binding_id: slack_bind.id,
+        external_message_key: ExternalMessageKey::parse("1700000500.000100").unwrap(),
+        prompt_id,
+        action_id: "accept".into(),
+        note: None,
+        callback_correlation_id: "cb-race-web".into(),
+    };
+    use crate::application::workflow::decisions::WorkflowDecisions;
+    let web = f.submit(&view, 0, "race-web");
+    let barrier = Arc::new(Barrier::new(2));
+    let (clicked, submitted) = tokio::join!(
+        {
+            let barrier = barrier.clone();
+            let router = router.clone();
+            async move {
+                barrier.wait().await;
+                router.process_direct(&click).await.unwrap()
+            }
+        },
+        {
+            let barrier = barrier.clone();
+            let p = p.clone();
+            async move {
+                barrier.wait().await;
+                p.submit_decision(web).await
+            }
+        }
+    );
+    let click_settled = matches!(
+        clicked,
+        InteractiveCallbackExecution::Completed(InteractiveCallbackOutcome::Settled { .. })
+    );
+    let web_applied = matches!(
+        &submitted,
+        Ok(submission) if submission.disposition
+            == crate::application::workflow::decisions::DecisionDisposition::Applied
+    );
+    assert!(
+        click_settled != web_applied,
+        "exactly one settles: click {clicked:?}, web {submitted:?}"
+    );
+    if web_applied {
+        assert!(
+            matches!(
+                clicked,
+                InteractiveCallbackExecution::Completed(
+                    InteractiveCallbackOutcome::AlreadySettled { refresh_enqueued, .. }
+                ) if refresh_enqueued >= 1
+            ),
+            "the losing click is told and the card refreshed: {clicked:?}"
+        );
+    }
+    let decided: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_decisions \
+          WHERE company_id = $1 AND id = $2 AND submitted_at IS NOT NULL",
+    )
+    .bind(company_id)
+    .bind(view.decision.0)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(decided, 1);
 }

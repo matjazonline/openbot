@@ -1188,29 +1188,155 @@ pub(crate) async fn submit_on_typed(
     {
         return Err(DecisionSubmitFailure::StalePrompt);
     }
-    if row.subject_kind == "token_allowance" {
-        return tokens::submit(tx, scope, reviewer.principal, command, &fingerprint)
+    let normalized_teach = if let Some(teach) = &command.teach {
+        let binding = admission_binding::read_saved_binding(
+            tx,
+            scope.company,
+            WorkflowBindingId::new(run.binding_id),
+            scope.run.as_uuid(),
+        )
+        .await
+        .map_err(classify_submit_app_error)?;
+        Some(
+            validate_teach_against_bundle(teach, &command.feedback, binding.bundle())
+                .map_err(classify_submit_app_error)?,
+        )
+    } else {
+        None
+    };
+    let should_capture_signal = normalized_teach.is_some() || !command.feedback.trim().is_empty();
+    let displayed_level = if should_capture_signal {
+        Some(
+            read::displayed_level_on(tx, scope, command.actor)
+                .await
+                .map_err(classify_submit_app_error)?,
+        )
+    } else {
+        None
+    };
+    let submission = if row.subject_kind == "token_allowance" {
+        tokens::submit(tx, scope, reviewer.principal, command, &fingerprint)
             .await
-            .map_err(classify_submit_app_error);
-    }
-    if row.subject_kind == "action_approval" {
-        return approvals::submit(tx, scope, reviewer.principal, command, &fingerprint)
+            .map_err(classify_submit_app_error)?
+    } else if row.subject_kind == "action_approval" {
+        approvals::submit(tx, scope, reviewer.principal, command, &fingerprint)
             .await
-            .map_err(classify_submit_app_error);
+            .map_err(classify_submit_app_error)?
+    } else {
+        // Box the business completion phase; approvals never activate or complete this step.
+        Box::pin(submit_business_on(
+            tx,
+            app_domain,
+            scope,
+            &run,
+            reviewer.principal,
+            command,
+            &fingerprint,
+            notices,
+        ))
+        .await
+        .map_err(classify_submit_app_error)?
+    };
+    if submission.disposition == DecisionDisposition::Applied {
+        // Feedback and teaching notes are visible to members who read decisions/learnings:
+        // any link code pasted into them is dead across all three decision branches.
+        let mut exposed = vec![command.feedback.as_str()];
+        if let Some(teach) = &normalized_teach
+            && !teach.note.is_empty()
+        {
+            exposed.push(teach.note.as_str());
+        }
+        crate::adapters::persistence::participant::burn_exposed_link_codes_on(
+            tx,
+            scope.company.as_uuid(),
+            &exposed,
+        )
+        .await
+        .map_err(classify_submit_app_error)?;
+        if let Some(access_level) = displayed_level {
+            capture_decision_signal_on(tx, scope, command, normalized_teach.as_ref(), access_level)
+                .await
+                .map_err(classify_submit_app_error)?;
+        }
     }
-    // Box the business completion phase; approvals never activate or complete this step.
-    Box::pin(submit_business_on(
-        tx,
-        app_domain,
-        scope,
-        &run,
-        reviewer.principal,
-        command,
-        &fingerprint,
-        notices,
-    ))
-    .await
-    .map_err(classify_submit_app_error)
+    Ok(submission)
+}
+
+async fn capture_decision_signal_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: ActivationRequest,
+    command: &SubmitDecision,
+    teach: Option<&NormalizedTeachMark>,
+    access_level: crate::entities::access_level::AccessLevel,
+) -> AppResult<()> {
+    use crate::entities::learning::{LearningSignalAuthor, LearningSignalKind};
+    let author_name: Option<String> = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(btrim(username::text), ''), NULLIF(btrim(email::text), ''), 'Member') \
+           FROM users WHERE id = $1",
+    )
+    .bind(command.actor.user_id())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let author = LearningSignalAuthor::user(
+        command.actor.user_id(),
+        author_name.unwrap_or_else(|| "Member".into()),
+    );
+    let feedback = command.feedback.trim();
+    let input = match teach {
+        Some(teach) => {
+            let workflow_id = if teach.scope == TeachScope::Step {
+                let id: Uuid = sqlx::query_scalar(
+                    "SELECT workflow_id FROM workflow_runs WHERE company_id = $1 AND id = $2",
+                )
+                .bind(scope.company.as_uuid())
+                .bind(scope.run.as_uuid())
+                .fetch_one(&mut **tx)
+                .await?;
+                Some(WorkflowId::new(id))
+            } else {
+                None
+            };
+            let text = match (teach.note.is_empty(), feedback.is_empty()) {
+                (false, false) => format!("{}\n\n{feedback}", teach.note),
+                (false, true) => teach.note.clone(),
+                (true, false) => feedback.to_owned(),
+                (true, true) => format!(
+                    "Corrected label: {}",
+                    teach.expected_label.as_deref().unwrap_or_default()
+                ),
+            };
+            super::learning_signals::SignalCaptureInput {
+                company: scope.company,
+                run: scope.run,
+                workflow_id,
+                step_key: teach.step_key.clone(),
+                kind: LearningSignalKind::Teach,
+                decision_id: Some(command.decision.0),
+                text,
+                reason: None,
+                scope_hint: Some(teach.scope.as_hint()),
+                expected_label: teach.expected_label.clone(),
+                author,
+                access_level,
+            }
+        }
+        None => super::learning_signals::SignalCaptureInput {
+            company: scope.company,
+            run: scope.run,
+            workflow_id: None,
+            step_key: None,
+            kind: LearningSignalKind::DecisionFeedback,
+            decision_id: Some(command.decision.0),
+            text: feedback.to_owned(),
+            reason: None,
+            scope_hint: None,
+            expected_label: None,
+            author,
+            access_level,
+        },
+    };
+    super::learning_signals::capture_signal_on(tx, input).await?;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1237,13 +1363,6 @@ async fn submit_business_on(
     // Invalid choice, data or feedback: `BadRequest`, the transaction rolls back and the
     // decision stays open (R5).
     let completion = prepare_submission(binding.bundle(), &activation, command)?;
-    // Feedback is shown to everyone who can read the decision: a link code in it is dead.
-    crate::adapters::persistence::participant::burn_exposed_link_codes_on(
-        tx,
-        scope.company.as_uuid(),
-        &[&command.feedback],
-    )
-    .await?;
     sqlx::query("UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL")
         .bind(scope.company.as_uuid()).bind(command.decision.0).bind(principal).bind(command.command_key.as_str()).bind(fingerprint).bind(&command.choice).bind(&command.feedback).bind(&command.data).execute(&mut **tx).await?;
     let revision = command.expected_revision + 1;

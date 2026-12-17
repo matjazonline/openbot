@@ -30,6 +30,18 @@ where
             "/api/companies/{company_id}/skills/{skill_id}/move",
             post(company_move),
         )
+        .route(
+            "/api/companies/{company_id}/skills/{skill_id}/revisions",
+            get(company_revisions),
+        )
+        .route(
+            "/api/companies/{company_id}/skills/{skill_id}/revisions/{revision_id}/restore",
+            post(company_restore),
+        )
+        .route(
+            "/api/companies/{company_id}/skills/{skill_id}/where-used",
+            get(company_where_used),
+        )
 }
 
 async fn company_move(
@@ -96,11 +108,56 @@ async fn company_update(
     Path((company, id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<SkillPayload>,
 ) -> AppResult<Json<Skill>> {
+    let expected = payload.expected_revision_id.ok_or_else(|| {
+        AppError::BadRequest(
+            "expected_revision_id is required when updating a company skill.".into(),
+        )
+    })?;
     Ok(Json(
         skills
-            .update_company(user.id, company, id, payload.into())
+            .update_company(user.id, company, id, expected, payload.into())
             .await?,
     ))
+}
+
+#[derive(Deserialize)]
+struct RestorePayload {
+    expected_revision_id: Uuid,
+}
+
+async fn company_revisions(
+    State(skills): State<Arc<SkillUseCases>>,
+    user: AuthenticatedUser,
+    Path((company, id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Vec<crate::entities::skill::SkillRevision>>> {
+    Ok(Json(skills.list_revisions(user.id, company, id).await?))
+}
+
+async fn company_restore(
+    State(skills): State<Arc<SkillUseCases>>,
+    user: AuthenticatedUser,
+    Path((company, id, revision_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(payload): Json<RestorePayload>,
+) -> AppResult<Json<Skill>> {
+    Ok(Json(
+        skills
+            .restore_company(
+                user.id,
+                company,
+                id,
+                payload.expected_revision_id,
+                revision_id,
+            )
+            .await?,
+    ))
+}
+
+async fn company_where_used(
+    State(skills): State<Arc<SkillUseCases>>,
+    user: AuthenticatedUser,
+    Path((company, id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<crate::entities::skill::SkillWhereUsed>> {
+    Ok(Json(skills.where_used(user.id, company, id).await?))
 }
 
 async fn company_delete(

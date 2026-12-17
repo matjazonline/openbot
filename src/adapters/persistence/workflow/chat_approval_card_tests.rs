@@ -1002,7 +1002,6 @@ async fn ac1_slack_dm_decision_card_sync_and_follow_settle_and_confidentiality()
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc,
             )))
             .unwrap(),
@@ -1413,7 +1412,6 @@ async fn ac2_teams_channel_decision_card_posts_to_thread_records_and_settles() {
     let decoders = Arc::new(
         InboundEventDecoderRegistry::new()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -2331,6 +2329,7 @@ async fn ac4_card_dead_letter_reconcile_and_composite_fk() {
         choice: "approve".into(),
         feedback: String::new(),
         data: json!({}),
+        teach: None,
     })
     .await
     .unwrap();
@@ -2732,6 +2731,8 @@ async fn ac5_unlinked_and_non_person_hint_across_slack_teams_whatsapp() {
         ChatInteractiveHintResponder::new(slack_cfg.clone(), slack_api.clone(), p.clone())
             .with_delivery_wakeups(delivery_wakeups.clone()),
     );
+    let notice_responder =
+        ChatInteractiveHintResponder::new(slack_cfg.clone(), slack_api.clone(), p.clone());
     let wakeups = InboundEventWakeups::new();
     let guard =
         WebhookAdmissionGuard::new(p.clone(), wakeups.clone(), Arc::new(InMemoryMonitor::new()));
@@ -2754,12 +2755,10 @@ async fn ac5_unlinked_and_non_person_hint_across_slack_teams_whatsapp() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -2947,6 +2946,99 @@ async fn ac5_unlinked_and_non_person_hint_across_slack_teams_whatsapp() {
             .unwrap(),
         2
     );
+
+    // 2c. A linked clicker's Teams outcome (fix-review D2.2): the invoke answer is neutral, so the
+    //     notice follows as a durable message, only in a personal chat with the bot, whose one
+    //     reader is the clicker. A channel reply would tell everyone, so a channel gets none.
+    let dm_desk = create_channel(
+        &p,
+        company_id,
+        ChannelWrite {
+            name: "AC5 Teams DM".into(),
+            slug: "ac5-teams-dm".into(),
+            enabled: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let teams_dm = teams_svc
+        .bind_conversation(TeamsBindingRequest {
+            company_id,
+            installation_id: teams_inst.id,
+            target: AddressTarget::Desk(dm_desk.id),
+            conversation_id: "a:ac5-personal-chat".into(),
+            team_id: None,
+            service_url: Some(base_url.clone()),
+            display_label: "AC5 Teams DM".into(),
+            conversation_kind: ExternalConversationKind::DirectMessage,
+            observed_member_count: 2,
+            access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+            delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+            consent_confirmed: true,
+            granted_by_user_id: owner_id,
+            actor: CreationProvenance::user(owner_id),
+        })
+        .await
+        .unwrap();
+    use crate::{
+        application::transport::{
+            InboundEventPayload, InboundEventRecord, InboundPayloadDigest, SafeHeaderFacts,
+            chat_kit::{InteractiveHintResponder, interactivity::NOT_A_REVIEWER_NOTICE},
+        },
+        entities::transport::{ExternalEventKey, InboundEventId, InteractiveCallback},
+    };
+    for (binding, expected) in [(teams_dm.id, 1_i64), (teams_binding.id, 0)] {
+        let payload = InboundEventPayload::parse(b"{}".to_vec()).unwrap();
+        let event = InboundEventRecord {
+            id: InboundEventId::random(),
+            company_id,
+            installation_id: Some(teams_inst.id),
+            transport: TransportKind::MicrosoftTeams,
+            external_event_key: ExternalEventKey::parse(format!("teams-notice-{binding}")).unwrap(),
+            correlation_id: crate::entities::correlation::CorrelationId::new(),
+            payload_digest: InboundPayloadDigest::sha256(&payload),
+            payload,
+            content_type: None,
+            safe_header_facts: SafeHeaderFacts::default(),
+            attempt_count: 0,
+            max_attempts: 5,
+            received_at: now,
+        };
+        let callback = InteractiveCallback {
+            company_id,
+            installation_id: Some(teams_inst.id),
+            actor_identity: QualifiedIdentity::new(
+                TransportKind::MicrosoftTeams,
+                IdentityNamespace::parse(tenant_id).unwrap(),
+                IdentitySubject::parse("12345678-1234-1234-1234-1234567890ab").unwrap(),
+            ),
+            binding_id: binding,
+            external_message_key: ExternalMessageKey::parse("teams-prompt-ac5").unwrap(),
+            prompt_id,
+            action_id: "approve".into(),
+            note: None,
+            callback_correlation_id: format!("cb-teams-notice-{binding}"),
+        };
+        notice_responder
+            .send_clicker_notice(&event, &callback, NOT_A_REVIEWER_NOTICE)
+            .await
+            .unwrap();
+        let notices: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM message_deliveries \
+              WHERE company_id = $1 AND destination_binding_id = $2 AND idempotency_key = $3",
+        )
+        .bind(company_id)
+        .bind(binding.as_uuid())
+        .bind(format!(
+            "notification:clicker-notice:{}",
+            event.id.as_uuid()
+        ))
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(notices, expected, "Teams clicker notice on {binding}");
+    }
 
     // 3. WhatsApp unlinked interactive taps:
     // Seed existing external_threads for both WhatsApp customers:
@@ -3308,7 +3400,6 @@ async fn ac6_slack_request_changes_modal_terminal_errors_and_link_code_burn() {
         InboundEventDecoderRegistry::new()
             .register(Arc::new(SlackInboundDecoder::new(
                 slack_api,
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),
@@ -4006,12 +4097,10 @@ async fn ac7_competing_linked_clicks_across_slack_and_teams_shared_prompt() {
                 p.clone(),
                 p.clone(),
                 p.clone(),
-                p.clone(),
                 thread_uc.clone(),
             )))
             .unwrap()
             .register(Arc::new(TeamsInboundDecoder::new(
-                p.clone(),
                 p.clone(),
                 p.clone(),
                 p.clone(),

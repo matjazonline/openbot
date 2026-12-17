@@ -176,6 +176,9 @@ impl Registration<'_> {
         let mut properties = json!({"tool":{"const":name},"arguments":arguments});
         if let Some(connection) = connection {
             properties["connection"] = json!({"const":connection});
+            // Plan mcp-idempotency-key D5: optional business key, 1–128 visible ASCII.
+            properties["idempotency_key"] =
+                json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[!-~]+$"});
             let output = mcp::tool_result(&tool.output_schema);
             Ok(contract(
                 properties,

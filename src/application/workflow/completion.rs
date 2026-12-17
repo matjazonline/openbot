@@ -40,6 +40,8 @@ pub fn is_io_kind(kind: &str) -> bool {
         "context.history"
             | "memory.load"
             | "memory.save"
+            | "learning.gather"
+            | "learning.apply"
             | "ai.classify"
             | "jev.evaluate"
             | "agent.run"

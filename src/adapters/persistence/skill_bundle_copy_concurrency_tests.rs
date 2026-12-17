@@ -109,8 +109,8 @@ async fn skill_bundle_competing_editor_and_both_copy_paths_keep_one_revision_dur
         let p = PostgresPersistence::new(database.pool.clone());
         let request = request(&p, path).await;
         let mut blocker = database.pool.begin().await.unwrap();
-        insert_skill(
-            &mut *blocker,
+        insert_skill_on(
+            &mut blocker,
             Some((request.company, p.test_root_unit(request.company).await)),
             &skill_write("coherent-copy"),
         )
@@ -129,13 +129,16 @@ async fn skill_bundle_competing_editor_and_both_copy_paths_keep_one_revision_dur
         assert_eq!(copied.slug.as_str(), "coherent-copy-2");
         assert_eq!(copied.instructions, request.source.instructions);
         assert_eq!(copied.files, request.source.files);
-        let tools: Vec<String> =
-            sqlx::query_scalar("SELECT required_tools FROM skills WHERE company_id=$1 AND id=$2")
-                .bind(request.company)
-                .bind(copied.id)
-                .fetch_one(&database.pool)
-                .await
-                .unwrap();
+        let tools: Vec<String> = sqlx::query_scalar(
+            "SELECT rev.required_tools FROM skills AS s \
+             JOIN skill_revisions AS rev ON rev.skill_id=s.id AND rev.id=s.current_revision_id \
+             WHERE s.company_id=$1 AND s.id=$2",
+        )
+        .bind(request.company)
+        .bind(copied.id)
+        .fetch_one(&database.pool)
+        .await
+        .unwrap();
         assert_eq!(tools, vec!["tool_a"]);
         let source = p.get_library(request.source.id).await.unwrap().unwrap();
         assert_eq!(source.instructions, "Instructions b");

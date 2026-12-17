@@ -114,19 +114,32 @@ async fn skill_bundle_http_import_download_replace_and_asset_metadata() {
         SkillFile::from_bytes("scripts/check.py".into(), b"print('replacement')\n", false).unwrap(),
     ];
     let data = archive::encode(&replacement).unwrap();
-    for uri in [
-        company_uri,
-        format!("/ui/skill-library/{}/bundle", source.id),
+    let current_rev: Uuid =
+        sqlx::query_scalar("SELECT current_revision_id FROM skills WHERE company_id=$1 AND id=$2")
+            .bind(f.company)
+            .bind(id)
+            .fetch_one(&f.database.pool)
+            .await
+            .unwrap();
+    let mut company_multipart = format!(
+        "--skill-boundary\r\nContent-Disposition: form-data; name=\"expected_revision_id\"\r\n\r\n{current_rev}\r\n"
+    )
+    .into_bytes();
+    company_multipart.extend_from_slice(
+        b"--skill-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"skill.zip\"\r\nContent-Type: application/zip\r\n\r\n",
+    );
+    company_multipart.extend_from_slice(&data);
+    company_multipart.extend_from_slice(b"\r\n--skill-boundary--\r\n");
+    for (uri, body) in [
+        (company_uri, company_multipart),
+        (
+            format!("/ui/skill-library/{}/bundle", source.id),
+            multipart(&data),
+        ),
     ] {
         let response = app
             .clone()
-            .oneshot(request(
-                "POST",
-                &uri,
-                &owner,
-                multipart(&data),
-                CONTENT_TYPE,
-            ))
+            .oneshot(request("POST", &uri, &owner, body, CONTENT_TYPE))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);

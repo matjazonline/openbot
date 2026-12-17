@@ -35,6 +35,7 @@ async fn approve(j: &SalesJourney, id: DecisionId) {
             choice: "approve".into(),
             feedback: String::new(),
             data: json!({}),
+            teach: None,
         })
         .await
         .unwrap();

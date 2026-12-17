@@ -121,6 +121,8 @@ pub struct WorkspaceQuery {
     pub tab: Option<String>,
     pub new: Option<String>,
     pub tools: Option<String>,
+    pub note_decision_id: Option<Uuid>,
+    pub note_index: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -156,6 +158,8 @@ struct EditorState {
     /// The revision that validated, and what it compiled to.
     preview: Option<(u64, Arc<PublishedBundle>)>,
     selections: Option<pages::WorkflowSelections>,
+    /// Optional structural observation opened via `Open draft` from a learning review decision (`05` Batch E).
+    review_note: Option<String>,
 }
 
 struct Typed {
@@ -372,6 +376,24 @@ impl Ui {
             }
             pages::WorkflowTab::Bindings => {
                 self.bindings_body(company, &detail, None, None).await?
+            }
+            pages::WorkflowTab::Learnings => {
+                let Some(uc) = &self.learning else {
+                    return Err(AppError::NotFound("Workflow definition not found".into()));
+                };
+                let wf = WorkflowId::new(workflow);
+                let overview = uc
+                    .workflow_overview(self.user, super::company(company), wf)
+                    .await?;
+                let active_steps =
+                    crate::adapters::http::routes::learning::active_workflow_model_step_descriptors(
+                        &self.engine,
+                        company,
+                        wf,
+                        Some(&detail.source),
+                    )
+                    .await?;
+                pages::workflow_learnings_panel(company, &overview, &active_steps, None, None)
             }
         };
         Ok(self.render_pane(company, &detail, tab, body).await)

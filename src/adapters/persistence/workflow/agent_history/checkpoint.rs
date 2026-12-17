@@ -36,16 +36,34 @@ async fn record_on(
     actual_mode: AgentUseMode,
     prepared: &Value,
 ) -> AppResult<Option<Record>> {
+    if prepared["version"] != crate::application::workflow::agent::PREPARED_AGENT_VERSION {
+        return Err(invalid());
+    }
     let reference = reference(prepared)?;
     if actual_mode == AgentUseMode::ModelOnly {
-        return if reference.is_none() && prepared.get("history") == Some(&Value::Null) {
+        let valid_skills = prepared
+            .get("skills")
+            .and_then(|v| {
+                serde_json::from_value::<crate::application::workflow::agent::PreparedSkills>(
+                    v.clone(),
+                )
+                .ok()
+            })
+            .is_some_and(|skills| {
+                skills
+                    .validate_for_step(crate::application::workflow::registry::ModelStep::Classify)
+                    .is_ok()
+            });
+        return if reference.is_none()
+            && prepared.get("history") == Some(&Value::Null)
+            && prepared.get("tools") == Some(&serde_json::json!([]))
+            && prepared["skills"]["mode"] == serde_json::json!("inline")
+            && valid_skills
+        {
             Ok(None)
         } else {
             Err(invalid())
         };
-    }
-    if prepared["version"] != crate::application::workflow::agent::PREPARED_AGENT_VERSION {
-        return Err(invalid());
     }
     let reference =
         reference.ok_or_else(|| AppError::Conflict("Agent input was not durably queued".into()))?;

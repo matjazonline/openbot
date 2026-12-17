@@ -5,7 +5,8 @@ use crate::adapters::persistence::workflow::http::HttpPublicationSelection;
 use crate::adapters::persistence::workflow::mcp::McpPublicationSelection;
 use crate::application::workflow::IdempotencyKey;
 use crate::application::workflow::lifecycle::{
-    DefinitionTarget, DraftContent, PublishDraft, SaveDraft,
+    DefinitionTarget, DraftContent, PracticeMove, PublishDraft, SaveDraft,
+    canonicalize_practice_moves,
 };
 use crate::application::workflow::publication::PublishedBundle;
 use crate::application::workflow::reads::DefinitionSummary;
@@ -247,6 +248,8 @@ pub struct PublishBody {
     pub http: Vec<HttpSelectionBody>,
     #[serde(default)]
     pub mcp: Vec<McpSelectionBody>,
+    #[serde(default)]
+    pub practice_moves: Vec<PracticeMove>,
 }
 
 fn name<'a, T>(
@@ -292,6 +295,7 @@ pub(in crate::adapters::http::routes) struct PublishRequest<'a> {
     pub command_key: &'a str,
     pub http: &'a [HttpSelectionBody],
     pub mcp: &'a [McpSelectionBody],
+    pub practice_moves: &'a [PracticeMove],
 }
 
 /// Publish the draft at the expected revision as the version the key and selections name.
@@ -305,10 +309,20 @@ pub(in crate::adapters::http::routes) async fn publish_draft(
     let (http, mcp) = selections(request.http, request.mcp)?;
     let company = company(company_id);
     let key = IdempotencyKey::parse(request.command_key)?;
+    let canonical_moves = canonicalize_practice_moves(request.practice_moves);
     // The version is the key's and the selections': a retry publishes (or replays) the same one,
-    // and the key with other selections names another version, which the command refuses.
-    let selected = serde_json::to_string(&json!({"http": request.http, "mcp": request.mcp}))
-        .map_err(|_| AppError::BadRequest("Invalid publication selections".into()))?;
+    // and the key with other selections or practice moves names another version, which the command
+    // refuses (`FBL-P05-G1-F5`). Preserve the exact hash input when `practice_moves` is empty.
+    let selected = if canonical_moves.is_empty() {
+        serde_json::to_string(&json!({"http": request.http, "mcp": request.mcp}))
+    } else {
+        serde_json::to_string(&json!({
+            "http": request.http,
+            "mcp": request.mcp,
+            "practice_moves": canonical_moves
+        }))
+    }
+    .map_err(|_| AppError::BadRequest("Invalid publication selections".into()))?;
     let version = VersionId::new(keyed_id(
         &format!("workflow.publish:{workflow}"),
         company,
@@ -321,6 +335,7 @@ pub(in crate::adapters::http::routes) async fn publish_draft(
             expected: revision(request.expected_revision, DraftRevision::new)?,
             version,
             key,
+            practice_moves: canonical_moves,
         })
         .await?;
     Ok((version, bundle))
@@ -342,6 +357,7 @@ pub async fn publish(
             command_key: &body.command_key,
             http: &body.http,
             mcp: &body.mcp,
+            practice_moves: &body.practice_moves,
         },
     )
     .await?;

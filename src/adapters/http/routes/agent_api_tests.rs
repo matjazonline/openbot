@@ -304,12 +304,7 @@ async fn library_builder_copy_keeps_its_grants_on_an_explicit_model() {
     );
 
     let templates = ProvisioningDeployment::new(
-        Arc::new(
-            crate::application::workflow::templates::TemplateCatalogue::shipped(
-                &crate::adapters::workflow_source::WorkflowSourceDecoder,
-            )
-            .unwrap(),
-        ),
+        crate::adapters::persistence::test_support::shipped_catalogue(),
         &[],
         "agents.test",
     );

@@ -14,30 +14,33 @@ async fn autonomous_agent_skills_shared_edit_does_not_change_frozen_text_or_live
         )
         .unwrap(),
     ];
-    f.p.update_company(
-        f.scope.company.as_uuid(),
-        f.p.test_root_unit(f.scope.company.as_uuid()).await,
-        skill.id,
-        SkillWrite {
-            slug: skill.slug.as_str().into(),
-            name: skill.name.clone(),
-            description: skill.description.clone(),
-            instructions: skill.instructions.clone(),
-            files: Some(original_files.clone()),
-            required_tools: None,
-            created_by: None,
-        },
-    )
-    .await
-    .unwrap();
+    let updated =
+        f.p.update_company(
+            f.scope.actor.user_id(),
+            f.scope.company.as_uuid(),
+            skill.id,
+            skill.current_revision_id,
+            SkillWrite {
+                slug: skill.slug.as_str().into(),
+                name: skill.name.clone(),
+                description: skill.description.clone(),
+                instructions: skill.instructions.clone(),
+                files: Some(original_files.clone()),
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
     let first =
         f.p.publish_agent(f.request("original").await)
             .await
             .unwrap();
     f.p.update_company(
+        f.scope.actor.user_id(),
         f.scope.company.as_uuid(),
-        f.p.test_root_unit(f.scope.company.as_uuid()).await,
         skill.id,
+        updated.current_revision_id,
         SkillWrite {
             files: Some(vec![
                 crate::entities::skill_bundle::SkillFile::from_bytes(

@@ -133,6 +133,7 @@ pub(super) struct Browser {
     pub account: User,
     pub workspace: Arc<DepartmentWorkspace>,
     pub companies: Arc<CompanyUseCases>,
+    pub learning: Option<Arc<crate::application::learning::LearningUseCases>>,
     pub config: Arc<AppConfig>,
 }
 
@@ -154,6 +155,7 @@ impl FromRequestParts<AppState> for Browser {
             account,
             workspace: state.department_workspace.clone(),
             companies: state.company_use_cases.clone(),
+            learning: Some(state.learning_use_cases.clone()),
             config: state.config.clone(),
         })
     }
@@ -315,11 +317,27 @@ pub(super) async fn department_page(
         scope.department(branch)?;
     }
     let detail = browser.workspace.detail(&scope, id, &request).await?;
+    let learning = if request.tab == DepartmentTab::Learning {
+        let Some(uc) = &browser.learning else {
+            return Err(AppError::NotFound("Department not found".into()));
+        };
+        Some(
+            uc.department_overview(
+                browser.account.id,
+                crate::domain::workflow::CompanyId::new(company),
+                id,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let location = pages::department_workspace::Location { company, request };
     let content =
         pages::department_workspace::department_detail(&pages::department_workspace::DetailView {
             scope: &scope,
             detail: &detail,
+            learning: learning.as_ref(),
             location: &location,
             domain: &browser.config.app_domain_name,
         });
@@ -382,10 +400,23 @@ pub(crate) async fn serve_for_tests(
     companies: Arc<CompanyUseCases>,
     url: &str,
 ) -> (axum::http::StatusCode, String) {
+    serve_for_tests_with_learning(account, workspace, companies, None, url).await
+}
+
+/// [`serve`] for tests that also exercise the manager-only `tab=learning` panel.
+#[cfg(test)]
+pub(crate) async fn serve_for_tests_with_learning(
+    account: User,
+    workspace: Arc<DepartmentWorkspace>,
+    companies: Arc<CompanyUseCases>,
+    learning: Option<Arc<crate::application::learning::LearningUseCases>>,
+    url: &str,
+) -> (axum::http::StatusCode, String) {
     let browser = Browser {
         account,
         workspace,
         companies,
+        learning,
         config: super::ui::stream_tests::test_config(),
     };
     let (status, _, body) = serve(browser, url).await;

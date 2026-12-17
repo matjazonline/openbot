@@ -37,6 +37,7 @@ fn view() -> DecisionView {
         choices: vec!["accept".into(), "revise".into()],
         submission: None,
         comments: vec![],
+        teach_options: None,
     }
 }
 
@@ -47,7 +48,7 @@ fn decision_data_forms_preserve_raw_errors_and_protected_requests_are_immutable(
     view.context.thread = Some(Uuid::new_v4());
     let message = Uuid::new_v4();
     view.context.trigger_message = Some(message);
-    let linked = workflow_decision_section(&view, None, None, None);
+    let linked = workflow_decision_section(&view, None, None, None, None);
     assert!(linked.contains("href=\"/ui/message?"));
     assert!(linked.contains(&format!("message_id={message}")));
     let inputs = DecisionFormInputs::Submission(DecisionInputs {
@@ -62,6 +63,7 @@ fn decision_data_forms_preserve_raw_errors_and_protected_requests_are_immutable(
     let page = workflow_decision_section(
         &view,
         None,
+        None,
         Some(DecisionOutcome::Refused("invalid")),
         Some(&inputs),
     );
@@ -75,14 +77,14 @@ fn decision_data_forms_preserve_raw_errors_and_protected_requests_are_immutable(
     ] {
         view.subject = subject;
         view.proposal = json!({"secret_effect":"immutable <request>"});
-        let page = workflow_decision_section(&view, None, None, None);
+        let page = workflow_decision_section(&view, None, None, None, None);
         assert!(page.contains(subject.label()));
         assert!(page.contains("immutable &lt;request&gt;"));
         assert!(page.contains("name=\"data\" value=\"{}\""));
         assert!(!page.contains("name=\"data:body\""));
     }
     view.can_submit = false;
-    let page = workflow_decision_section(&view, None, None, None);
+    let page = workflow_decision_section(&view, None, None, None, None);
     assert!(!page.contains("/submit\""));
     assert!(page.contains("assigned reviewers"));
 }
@@ -91,7 +93,7 @@ fn decision_data_forms_preserve_raw_errors_and_protected_requests_are_immutable(
 #[test]
 fn decision_browser_markup_and_closed_draft_recovery() {
     let view = view();
-    let waiting = workflow_decision_page(&view, None);
+    let waiting = workflow_decision_page(&view, None, None);
     assert!(waiting.contains("id=\"decision-shell\""));
     assert!(waiting.contains("hx-sync=\"#decision-shell:queue all\""));
     let mut closed = view.clone();
@@ -113,6 +115,7 @@ fn decision_browser_markup_and_closed_draft_recovery() {
     let settled = workflow_decision_section(
         &closed,
         None,
+        None,
         Some(DecisionOutcome::Done("Decision submitted")),
         Some(&inputs),
     );
@@ -127,17 +130,150 @@ fn decision_browser_markup_and_closed_draft_recovery() {
             workflow_decision_section(
                 &view,
                 None,
+                None,
                 Some(DecisionOutcome::Done("Comment posted")),
                 None,
             ),
         )
         .unwrap();
         std::fs::write(dir.join("closed.html"), settled).unwrap();
+        let mut teach_view = view.clone();
+        teach_view.teach_options = Some(DecisionTeachOptions {
+            model_steps: vec![
+                DecisionModelStepOption {
+                    step_key: "triage".into(),
+                    step_type: "ai.classify".into(),
+                    labels: vec!["billing".into(), "support".into()],
+                },
+                DecisionModelStepOption {
+                    step_key: "draft".into(),
+                    step_type: "agent.run".into(),
+                    labels: vec![],
+                },
+            ],
+        });
+        std::fs::write(
+            dir.join("teach-waiting.html"),
+            workflow_decision_page(&teach_view, None, None),
+        )
+        .unwrap();
+        let (lr_decision, lr_projection) = learning_review_fixture();
+        std::fs::write(
+            dir.join("learning-review.html"),
+            workflow_decision_page(&lr_decision, None, Some(&lr_projection)),
+        )
+        .unwrap();
         let bp_fixtures = blueprint_plan::procedure_browser_fixtures();
         for (name, html) in bp_fixtures {
             std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
         }
     }
+}
+
+fn learning_review_fixture() -> (
+    DecisionView,
+    crate::application::workflow::learning_steps::LearningReviewView,
+) {
+    use crate::application::workflow::learning_steps::{
+        LearningReviewItem, LearningReviewSource, LearningReviewView, LearningScopeChoice,
+    };
+    let dept_id = Uuid::new_v4();
+    let desk_id = Uuid::new_v4();
+    let sig_id = Uuid::new_v4();
+    let mut v = view();
+    v.choices = vec!["approve".into(), "reject".into()];
+    v.feedback_required = vec![];
+    v.proposal = json!({
+        "kind": "learning_review",
+        "department_id": dept_id.to_string(),
+        "department_name": "Support",
+        "items": [],
+        "notes": ["Step triage should ask for the order number."]
+    });
+    let lr = LearningReviewView {
+        department_name: "Support".into(),
+        notes: vec![
+            crate::application::workflow::learning_steps::LearningReviewNote {
+                index: 0,
+                text: "Step triage should ask for the order number.".into(),
+                workflow_id: None,
+                step_key: None,
+                open_draft_href: None,
+            },
+        ],
+        scope_choices: vec![
+            LearningScopeChoice {
+                value: format!("dept:{dept_id}"),
+                label: "Department: Support".into(),
+                is_step: false,
+            },
+            LearningScopeChoice {
+                value: format!("desk:{desk_id}"),
+                label: "Desk: Support Intake".into(),
+                is_step: false,
+            },
+        ],
+        items: vec![LearningReviewItem {
+            index: 0,
+            op: "add".into(),
+            kind: "rule".into(),
+            scope_value: format!("desk:{desk_id}"),
+            scope_label: "Desk: Support Intake".into(),
+            scope_editable: true,
+            target: None,
+            current_text: None,
+            text: "Confirm the order number before checking shipping.".into(),
+            label: None,
+            level: 0,
+            max_source_level: 0,
+            external: true,
+            reason: None,
+            rationale: "Repeated customer ticket corrections.".into(),
+            source_ids: vec![sig_id.to_string()],
+            sources: vec![LearningReviewSource::Restricted],
+            runs_with: None,
+            signals_after: None,
+            idle: false,
+        }],
+        folds: Vec::new(),
+    };
+    (v, lr)
+}
+
+#[test]
+fn learning_pass_decision_review_view_renders_items_outsider_restricted_sources_and_approve_gate() {
+    let (lr_decision, mut lr_projection) = learning_review_fixture();
+    assert!(shows_learning_review(&lr_decision));
+    let html = workflow_decision_section(&lr_decision, None, Some(&lr_projection), None, None);
+    assert!(html.contains("id=\"learning-review-header\""));
+    assert!(html.contains("Outsider source"));
+    assert!(html.contains("source restricted"));
+    assert!(html.contains("Step triage should ask for the order number."));
+    assert!(
+        !html.contains("Reviewed artifact"),
+        "raw proposal pre must be replaced"
+    );
+    assert!(
+        !html.contains(r#"value="approve" class="btn btn-outline" disabled"#),
+        "valid item keeps Approve enabled"
+    );
+
+    // Invalid empty text disables Approve on initial render while Reject stays enabled.
+    lr_projection.items[0].text = "".into();
+    let invalid_html =
+        workflow_decision_section(&lr_decision, None, Some(&lr_projection), None, None);
+    assert!(invalid_html.contains(r#"value="approve" class="btn btn-outline" disabled"#));
+    assert!(!invalid_html.contains(r#"value="reject" class="btn btn-outline" disabled"#));
+
+    // Edit op locks scope (no <select name="lr:0:scope">).
+    lr_projection.items[0].op = "edit".into();
+    lr_projection.items[0].scope_editable = false;
+    lr_projection.items[0].current_text = Some("Old wording.".into());
+    lr_projection.items[0].text = "Updated wording.".into();
+    let edit_html = workflow_decision_section(&lr_decision, None, Some(&lr_projection), None, None);
+    assert!(edit_html.contains("Old wording."));
+    assert!(edit_html.contains("(fixed for edit)"));
+    assert!(!edit_html.contains(r#"<select id="lr-scope-0""#));
 }
 
 #[test]
@@ -154,7 +290,7 @@ fn knowledge_view_decision_redaction_never_echoes_proposal_comments_or_form_inpu
         viewer: crate::entities::access_level::AccessLevel::PUBLIC,
         content: crate::entities::access_level::AccessLevel::L5,
     });
-    let html = workflow_decision_section(&view, None, None, None);
+    let html = workflow_decision_section(&view, None, None, None, None);
     assert!(html.contains("Restricted run content"));
     assert!(!html.contains("private-proposal-canary") && !html.contains("private-comment-canary"));
     assert!(!html.contains("<form") && !view.can_submit && view.comments.is_empty());
@@ -178,7 +314,7 @@ fn knowledge_view_history_redaction_keeps_position_and_names_the_restriction() {
     };
     entry.redact_payload();
     view.history.push(entry);
-    let html = workflow_decision_section(&view, None, None, None);
+    let html = workflow_decision_section(&view, None, None, None, None);
     assert!(html.contains("Restricted run content") && html.contains("earlier"));
     for secret in [
         "private-digest-canary",
@@ -264,7 +400,7 @@ mod blueprint_plan {
                 },
             ],
         );
-        let html = workflow_decision_section(&approval(), Some(&review), None, None);
+        let html = workflow_decision_section(&approval(), Some(&review), None, None, None);
         let ops = html.find("Unit ops").unwrap();
         let old = html.find("Unit old-&lt;team&gt;").unwrap();
         assert!(ops < html.find("create_agent").unwrap() && html.find("set_budget").unwrap() < old);
@@ -297,7 +433,7 @@ mod blueprint_plan {
                 ],
             }],
         );
-        let html = workflow_decision_section(&approval(), Some(&review), None, None);
+        let html = workflow_decision_section(&approval(), Some(&review), None, None, None);
         assert_eq!(html.matches("Not permitted for you").count(), 1);
         assert!(html.contains(r#"data-op="assign_role" data-permitted="false""#));
         assert!(html.contains("You could not perform 1 of these operations"));
@@ -310,7 +446,7 @@ mod blueprint_plan {
     #[test]
     fn blueprint_plan_stale_or_unavailable_disables_approve() {
         let moved = plan(&"b".repeat(64), Vec::new());
-        let html = workflow_decision_section(&approval(), Some(&moved), None, None);
+        let html = workflow_decision_section(&approval(), Some(&moved), None, None, None);
         assert!(html.contains("This plan is stale") && html.contains(&"b".repeat(64)));
         assert!(approve_disabled(&html));
 
@@ -322,7 +458,7 @@ mod blueprint_plan {
             not_permitted: 0,
             omitted: 0,
         });
-        let html = workflow_decision_section(&approval(), Some(&refused), None, None);
+        let html = workflow_decision_section(&approval(), Some(&refused), None, None, None);
         assert!(html.contains("This plan is stale") && html.contains("blueprint.conflict"));
         assert!(approve_disabled(&html));
 
@@ -330,7 +466,7 @@ mod blueprint_plan {
             code: "blueprint.outside_run_unit".into(),
             message: "This run has no unit of its own".into(),
         };
-        let html = workflow_decision_section(&approval(), Some(&unavailable), None, None);
+        let html = workflow_decision_section(&approval(), Some(&unavailable), None, None, None);
         assert!(html.contains("cannot be computed for you (blueprint.outside_run_unit)"));
         assert!(approve_disabled(&html));
     }
@@ -339,12 +475,12 @@ mod blueprint_plan {
     /// decision shows no plan.
     #[test]
     fn blueprint_plan_absent_or_settled_leaves_the_page_as_before() {
-        let html = workflow_decision_section(&approval(), None, None, None);
+        let html = workflow_decision_section(&approval(), None, None, None, None);
         assert!(!html.contains("blueprint-plan") && !approve_disabled(&html));
         let mut settled = approval();
         settled.state = "completed".into();
         let review = plan(&"b".repeat(64), Vec::new());
-        let html = workflow_decision_section(&settled, Some(&review), None, None);
+        let html = workflow_decision_section(&settled, Some(&review), None, None, None);
         assert!(!html.contains("blueprint-plan"));
     }
 
@@ -367,9 +503,9 @@ mod blueprint_plan {
         });
         assert!(!shows_blueprint_review(&restricted));
         let review = plan(&"a".repeat(64), Vec::new());
-        let html = workflow_decision_section(&restricted, Some(&review), None, None);
+        let html = workflow_decision_section(&restricted, Some(&review), None, None, None);
         assert!(!html.contains("blueprint-plan") && html.contains("Restricted run content"));
-        let html = workflow_decision_section(&business, Some(&review), None, None);
+        let html = workflow_decision_section(&business, Some(&review), None, None, None);
         assert!(!html.contains("blueprint-plan"));
     }
 
@@ -441,15 +577,15 @@ mod blueprint_plan {
         vec![
             (
                 "blueprint-create",
-                workflow_decision_page(&approval(), Some(&create_review)),
+                workflow_decision_page(&approval(), Some(&create_review), None),
             ),
             (
                 "blueprint-update",
-                workflow_decision_page(&approval(), Some(&update_review)),
+                workflow_decision_page(&approval(), Some(&update_review), None),
             ),
             (
                 "blueprint-too-large",
-                workflow_decision_page(&approval(), Some(&too_large_review)),
+                workflow_decision_page(&approval(), Some(&too_large_review), None),
             ),
         ]
     }
@@ -799,7 +935,7 @@ mod blueprint_plan {
         )
         .unwrap();
         assert!(reviewed.approvable(), "in-bounds review must be approvable");
-        let html = workflow_decision_section(&approval(), Some(&reviewed), None, None);
+        let html = workflow_decision_section(&approval(), Some(&reviewed), None, None, None);
         assert!(!approve_disabled(&html), "Approve must be enabled");
 
         for expected in [
@@ -880,7 +1016,8 @@ mod blueprint_plan {
             !huge_review.approvable(),
             "oversized unshown procedure must block Approve"
         );
-        let huge_html = workflow_decision_section(&approval(), Some(&huge_review), None, None);
+        let huge_html =
+            workflow_decision_section(&approval(), Some(&huge_review), None, None, None);
         assert!(approve_disabled(&huge_html));
 
         // Missing audit for a carried procedure also disables Approve!
@@ -918,7 +1055,7 @@ mod blueprint_plan {
             "missing procedure audit must block Approve"
         );
         let no_audit_html =
-            workflow_decision_section(&approval(), Some(&no_audit_review), None, None);
+            workflow_decision_section(&approval(), Some(&no_audit_review), None, None, None);
         assert!(approve_disabled(&no_audit_html));
     }
 }

@@ -1,12 +1,24 @@
-//! Shared skill-library editor for company owners and platform operators.
+//! Shared skill-library editor for company owners and platform operators, including
+//! immutable revision history, diffing (`diff_block`), restore, and access-scoped usage
+//! (`plan/.archive/feedback-learning` 04 Batch D).
+
+use std::collections::BTreeMap;
 
 use super::*;
 use crate::application::ports::administration::ManagedUnit;
-use crate::entities::skill::{MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillSummary};
+use crate::application::workflow::authoring::line_diff;
+use crate::entities::creation::CreationProvenance;
+use crate::entities::learning::PracticeRecentUse;
+use crate::entities::skill::{
+    MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillRevision, SkillRevisionSource, SkillSummary,
+    SkillWhereUsed,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct SkillDraft {
     pub id: Option<Uuid>,
+    pub current_revision_id: Option<Uuid>,
+    pub revision_number: Option<i32>,
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -20,12 +32,22 @@ impl SkillDraft {
         Self {
             unit_id: skill.unit_id,
             id: Some(skill.id),
+            current_revision_id: Some(skill.current_revision_id),
+            revision_number: Some(skill.revision_number),
             slug: skill.slug.to_string(),
             name: skill.name.clone(),
             description: skill.description.clone(),
             instructions: skill.instructions.clone(),
         }
     }
+}
+
+/// Optional company-skill revision history and access-scoped usage panels.
+#[derive(Default)]
+pub struct SkillDetailPanels<'a> {
+    pub revisions: &'a [SkillRevision],
+    pub where_used: Option<&'a SkillWhereUsed>,
+    pub revision_usage: Option<&'a BTreeMap<Uuid, PracticeRecentUse>>,
 }
 
 /// Everything one skill-library section needs. `company_id = None` is the operator library.
@@ -42,6 +64,8 @@ pub struct SkillSection<'a> {
     pub units: &'a [ManagedUnit],
     /// The unit a new company skill gets unless another is chosen.
     pub default_unit: Option<Uuid>,
+    /// Revision history and "Where used" for the selected company skill (empty when none selected).
+    pub detail: SkillDetailPanels<'a>,
 }
 
 pub fn company_skills_section(section: &SkillSection<'_>) -> String {
@@ -56,19 +80,37 @@ pub fn company_skills_section(section: &SkillSection<'_>) -> String {
     }
 
     let draft = section.draft.cloned().unwrap_or_default();
+    let history_and_usage = match (section.company_id, draft.id) {
+        (Some(company_id), Some(skill_id)) => format!(
+            "{}{}",
+            skill_revision_history_panel(
+                company_id,
+                skill_id,
+                draft.current_revision_id,
+                section.detail.revisions,
+                section.detail.revision_usage,
+            ),
+            section
+                .detail
+                .where_used
+                .map(skill_where_used_panel)
+                .unwrap_or_default(),
+        ),
+        _ => String::new(),
+    };
     format!(
         r##"<div id="skill-library-section" class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
             {error}{notice}
             <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,1.25fr)]">
                 <section class="space-y-3">
                     <div class="flex items-center justify-between gap-3">
-                        <div><h3 class="font-semibold">Skills</h3><p class="text-xs opacity-60">Reusable instructions for agents.</p></div>
+                        <div><h3 class="font-semibold">Skills</h3><p class="text-xs opacity-60">Reusable instructions for agents and layers.</p></div>
                         {browse}
                     </div>
                     {list}
                     {pagination}
                 </section>
-                <section>{editor}</section>
+                <section class="space-y-4">{editor}{history_and_usage}</section>
             </div>
         </div>"##,
         error = form_error_banner(section.error),
@@ -119,15 +161,21 @@ fn skill_list(section: &SkillSection<'_>) -> String {
             format!(
                 r##"<article class="rounded-box border border-base-300 bg-base-200/40 p-4">
                     <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0"><h4 class="truncate font-semibold">{name}</h4>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h4 class="truncate font-semibold">{name}</h4>
+                                <span class="badge badge-ghost badge-xs">Rev #{rev}</span>
+                            </div>
                             <p class="font-mono text-xs opacity-60">{slug}</p>
-                            <p class="mt-1 text-sm opacity-70">{description}</p></div>
+                            <p class="mt-1 text-sm opacity-70">{description}</p>
+                        </div>
                         <button type="button" class="btn btn-ghost btn-xs"
                             hx-get="{edit_url}" hx-target="#skill-library-section" hx-swap="outerHTML"
                             hx-sync="#skill-library-section:replace">Edit</button>
                     </div>
                 </article>"##,
                 name = escape_html_text(&skill.name),
+                rev = skill.revision_number,
                 slug = escape_html_text(skill.slug.as_str()),
                 description = escape_html_text(&skill.description),
             )
@@ -188,11 +236,17 @@ pub fn skill_editor_fragment(
     };
     let save_url = skill_url(company_id, draft.id);
     let method = if draft.id.is_some() { "put" } else { "post" };
-    let title = if draft.id.is_some() {
-        "Edit skill"
+    let title = if let Some(num) = draft.revision_number {
+        format!(r#"Edit skill <span class="badge badge-outline badge-xs ml-1">Rev #{num}</span>"#)
+    } else if draft.id.is_some() {
+        "Edit skill".to_owned()
     } else {
-        "New skill"
+        "New skill".to_owned()
     };
+    let expected_revision_input = draft
+        .current_revision_id
+        .map(|rev| format!(r#"<input type="hidden" name="expected_revision_id" value="{rev}">"#))
+        .unwrap_or_default();
     let delete = draft.id.map_or_else(String::new, |skill_id| {
         format!(
             r##"<button type="button" class="btn btn-error btn-outline ml-auto"
@@ -206,6 +260,7 @@ pub fn skill_editor_fragment(
         r##"<form id="skill-editor" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-4"
             hx-{method}="{save_url}" hx-target="#skill-library-section" hx-swap="outerHTML"
             hx-disabled-elt="#skill-library-section button[type='submit']">
+            {expected_revision_input}
             <h3 class="font-semibold">{title}</h3>
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <label class="form-control"><span class="label text-xs opacity-70">Name</span>
@@ -218,7 +273,7 @@ pub fn skill_editor_fragment(
                 <textarea class="textarea w-full" name="description" maxlength="500" required>{description}</textarea></label>
             <label class="form-control"><span class="label text-xs opacity-70">Instructions</span>
                 <textarea class="textarea min-h-48 w-full" name="instructions" maxlength="{max_instructions}" required>{instructions}</textarea>
-                <span class="label text-xs opacity-60">Added to the prompt of every agent given this skill. At most {max_instructions} bytes.</span></label>
+                <span class="label text-xs opacity-60">Added to the prompt of every agent or layer given this skill. At most {max_instructions} bytes.</span></label>
             <div class="flex items-center gap-3 border-t border-base-300 pt-4">
                 <button type="submit" class="btn btn-primary">
                     <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
@@ -242,11 +297,234 @@ pub fn skill_editor_fragment(
     );
     format!(
         "{editor}{unit_move}{}",
-        skill_bundle_editor(company_id, draft.id)
+        skill_bundle_editor(company_id, draft.id, draft.current_revision_id)
     )
 }
 
-fn skill_bundle_editor(company: Option<Uuid>, id: Option<Uuid>) -> String {
+fn provenance_author_label(created_by: &CreationProvenance) -> String {
+    match created_by.actor_id {
+        Some(id) => format!("{} ({id})", created_by.actor_name),
+        None => created_by.actor_name.clone(),
+    }
+}
+
+/// Renders the diff between two skill revisions using the shared `diff_block` renderer.
+pub fn skill_revision_diff_fragment(from: &SkillRevision, to: &SkillRevision) -> String {
+    let diff = line_diff(&from.instructions, &to.instructions);
+    super::diff_block(
+        &diff,
+        &format!("Rev #{}", from.number),
+        &format!("Rev #{}", to.number),
+    )
+}
+
+fn skill_revision_history_panel(
+    company_id: Uuid,
+    skill_id: Uuid,
+    current_revision_id: Option<Uuid>,
+    revisions: &[SkillRevision],
+    revision_usage: Option<&BTreeMap<Uuid, PracticeRecentUse>>,
+) -> String {
+    if revisions.is_empty() {
+        return String::new();
+    }
+    let rows: String = revisions
+        .iter()
+        .map(|rev| {
+            let is_current = current_revision_id == Some(rev.id);
+            let source_label = match rev.source() {
+                SkillRevisionSource::Restore => match rev.restored_from_number {
+                    Some(num) => format!("Restored from Rev #{num}"),
+                    None => "Restore".to_owned(),
+                },
+                other => other.label().to_owned(),
+            };
+            let current_badge = if is_current {
+                r#"<span class="badge badge-info badge-xs">current</span>"#
+            } else {
+                ""
+            };
+            let restore_btn = match current_revision_id {
+                Some(expected) if !is_current => format!(
+                    r##"<form method="post" action="/ui/companies/{company_id}/skills/{skill_id}/revisions/{rev_id}/restore"
+                        hx-post="/ui/companies/{company_id}/skills/{skill_id}/revisions/{rev_id}/restore"
+                        hx-target="#skill-library-section" hx-swap="outerHTML"
+                        hx-disabled-elt="find button[type='submit']">
+                        <input type="hidden" name="expected_revision_id" value="{expected}">
+                        <button type="submit" class="btn btn-ghost btn-xs">Restore</button>
+                    </form>"##,
+                    rev_id = rev.id,
+                ),
+                _ => String::new(),
+            };
+            let usage_html = revision_usage.and_then(|map| map.get(&rev.id)).map_or_else(
+                String::new,
+                |usage| {
+                    let run_noun = if usage.run_count == 1 { "run" } else { "runs" };
+                    let hidden_note = if usage.hidden_count > 0 {
+                        format!(" (+{} hidden)", usage.hidden_count)
+                    } else {
+                        String::new()
+                    };
+                    let body = super::practice_recent_use_fragment(company_id, usage);
+                    format!(
+                        r#"<details class="mt-2 text-xs">
+                            <summary class="cursor-pointer opacity-70">Used in {count} {run_noun}{hidden_note}</summary>
+                            <div class="mt-1">{body}</div>
+                        </details>"#,
+                        count = usage.run_count,
+                    )
+                },
+            );
+            format!(
+                r#"<li class="rounded-box border border-base-300 bg-base-100 p-3 flex flex-wrap items-start justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <span class="font-semibold">Rev #{num}</span>
+                            {current_badge}
+                            <span class="badge badge-ghost badge-xs">{source}</span>
+                            <span class="opacity-70">{author}</span>
+                            <span class="opacity-60">{at}</span>
+                        </div>
+                        <p class="mt-0.5 font-mono text-xs opacity-60">{rev_id}</p>
+                        {usage_html}
+                    </div>
+                    {restore_btn}
+                </li>"#,
+                num = rev.number,
+                source = escape_html_text(&source_label),
+                author = escape_html_text(&provenance_author_label(&rev.created_by)),
+                at = escape_html_text(&format_date_time(rev.created_at)),
+                rev_id = rev.id,
+            )
+        })
+        .collect();
+
+    let compare_section = if revisions.len() >= 2 {
+        let to_default = &revisions[0];
+        let from_default = &revisions[1];
+        let options = |selected: Uuid| -> String {
+            revisions
+                .iter()
+                .map(|rev| {
+                    let sel = if rev.id == selected { " selected" } else { "" };
+                    format!(
+                        r#"<option value="{id}"{sel}>Rev #{num} ({source})</option>"#,
+                        id = rev.id,
+                        num = rev.number,
+                        source = escape_html_text(rev.source().label()),
+                    )
+                })
+                .collect()
+        };
+        let initial_diff = skill_revision_diff_fragment(from_default, to_default);
+        format!(
+            r##"<div class="border-t border-base-300 pt-3 space-y-2">
+                <h4 class="text-xs font-semibold">Compare revisions</h4>
+                <form hx-get="/ui/companies/{company_id}/skills/{skill_id}/diff"
+                    hx-target="#skill-revision-diff" hx-swap="innerHTML"
+                    class="flex flex-wrap items-end gap-2">
+                    <label class="flex flex-col gap-1"><span class="text-xs">From</span>
+                        <select name="from" class="select select-sm">{from_opts}</select></label>
+                    <label class="flex flex-col gap-1"><span class="text-xs">To</span>
+                        <select name="to" class="select select-sm">{to_opts}</select></label>
+                    <button type="submit" class="btn btn-ghost btn-sm">Compare</button>
+                </form>
+                <div id="skill-revision-diff">{initial_diff}</div>
+            </div>"##,
+            from_opts = options(from_default.id),
+            to_opts = options(to_default.id),
+        )
+    } else {
+        String::new()
+    };
+
+    format!(
+        r#"<section id="skill-revision-history" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
+            <div>
+                <h3 class="font-semibold">Revision history ({count})</h3>
+                <p class="text-xs opacity-70">Revisions are immutable. Restoring writes a new revision copying the selected one.</p>
+            </div>
+            <ul class="space-y-2">{rows}</ul>
+            {compare_section}
+        </section>"#,
+        count = revisions.len(),
+    )
+}
+
+fn skill_where_used_panel(used: &SkillWhereUsed) -> String {
+    let layers_html = if used.layers.is_empty() {
+        r#"<p class="text-xs opacity-60">Not attached to any layer you manage.</p>"#.to_owned()
+    } else {
+        let items: String = used
+            .layers
+            .iter()
+            .map(|entry| {
+                let step = entry
+                    .step_key
+                    .as_deref()
+                    .map(|k| format!(" · step <code>{}</code>", escape_html_text(k)))
+                    .unwrap_or_default();
+                format!(
+                    r#"<li class="text-xs"><span class="badge badge-ghost badge-xs">{layer}</span> <span class="font-semibold">{label}</span>{step} <span class="opacity-60">(position #{pos})</span></li>"#,
+                    layer = escape_html_text(entry.layer.as_str()),
+                    label = escape_html_text(&entry.target_label),
+                    pos = entry.position + 1,
+                )
+            })
+            .collect();
+        format!(r#"<ul class="space-y-1">{items}</ul>"#)
+    };
+    let agents_html = if used.agent_revisions.is_empty() {
+        r#"<p class="text-xs opacity-60">Not pinned by any agent revision you manage.</p>"#
+            .to_owned()
+    } else {
+        let items: String = used
+            .agent_revisions
+            .iter()
+            .map(|entry| {
+                let active = if entry.is_active {
+                    r#"<span class="badge badge-info badge-xs">active</span>"#
+                } else {
+                    r#"<span class="badge badge-ghost badge-xs">historical</span>"#
+                };
+                let rev_label = entry
+                    .skill_revision_number
+                    .map(|n| format!("Rev #{n}"))
+                    .unwrap_or_else(|| entry.skill_revision_id.to_string());
+                format!(
+                    r#"<li class="text-xs"><span class="font-semibold">{agent}</span> {active} · pins <span class="badge badge-outline badge-xs">{rev}</span> · <span class="font-mono opacity-60">agent rev {arev}</span></li>"#,
+                    agent = escape_html_text(&entry.agent_name),
+                    rev = escape_html_text(&rev_label),
+                    arev = entry.agent_revision_id,
+                )
+            })
+            .collect();
+        format!(r#"<ul class="space-y-1">{items}</ul>"#)
+    };
+    let hidden_note = if used.hidden_count > 0 {
+        format!(
+            r#"<p class="text-xs opacity-60">Plus {} additional use(s) in units you do not manage.</p>"#,
+            used.hidden_count
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<section id="skill-where-used" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
+            <h3 class="font-semibold">Where used</h3>
+            <div class="space-y-1"><h4 class="text-xs font-semibold opacity-70">Layer attachments</h4>{layers_html}</div>
+            <div class="space-y-1"><h4 class="text-xs font-semibold opacity-70">Agent revisions</h4>{agents_html}</div>
+            {hidden_note}
+        </section>"#
+    )
+}
+
+fn skill_bundle_editor(
+    company: Option<Uuid>,
+    id: Option<Uuid>,
+    current_revision_id: Option<Uuid>,
+) -> String {
     let base = skill_url(company, None);
     let selected = skill_url(company, id);
     let upload = if id.is_some() {
@@ -258,6 +536,15 @@ fn skill_bundle_editor(company: Option<Uuid>, id: Option<Uuid>) -> String {
         "Replace directory"
     } else {
         "Import directory"
+    };
+    let expected_revision_input = if id.is_some() {
+        current_revision_id
+            .map(|rev| {
+                format!(r#"<input type="hidden" name="expected_revision_id" value="{rev}">"#)
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
     };
     let saved = id.map_or_else(String::new, |_| format!(
         r##"<a class="link" href="{selected}/bundle">Download ZIP</a>
@@ -272,6 +559,7 @@ fn skill_bundle_editor(company: Option<Uuid>, id: Option<Uuid>) -> String {
         <form method="post" action="{upload}" enctype="multipart/form-data" hx-post="{upload}"
             hx-encoding="multipart/form-data" hx-target="#skill-library-section" hx-swap="outerHTML"
             hx-disabled-elt="#skill-library-section button[type='submit']" class="space-y-3">
+            {expected_revision_input}
             <label class="form-control"><span class="label text-xs">ZIP, up to 1 MiB; 64 supporting files and 512 KiB of decoded assets</span>
                 <input type="file" class="file-input w-full" name="bundle" accept=".zip,application/zip" required></label>
             <button type="submit" class="btn btn-secondary">

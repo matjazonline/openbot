@@ -36,7 +36,7 @@ impl VerifiedOwner {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StaticAccountInput {
     pub key: AccountKey,
     pub app: AppId,
@@ -111,23 +111,47 @@ pub async fn save_static_account_by_key(
     owner: &VerifiedOwner,
     input: StaticAccountInput,
 ) -> IntegrationResult<ConnectedAccount> {
+    // Two submits of one card can race on the key: the loser's create or replace conflicts, and
+    // looking again finds the winner's account to replace. Bounded, so a key that keeps changing
+    // ends in the conflict rather than a loop.
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let saved = match find_account_by_key(gateway, owner, &input.key).await? {
+            Some(existing) => {
+                gateway
+                    .replace_static_account(owner, existing.id, existing.revision, input.clone())
+                    .await
+            }
+            None => gateway.create_static_account(owner, input.clone()).await,
+        };
+        match saved {
+            Err(IntegrationError::Conflict) if attempts < 3 => continue,
+            other => return other,
+        }
+    }
+}
+
+async fn find_account_by_key(
+    gateway: &dyn IntegrationGateway,
+    owner: &VerifiedOwner,
+    key: &AccountKey,
+) -> IntegrationResult<Option<ConnectedAccount>> {
     let mut after = None;
     // Bounded like the card's account choice: 20 pages of 50.
     for _ in 0..20 {
         let page = gateway
             .list_accounts(owner, PageRequest::new(after, 50)?)
             .await?;
-        if let Some(existing) = page.accounts.into_iter().find(|a| a.key == input.key) {
-            return gateway
-                .replace_static_account(owner, existing.id, existing.revision, input)
-                .await;
+        if let Some(existing) = page.accounts.into_iter().find(|a| &a.key == key) {
+            return Ok(Some(existing));
         }
         match page.next {
             Some(next) => after = Some(next),
-            None => break,
+            None => return Ok(None),
         }
     }
-    gateway.create_static_account(owner, input).await
+    Ok(None)
 }
 
 #[derive(Debug, Clone)]

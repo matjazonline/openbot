@@ -173,6 +173,7 @@ fn message_request(
         },
         contract: tool,
         arguments,
+        idempotency: None,
         context: context(facts),
     })
 }

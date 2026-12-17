@@ -85,7 +85,7 @@ impl WorkflowInspection for NoRuntime {
     }
 }
 
-struct AdmissionFixture {
+pub(in crate::adapters::persistence::workflow::tests) struct AdmissionFixture {
     binding: BindingFixture,
 }
 impl AdmissionFixture {
@@ -112,7 +112,11 @@ impl AdmissionFixture {
     fn persistence(&self) -> &PostgresPersistence {
         &self.binding.fixture.persistence
     }
-    fn request(&self, key: &str, trigger: TriggerRef) -> AdmitWorkflowRequest {
+    pub(in crate::adapters::persistence::workflow::tests) fn request(
+        &self,
+        key: &str,
+        trigger: TriggerRef,
+    ) -> AdmitWorkflowRequest {
         AdmitWorkflowRequest {
             history_session: None,
             company_id: self.binding.target.company,
@@ -129,7 +133,7 @@ impl AdmissionFixture {
             admission_claim: None,
         }
     }
-    fn manual(&self) -> TriggerRef {
+    pub(in crate::adapters::persistence::workflow::tests) fn manual(&self) -> TriggerRef {
         TriggerRef::new(
             self.binding.target.company,
             TriggerId::new(Uuid::new_v4()),
@@ -137,7 +141,10 @@ impl AdmissionFixture {
         )
         .unwrap()
     }
-    async fn prepare(&self, request: AdmitWorkflowRequest) -> PreparedAdmission {
+    pub(in crate::adapters::persistence::workflow::tests) async fn prepare(
+        &self,
+        request: AdmitWorkflowRequest,
+    ) -> PreparedAdmission {
         let capture = Capture::default();
         WorkflowService::new(
             self.persistence().clone(),

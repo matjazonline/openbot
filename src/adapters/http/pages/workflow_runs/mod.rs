@@ -177,6 +177,60 @@ document.addEventListener('htmx:beforeRequest', function (event) {
     if (!element.closest('#run-pane, #run-list, #run-board, #workflow-decision')) return;
     element.addEventListener('htmx:beforeOnLoad', discardDetachedRunResponse, { once: true });
 });
+var lrEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+function utf8Bytes(str) {
+    return lrEncoder ? lrEncoder.encode(str).length : str.length;
+}
+function validateLearningReviewForm(root) {
+    var container = (root && root.querySelector) ? root.querySelector('[data-learning-review-form]') : document.querySelector('[data-learning-review-form]');
+    if (!container) return;
+    var form = container.closest('form');
+    if (!form) return;
+    var approveBtn = form.querySelector('button[type="submit"][value="approve"]');
+    if (!approveBtn) return;
+    var valid = true;
+    var items = container.querySelectorAll('[data-lr-item]');
+    items.forEach(function (card) {
+        var keep = card.querySelector('[data-lr-keep]');
+        if (keep && !keep.checked) return;
+        var op = card.getAttribute('data-lr-op') || '';
+        var kind = card.getAttribute('data-lr-kind') || '';
+        if (op !== 'retire') {
+            var textEl = card.querySelector('[data-lr-text]');
+            var textVal = textEl ? textEl.value.trim() : '';
+            var textLen = utf8Bytes(textVal);
+            if (textLen < 1 || textLen > 512) valid = false;
+        }
+        if (kind === 'example' && op !== 'retire') {
+            var labelEl = card.querySelector('[data-lr-label]');
+            var labelVal = labelEl ? labelEl.value.trim() : '';
+            var labelLen = utf8Bytes(labelVal);
+            if (labelLen < 1 || labelLen > 140) valid = false;
+        }
+        var levelEl = card.querySelector('[data-lr-level]');
+        if (levelEl) {
+            var lvl = parseInt(levelEl.value, 10);
+            if (isNaN(lvl) || lvl < 0 || lvl > 9) valid = false;
+        }
+    });
+    approveBtn.disabled = !valid;
+}
+document.addEventListener('input', function (event) {
+    if (event.target && event.target.closest && event.target.closest('[data-learning-review-form]')) {
+        validateLearningReviewForm(document);
+    }
+});
+document.addEventListener('change', function (event) {
+    if (event.target && event.target.closest && event.target.closest('[data-learning-review-form]')) {
+        validateLearningReviewForm(document);
+    }
+});
+document.addEventListener('htmx:afterSwap', function () { validateLearningReviewForm(document); });
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { validateLearningReviewForm(document); });
+} else {
+    validateLearningReviewForm(document);
+}
 "#;
 
 /// A run state as a badge: what it is, and for a waiting run what it waits on.

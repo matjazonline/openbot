@@ -38,11 +38,14 @@ async fn skill_bundle_persistence_create_update_preserve_and_scope_round_trip() 
     let mut update = initial.clone();
     update.instructions.push_str("Edit two.\n");
     update.files = Some(assets(b"print('two')\n", false));
+    let owner_actor = company_owner(&p, owner).await;
+    let foreign_actor = company_owner(&p, foreign).await;
     let updated = p
         .update_company(
+            owner_actor,
             owner,
-            p.test_root_unit(owner).await,
             created.id,
+            created.current_revision_id,
             update.clone(),
         )
         .await
@@ -52,32 +55,41 @@ async fn skill_bundle_persistence_create_update_preserve_and_scope_round_trip() 
     let mut metadata_only = update.clone();
     metadata_only.files = None;
     metadata_only.name = "Edited metadata".into();
-    p.update_company(
-        owner,
-        p.test_root_unit(owner).await,
-        created.id,
-        metadata_only,
-    )
-    .await
-    .unwrap();
+    let meta_updated = p
+        .update_company(
+            owner_actor,
+            owner,
+            created.id,
+            updated.current_revision_id,
+            metadata_only,
+        )
+        .await
+        .unwrap();
     let current = p.get_company(owner, created.id).await.unwrap().unwrap();
     assert_eq!(current.files, updated.files);
     assert_eq!(current.instructions, update.instructions);
     assert!(p.get_company(foreign, created.id).await.unwrap().is_none());
     assert!(
         p.update_company(
+            foreign_actor,
             foreign,
-            p.test_root_unit(foreign).await,
             created.id,
+            meta_updated.current_revision_id,
             initial
         )
         .await
         .is_err()
     );
     update.files = Some(vec![]);
-    p.update_company(owner, p.test_root_unit(owner).await, created.id, update)
-        .await
-        .unwrap();
+    p.update_company(
+        owner_actor,
+        owner,
+        created.id,
+        meta_updated.current_revision_id,
+        update,
+    )
+    .await
+    .unwrap();
     assert!(
         p.get_company(owner, created.id)
             .await
@@ -138,9 +150,16 @@ async fn skill_bundle_library_copy_renames_only_new_identity_and_keeps_assets_in
     assert_eq!(second.files, source.files);
     let mut changed = directory(second.slug.as_str());
     changed.files = Some(assets(b"print('copy changed')", false));
-    p.update_company(company, p.test_root_unit(company).await, second.id, changed)
-        .await
-        .unwrap();
+    let company_actor = company_owner(&p, company).await;
+    p.update_company(
+        company_actor,
+        company,
+        second.id,
+        second.current_revision_id,
+        changed,
+    )
+    .await
+    .unwrap();
     let unchanged = p.get_library(source.id).await.unwrap().unwrap();
     assert_eq!(unchanged.instructions, source.instructions);
     assert_eq!(unchanged.files, source.files);
@@ -233,13 +252,19 @@ async fn skill_bundle_database_constraints_match_the_domain_and_refuse_direct_in
         assert_eq!(rust, sql, "validation case {index}");
     }
     let mut tx = pool.begin().await.unwrap();
-    let error = sqlx::query("UPDATE skills SET files=$1 WHERE company_id=$2 AND id=$3")
-        .bind(json!([{"path":"../escape","content_base64":"AA==","executable":true}]))
-        .bind(company)
-        .bind(skill.id)
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
+    let provenance = serde_json::to_value(CreationProvenance::system()).unwrap();
+    let error = sqlx::query(
+        "INSERT INTO skill_revisions (id, company_id, skill_id, number, name, description, instructions, files, created_by) \
+         VALUES ($1, $2, $3, 2, 'Bad', 'Bad', 'Bad', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(company)
+    .bind(skill.id)
+    .bind(json!([{"path":"../escape","content_base64":"AA==","executable":true}]))
+    .bind(provenance)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
     assert_eq!(
         error.as_database_error().unwrap().code().as_deref(),
         Some("23514")

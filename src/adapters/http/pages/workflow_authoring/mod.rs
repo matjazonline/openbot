@@ -225,6 +225,7 @@ pub enum WorkflowTab {
     Versions,
     Bindings,
     Sample,
+    Learnings,
 }
 impl WorkflowTab {
     pub fn parse(value: Option<&str>) -> Self {
@@ -232,6 +233,7 @@ impl WorkflowTab {
             Some("versions") => Self::Versions,
             Some("sample") => Self::Sample,
             Some("bindings") => Self::Bindings,
+            Some("learnings") => Self::Learnings,
             _ => Self::Editor,
         }
     }
@@ -241,6 +243,7 @@ impl WorkflowTab {
             Self::Versions => "versions",
             Self::Sample => "sample",
             Self::Bindings => "bindings",
+            Self::Learnings => "learnings",
         }
     }
 }
@@ -294,7 +297,7 @@ pub fn workflow_pane(header: &WorkflowHeader<'_>, tab: WorkflowTab, body: &str) 
                     <a class="btn btn-ghost btn-xs ml-auto" href="/ui/workflow-runs?company_id={company_id}&amp;view=board&amp;workflow_id={workflow}">Runs board</a>
                 </div>
                 <p class="mt-1 text-xs opacity-60">Draft revision {revision} · {versions} published version{plural}{origin}</p>
-                <nav role="tablist" class="tabs tabs-border mt-3" aria-label="Workflow views">{editor}{sample_tab}{versions_tab}{bindings_tab}</nav>
+                <nav role="tablist" class="tabs tabs-border mt-3" aria-label="Workflow views">{editor}{sample_tab}{versions_tab}{bindings_tab}{learnings_tab}</nav>
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">{body}</div>
         </section>"##,
@@ -306,6 +309,7 @@ pub fn workflow_pane(header: &WorkflowHeader<'_>, tab: WorkflowTab, body: &str) 
         editor = tab_link(WorkflowTab::Editor, "Editor"),
         versions_tab = tab_link(WorkflowTab::Versions, "Versions and usage"),
         bindings_tab = tab_link(WorkflowTab::Bindings, "Bindings"),
+        learnings_tab = tab_link(WorkflowTab::Learnings, "Learnings"),
     )
 }
 
