@@ -11436,16 +11436,11 @@ ALTER TABLE ONLY public.workflow_message_destinations
 -- Name: workflow_message_delivery_events workflow_message_event_destination; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
+-- The destination row proves the event's run, so the event has no key of its own to workflow_runs.
+-- Such a key would make every recorded delivery outcome lock the run after the delivery, while a
+-- run that finishes locks itself first and then its deliveries: a deadlock.
 ALTER TABLE ONLY public.workflow_message_delivery_events
     ADD CONSTRAINT workflow_message_event_destination FOREIGN KEY (company_id, invocation_id, ordinal, delivery_id) REFERENCES public.workflow_message_destinations(company_id, invocation_id, ordinal, delivery_id) ON DELETE CASCADE;
-
-
---
--- Name: workflow_message_delivery_events workflow_message_event_owner; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.workflow_message_delivery_events
-    ADD CONSTRAINT workflow_message_event_owner FOREIGN KEY (company_id, run_id) REFERENCES public.workflow_runs(company_id, id) ON DELETE CASCADE;
 
 
 --

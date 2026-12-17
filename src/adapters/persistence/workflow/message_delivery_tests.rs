@@ -1,8 +1,11 @@
 //! 04.11 delivery-engine effects: workflow-linked `begin_part` rechecks, duplicate callbacks,
 //! the reaper's parent locks and the receipt events every producer writes (D2 §4.1, §6; D3 §D).
 use super::*;
+use crate::adapters::persistence::delivery::cancellation::{
+    CancelledDeliveries, cancel_workflow_deliveries_on,
+};
 use crate::adapters::persistence::workflow::persistence_bound::recorder::Injected;
-use crate::entities::transport::DeliveryStatus;
+use crate::entities::transport::{DeliveryCancellationReason, DeliveryStatus};
 use crate::transport::{DeliveryOutcome, DeliveryQueue, PartResult, ProviderSendOutcome};
 use std::time::Duration;
 
@@ -102,6 +105,64 @@ async fn workflow_message_delivery_begin_part_refuses_a_run_past_its_deadline() 
         .unwrap();
     let outcome = begin(&setup, delivery).await;
     assert_refused(&setup, delivery, outcome, "workflow_expired").await;
+}
+
+/// A run that finishes locks itself and then cancels what it still owes. Recording what the
+/// provider said holds the delivery, so it must not need the run as well: each would wait for the
+/// other, and the database would abort one, losing the outcome of an email that went out.
+#[tokio::test]
+async fn workflow_message_delivery_outcome_is_recorded_while_its_run_finishes() {
+    let (setup, delivery) = Box::pin(parked_user(&[To::User])).await;
+    let p = &setup.fixture.persistence;
+    let run = setup.scope().run;
+    let claimed = claim(p, delivery).await;
+    let part = claimed.parts[0].id;
+    assert!(
+        p.begin_part(&claimed.lease, part)
+            .await
+            .unwrap()
+            .lease_held()
+    );
+    let mut finishing = setup.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM workflow_runs WHERE id=$1 FOR UPDATE")
+        .bind(run.as_uuid())
+        .execute(&mut *finishing)
+        .await
+        .unwrap();
+    let accepted = ProviderSendOutcome::Delivered { provider_key: None };
+    let recorded = tokio::time::timeout(
+        Duration::from_secs(10),
+        p.complete_part(PartResult {
+            fence: &claimed.lease,
+            part_id: part,
+            outcome: &accepted,
+        }),
+    )
+    .await
+    .expect("recording an outcome does not wait for the run");
+    assert_eq!(
+        recorded.unwrap(),
+        DeliveryOutcome::Applied(DeliveryStatus::Delivered)
+    );
+    let cancelled = cancel_workflow_deliveries_on(
+        &mut finishing,
+        setup.scope().company.as_uuid(),
+        run.as_uuid(),
+        None,
+        DeliveryCancellationReason::WorkflowExpired,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled, CancelledDeliveries::default());
+    finishing.commit().await.unwrap();
+    assert_eq!(
+        delivery_row(setup.pool(), delivery).await.status,
+        "delivered"
+    );
+    assert_eq!(
+        events(setup.pool(), run).await,
+        vec![(0, "sending".into(), "delivered".into())]
+    );
 }
 
 /// The accepted path, then a duplicate unchanged callback: no status change, no second event.
