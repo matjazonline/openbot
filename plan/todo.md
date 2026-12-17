@@ -9,7 +9,7 @@ It now lives in bizi44 (`services/attribution/`, CRM included; copied 2026-12-13
 `0bc429f0a`). Remove Openbot's copy and its SSO integration (reset the DB):
 
 - `services/attribution/`, `.github/workflows/attribution-service.yml`, `scripts/attribution/`,
-  `docs/contracts/attribution-identity.openapi.json`, `plan/attribution-cookie/`
+  `docs/contracts/attribution-identity.openapi.json`
 - `src/{application,infra}/attribution.rs`, `src/adapters/{http,persistence}/attribution/`, their
   app-state/worker/`routes/user.rs` wiring, `OPENBOT_ATTRIBUTION_*` config, `attribution_*`
   tables in the init migration
