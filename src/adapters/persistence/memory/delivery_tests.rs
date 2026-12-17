@@ -6,7 +6,7 @@ use crate::adapters::memory_service::MemoryServiceHttp;
 use crate::adapters::memory_service::contract_fake::ContractFake;
 use crate::adapters::persistence::credentials::envelope::CredentialContext;
 use crate::app_error::AppResult;
-use crate::application::memory::*;
+use crate::application::{memory::*, workflow::work_limits::OwnWorkLimits};
 use crate::domain::workflow::{ExecutionId, RunId};
 use crate::entities::access_level::AccessLevel;
 use crate::infra::memory_config::{MemoryServiceConfig, ProvisionerToken};
@@ -362,8 +362,8 @@ async fn memory_integration_delivery_fences_competing_claimants_and_bounds_attem
     (f.company, f.root) = (first, first_root);
     let store = f.persistence.clone();
     let (a, b) = tokio::join!(
-        store.claim_delivery(Uuid::new_v4(), DELIVERY_LEASE),
-        store.claim_delivery(Uuid::new_v4(), DELIVERY_LEASE)
+        store.claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 1),
+        store.claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 1)
     );
     let (DeliveryClaimOutcome::Claimed(a), DeliveryClaimOutcome::Claimed(b)) =
         (a.unwrap(), b.unwrap())
@@ -374,7 +374,7 @@ async fn memory_integration_delivery_fences_competing_claimants_and_bounds_attem
     sqlx::query("UPDATE memory_deliveries SET lease_until = clock_timestamp() - interval '1 second' WHERE company_id = $1 AND id = $2")
         .bind(a.company).bind(a.id).execute(f.pool()).await.unwrap();
     let DeliveryClaimOutcome::Claimed(again) = store
-        .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE)
+        .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 1)
         .await
         .unwrap()
     else {
@@ -394,7 +394,7 @@ async fn memory_integration_delivery_fences_competing_claimants_and_bounds_attem
         .bind(a.company).bind(a.id).execute(f.pool()).await.unwrap();
     assert!(matches!(
         store
-            .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE)
+            .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 1)
             .await
             .unwrap(),
         DeliveryClaimOutcome::Settled
@@ -731,7 +731,7 @@ async fn memory_integration_delivery_claims_are_fair_across_companies() {
     let store: &dyn MemoryDeliveryStore = &f.persistence;
     let claim = || async {
         match store
-            .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE)
+            .claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 1)
             .await
             .unwrap()
         {
@@ -759,6 +759,31 @@ async fn memory_integration_delivery_claims_are_fair_across_companies() {
     let third = claim().await.expect("the busy company's next intent");
     assert_eq!(third.company, busy);
     assert_ne!(third.id, first.id, "the retried intent backs off");
+
+    // Its own limit lets a company have more in flight, as far as the worker's lanes allow.
+    let own = OwnWorkLimits {
+        background_memory_calls: Some(2),
+        ..OwnWorkLimits::NONE
+    };
+    f.persistence.set_own_work_limits(f.owner, busy, own).await;
+    assert!(
+        claim().await.is_none(),
+        "one per company is all the lanes allow"
+    );
+    let more = || store.claim_delivery(Uuid::new_v4(), DELIVERY_LEASE, 3);
+    let DeliveryClaimOutcome::Claimed(fourth) = more().await.unwrap() else {
+        panic!("the busy company may have two in flight");
+    };
+    assert_eq!(fourth.company, busy);
+    sqlx::query("UPDATE memory_deliveries SET available_at = clock_timestamp() WHERE id = $1")
+        .bind(first.id)
+        .execute(f.pool())
+        .await
+        .unwrap();
+    assert!(
+        matches!(more().await.unwrap(), DeliveryClaimOutcome::Empty),
+        "its third waits"
+    );
 }
 
 /// Delegates to the service client, holding each save until `width` saves are in flight at
@@ -863,8 +888,10 @@ impl MemoryDeliveryStore for Counted {
         &self,
         worker: Uuid,
         lease: Duration,
+        most_per_company: usize,
     ) -> AppResult<DeliveryClaimOutcome> {
-        self.counted(self.inner.claim_delivery(worker, lease)).await
+        self.counted(self.inner.claim_delivery(worker, lease, most_per_company))
+            .await
     }
     async fn complete_delivery(
         &self,
@@ -1162,7 +1189,7 @@ async fn memory_integration_a_completion_behind_a_row_lock_gives_up_and_is_recla
     .await;
     let DeliveryClaimOutcome::Claimed(claim) = f
         .persistence
-        .claim_delivery(Uuid::new_v4(), Duration::from_secs(60))
+        .claim_delivery(Uuid::new_v4(), Duration::from_secs(60), 1)
         .await
         .unwrap()
     else {

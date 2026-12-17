@@ -1,5 +1,5 @@
-//! The deployment operator's view of every company: what each is running, and how many workflow
-//! jobs may run at once in total and per company.
+//! The deployment operator's view of every company: what each is running, how many workflow jobs
+//! may run at once in total and per company, and what else one company may hold at once.
 
 use std::sync::Arc;
 use tracing::info;
@@ -12,9 +12,12 @@ use crate::{
             CompanyActivity, CompanyLoad, CompanyLoadQuery, CompanyLoadReader, DeploymentLoad,
             OpenRun,
         },
-        workflow::capacity::{
-            CompanyLimitWrite, InstalledCapacity, PolicyWrite, WorkflowCapacity,
-            WorkflowCapacityPolicy,
+        workflow::{
+            capacity::{
+                CompanyLimitWrite, CompanyLimits, InstalledCapacity, InstalledCompanyLimits,
+                PolicyWrite, WorkflowCapacity, WorkflowCapacityPolicy,
+            },
+            work_limits::WorkLimits,
         },
     },
     entities::user::Caller,
@@ -65,6 +68,7 @@ pub struct CompaniesOverview {
 #[derive(Debug, Clone)]
 pub struct CompanyWork {
     pub capacity: InstalledCapacity,
+    pub own: InstalledCompanyLimits,
     pub load: CompanyLoad,
     pub runs: Vec<OpenRun>,
 }
@@ -119,6 +123,7 @@ impl OperatorCompanyUseCases {
             .ok_or_else(|| AppError::NotFound("Company not found".into()))?;
         Ok(CompanyWork {
             capacity: self.capacity.capacity().await?,
+            own: self.capacity.company_limits(company).await?,
             load,
             runs: self.loads.open_runs(company).await?,
         })
@@ -137,6 +142,7 @@ impl OperatorCompanyUseCases {
         &self,
         caller: &Caller,
         policy: WorkflowCapacityPolicy,
+        work: WorkLimits,
         expected_revision: i64,
     ) -> AppResult<()> {
         require_operator(caller)?;
@@ -144,30 +150,33 @@ impl OperatorCompanyUseCases {
             .write_policy(PolicyWrite {
                 actor: caller.user_id,
                 policy,
+                work,
                 expected_revision,
             })
             .await?;
         info!(operator_id = %caller.user_id, total = policy.global(),
-            per_company = policy.company(), "Workflow job limits changed");
+            per_company = policy.company(), ?work, "Company limits changed");
         Ok(())
     }
 
-    pub async fn set_company_limit(
+    pub async fn set_company_limits(
         &self,
         caller: &Caller,
         company: Uuid,
-        limit: Option<u16>,
+        limits: CompanyLimits,
+        expected_revision: i64,
     ) -> AppResult<()> {
         require_operator(caller)?;
         self.capacity
-            .write_company_limit(CompanyLimitWrite {
+            .write_company_limits(CompanyLimitWrite {
                 actor: caller.user_id,
                 company,
-                limit,
+                limits,
+                expected_revision,
             })
             .await?;
-        info!(operator_id = %caller.user_id, company_id = %company, limit,
-            "Company workflow job limit changed");
+        info!(operator_id = %caller.user_id, company_id = %company, ?limits,
+            "One company's limits changed");
         Ok(())
     }
 }

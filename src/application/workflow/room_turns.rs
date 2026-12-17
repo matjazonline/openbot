@@ -97,6 +97,9 @@ pub trait RoomTurnQueue: Send + Sync {
     /// turn with a live lease: a lost claim is left for reclaim.
     async fn settle_explained(&self, claim: TurnClaim) -> AppResult<bool>;
     async fn defer_turn(&self, claim: TurnClaim) -> AppResult<bool>;
+    /// Offer the turn again later without spending its attempt, while the company's run queue is
+    /// full. The discussion's deadline ends the wait.
+    async fn hold_turn(&self, claim: TurnClaim) -> AppResult<bool>;
     /// Cancel the live runs of turns that were cancelled while active (D1.7); returns how many.
     async fn cancel_turn_runs(&self, page: u16) -> AppResult<usize>;
     /// End discussions past their deadline (D1.11): `expired`, their open turns `room.deadline`,
@@ -183,6 +186,9 @@ impl<Q: RoomTurnQueue, A: RoomTurnAdmitter> RoomTurns<Q, A> {
             }
             Classified::Settled(BindingOutcome::Failed(reason)) => {
                 self.queue.settle_turn(turn.claim, true, reason).await?;
+            }
+            Classified::QueueFull => {
+                self.queue.hold_turn(turn.claim).await?;
             }
             Classified::Transient if turn.attempts < MAX_TURN_ATTEMPTS => {
                 self.queue.defer_turn(turn.claim).await?;

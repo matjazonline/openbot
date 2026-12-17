@@ -4,7 +4,7 @@
 //! the occurrence under the claim that owns it. No thread or prompt message is created.
 
 use super::message_admission::{BindingOutcome, Classified, WorkflowAdmitter};
-use super::trigger_admission::classify_admission_result;
+use super::trigger_admission::{admission_deferral_over, classify_admission_result};
 use super::triggers::ScheduleTriggerInput;
 use super::{
     AdmissionClaim, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, RelatedAssociation,
@@ -16,7 +16,7 @@ use crate::domain::entities::schedule::ClaimedScheduleRun;
 use crate::domain::monitoring::MonitoringService;
 use crate::domain::workflow::{
     BindingRevision, CompanyId, RunId, ScheduleId, ScheduleOccurrenceId, TriggerId, TriggerRef,
-    TriggerSource, WorkflowBindingId,
+    TriggerRefusalReason, TriggerSource, WorkflowBindingId,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -129,6 +129,9 @@ pub trait ScheduleOccurrences: Send + Sync {
     /// Pending again after backoff, or failed after the last attempt; either way the schedule's
     /// `last_error` names it.
     async fn record_error(&self, claim: OccurrenceClaim, error: &str) -> AppResult<ErrorRecorded>;
+    /// Pending again later without spending the attempt, while the company's run queue is full;
+    /// the schedule's `last_error` says so. `false` when the claim was lost first.
+    async fn hold_occurrence(&self, claim: OccurrenceClaim, error: &str) -> AppResult<bool>;
     /// Delete a claimed occurrence whose desk's unit is archived, leaving no failure behind.
     /// `false` when the claim was lost first.
     async fn discard_skipped(&self, claim: OccurrenceClaim) -> AppResult<bool>;
@@ -241,6 +244,18 @@ where
                 Classified::Transient => {
                     let error = error.unwrap_or_else(|| "transient admission failure".into());
                     return self.defer(claim, &error).await;
+                }
+                Classified::QueueFull if admission_deferral_over(occurrence.captured_at) => {
+                    let reason = TriggerRefusalReason::QueueFull.code();
+                    return self.refuse(claim, reason, None).await;
+                }
+                Classified::QueueFull => {
+                    let error = AppError::RunQueueFull.to_string();
+                    return Ok(if self.queue.hold_occurrence(claim, &error).await? {
+                        Materialized::Deferred
+                    } else {
+                        self.lost(claim)
+                    });
                 }
                 Classified::Stale => {
                     current = self

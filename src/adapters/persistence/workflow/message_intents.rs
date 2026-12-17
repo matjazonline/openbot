@@ -411,6 +411,16 @@ impl MessageIntentQueue for PostgresPersistence {
                  intent.created_at + make_interval(secs => $5)) \
              FROM fence WHERE intent.company_id = $1 AND intent.id = fence.id"
         );
+        // Attempt-neutral like a reply that is early; the caller ends the wait.
+        let queue_full = format!(
+            "WITH fence AS ({FENCE}) \
+             UPDATE workflow_message_intents AS intent SET worker_id = NULL, \
+               claim_generation = NULL, lease_expires_at = NULL, updated_at = clock_timestamp(), \
+               state = 'pending', attempts = intent.attempts - 1, \
+               available_at = clock_timestamp() + {} \
+             FROM fence WHERE intent.company_id = $1 AND intent.id = fence.id",
+            work_limits::deferral_wait("intent.created_at")
+        );
         let deferred = match deferral {
             IntentDeferral::Transient => sqlx::query(&transient)
                 .bind(claim.company.as_uuid())
@@ -424,6 +434,11 @@ impl MessageIntentQueue for PostgresPersistence {
                 .bind(claim.worker.0)
                 .bind(claim.generation)
                 .bind(REPLY_PARK_GRACE.as_secs_f64()),
+            IntentDeferral::QueueFull => sqlx::query(&queue_full)
+                .bind(claim.company.as_uuid())
+                .bind(claim.intent)
+                .bind(claim.worker.0)
+                .bind(claim.generation),
         }
         .execute(&self.pool)
         .await?;

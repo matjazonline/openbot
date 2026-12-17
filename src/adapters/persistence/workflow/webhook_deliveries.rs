@@ -15,10 +15,10 @@ use uuid::Uuid;
 use super::*;
 use crate::adapters::persistence::credentials::{CredentialContext, WebhookSecretSlot};
 use crate::application::transport::{ExecutionId, ExecutionLease, WorkerId};
+use crate::application::workflow::trigger_admission::MAX_ADMISSION_DEFERRAL;
 use crate::application::workflow::webhook_trigger::{
     AuthenticatedWebhookDelivery, ClaimedWebhookDelivery, MAX_UNSETTLED_WEBHOOK_DELIVERIES,
-    MAX_WEBHOOK_DEFERRAL, MAX_WEBHOOK_DELIVERY_ATTEMPTS, ResolvedWebhookEndpoint,
-    WEBHOOK_DEFERRAL_MAX_BACKOFF, WEBHOOK_DEFERRAL_MIN_BACKOFF, WEBHOOK_PRUNE_BATCH_LIMIT,
+    MAX_WEBHOOK_DELIVERY_ATTEMPTS, ResolvedWebhookEndpoint, WEBHOOK_PRUNE_BATCH_LIMIT,
     WebhookDeliveryErrorClass, WebhookDeliveryIgnoreReason, WebhookDeliveryInbox,
     WebhookDeliveryQueue, WebhookDeliveryStoreOutcome, WebhookEndpointAddress, WebhookIngressStore,
     WebhookSecretManager,
@@ -764,13 +764,11 @@ impl WebhookDeliveryQueue for PostgresPersistence {
     ) -> AppResult<bool> {
         // One fenced statement decides on the database clock whether the deferral has expired,
         // so no read-then-write races the reaper or another worker.
-        let updated = sqlx::query(
+        let updated = sqlx::query(&format!(
             "WITH target AS ( \
                  SELECT id, \
                         received_at <= clock_timestamp() - make_interval(secs => $5) AS expired, \
-                        LEAST(GREATEST((clock_timestamp() - received_at) / 4, \
-                                       make_interval(secs => $6)), \
-                              make_interval(secs => $7)) AS wait \
+                        {} AS wait \
                  FROM workflow_webhook_deliveries \
                  WHERE company_id = $1 AND id = $2 \
                    AND status = 'processing' \
@@ -786,8 +784,8 @@ impl WebhookDeliveryQueue for PostgresPersistence {
                                      ELSE clock_timestamp() + target.wait END, \
                  processed_at = CASE WHEN target.expired THEN clock_timestamp() ELSE NULL END, \
                  ignore_reason = NULL, \
-                 last_error_class = CASE WHEN target.expired THEN $8 ELSE $9 END, \
-                 last_error_detail = $10, \
+                 last_error_class = CASE WHEN target.expired THEN $6 ELSE $7 END, \
+                 last_error_detail = $8, \
                  execution_id = NULL, \
                  owner_worker_id = NULL, \
                  locked_at = NULL, \
@@ -795,14 +793,13 @@ impl WebhookDeliveryQueue for PostgresPersistence {
                  updated_at = clock_timestamp() \
              FROM target \
              WHERE delivery.company_id = $1 AND delivery.id = target.id",
-        )
+            work_limits::deferral_wait("received_at")
+        ))
         .bind(company_id.as_uuid())
         .bind(delivery_id.as_uuid())
         .bind(lease.execution.as_uuid())
         .bind(lease.owner.as_uuid())
-        .bind(MAX_WEBHOOK_DEFERRAL.as_secs_f64())
-        .bind(WEBHOOK_DEFERRAL_MIN_BACKOFF.as_secs_f64())
-        .bind(WEBHOOK_DEFERRAL_MAX_BACKOFF.as_secs_f64())
+        .bind(MAX_ADMISSION_DEFERRAL.as_secs_f64())
         .bind(WebhookDeliveryErrorClass::DeferralExpired.as_str())
         .bind(WebhookDeliveryErrorClass::Deferred.as_str())
         .bind(format!("Admission deferred: {}", reason.code()))

@@ -747,8 +747,8 @@ with these startup-read keys:
 | `MEMORY_SERVICE_PROVISIONER_TOKEN` | Required with the URL (a secret). The service's provisioner admin credential, `msk_adm_<id>_<secret>`. |
 | `MEMORY_SERVICE_TIMEOUT_MS` | 12000; 1000–30000. |
 | `MEMORY_SERVICE_RECALL_DEADLINE_MS` | 2000; 250–5000, and below the timeout. |
-| `MEMORY_SERVICE_INTERACTIVE_IN_FLIGHT` | 8; 1–32. Each company gets at most 2. |
-| `MEMORY_SERVICE_BACKGROUND_IN_FLIGHT` | 4; 1–16. Each company gets at most 1. |
+| `MEMORY_SERVICE_INTERACTIVE_IN_FLIGHT` | 8; 1–32. Each company gets at most 2 unless an operator changes [its limit](workflow-operations.md#job-limits), and never the last slot of several. |
+| `MEMORY_SERVICE_BACKGROUND_IN_FLIGHT` | 4; 1–16. Each company gets at most 1 unless an operator changes its limit, and never the last slot of several. |
 
 Startup checks only these values: their bounds, the URL's form and the token's shape. Any
 `MEMORY_SERVICE_*` key set without the URL fails startup. Startup never contacts the service, so

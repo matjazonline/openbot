@@ -146,10 +146,27 @@ impl App {
             .fetch_optional(&self.f.database.pool)
             .await
             .unwrap()
+            .flatten()
     }
 }
 
 const LIST: &str = "/ui/operator/companies";
+
+/// The deployment form, with the other limits at their defaults.
+fn limits(total: &str, per_company: &str, revision: i64) -> String {
+    format!(
+        "total={total}&per_company={per_company}&trigger_runs=32&queued_runs=10000\
+         &inbound_events=2&memory_calls=2&background_memory_calls=1&expected_revision={revision}"
+    )
+}
+
+/// One company's form, with the other limits left blank.
+fn own(jobs: &str, revision: i64) -> String {
+    format!(
+        "jobs={jobs}&trigger_runs=&queued_runs=&inbound_events=&memory_calls=\
+         &background_memory_calls=&expected_revision={revision}"
+    )
+}
 
 #[tokio::test]
 async fn operator_companies_do_not_exist_for_anyone_else() {
@@ -161,22 +178,18 @@ async fn operator_companies_do_not_exist_for_anyone_else() {
         (format!("{LIST}?page=-1"), None),
         (company.clone(), None),
         (format!("{company}/live"), None),
-        (
-            format!("{LIST}/limits"),
-            Some("total=20&per_company=4&expected_revision=1"),
-        ),
+        (format!("{LIST}/limits"), Some(limits("20", "4", 1))),
         // A malformed limit must not answer differently from a good one.
-        (
-            format!("{LIST}/limits"),
-            Some("total=x&per_company=4&expected_revision=1"),
-        ),
-        (format!("{company}/limit"), Some("limit=5")),
-        (format!("{company}/limit"), Some("limit=x")),
+        (format!("{LIST}/limits"), Some(limits("x", "4", 1))),
+        (format!("{company}/limits"), Some(own("5", 0))),
+        (format!("{company}/limits"), Some(own("x", 0))),
     ];
     // The company's own owner, its admin and a member.
     for actor in [app.f.owner, app.f.admin, app.f.member] {
         for (path, form) in &requests {
-            let answer = app.send(actor, "http://localhost", path, *form).await;
+            let answer = app
+                .send(actor, "http://localhost", path, form.as_deref())
+                .await;
             assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
             assert!(!answer.body.contains("Cloudroom"), "{path}");
         }
@@ -185,8 +198,8 @@ async fn operator_companies_do_not_exist_for_anyone_else() {
         .send(
             app.f.stranger,
             "https://elsewhere.example",
-            &format!("{company}/limit"),
-            Some("limit=5"),
+            &format!("{company}/limits"),
+            Some(&own("5", 0)),
         )
         .await;
     assert_eq!(forged.status, StatusCode::FORBIDDEN);
@@ -207,17 +220,13 @@ async fn operator_companies_saves_the_limits_and_explains_a_refusal() {
     assert!(page.body.contains("These are the defaults."));
 
     let save = format!("{LIST}/limits");
-    let saved = app
-        .post(&save, "total=20&per_company=4&expected_revision=1")
-        .await;
+    let saved = app.post(&save, &limits("20", "4", 1)).await;
     assert_eq!(saved.status, StatusCode::SEE_OTHER);
     assert_eq!(saved.location.as_deref(), Some(LIST));
     assert_eq!(app.limits().await, (20, 4, 2));
 
     // A second operator still looking at the old page.
-    let stale = app
-        .post(&save, "total=30&per_company=4&expected_revision=1")
-        .await;
+    let stale = app.post(&save, &limits("30", "4", 1)).await;
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert!(stale.body.contains("changed by someone else"));
     assert!(stale.body.contains(r#"name="expected_revision" value="2""#));
@@ -225,27 +234,49 @@ async fn operator_companies_saves_the_limits_and_explains_a_refusal() {
 
     for (form, typed, reason) in [
         (
-            "total=10&per_company=10&expected_revision=2",
+            limits("10", "10", 2),
             r#"required value="10""#,
             "below the total of 10",
         ),
         (
-            "total=%3Cb%3E&per_company=1&expected_revision=2",
+            limits("%3Cb%3E", "1", 2),
             r#"required value="&lt;b&gt;""#,
             "whole number",
         ),
         (
-            "total=1025&per_company=1&expected_revision=2",
+            limits("1025", "1", 2),
             r#"required value="1025""#,
             "between 2 and 1024",
         ),
+        (
+            limits("20", "4", 2).replace("inbound_events=2", "inbound_events=4"),
+            r#"name="inbound_events" min="1" max="3" required value="4""#,
+            "Inbound events at once must be between 1 and 3",
+        ),
     ] {
-        let refused = app.post(&save, form).await;
+        let refused = app.post(&save, &form).await;
         assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{form}");
         assert!(refused.body.contains(typed), "{form}");
         assert!(refused.body.contains(reason), "{form}");
     }
     assert_eq!(app.limits().await, (20, 4, 2));
+
+    let work = limits("20", "4", 2).replace("trigger_runs=32", "trigger_runs=50");
+    assert_eq!(app.post(&save, &work).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        app.f
+            .persistence
+            .capacity()
+            .await
+            .unwrap()
+            .work
+            .trigger_runs,
+        50
+    );
+    let company = app.get(&format!("{LIST}/{}", app.f.company)).await;
+    assert!(company.body.contains("0 / 50") && company.body.contains("Default: 50"));
+    // The page script shows the form's pending label only in a marked element.
+    assert!(company.body.contains("<span data-label>Save limits</span>"));
 }
 
 #[tokio::test]
@@ -266,8 +297,8 @@ async fn operator_companies_sets_and_clears_one_companys_limit() {
     assert!(!page.body.contains("<img src=x"));
     assert!(page.body.contains("No unfinished runs."));
 
-    let save = format!("{path}/limit");
-    let saved = app.post(&save, "limit=5").await;
+    let save = format!("{path}/limits");
+    let saved = app.post(&save, &own("5", 0)).await;
     assert_eq!(saved.status, StatusCode::SEE_OTHER);
     assert_eq!(saved.location.as_deref(), Some(path.as_str()));
     assert_eq!(app.own_limit().await, Some(5));
@@ -275,28 +306,40 @@ async fn operator_companies_sets_and_clears_one_companys_limit() {
     assert!(live.body.contains("0 / 5") && live.body.contains("own limit"));
     assert!(!live.body.contains("<img src=x"));
 
-    let refused = app.post(&save, "limit=16").await;
+    // A second operator still looking at the page from before that save.
+    let stale = app.post(&save, &own("7", 0)).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    assert!(stale.body.contains(r#"name="expected_revision" value="1""#));
+    assert!(
+        stale
+            .body
+            .contains(r#"value="5" aria-describedby="jobs-hint""#)
+    );
+
+    let refused = app.post(&save, &own("16", 1)).await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(refused.body.contains("below the total of 16"));
     assert_eq!(app.own_limit().await, Some(5));
 
     // The total drops under the company's limit: the page says what applies.
-    app.post(
-        &format!("{LIST}/limits"),
-        "total=4&per_company=1&expected_revision=1",
-    )
-    .await;
+    app.post(&format!("{LIST}/limits"), &limits("4", "1", 1))
+        .await;
     assert!(app.get(&path).await.body.contains("only 3 applies"));
 
     assert_eq!(
-        app.post(&save, "limit=").await.status,
+        app.post(&save, &own("", 1)).await.status,
         StatusCode::SEE_OTHER
     );
     assert_eq!(app.own_limit().await, None);
 
+    let work = own("", 2).replace("queued_runs=", "queued_runs=250");
+    assert_eq!(app.post(&save, &work).await.status, StatusCode::SEE_OTHER);
+    let page = app.get(&path).await;
+    assert!(page.body.contains("0 / 250") && page.body.contains("0 / 32"));
+
     let unknown = format!("{LIST}/{}", Uuid::new_v4());
     assert_eq!(app.get(&unknown).await.status, StatusCode::NOT_FOUND);
-    let unknown = app.post(&format!("{unknown}/limit"), "limit=2").await;
+    let unknown = app.post(&format!("{unknown}/limits"), &own("2", 0)).await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND);
 }
 

@@ -110,6 +110,27 @@ async fn company_load_lists_only_that_companys_open_runs_with_their_state() {
         (load.active_runs, load.waiting_runs, load.ready_jobs),
         (CappedCount(2), CappedCount(1), 1)
     );
+
+    // A child of a run that already started never fills the queue other work waits for.
+    let waiting_to_start = async || {
+        let activity = p.company_activity(first.company.as_uuid()).await.unwrap();
+        activity.waiting_to_start
+    };
+    assert_eq!(waiting_to_start().await, 1);
+    sqlx::query(
+        "WITH link AS (INSERT INTO workflow_run_parents \
+           (company_id,child_run_id,parent_run_id,parent_execution_id) VALUES ($1,$2,$3,$4)) \
+         UPDATE workflow_runs SET parent_run_id=$3,parent_execution_id=$4 \
+          WHERE company_id=$1 AND id=$2",
+    )
+    .bind(first.company.as_uuid())
+    .bind(queued.run.as_uuid())
+    .bind(first.run.as_uuid())
+    .bind(first.execution.as_uuid())
+    .execute(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(waiting_to_start().await, 0);
 }
 
 #[tokio::test]

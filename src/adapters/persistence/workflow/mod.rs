@@ -141,6 +141,7 @@ mod wait_commit;
 mod waits;
 mod wakeups;
 mod watch_skip;
+mod work_limits;
 mod workflow_tool_calls;
 pub(in crate::adapters::persistence) mod workflow_tools;
 

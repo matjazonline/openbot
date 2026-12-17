@@ -25,7 +25,7 @@ fn client(base_url: &str, token: &str) -> MemoryServiceHttp {
         provisioner: ProvisionerToken::parse(SecretString::from(token)).unwrap(),
         request_timeout: Duration::from_secs(5),
         recall_deadline: Duration::from_secs(1),
-        interactive_in_flight: 2,
+        interactive_in_flight: 3,
         background_in_flight: 2,
     })
     .unwrap()

@@ -5,9 +5,8 @@
 use super::admission_source::LockedExternalTrigger;
 use super::*;
 use crate::application::workflow::trigger_admission::{
-    DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT, ExternalTriggerAdmissionStore,
-    ExternalTriggerContext, ExternalTriggerPreflight,
-    MAX_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT, WebhookDeliveryFence,
+    ExternalTriggerAdmissionStore, ExternalTriggerContext, ExternalTriggerPreflight,
+    WebhookDeliveryFence,
 };
 
 #[derive(sqlx::FromRow)]
@@ -249,6 +248,7 @@ pub(super) async fn check_quotas_on(
     tx: &mut Transaction<'_, Postgres>,
     command: &PreparedAdmission,
     trigger: &LockedExternalTrigger,
+    company_limit: u16,
 ) -> AppResult<()> {
     let recent_firings: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM workflow_external_trigger_firings \
@@ -263,13 +263,6 @@ pub(super) async fn check_quotas_on(
     if recent_firings >= i64::from(trigger.max_runs_per_minute) {
         return Err(AppError::TriggerRateLimited);
     }
-
-    let company_limit = match command.admission_claim() {
-        Some(AdmissionClaim::ExternalTrigger(claim)) => claim
-            .company_concurrency_limit
-            .clamp(1, MAX_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT),
-        _ => DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT,
-    };
 
     // Transaction-scoped advisory lock serializes per-company concurrency checks across distinct
     // triggers without competing with `companies` row locks.

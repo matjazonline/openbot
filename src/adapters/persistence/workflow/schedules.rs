@@ -113,6 +113,7 @@ struct ClaimedRow {
     id: Uuid,
     materialization_generation: Uuid,
     scheduled_for: DateTime<Utc>,
+    captured_at: DateTime<Utc>,
     binding_id: Uuid,
     schedule_id: Uuid,
     company_id: Uuid,
@@ -125,6 +126,7 @@ impl From<ClaimedRow> for ClaimedScheduleRun {
             id: row.id,
             materialization_generation: row.materialization_generation,
             scheduled_for: row.scheduled_for,
+            captured_at: row.captured_at,
             binding_id: row.binding_id,
             schedule_id: row.schedule_id,
             company_id: row.company_id,
@@ -136,7 +138,7 @@ impl From<ClaimedRow> for ClaimedScheduleRun {
 /// The claim's returned shape, shared by the cadence and run-now claims: relational columns
 /// only, so nothing about a claimed row can fail to decode after the claim committed.
 const CLAIMED: &str = "RETURNING run.id, run.materialization_generation, run.scheduled_for, \
-    run.binding_id, run.schedule_id, run.company_id, run.channel_id";
+    run.created_at AS captured_at, run.binding_id, run.schedule_id, run.company_id, run.channel_id";
 
 /// What the cadence capture needs of a due schedule: its scope and the slot that is due.
 #[derive(sqlx::FromRow)]
@@ -1090,6 +1092,23 @@ impl ScheduleOccurrences for PostgresPersistence {
         .await?
         .rows_affected()
             == 1)
+    }
+
+    async fn hold_occurrence(&self, claim: OccurrenceClaim, error: &str) -> AppResult<bool> {
+        let held = self
+            .record(
+                claim,
+                &format!(
+                    "last_error = $5, materialization_status = 'pending', \
+                     materialization_attempts = materialization_attempts - 1, \
+                     materialization_available_at = clock_timestamp() + {}",
+                    work_limits::deferral_wait("created_at")
+                ),
+                Outcome::Error(error.to_owned()),
+                Some(error),
+            )
+            .await?;
+        Ok(held.is_some())
     }
 
     async fn record_error(&self, claim: OccurrenceClaim, error: &str) -> AppResult<ErrorRecorded> {

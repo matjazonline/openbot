@@ -25,6 +25,9 @@ fn refusal(error: &WorkflowError) -> Option<String> {
         WorkflowError::App(AppError::BudgetExhausted(refusal)) => {
             Some(format!("Nothing was done: {refusal}."))
         }
+        WorkflowError::App(AppError::RunQueueFull) => {
+            Some(format!("Nothing was done: {}.", AppError::RunQueueFull))
+        }
         WorkflowError::Diagnostic(diagnostic) => {
             Some(format!("Nothing was done: {}.", diagnostic.message))
         }

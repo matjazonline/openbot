@@ -1,5 +1,7 @@
 //! How many workflow jobs may run at once, across the database and per company. Deployment
-//! operators change the limits; every claim reads them under the row lock the changes take.
+//! operators change the limits; every claim reads them under the row lock the changes take. The
+//! other per-company limits ([`WorkLimits`]) are stored and changed together with them.
+use super::work_limits::{OwnWorkLimits, WorkLimits};
 use crate::application::app_error::{AppError, AppResult};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -69,6 +71,8 @@ impl Default for WorkflowCapacityPolicy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledCapacity {
     pub policy: WorkflowCapacityPolicy,
+    /// What each company may hold besides jobs, unless it has its own limit.
+    pub work: WorkLimits,
     pub revision: i64,
     /// `None` while the limits are still the defaults nobody changed.
     pub changed: Option<LimitChange>,
@@ -86,16 +90,38 @@ pub struct LimitChange {
 pub struct PolicyWrite {
     pub actor: Uuid,
     pub policy: WorkflowCapacityPolicy,
+    pub work: WorkLimits,
     /// The revision the operator was looking at; any other is a conflict.
     pub expected_revision: i64,
+}
+
+/// One company's own limits; `None` follows the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompanyLimits {
+    pub jobs: Option<u16>,
+    pub work: OwnWorkLimits,
+}
+
+impl CompanyLimits {
+    pub const NONE: Self = Self {
+        jobs: None,
+        work: OwnWorkLimits::NONE,
+    };
+}
+
+/// A company's own limits as stored. Revision 0 is a company no operator has set one for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstalledCompanyLimits {
+    pub limits: CompanyLimits,
+    pub revision: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct CompanyLimitWrite {
     pub actor: Uuid,
     pub company: Uuid,
-    /// `None` returns the company to the default limit.
-    pub limit: Option<u16>,
+    pub limits: CompanyLimits,
+    pub expected_revision: i64,
 }
 
 /// Limits apply to the next claim. A job already running when its limit drops keeps its lease and
@@ -103,8 +129,9 @@ pub struct CompanyLimitWrite {
 #[async_trait]
 pub trait WorkflowCapacity: Send + Sync {
     async fn capacity(&self) -> AppResult<InstalledCapacity>;
+    async fn company_limits(&self, company: Uuid) -> AppResult<InstalledCompanyLimits>;
     async fn write_policy(&self, write: PolicyWrite) -> AppResult<()>;
-    async fn write_company_limit(&self, write: CompanyLimitWrite) -> AppResult<()>;
+    async fn write_company_limits(&self, write: CompanyLimitWrite) -> AppResult<()>;
 }
 
 #[cfg(test)]

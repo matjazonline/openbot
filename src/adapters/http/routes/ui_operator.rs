@@ -1,5 +1,5 @@
-//! `/ui/operator/companies`: what each company is running and how many workflow jobs may run at
-//! once. Operators only; `OperatorCompanyUseCases` checks every read and write.
+//! `/ui/operator/companies`: what each company is running and how much it may hold at once.
+//! Operators only; `OperatorCompanyUseCases` checks every read and write.
 
 use std::sync::Arc;
 
@@ -17,7 +17,10 @@ use super::ui::{load_account, workspace_user};
 use crate::{
     adapters::http::pages,
     app_error::{AppError, AppResult},
-    application::workflow::capacity::WorkflowCapacityPolicy,
+    application::workflow::{
+        capacity::{CompanyLimits, WorkflowCapacityPolicy},
+        work_limits::{OwnWorkLimits, WorkLimits},
+    },
     entities::{
         user::{Caller, User},
         value_objects::EmailAddress,
@@ -46,8 +49,8 @@ where
             get(company_live),
         )
         .route(
-            "/ui/operator/companies/{company_id}/limit",
-            post(save_company_limit),
+            "/ui/operator/companies/{company_id}/limits",
+            post(save_company_limits),
         )
 }
 
@@ -72,18 +75,28 @@ impl CompaniesQuery {
 struct LimitsForm {
     total: String,
     per_company: String,
+    #[serde(flatten)]
+    work: WorkLimits<String>,
     expected_revision: i64,
 }
 
+/// A blank limit follows the default.
 #[derive(Debug, Deserialize)]
-struct CompanyLimitForm {
-    limit: String,
+struct CompanyLimitsForm {
+    jobs: String,
+    #[serde(flatten)]
+    work: WorkLimits<String>,
+    expected_revision: i64,
 }
 
-fn jobs(text: &str) -> AppResult<u16> {
+fn limit(text: &str) -> AppResult<u16> {
     text.trim()
         .parse()
-        .map_err(|_| AppError::BadRequest("A limit is a whole number of jobs".into()))
+        .map_err(|_| AppError::BadRequest("A limit is a whole number".into()))
+}
+
+fn own_limit(text: &str) -> AppResult<Option<u16>> {
+    (!text.trim().is_empty()).then(|| limit(text)).transpose()
 }
 
 /// Every figure is a moment's reading of every company's work; none of it may be cached.
@@ -141,10 +154,10 @@ async fn save_limits(
     Form(form): Form<LimitsForm>,
 ) -> AppResult<Response> {
     operator.authorize(&caller)?;
-    let saved = match parse_policy(&form) {
-        Ok(policy) => {
+    let saved = match parse_limits(&form) {
+        Ok((policy, work)) => {
             operator
-                .set_limits(&caller, policy, form.expected_revision)
+                .set_limits(&caller, policy, work, form.expected_revision)
                 .await
         }
         Err(error) => Err(error),
@@ -156,18 +169,14 @@ async fn save_limits(
     let search = CompanySearch::default();
     let overview = operator.overview(&caller, &search).await?;
     let account = load_account(&users, caller.user_id).await?;
-    let policy = overview.capacity.policy;
-    let (total, per_company) = (policy.global().to_string(), policy.company().to_string());
-    // After a conflict the form shows what the other operator saved, under its revision.
-    let conflict = status == StatusCode::CONFLICT;
     let refused = pages::RefusedLimits {
-        total: if conflict { &total } else { &form.total },
-        per_company: if conflict {
-            &per_company
-        } else {
-            &form.per_company
-        },
-        error: &message,
+        // After a conflict the form shows what the other operator saved, under its revision.
+        typed: (status != StatusCode::CONFLICT).then_some(pages::TypedLimits {
+            total: form.total,
+            per_company: form.per_company,
+            work: form.work,
+        }),
+        error: message,
     };
     let page = with_user(&account, &config, |user| {
         pages::operator_companies_page(user, &overview, &search, Some(&refused))
@@ -175,8 +184,11 @@ async fn save_limits(
     Ok(no_store((status, page)))
 }
 
-fn parse_policy(form: &LimitsForm) -> AppResult<WorkflowCapacityPolicy> {
-    WorkflowCapacityPolicy::new(jobs(&form.total)?, jobs(&form.per_company)?)
+fn parse_limits(form: &LimitsForm) -> AppResult<(WorkflowCapacityPolicy, WorkLimits)> {
+    Ok((
+        WorkflowCapacityPolicy::new(limit(&form.total)?, limit(&form.per_company)?)?,
+        WorkLimits::try_from_fn(|kind| limit(form.work.get(kind)))?,
+    ))
 }
 
 async fn company(
@@ -203,21 +215,21 @@ async fn company_live(
     Ok(no_store(Html(pages::operator_company_live(&work))))
 }
 
-async fn save_company_limit(
+async fn save_company_limits(
     State(operator): Companies,
     State(users): Users,
     State(config): Config,
     caller: Caller,
     Path(company): Path<Uuid>,
-    Form(form): Form<CompanyLimitForm>,
+    Form(form): Form<CompanyLimitsForm>,
 ) -> AppResult<Response> {
     operator.authorize(&caller)?;
-    let limit = match form.limit.trim() {
-        "" => Ok(None),
-        text => jobs(text).map(Some),
-    };
-    let saved = match limit {
-        Ok(limit) => operator.set_company_limit(&caller, company, limit).await,
+    let saved = match parse_company_limits(&form) {
+        Ok(limits) => {
+            operator
+                .set_company_limits(&caller, company, limits, form.expected_revision)
+                .await
+        }
         Err(error) => Err(error),
     };
     let Err(error) = saved else {
@@ -227,14 +239,24 @@ async fn save_company_limit(
     let work = operator.company_work(&caller, company).await?;
     let activity = operator.company_activity(&caller, company).await?;
     let account = load_account(&users, caller.user_id).await?;
-    let refused = pages::RefusedCompanyLimit {
-        limit: &form.limit,
-        error: &message,
+    let refused = pages::RefusedCompanyLimits {
+        typed: (status != StatusCode::CONFLICT).then_some(pages::TypedCompanyLimits {
+            jobs: form.jobs,
+            work: form.work,
+        }),
+        error: message,
     };
     let page = with_user(&account, &config, |user| {
         pages::operator_company_page(user, &work, &activity, Some(&refused))
     });
     Ok(no_store((status, page)))
+}
+
+fn parse_company_limits(form: &CompanyLimitsForm) -> AppResult<CompanyLimits> {
+    Ok(CompanyLimits {
+        jobs: own_limit(&form.jobs)?,
+        work: OwnWorkLimits::try_from_fn(|kind| own_limit(form.work.get(kind)))?,
+    })
 }
 
 fn with_user(

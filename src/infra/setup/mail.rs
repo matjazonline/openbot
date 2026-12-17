@@ -81,9 +81,10 @@ pub(super) fn workflow(
     ));
     let engine = match memory {
         Some(config) => {
-            let service = Arc::new(crate::adapters::memory_service::MemoryServiceHttp::new(
-                config,
-            )?);
+            let service = Arc::new(
+                crate::adapters::memory_service::MemoryServiceHttp::new(config)?
+                    .with_limits(f.persistence.clone()),
+            );
             engine.with_memory(
                 service.clone(),
                 service,

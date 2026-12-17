@@ -5,6 +5,8 @@
 mod archive;
 #[path = "schedule_configuration_authority_tests.rs"]
 mod configuration_authority;
+#[path = "schedule_queue_full_tests.rs"]
+mod queue_full;
 
 use super::*;
 use crate::adapters::monitoring::in_memory_monitor::InMemoryMonitor;

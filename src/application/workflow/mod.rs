@@ -85,6 +85,7 @@ pub mod watch_skip;
 pub mod watcher_dry_run_limit;
 pub mod webhook_trigger;
 pub mod webhook_trigger_worker;
+pub mod work_limits;
 
 pub use authorization::*;
 pub use contracts::*;

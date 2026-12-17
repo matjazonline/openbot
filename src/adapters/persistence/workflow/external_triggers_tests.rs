@@ -14,6 +14,7 @@ use crate::application::workflow::trigger_admission::{
     CompanyExecutionPolicy, ExternalAdmissionOutcome, ExternalTriggerAdmissionRequest,
     TriggerAdmissionService,
 };
+use crate::application::workflow::work_limits::OwnWorkLimits;
 use crate::domain::entities::correlation::CorrelationId;
 use crate::domain::workflow::{
     ChangeWatchPollId, ChangeWatcherId, TriggerId, TriggerRef, TriggerRefusalReason, TriggerSource,
@@ -506,7 +507,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"wrong": 1}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -542,7 +542,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
                 correlation_id: CorrelationId::new(),
                 input: json!({"event_type": "invoice.paid"}),
                 delivery_policy: DeliveryPolicy::Deliver,
-                company_concurrency_limit: None,
                 delivery_lease: None,
                 watcher_lease: None,
             })
@@ -598,7 +597,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "deal.created"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(10),
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -656,6 +654,12 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
     .execute(pool)
     .await
     .unwrap();
+    let own = |trigger_runs| OwnWorkLimits {
+        trigger_runs,
+        ..OwnWorkLimits::NONE
+    };
+    let (operator, company) = (f.target.actor.user_id(), f.target.company.as_uuid());
+    p.set_own_work_limits(operator, company, own(Some(3))).await;
     let concurrency_refused = service
         .admit_external(ExternalTriggerAdmissionRequest {
             company_id: f.target.company,
@@ -666,7 +670,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "deal.updated"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(3),
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -676,6 +679,7 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
         concurrency_refused,
         ExternalAdmissionOutcome::Deferred(TriggerRefusalReason::BudgetExceeded)
     );
+    p.set_own_work_limits(operator, company, own(None)).await;
 
     // 4. Sandbox policy blocks admission and records `sandbox_blocked`.
     let sandbox_service =
@@ -690,7 +694,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "deal.updated"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(10),
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -721,7 +724,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "deal.updated"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(10),
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -803,7 +805,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "deal.updated"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(10),
             delivery_lease: None,
             watcher_lease: None,
         })
@@ -886,7 +887,6 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
             correlation_id: CorrelationId::new(),
             input: json!({"event_type": "company.alert"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(20),
             delivery_lease: None,
             watcher_lease: None,
         })

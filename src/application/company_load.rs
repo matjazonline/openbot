@@ -65,7 +65,7 @@ pub struct DeploymentLoad {
     pub workers: Option<WorkerSlots>,
 }
 
-/// The last 24 hours of one company, and what its external triggers hold open.
+/// The last 24 hours of one company, and what it holds now against its run limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompanyActivity {
     pub succeeded_runs: i64,
@@ -74,8 +74,10 @@ pub struct CompanyActivity {
     pub model_calls: i64,
     pub input_tokens: i64,
     pub output_tokens: i64,
-    /// Active runs started by webhooks and watchers, as their own ceiling counts them.
-    pub external_runs: i64,
+    /// Active runs started by webhooks and watchers, as their limit counts them.
+    pub trigger_runs: i64,
+    /// Top-level runs no worker has started, as their limit counts them.
+    pub waiting_to_start: i64,
 }
 
 /// One unfinished run: where it is, never what it was asked or said.

@@ -1,7 +1,11 @@
+use super::work_limits::{WORK_LIMIT_COLUMNS, WorkLimitRow, stored_limit as limit};
 use super::*;
-use crate::application::workflow::capacity::{
-    CompanyLimitWrite, InstalledCapacity, LimitChange, PolicyWrite, WorkflowCapacity,
-    WorkflowCapacityPolicy,
+use crate::application::workflow::{
+    capacity::{
+        CompanyLimitWrite, CompanyLimits, InstalledCapacity, InstalledCompanyLimits, LimitChange,
+        PolicyWrite, WorkflowCapacity, WorkflowCapacityPolicy,
+    },
+    work_limits::{WorkLimit, WorkLimits},
 };
 use chrono::{DateTime, Utc};
 use std::time::Duration;
@@ -19,14 +23,20 @@ impl CapacityRow {
     }
 }
 
-fn limit(stored: i32) -> AppResult<u16> {
-    u16::try_from(stored).map_err(|_| invalid())
+#[derive(sqlx::FromRow)]
+struct CompanyRow {
+    job_limit: Option<i32>,
+    #[sqlx(flatten)]
+    work: WorkLimitRow,
+    revision: i64,
 }
 
 #[derive(sqlx::FromRow)]
 struct InstalledRow {
     #[sqlx(flatten)]
     capacity: CapacityRow,
+    #[sqlx(flatten)]
+    work: WorkLimitRow,
     changed_by: Option<String>,
     updated_at: DateTime<Utc>,
 }
@@ -34,24 +44,26 @@ struct InstalledRow {
 #[async_trait]
 impl WorkflowCapacity for PostgresPersistence {
     async fn capacity(&self) -> AppResult<InstalledCapacity> {
-        let row = sqlx::query_as::<_, InstalledRow>(
-            "SELECT policy.global_limit,policy.company_limit,policy.revision,policy.updated_at, \
+        let row = sqlx::query_as::<_, InstalledRow>(&format!(
+            "SELECT policy.global_limit,policy.company_limit,{WORK_LIMIT_COLUMNS},policy.revision,policy.updated_at, \
                     account.username::text AS changed_by \
              FROM workflow_capacity_policy AS policy \
-             LEFT JOIN users AS account ON account.id=policy.updated_by WHERE policy.singleton",
-        )
+             LEFT JOIN users AS account ON account.id=policy.updated_by WHERE policy.singleton"
+        ))
         .fetch_optional(&self.pool)
         .await?;
         // No claim has run yet: the first one installs exactly this at revision 1.
         let Some(row) = row else {
             return Ok(InstalledCapacity {
                 policy: WorkflowCapacityPolicy::default(),
+                work: WorkLimits::default(),
                 revision: 1,
                 changed: None,
             });
         };
         Ok(InstalledCapacity {
             policy: row.capacity.policy()?,
+            work: row.work.own()?.over(WorkLimits::default()),
             revision: row.capacity.revision,
             changed: (row.capacity.revision > 1).then_some(LimitChange {
                 by: row.changed_by,
@@ -60,24 +72,34 @@ impl WorkflowCapacity for PostgresPersistence {
         })
     }
 
+    async fn company_limits(&self, company: Uuid) -> AppResult<InstalledCompanyLimits> {
+        let mut db = self.pool.acquire().await?;
+        company_limits_on(&mut db, company).await
+    }
+
     async fn write_policy(&self, write: PolicyWrite) -> AppResult<()> {
+        let work = write.work.accepted()?;
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = begin(self).await?;
             if lock_row(&mut tx).await?.revision != write.expected_revision {
-                return Err(AppError::Conflict(
-                    "These limits were changed by someone else. Check the current values and try again."
-                        .into(),
-                ));
+                return Err(changed_meanwhile());
             }
-            sqlx::query(
+            let update = sqlx::query(
                 "UPDATE workflow_capacity_policy SET global_limit=$1,company_limit=$2, \
-                 revision=revision+1,updated_by=$3,updated_at=clock_timestamp() WHERE singleton",
+                 updated_by=$3,trigger_run_limit=$4,queued_run_limit=$5,inbound_event_limit=$6, \
+                 memory_call_limit=$7,background_memory_call_limit=$8, \
+                 revision=revision+1,updated_at=clock_timestamp() WHERE singleton",
             )
             .bind(i32::from(write.policy.global()))
             .bind(i32::from(write.policy.company()))
-            .bind(write.actor)
-            .execute(&mut *tx)
-            .await?;
+            .bind(write.actor);
+            WorkLimit::ALL
+                .iter()
+                .fold(update, |update, limit| {
+                    update.bind(i32::from(*work.get(*limit)))
+                })
+                .execute(&mut *tx)
+                .await?;
             withdraw_offer(&mut tx).await?;
             tx.commit().await?;
             Ok(())
@@ -86,7 +108,8 @@ impl WorkflowCapacity for PostgresPersistence {
         .map_err(|_| lease::timed_out())?
     }
 
-    async fn write_company_limit(&self, write: CompanyLimitWrite) -> AppResult<()> {
+    async fn write_company_limits(&self, write: CompanyLimitWrite) -> AppResult<()> {
+        let work = write.limits.work.accepted()?;
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = begin(self).await?;
             // The company before the policy row, the order a claim takes them in.
@@ -99,28 +122,37 @@ impl WorkflowCapacity for PostgresPersistence {
                 return Err(AppError::NotFound("Company not found".into()));
             }
             let policy = lock(&mut tx).await?;
-            match write.limit {
-                Some(limit) => {
-                    policy.accepts_company_limit(limit)?;
-                    sqlx::query(
-                        "INSERT INTO workflow_company_capacity (company_id,job_limit,updated_by) \
-                         VALUES ($1,$2,$3) ON CONFLICT (company_id) DO UPDATE SET \
-                         job_limit=EXCLUDED.job_limit,updated_by=EXCLUDED.updated_by, \
-                         updated_at=clock_timestamp()",
-                    )
-                    .bind(write.company)
-                    .bind(i32::from(limit))
-                    .bind(write.actor)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                None => {
-                    sqlx::query("DELETE FROM workflow_company_capacity WHERE company_id=$1")
-                        .bind(write.company)
-                        .execute(&mut *tx)
-                        .await?;
-                }
+            if company_limits_on(&mut tx, write.company).await?.revision != write.expected_revision
+            {
+                return Err(changed_meanwhile());
             }
+            if let Some(jobs) = write.limits.jobs {
+                policy.accepts_company_limit(jobs)?;
+            }
+            // A cleared limit stays as a row of NULLs: its revision must not start over.
+            let upsert = sqlx::query(
+                "INSERT INTO workflow_company_capacity AS stored \
+                   (company_id,job_limit,updated_by,trigger_run_limit,queued_run_limit, \
+                    inbound_event_limit,memory_call_limit,background_memory_call_limit) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (company_id) DO UPDATE SET \
+                   job_limit=EXCLUDED.job_limit,updated_by=EXCLUDED.updated_by, \
+                   trigger_run_limit=EXCLUDED.trigger_run_limit, \
+                   queued_run_limit=EXCLUDED.queued_run_limit, \
+                   inbound_event_limit=EXCLUDED.inbound_event_limit, \
+                   memory_call_limit=EXCLUDED.memory_call_limit, \
+                   background_memory_call_limit=EXCLUDED.background_memory_call_limit, \
+                   revision=stored.revision+1,updated_at=clock_timestamp()",
+            )
+            .bind(write.company)
+            .bind(write.limits.jobs.map(i32::from))
+            .bind(write.actor);
+            WorkLimit::ALL
+                .iter()
+                .fold(upsert, |upsert, limit| {
+                    upsert.bind(work.get(*limit).map(i32::from))
+                })
+                .execute(&mut *tx)
+                .await?;
             withdraw_offer(&mut tx).await?;
             tx.commit().await?;
             Ok(())
@@ -128,6 +160,38 @@ impl WorkflowCapacity for PostgresPersistence {
         .await
         .map_err(|_| lease::timed_out())?
     }
+}
+
+fn changed_meanwhile() -> AppError {
+    AppError::Conflict(
+        "These limits were changed by someone else. Check the current values and try again.".into(),
+    )
+}
+
+async fn company_limits_on(
+    db: &mut PgConnection,
+    company: Uuid,
+) -> AppResult<InstalledCompanyLimits> {
+    let row = sqlx::query_as::<_, CompanyRow>(&format!(
+        "SELECT job_limit,{WORK_LIMIT_COLUMNS},revision FROM workflow_company_capacity \
+         WHERE company_id=$1"
+    ))
+    .bind(company)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(InstalledCompanyLimits {
+            limits: CompanyLimits::NONE,
+            revision: 0,
+        });
+    };
+    Ok(InstalledCompanyLimits {
+        limits: CompanyLimits {
+            jobs: row.job_limit.map(limit).transpose()?,
+            work: row.work.own()?,
+        },
+        revision: row.revision,
+    })
 }
 
 async fn begin(p: &PostgresPersistence) -> AppResult<sqlx::Transaction<'static, sqlx::Postgres>> {
@@ -151,11 +215,30 @@ async fn withdraw_offer(db: &mut PgConnection) -> AppResult<()> {
 }
 
 async fn lock_row(db: &mut PgConnection) -> AppResult<CapacityRow> {
-    let default = WorkflowCapacityPolicy::default();
-    sqlx::query("INSERT INTO workflow_capacity_policy (singleton,global_limit,company_limit) VALUES (true,$1,$2) ON CONFLICT (singleton) DO NOTHING")
-        .bind(i32::from(default.global())).bind(i32::from(default.company())).execute(&mut *db).await?;
+    install_default(db).await?;
     Ok(sqlx::query_as::<_, CapacityRow>("SELECT global_limit,company_limit,revision FROM workflow_capacity_policy WHERE singleton FOR UPDATE")
         .fetch_one(db).await?)
+}
+
+/// Stores the defaults where no limits are installed yet.
+async fn install_default(db: &mut PgConnection) -> AppResult<()> {
+    let default = WorkflowCapacityPolicy::default();
+    let insert = sqlx::query(
+        "INSERT INTO workflow_capacity_policy (singleton,global_limit,company_limit, \
+           trigger_run_limit,queued_run_limit,inbound_event_limit,memory_call_limit, \
+           background_memory_call_limit) \
+         VALUES (true,$1,$2,$3,$4,$5,$6,$7) ON CONFLICT (singleton) DO NOTHING",
+    )
+    .bind(i32::from(default.global()))
+    .bind(i32::from(default.company()));
+    WorkLimit::ALL
+        .iter()
+        .fold(insert, |insert, limit| {
+            insert.bind(i32::from(limit.default_value()))
+        })
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Call only after the caller owns its run, execution and job. Never acquire a
@@ -215,15 +298,15 @@ pub(super) const LIVE_COMPANIES_SQL: &str = concat!(
 impl PostgresPersistence {
     /// Sets the limits a test needs, whatever is installed and without naming an operator.
     pub(super) async fn configure_capacity(&self, policy: WorkflowCapacityPolicy) -> AppResult<()> {
+        let mut db = self.pool.acquire().await?;
+        install_default(&mut db).await?;
         sqlx::query(
-            "INSERT INTO workflow_capacity_policy (singleton,global_limit,company_limit) \
-             VALUES (true,$1,$2) ON CONFLICT (singleton) DO UPDATE SET \
-             global_limit=EXCLUDED.global_limit,company_limit=EXCLUDED.company_limit, \
-             revision=workflow_capacity_policy.revision+1",
+            "UPDATE workflow_capacity_policy SET global_limit=$1,company_limit=$2, \
+             revision=revision+1 WHERE singleton",
         )
         .bind(i32::from(policy.global()))
         .bind(i32::from(policy.company()))
-        .execute(&self.pool)
+        .execute(&mut *db)
         .await?;
         Ok(())
     }

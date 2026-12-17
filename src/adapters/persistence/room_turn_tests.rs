@@ -1540,6 +1540,58 @@ async fn room_turn_poison_a_deferred_turn_is_not_reclaimed_by_immediate_polls() 
     assert!(available, "the deferral backs off");
 }
 
+/// A turn that finds the company's run queue full waits without spending its attempt, and runs
+/// once there is a place.
+#[tokio::test]
+async fn room_turn_waits_while_the_run_queue_is_full() {
+    use crate::application::workflow::work_limits::OwnWorkLimits;
+    let Some((_database, f)) = isolated().await else {
+        return;
+    };
+    let limit_queue = async |queued_runs| {
+        let own = OwnWorkLimits {
+            queued_runs: Some(queued_runs),
+            ..OwnWorkLimits::NONE
+        };
+        f.persistence
+            .set_own_work_limits(f.owner, f.company, own)
+            .await;
+    };
+    limit_queue(1).await;
+    let (lounge, first, _) = duo(&f, "queue-full").await;
+    let (running, _) = ask(&f, lounge, f.owner, &[first], None).await;
+    settle_intents(&f).await;
+    rooms(&f).pass(worker()).await;
+    assert_eq!(turns(&f, running).await[0].state, "active");
+
+    let (waiting, _) = ask(&f, lounge, f.owner, &[first], None).await;
+    settle_intents(&f).await;
+    let attempts = async || {
+        sqlx::query_as::<_, (String, i16, bool)>(
+            "SELECT state, attempts, available_at > clock_timestamp() FROM room_turns \
+             WHERE company_id = $1 AND thread_id = $2",
+        )
+        .bind(f.company)
+        .bind(waiting)
+        .fetch_one(f.pool())
+        .await
+        .unwrap()
+    };
+    // A second pass finds it backing off.
+    for _ in 0..2 {
+        rooms(&f).pass(worker()).await;
+        assert_eq!(attempts().await, ("queued".into(), 0, true));
+    }
+    limit_queue(2).await;
+    sqlx::query("UPDATE room_turns SET available_at = clock_timestamp() WHERE thread_id = $1")
+        .bind(waiting)
+        .execute(f.pool())
+        .await
+        .unwrap();
+    rooms(&f).pass(worker()).await;
+    assert_eq!(turns(&f, waiting).await[0].state, "active");
+}
+
 /// B1-R1-F2 (`room_turn_competing_` stale completion vs reclaim): worker A's lease lapses before it
 /// admits; worker B reclaims the turn and admits it. A then runs its whole admission with the stale
 /// claim: it starts no second run, writes no second owner row and settles nothing.

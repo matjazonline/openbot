@@ -5,8 +5,9 @@
 //! with it cannot bound an index scan and reads everything that is kept.
 use super::capacity::LIVE_JOBS;
 use super::external_triggers::ACTIVE_TRIGGER_RUNS_SQL;
+use super::work_limits::waiting_to_start_on;
 use super::*;
-use crate::application::company_load::*;
+use crate::application::{company_load::*, workflow::work_limits::WorkLimit};
 use chrono::{DateTime, Utc};
 use std::sync::LazyLock;
 
@@ -287,10 +288,16 @@ impl CompanyLoadReader for PostgresPersistence {
             .bind(company)
             .fetch_one(self.pool())
             .await?;
-        let external_runs = sqlx::query_scalar(ACTIVE_TRIGGER_RUNS_SQL)
+        let trigger_runs = sqlx::query_scalar(ACTIVE_TRIGGER_RUNS_SQL)
             .bind(company)
             .fetch_one(self.pool())
             .await?;
+        let waiting_to_start = waiting_to_start_on(
+            &mut *self.pool().acquire().await?,
+            company,
+            WorkLimit::QueuedRuns.max(),
+        )
+        .await?;
         Ok(CompanyActivity {
             succeeded_runs: finished.succeeded_runs,
             failed_runs: finished.failed_runs,
@@ -298,7 +305,8 @@ impl CompanyLoadReader for PostgresPersistence {
             model_calls: usage.model_calls,
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
-            external_runs,
+            trigger_runs,
+            waiting_to_start,
         })
     }
 

@@ -180,6 +180,23 @@ impl RoomTurnQueue for PostgresPersistence {
         Ok(deferred.rows_affected() == 1)
     }
 
+    async fn hold_turn(&self, claim: TurnClaim) -> AppResult<bool> {
+        let held = sqlx::query(&format!(
+            "WITH fence AS ({FENCE}) \
+             UPDATE room_turns AS turn SET worker_id = NULL, claim_generation = NULL, lease_expires_at = NULL, \
+               attempts = turn.attempts - 1, available_at = clock_timestamp() + {} \
+             FROM fence WHERE turn.company_id = $1 AND turn.id = fence.id",
+            work_limits::deferral_wait("turn.created_at")
+        ))
+        .bind(claim.company.as_uuid())
+        .bind(claim.turn)
+        .bind(claim.worker.0)
+        .bind(claim.generation)
+        .execute(&self.pool)
+        .await?;
+        Ok(held.rows_affected() == 1)
+    }
+
     async fn cancel_turn_runs(&self, page: u16) -> AppResult<usize> {
         let targets: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT turn.company_id, turn.run_id FROM room_turns AS turn \

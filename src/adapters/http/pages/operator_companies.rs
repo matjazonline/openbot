@@ -1,4 +1,4 @@
-//! The deployment operator's companies: what each is running now, and the job limits.
+//! The deployment operator's companies: what each is running now, and the limits they work under.
 //!
 //! The live part of each page refreshes itself and holds no form, so a refresh never clears a
 //! limit that is being typed.
@@ -21,10 +21,11 @@ use crate::{
         },
         workflow::{
             capacity::{InstalledCapacity, MAX_TOTAL_JOBS},
-            trigger_admission::DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT,
+            work_limits::{WorkLimit, WorkLimits},
         },
     },
     entities::dashboard::DashboardWindow,
+    services::inbound_event_worker::WORKER_CONCURRENCY,
     use_cases::operator_companies::{
         COMPANIES_PER_PAGE, CompaniesOverview, CompanySearch, CompanyWork, MAX_COMPANY_PAGE,
         MAX_COMPANY_SEARCH,
@@ -33,16 +34,27 @@ use crate::{
 
 pub const OPERATOR_COMPANIES_PATH: &str = "/ui/operator/companies";
 
-/// A refused submission: what was typed, and why it was not saved.
-pub struct RefusedLimits<'a> {
-    pub total: &'a str,
-    pub per_company: &'a str,
-    pub error: &'a str,
+/// A refused submission: why it was not saved, and what was typed unless the form should show
+/// what is stored now.
+pub struct RefusedLimits {
+    pub typed: Option<TypedLimits>,
+    pub error: String,
 }
 
-pub struct RefusedCompanyLimit<'a> {
-    pub limit: &'a str,
-    pub error: &'a str,
+pub struct TypedLimits {
+    pub total: String,
+    pub per_company: String,
+    pub work: WorkLimits<String>,
+}
+
+pub struct RefusedCompanyLimits {
+    pub typed: Option<TypedCompanyLimits>,
+    pub error: String,
+}
+
+pub struct TypedCompanyLimits {
+    pub jobs: String,
+    pub work: WorkLimits<String>,
 }
 
 pub fn operator_company_path(company: Uuid) -> String {
@@ -53,13 +65,13 @@ pub fn operator_companies_page(
     user: &MailboxUser<'_>,
     overview: &CompaniesOverview,
     search: &CompanySearch,
-    refused: Option<&RefusedLimits<'_>>,
+    refused: Option<&RefusedLimits>,
 ) -> String {
     let content = format!(
         r##"<main class="flex-1 overflow-auto p-8"><div class="mx-auto max-w-6xl space-y-6">
             <div>
                 <h1 class="text-2xl font-bold">Companies and limits</h1>
-                <p class="opacity-70">What every company is running, and how many workflow jobs may run at once.</p>
+                <p class="opacity-70">What every company is running, and how much each may run at once.</p>
             </div>
             {limits}
             <form method="get" action="{OPERATOR_COMPANIES_PATH}" class="flex items-end gap-2">
@@ -135,12 +147,100 @@ fn slots_note(total: u16, workers: Option<WorkerSlots>) -> String {
     }
 }
 
-fn limits_form(capacity: &InstalledCapacity, refused: Option<&RefusedLimits<'_>>) -> String {
-    let policy = capacity.policy;
-    let (total, per_company) = refused.map_or_else(
-        || (policy.global().to_string(), policy.company().to_string()),
-        |refused| (refused.total.to_owned(), refused.per_company.to_owned()),
+/// One limit's number field.
+struct LimitField<'a> {
+    name: &'a str,
+    label: &'a str,
+    hint: &'a str,
+    min: u16,
+    max: u16,
+    value: &'a str,
+    /// What a blank field means; `None` where it may not be blank.
+    default: Option<u16>,
+}
+
+fn limit_field(field: &LimitField<'_>) -> String {
+    let blank = field.default.map_or_else(
+        || "required".to_owned(),
+        |default| format!(r#"placeholder="Default: {default}""#),
     );
+    format!(
+        r#"<div><label class="block text-sm">{label}
+            <input class="input input-sm w-full" type="number" name="{name}" min="{min}" max="{max}" {blank} value="{value}" aria-describedby="{name}-hint"></label>
+            <p id="{name}-hint" class="mt-1 text-xs opacity-70">{hint}</p></div>"#,
+        label = escape_html_text(field.label),
+        name = field.name,
+        min = field.min,
+        max = field.max,
+        value = escape_html_text(field.value),
+        hint = escape_html_text(field.hint),
+    )
+}
+
+fn work_limit_hint(limit: WorkLimit) -> String {
+    match limit {
+        WorkLimit::TriggerRuns => {
+            "Active at once. Past this, webhook deliveries wait and watchers check again later.".into()
+        }
+        WorkLimit::QueuedRuns => "Past this, messages, schedules and webhooks wait for up to 24 hours, and starting a run by hand is refused.".into(),
+        WorkLimit::InboundEvents => format!(
+            "Slack, Teams, WhatsApp and Resend email events. Each machine handles {WORKER_CONCURRENCY} at once for all companies."
+        ),
+        WorkLimit::MemoryCalls => "Recall and memory tools, at once on each machine. A machine's last free slot stays for other companies.".into(),
+        WorkLimit::BackgroundMemoryCalls => "Saves and setup, at once. The last free slot stays for other companies.".into(),
+    }
+}
+
+/// The fields of every limit but the job limits. `default` is `None` on the form that sets them.
+fn work_limit_fields(values: &WorkLimits<String>, default: Option<&WorkLimits>) -> String {
+    WorkLimit::ALL
+        .iter()
+        .map(|limit| {
+            limit_field(&LimitField {
+                name: limit.key(),
+                label: limit.label(),
+                hint: &work_limit_hint(*limit),
+                min: 1,
+                max: limit.max(),
+                value: values.get(*limit),
+                default: default.map(|default| *default.get(*limit)),
+            })
+        })
+        .collect()
+}
+
+fn limits_panel(
+    action: &str,
+    revision: i64,
+    error: Option<&str>,
+    fields: &str,
+    note: &str,
+) -> String {
+    panel(
+        "Limits",
+        &format!(
+            r##"<div class="space-y-3 p-4">{error}
+            <form method="post" action="{action}" data-submit="busy-once" data-pending-label="Saving…" class="space-y-3">
+                <input type="hidden" name="expected_revision" value="{revision}">
+                <div class="grid items-start gap-4 sm:grid-cols-2 md:grid-cols-3">{fields}</div>
+                <button class="btn btn-primary btn-sm" type="submit"><span data-label>Save limits</span></button>
+            </form>
+            <p class="text-sm opacity-70">{note}</p></div>"##,
+            error = error.map(error_alert).unwrap_or_default(),
+            note = escape_html_text(note),
+        ),
+    )
+}
+
+fn limits_form(capacity: &InstalledCapacity, refused: Option<&RefusedLimits>) -> String {
+    let stored = TypedLimits {
+        total: capacity.policy.global().to_string(),
+        per_company: capacity.policy.company().to_string(),
+        work: WorkLimits::from_fn(|limit| capacity.work.get(limit).to_string()),
+    };
+    let shown = refused
+        .and_then(|refused| refused.typed.as_ref())
+        .unwrap_or(&stored);
     let changed = match &capacity.changed {
         Some(change) => format!(
             "Last changed {} by {}.",
@@ -149,29 +249,36 @@ fn limits_form(capacity: &InstalledCapacity, refused: Option<&RefusedLimits<'_>>
         ),
         None => "These are the defaults.".into(),
     };
-    panel(
-        "Job limits",
+    let jobs = [
+        LimitField {
+            name: "total",
+            label: "Total jobs",
+            hint: "Workflow jobs running at once, across all companies.",
+            min: 2,
+            max: MAX_TOTAL_JOBS,
+            value: &shown.total,
+            default: None,
+        },
+        LimitField {
+            name: "per_company",
+            label: "Jobs per company",
+            hint: "Must be below the total.",
+            min: 1,
+            max: MAX_TOTAL_JOBS - 1,
+            value: &shown.per_company,
+            default: None,
+        },
+    ]
+    .iter()
+    .map(limit_field)
+    .collect::<String>();
+    limits_panel(
+        &format!("{OPERATOR_COMPANIES_PATH}/limits"),
+        capacity.revision,
+        refused.map(|refused| refused.error.as_str()),
+        &(jobs + &work_limit_fields(&shown.work, None)),
         &format!(
-            r##"<div class="space-y-3 p-4">{error}
-            <form method="post" action="{OPERATOR_COMPANIES_PATH}/limits" data-submit="busy-once" data-pending-label="Saving…" class="flex flex-wrap items-end gap-4">
-                <input type="hidden" name="expected_revision" value="{revision}">
-                <label class="block text-sm">Total jobs
-                    <input class="input input-sm w-full" type="number" name="total" min="2" max="{MAX_TOTAL_JOBS}" required value="{total}">
-                </label>
-                <label class="block text-sm">Jobs per company
-                    <input class="input input-sm w-full" type="number" name="per_company" min="1" max="{most}" required value="{per_company}">
-                </label>
-                <button class="btn btn-primary btn-sm" type="submit">Save limits</button>
-            </form>
-            <p class="text-sm opacity-70">The limit per company applies to every company without its own limit, and must be below the total. Jobs already running finish when a limit drops; new ones wait. {changed}</p></div>"##,
-            error = refused
-                .map(|refused| error_alert(refused.error))
-                .unwrap_or_default(),
-            revision = capacity.revision,
-            most = MAX_TOTAL_JOBS - 1,
-            total = escape_html_text(&total),
-            per_company = escape_html_text(&per_company),
-            changed = escape_html_text(&changed),
+            "All but the total apply to each company without its own limit. A change applies to new work; what already runs finishes. {changed}"
         ),
     )
 }
@@ -265,7 +372,7 @@ pub fn operator_company_page(
     user: &MailboxUser<'_>,
     work: &CompanyWork,
     activity: &CompanyActivity,
-    refused: Option<&RefusedCompanyLimit<'_>>,
+    refused: Option<&RefusedCompanyLimits>,
 ) -> String {
     let company = &work.load;
     let content = format!(
@@ -284,49 +391,48 @@ pub fn operator_company_page(
         slug = escape_html_text(&company.slug),
         id = company.id,
         window = DashboardWindow::last_day().slug(),
-        limit = company_limit_form(work, refused),
+        limit = company_limits_form(work, refused),
         path = operator_company_path(company.id),
         live = operator_company_live(work),
-        activity = activity_panels(activity),
+        activity = activity_panels(activity, &work.own.limits.work.over(work.capacity.work)),
     );
     operator_shell(&company.name, user, &content)
 }
 
-fn company_limit_form(work: &CompanyWork, refused: Option<&RefusedCompanyLimit<'_>>) -> String {
+fn company_limits_form(work: &CompanyWork, refused: Option<&RefusedCompanyLimits>) -> String {
     let policy = work.capacity.policy;
-    let own = work.load.own_limit;
-    let value = refused.map_or_else(
-        || own.map(|limit| limit.to_string()).unwrap_or_default(),
-        |refused| refused.limit.to_owned(),
-    );
-    let applied = policy.company_limit(own);
-    let clamped = match own {
+    let own = &work.own.limits;
+    let text = |limit: Option<u16>| limit.map(|limit| limit.to_string()).unwrap_or_default();
+    let stored = TypedCompanyLimits {
+        jobs: text(own.jobs),
+        work: WorkLimits::from_fn(|limit| text(*own.work.get(limit))),
+    };
+    let shown = refused
+        .and_then(|refused| refused.typed.as_ref())
+        .unwrap_or(&stored);
+    let applied = policy.company_limit(own.jobs);
+    let clamped = match own.jobs {
         Some(limit) if limit > applied => format!(
-            " This company's limit is {limit}, but only {applied} applies while the total is {}.",
+            " This company's job limit is {limit}, but only {applied} applies while the total is {}.",
             policy.global()
         ),
         _ => String::new(),
     };
-    panel(
-        "Job limit",
-        &format!(
-            r##"<div class="space-y-3 p-4">{error}
-            <form method="post" action="{path}/limit" data-submit="busy-once" data-pending-label="Saving…" class="flex flex-wrap items-end gap-4">
-                <label class="block text-sm">Jobs at once
-                    <input class="input input-sm w-full" type="number" name="limit" min="1" max="{most}" value="{value}" placeholder="Default: {default}">
-                </label>
-                <button class="btn btn-primary btn-sm" type="submit">Save limit</button>
-            </form>
-            <p class="text-sm opacity-70">Leave blank to use the default of {default}. It must be below the total of {total}.{clamped}</p></div>"##,
-            error = refused
-                .map(|refused| error_alert(refused.error))
-                .unwrap_or_default(),
-            path = operator_company_path(work.load.id),
-            most = policy.global() - 1,
-            value = escape_html_text(&value),
-            default = policy.company(),
-            total = policy.global(),
-        ),
+    let jobs = limit_field(&LimitField {
+        name: "jobs",
+        label: "Jobs at once",
+        hint: &format!("Must be below the total of {}.", policy.global()),
+        min: 1,
+        max: policy.global() - 1,
+        value: &shown.jobs,
+        default: Some(policy.company()),
+    });
+    limits_panel(
+        &format!("{}/limits", operator_company_path(work.load.id)),
+        work.own.revision,
+        refused.map(|refused| refused.error.as_str()),
+        &(jobs + &work_limit_fields(&shown.work, Some(&work.capacity.work))),
+        &format!("Leave a limit blank to use the default.{clamped}"),
     )
 }
 
@@ -413,9 +519,25 @@ fn open_run_row(run: &OpenRun) -> String {
     )
 }
 
-fn activity_panels(activity: &CompanyActivity) -> String {
+fn activity_panels(activity: &CompanyActivity, limits: &WorkLimits) -> String {
     format!(
-        "{runs}{usage}",
+        "{held}{runs}{usage}",
+        held = stat_row(
+            "Held against this company's limits",
+            &format!(
+                "{}{}",
+                stat(Stat::new(
+                    WorkLimit::TriggerRuns.label(),
+                    &format!("{} / {}", activity.trigger_runs, limits.trigger_runs),
+                    "active",
+                )),
+                stat(Stat::new(
+                    WorkLimit::QueuedRuns.label(),
+                    &format!("{} / {}", activity.waiting_to_start, limits.queued_runs),
+                    "top-level runs",
+                )),
+            ),
+        ),
         runs = stat_row(
             "Runs finished in the last 24 hours",
             &format!(
@@ -437,9 +559,9 @@ fn activity_panels(activity: &CompanyActivity) -> String {
             ),
         ),
         usage = stat_row(
-            "Model use in the last 24 hours, and triggers",
+            "Model use in the last 24 hours",
             &format!(
-                "{}{}{}{}",
+                "{}{}{}",
                 stat(Stat::new(
                     "Model calls",
                     &thousands(activity.model_calls),
@@ -454,14 +576,6 @@ fn activity_panels(activity: &CompanyActivity) -> String {
                     "Output tokens",
                     &thousands(activity.output_tokens),
                     "settled calls",
-                )),
-                stat(Stat::new(
-                    "Trigger runs",
-                    &format!(
-                        "{} / {DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT}",
-                        activity.external_runs
-                    ),
-                    "active, from webhooks and watchers",
                 )),
             ),
         ),

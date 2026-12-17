@@ -431,9 +431,15 @@ mod tests {
         .fetch_all(&pool)
         .await
         .expect("the column catalog is readable");
-        assert!(
-            columns.is_empty(),
-            "memory or provider columns remain: {columns:?}"
+        assert_eq!(
+            columns,
+            [
+                "workflow_capacity_policy.background_memory_call_limit",
+                "workflow_capacity_policy.memory_call_limit",
+                "workflow_company_capacity.background_memory_call_limit",
+                "workflow_company_capacity.memory_call_limit"
+            ],
+            "outside the client's tables only the operators' limits on memory calls name memory"
         );
 
         let functions: Vec<String> = sqlx::query_scalar(

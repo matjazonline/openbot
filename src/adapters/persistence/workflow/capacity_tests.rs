@@ -60,11 +60,12 @@ async fn workflow_capacity_sql_bounds_and_implicit_default_are_enforced() {
     let (f, scope) = fixture().await;
     let p = f.persistence();
     for sql in [
-        "INSERT INTO workflow_capacity_policy VALUES (true,1,1)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,1025,1)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,2,0)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,2,2)",
-        "INSERT INTO workflow_capacity_policy VALUES (false,16,2)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,1,1,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,1025,1,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,2,0,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,2,2,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,16,2,1,0,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (false,16,2,1,1,1,1,1)",
     ] {
         let error = sqlx::query(sql).execute(p.pool()).await.unwrap_err();
         assert_eq!(

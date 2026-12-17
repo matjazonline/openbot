@@ -1,6 +1,7 @@
 //! Operators changing the job limits while workers claim against them.
 use super::*;
 use crate::app_error::AppError;
+use crate::application::workflow::work_limits::{OwnWorkLimits, WorkLimitReader, WorkLimits};
 
 fn limits(total: u16, company: u16) -> WorkflowCapacityPolicy {
     WorkflowCapacityPolicy::new(total, company).unwrap()
@@ -16,6 +17,7 @@ async fn set_policy(f: &AdmissionFixture, policy: WorkflowCapacityPolicy) {
     p.write_policy(PolicyWrite {
         actor: operator(f),
         policy,
+        work: WorkLimits::default(),
         expected_revision,
     })
     .await
@@ -27,13 +29,18 @@ async fn set_company(
     company: CompanyId,
     limit: Option<u16>,
 ) -> crate::app_error::AppResult<()> {
-    f.persistence()
-        .write_company_limit(CompanyLimitWrite {
-            actor: operator(f),
-            company: company.as_uuid(),
-            limit,
-        })
-        .await
+    let p = f.persistence();
+    let stored = p.company_limits(company.as_uuid()).await.unwrap();
+    p.write_company_limits(CompanyLimitWrite {
+        actor: operator(f),
+        company: company.as_uuid(),
+        limits: CompanyLimits {
+            jobs: limit,
+            ..stored.limits
+        },
+        expected_revision: stored.revision,
+    })
+    .await
 }
 
 async fn claim(p: &PostgresPersistence, scope: ActivationRequest) -> Option<ClaimedWorkflow> {
@@ -86,6 +93,7 @@ async fn workflow_capacity_competing_operators_cannot_overwrite_each_other() {
         let write = PolicyWrite {
             actor: operator(&f),
             policy,
+            work: WorkLimits::default(),
             expected_revision: 1,
         };
         async move {
@@ -247,15 +255,86 @@ async fn workflow_capacity_company_limit_is_bounded_and_goes_with_its_company() 
         set_company(&f, CompanyId::new(Uuid::new_v4()), Some(2)).await,
         Err(AppError::NotFound(_))
     ));
-    let stored = || async {
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workflow_company_capacity")
-            .fetch_one(p.pool())
-            .await
-            .unwrap()
+    let stored = async || {
+        let stored = p.company_limits(first.company.as_uuid()).await.unwrap();
+        (stored.limits.jobs, stored.revision)
     };
-    assert_eq!(stored().await, 0);
+    assert_eq!(stored().await, (None, 0));
     set_company(&f, first.company, Some(15)).await.unwrap();
-    assert_eq!(stored().await, 1);
+    assert_eq!(stored().await, (Some(15), 1));
+    // A cleared limit keeps counting revisions, so a page from before it can never be saved.
     set_company(&f, first.company, None).await.unwrap();
-    assert_eq!(stored().await, 0);
+    assert_eq!(stored().await, (None, 2));
+}
+
+#[tokio::test]
+async fn work_limits_of_one_company_survive_competing_saves_and_follow_the_default() {
+    let (f, first) = fixture().await;
+    let p = f.persistence();
+    let company = first.company.as_uuid();
+    let barrier = Barrier::new(2);
+    let save = |trigger_runs| {
+        let barrier = &barrier;
+        let write = CompanyLimitWrite {
+            actor: operator(&f),
+            company,
+            limits: CompanyLimits {
+                jobs: None,
+                work: OwnWorkLimits {
+                    trigger_runs: Some(trigger_runs),
+                    ..OwnWorkLimits::NONE
+                },
+            },
+            expected_revision: 0,
+        };
+        async move {
+            barrier.wait().await;
+            PostgresPersistence::new(p.pool().clone())
+                .write_company_limits(write)
+                .await
+        }
+    };
+    let (a, b) = tokio::join!(save(5), save(6));
+    assert_ne!(a.is_ok(), b.is_ok());
+    let (kept, refused) = if a.is_ok() { (5, b) } else { (6, a) };
+    assert!(matches!(refused, Err(AppError::Conflict(_))));
+
+    // Its own limit stands, and the rest follow a default changed afterwards.
+    let default = WorkLimits {
+        trigger_runs: 40,
+        memory_calls: 7,
+        ..WorkLimits::default()
+    };
+    let installed = p.capacity().await.unwrap();
+    p.write_policy(PolicyWrite {
+        actor: operator(&f),
+        policy: installed.policy,
+        work: default,
+        expected_revision: installed.revision,
+    })
+    .await
+    .unwrap();
+    let elsewhere = Uuid::new_v4();
+    let applied = p.work_limits(&[company, elsewhere]).await.unwrap();
+    let own = WorkLimits {
+        trigger_runs: kept,
+        ..default
+    };
+    assert_eq!((applied[&company], applied[&elsewhere]), (own, default));
+
+    let out_of_range = p
+        .write_company_limits(CompanyLimitWrite {
+            actor: operator(&f),
+            company,
+            limits: CompanyLimits {
+                jobs: None,
+                work: OwnWorkLimits {
+                    inbound_events: Some(4),
+                    ..OwnWorkLimits::NONE
+                },
+            },
+            expected_revision: 1,
+        })
+        .await;
+    assert!(matches!(out_of_range, Err(AppError::BadRequest(_))));
 }

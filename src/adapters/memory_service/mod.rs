@@ -6,14 +6,14 @@ const MAX_PARALLEL_SCOPE_REQUESTS: usize = 8;
 
 pub use limits::{MemoryPool, MemoryPools};
 
-use crate::application::memory::*;
+use crate::application::{memory::*, workflow::work_limits::WorkLimitReader};
 use crate::infra::memory_config::MemoryServiceConfig;
 use async_trait::async_trait;
 use futures::StreamExt;
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -47,6 +47,12 @@ impl MemoryServiceHttp {
             recall_deadline: config.recall_deadline,
             pools: MemoryPools::new(config.interactive_in_flight, config.background_in_flight),
         })
+    }
+
+    /// Apply each company's own limits instead of the defaults.
+    pub fn with_limits(mut self, limits: Arc<dyn WorkLimitReader>) -> Self {
+        self.pools = self.pools.with_limits(limits);
+        self
     }
 
     /// One admin call on the background pool, bounded by the configured timeout.

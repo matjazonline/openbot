@@ -389,6 +389,8 @@ pub enum TriggerRefusalReason {
     RateLimited,
     SchemaMismatch,
     BudgetExceeded,
+    /// The company has as many runs waiting to start as its limit allows.
+    QueueFull,
     SandboxBlocked,
     Unavailable,
     UnitArchived,
@@ -407,6 +409,7 @@ impl TriggerRefusalReason {
             Self::RateLimited => "rate_limited",
             Self::SchemaMismatch => "schema_mismatch",
             Self::BudgetExceeded => "budget_exceeded",
+            Self::QueueFull => "queue_full",
             Self::SandboxBlocked => "sandbox_blocked",
             Self::Unavailable => "unavailable",
             Self::UnitArchived => "unit.archived",
