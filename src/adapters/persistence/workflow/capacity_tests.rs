@@ -60,11 +60,12 @@ async fn workflow_capacity_sql_bounds_and_implicit_default_are_enforced() {
     let (f, scope) = fixture().await;
     let p = f.persistence();
     for sql in [
-        "INSERT INTO workflow_capacity_policy VALUES (true,1,1)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,1025,1)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,2,0)",
-        "INSERT INTO workflow_capacity_policy VALUES (true,2,2)",
-        "INSERT INTO workflow_capacity_policy VALUES (false,16,2)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,1,1,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,1025,1,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,2,0,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,2,2,1,1,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (true,16,2,1,0,1,1,1)",
+        "INSERT INTO workflow_capacity_policy VALUES (false,16,2,1,1,1,1,1)",
     ] {
         let error = sqlx::query(sql).execute(p.pool()).await.unwrap_err();
         assert_eq!(
@@ -84,61 +85,9 @@ async fn workflow_capacity_sql_bounds_and_implicit_default_are_enforced() {
     .await
     .unwrap();
     assert_eq!(installed, (16, 2));
-    p.configure_capacity(WorkflowCapacityPolicy::default())
-        .await
-        .unwrap();
-    assert!(
-        p.configure_capacity(WorkflowCapacityPolicy::new(4, 2).unwrap())
-            .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn workflow_capacity_policy_is_global_immutable_and_bounded() {
-    let (f, scope) = fixture().await;
-    let p = f.persistence();
-    for limits in [(0, 0), (1, 1), (2, 0), (2, 2), (1025, 1)] {
-        assert!(WorkflowCapacityPolicy::new(limits.0, limits.1).is_err());
-    }
-    let wanted = WorkflowCapacityPolicy::new(3, 1).unwrap();
-    let other = WorkflowCapacityPolicy::new(4, 2).unwrap();
-    let barrier = Barrier::new(2);
-    let configure = |limits| {
-        let barrier = &barrier;
-        async move {
-            barrier.wait().await;
-            PostgresPersistence::new(p.pool().clone())
-                .configure_capacity(limits)
-                .await
-        }
-    };
-    let (a, b) = tokio::join!(configure(wanted), configure(other));
-    assert_ne!(a.is_ok(), b.is_ok());
-    let installed = if a.is_ok() { wanted } else { other };
-    p.configure_capacity(installed).await.unwrap();
-    for sql in [
-        "UPDATE workflow_capacity_policy SET company_limit=1",
-        "DELETE FROM workflow_capacity_policy",
-    ] {
-        let error = sqlx::query(sql).execute(p.pool()).await.unwrap_err();
-        assert_eq!(
-            error.as_database_error().unwrap().code().as_deref(),
-            Some("23514")
-        );
-    }
-    let claim = p
-        .settled()
-        .claim_io(scope, worker(), lease())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        p.configure_capacity(WorkflowCapacityPolicy::new(5, 1).unwrap())
-            .await
-            .is_err()
-    );
-    assert!(p.settled().validate_io(claim.fence, lease()).await.unwrap());
+    let installed = p.capacity().await.unwrap();
+    assert_eq!(installed.policy, WorkflowCapacityPolicy::default());
+    assert_eq!((installed.revision, installed.changed), (1, None));
 }
 
 #[tokio::test]
@@ -369,3 +318,9 @@ async fn workflow_capacity_count_prunes_retained_terminal_history() {
 
 #[path = "fairness_tests.rs"]
 mod fairness_tests;
+
+#[path = "capacity_operator_tests.rs"]
+mod operator_tests;
+
+#[path = "company_load_tests.rs"]
+mod company_load_tests;

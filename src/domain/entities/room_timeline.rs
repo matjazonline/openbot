@@ -244,6 +244,7 @@ pub fn room_reason_text(code: &str) -> Option<&'static str> {
         "transient_exhausted" => "The agent's run could not start after several tries",
         "rate_limited" => "The trigger reached its rate limit",
         "budget_exceeded" => "The company reached its active run limit",
+        "queue_full" => "The company had too many runs waiting to start",
         "role_refused" => "A role the workflow needs could not be filled",
         _ => return None,
     })

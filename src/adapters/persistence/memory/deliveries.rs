@@ -7,7 +7,7 @@
 use super::super::PostgresPersistence;
 use super::super::credentials::CredentialContext;
 use crate::app_error::{AppError, AppResult};
-use crate::application::memory::*;
+use crate::application::{memory::*, workflow::work_limits::WorkLimit};
 use crate::domain::workflow::{CompanyId, ExecutionId, RunId};
 use crate::entities::access_level::{
     AccessLevel, ExactnessTarget, HumanInputClass, human_input_exactness,
@@ -581,6 +581,7 @@ impl MemoryDeliveryStore for PostgresPersistence {
         &self,
         worker: Uuid,
         lease: Duration,
+        most_per_company: usize,
     ) -> AppResult<DeliveryClaimOutcome> {
         let mut tx = self.pool().begin().await?;
         sqlx::query("SET LOCAL lock_timeout = '2s'")
@@ -588,10 +589,20 @@ impl MemoryDeliveryStore for PostgresPersistence {
             .await?;
         // One due intent: pending and due, or claimed with an expired lease. The tenant and
         // namespace are read, not locked, so a disable or removal waits only on this row. A
-        // company with a save in flight (a live lease) is skipped, so its backlog holds at most
-        // one lane and other companies' intents are claimed in the rest (F7).
+        // company with its limit of saves in flight (live leases) is skipped, so its backlog
+        // holds at most that many lanes and other companies' intents are claimed in the rest (F7).
         let row = sqlx::query_as::<_, DueRow>(
-            "SELECT delivery.company_id, delivery.id, delivery.kind, delivery.state, delivery.attempts, \
+            "WITH full_company AS ( \
+               SELECT busy.company_id FROM memory_deliveries AS busy \
+               LEFT JOIN workflow_company_capacity AS own ON own.company_id = busy.company_id \
+               LEFT JOIN workflow_capacity_policy AS policy ON policy.singleton \
+               WHERE busy.state = 'claimed' AND busy.lease_until > clock_timestamp() \
+               GROUP BY busy.company_id, own.background_memory_call_limit, \
+                 policy.background_memory_call_limit \
+               HAVING count(*) >= LEAST($1, COALESCE(own.background_memory_call_limit, \
+                 policy.background_memory_call_limit, $2)) \
+             ) \
+             SELECT delivery.company_id, delivery.id, delivery.kind, delivery.state, delivery.attempts, \
                delivery.transient_retries, delivery.request, \
                delivery.expires_at <= clock_timestamp() AS expired, \
                COALESCE(tenant.state = 'enabled' AND tenant.disable_epoch = delivery.disable_epoch, false) \
@@ -607,12 +618,13 @@ impl MemoryDeliveryStore for PostgresPersistence {
                AND namespace.id = delivery.namespace_id \
              WHERE ((delivery.state = 'pending' AND delivery.available_at <= clock_timestamp()) \
                 OR (delivery.state = 'claimed' AND delivery.lease_until <= clock_timestamp())) \
-             AND NOT EXISTS (SELECT 1 FROM memory_deliveries AS busy \
-               WHERE busy.company_id = delivery.company_id AND busy.state = 'claimed' \
-                 AND busy.lease_until > clock_timestamp()) \
+             AND NOT EXISTS (SELECT 1 FROM full_company \
+               WHERE full_company.company_id = delivery.company_id) \
              ORDER BY delivery.available_at, delivery.id LIMIT 1 \
              FOR UPDATE OF delivery SKIP LOCKED",
         )
+        .bind(i64::try_from(most_per_company).unwrap_or(i64::MAX))
+        .bind(i64::from(WorkLimit::BackgroundMemoryCalls.default_value()))
         .fetch_optional(&mut *tx)
         .await?;
         let Some(row) = row else {

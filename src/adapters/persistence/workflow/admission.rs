@@ -93,9 +93,11 @@ impl WorkflowAdmission for PostgresPersistence {
             ),
         )
         .await?;
+        let limits = work_limits::company_on(&mut tx, command.company_id()).await?;
         if let Some(ext) = &external_trigger {
-            external_triggers::check_quotas_on(&mut tx, command, ext).await?;
+            external_triggers::check_quotas_on(&mut tx, command, ext, limits.trigger_runs).await?;
         }
+        work_limits::check_queue_on(&mut tx, command.company_id(), limits.queued_runs).await?;
         if let Err(error) = admission_write::create(&mut tx, command, &source).await {
             if let AppError::WorkflowRole(refusal) = &error {
                 if !admission_refusal::record_on(&mut tx, command, &source, refusal).await? {

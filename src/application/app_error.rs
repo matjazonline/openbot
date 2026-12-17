@@ -25,6 +25,12 @@ pub enum AppError {
     /// An external trigger hit the company's active workflow concurrency ceiling.
     #[error("Company active workflow concurrency limit exceeded")]
     TriggerConcurrencyLimit,
+    /// The company has as many runs waiting to start as its limit allows. Not a refusal of the
+    /// work: whatever asked for the run holds it and asks again later, except a person, who is told.
+    #[error(
+        "The company already has as many runs waiting to start as its limit allows; try again once some have started"
+    )]
+    RunQueueFull,
     /// The unit, or the unit of the desk, is archived (Plan08 02B): it admits no work and accepts
     /// no configuration. Definite: restoring the unit is the only way the same write succeeds.
     #[error("This department is archived; restore it to change it or start work on its desks")]
@@ -278,6 +284,7 @@ impl BudgetExhausted {
 
 impl AppError {
     pub const UNIT_ARCHIVED: &'static str = "unit.archived";
+    pub const RUN_QUEUE_FULL: &'static str = "run.queue_full";
     pub const ROOM_STEP_UNSUPPORTED: &'static str = "room.step_unsupported";
     pub const UNIT_ARCHIVE_OPEN_WORK: &'static str = "unit.archive_open_work";
 }

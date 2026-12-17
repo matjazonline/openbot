@@ -11,6 +11,7 @@ pub mod delivery;
 pub mod department;
 pub mod integration;
 pub mod onboarding;
+pub mod operator_companies;
 pub mod participant;
 pub mod schedule;
 pub mod skill;

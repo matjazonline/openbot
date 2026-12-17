@@ -131,7 +131,8 @@ fn publication_failure(error: &AppError) -> &'static str {
         // Never raised by publication (admission only); classed with the run refusals.
         | AppError::BudgetExhausted(_)
         | AppError::TriggerRateLimited
-        | AppError::TriggerConcurrencyLimit => "execution_refused",
+        | AppError::TriggerConcurrencyLimit
+        | AppError::RunQueueFull => "execution_refused",
         AppError::Internal(_) => "internal",
     }
 }

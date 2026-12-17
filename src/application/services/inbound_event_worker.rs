@@ -21,6 +21,7 @@ use tracing::{info, warn};
 
 use crate::{
     app_error::AppError,
+    application::workflow::work_limits::{WorkLimitReader, WorkLimits},
     domain::monitoring::MonitoringService,
     entities::transport::{
         InboundEventErrorClass, InboundEventId, InboundEventIgnoreReason, InboundEventStatus,
@@ -41,8 +42,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const ERROR_BACKOFF: Duration = Duration::from_secs(5);
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
 const RETENTION_INTERVAL: Duration = Duration::from_secs(60 * 60);
-const WORKER_CONCURRENCY: usize = 4;
-const PER_COMPANY_CONCURRENCY: usize = 2;
+/// Events one process handles at once. A company gets at most
+/// [`WorkLimit::InboundEvents`](crate::application::workflow::work_limits::WorkLimit) of them.
+pub const WORKER_CONCURRENCY: usize = 4;
 const EVENT_LEASE: Duration = Duration::from_secs(INBOUND_EVENT_LEASE_SECONDS as u64);
 const EVENT_DEADLINE: Duration = Duration::from_secs(90);
 const _: () = assert!(EVENT_DEADLINE.as_secs() < EVENT_LEASE.as_secs());
@@ -88,6 +90,7 @@ pub struct InboundEventWorker {
     intent_wakeups: Option<Arc<tokio::sync::Notify>>,
     /// Woken after an interactive callback enqueued card-refresh deliveries.
     delivery_wakeups: Option<Arc<tokio::sync::Notify>>,
+    limits: Arc<dyn WorkLimitReader>,
     worker_id: WorkerId,
 }
 
@@ -108,8 +111,15 @@ impl InboundEventWorker {
             wakeups,
             intent_wakeups: None,
             delivery_wakeups: None,
+            limits: Arc::new(WorkLimits::default()),
             worker_id: WorkerId::random(),
         }
+    }
+
+    /// Apply each company's own limit instead of the defaults.
+    pub fn with_limits(mut self, limits: Arc<dyn WorkLimitReader>) -> Self {
+        self.limits = limits;
+        self
     }
 
     pub fn with_interactive_callbacks(mut self, router: Arc<InteractiveCallbackRouter>) -> Self {
@@ -212,12 +222,36 @@ impl InboundEventWorker {
         Ok(fair_order(claimed))
     }
 
-    /// Run a batch with one active event per installation and at most two per company.
+    /// How many of its events each company in the batch may have active. A failed read never
+    /// stops the batch, whose events are already claimed: it gives every company one.
+    async fn company_shares(&self, claimed: &[ClaimedInboundEvent]) -> CompanyShares {
+        let mut companies: Vec<_> = claimed
+            .iter()
+            .map(|event| event.record.company_id)
+            .collect();
+        companies.sort_unstable();
+        companies.dedup();
+        match self.limits.work_limits(&companies).await {
+            Ok(limits) => CompanyShares(
+                limits
+                    .into_iter()
+                    .map(|(company, limits)| (company, usize::from(limits.inbound_events)))
+                    .collect(),
+            ),
+            Err(_) => {
+                warn!("Could not read the inbound event limits; each company gets one at a time");
+                CompanyShares::default()
+            }
+        }
+    }
+
+    /// Run a batch with one active event per installation and each company within its share.
     async fn process_batch(
         self: &Arc<Self>,
         claimed: Vec<ClaimedInboundEvent>,
         mut shutdown: broadcast::Receiver<()>,
     ) -> bool {
+        let shares = self.company_shares(&claimed).await;
         let mut waiting: VecDeque<_> = claimed.into();
         let mut running = JoinSet::new();
         let mut active_scopes = HashSet::new();
@@ -225,7 +259,8 @@ impl InboundEventWorker {
 
         loop {
             while running.len() < WORKER_CONCURRENCY {
-                let Some(event) = next_schedulable(&mut waiting, &active_scopes, &active_companies)
+                let Some(event) =
+                    next_schedulable(&mut waiting, &active_scopes, &active_companies, &shares)
                 else {
                     break;
                 };
@@ -697,6 +732,19 @@ fn event_scope(event: &ClaimedInboundEvent) -> EventScope {
     (event.record.company_id, event.record.installation_id)
 }
 
+/// The events each company may have active at once in this process.
+#[derive(Default)]
+struct CompanyShares(HashMap<uuid::Uuid, usize>);
+
+impl CompanyShares {
+    /// Never every slot, whatever is stored, so another company's events always have one.
+    fn of(&self, company: uuid::Uuid) -> usize {
+        self.0
+            .get(&company)
+            .map_or(1, |share| (*share).clamp(1, WORKER_CONCURRENCY - 1))
+    }
+}
+
 fn fair_order(claimed: Vec<ClaimedInboundEvent>) -> Vec<ClaimedInboundEvent> {
     let mut groups: Vec<(EventScope, VecDeque<ClaimedInboundEvent>)> = Vec::new();
     let mut positions: HashMap<EventScope, usize> = HashMap::new();
@@ -727,11 +775,12 @@ fn next_schedulable(
     waiting: &mut VecDeque<ClaimedInboundEvent>,
     active_scopes: &HashSet<EventScope>,
     active_companies: &HashMap<uuid::Uuid, usize>,
+    shares: &CompanyShares,
 ) -> Option<ClaimedInboundEvent> {
     let position = waiting.iter().position(|event| {
         let scope = event_scope(event);
         !active_scopes.contains(&scope)
-            && active_companies.get(&scope.0).copied().unwrap_or(0) < PER_COMPANY_CONCURRENCY
+            && active_companies.get(&scope.0).copied().unwrap_or(0) < shares.of(scope.0)
     })?;
     waiting.remove(position)
 }
@@ -794,6 +843,7 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         | AppError::BudgetExhausted(_)
         | AppError::TriggerRateLimited
         | AppError::TriggerConcurrencyLimit
+        | AppError::RunQueueFull
         | AppError::UnitArchived
         | AppError::UnitArchiveOpenWork { .. }
         | AppError::InteractiveUnsupported

@@ -871,7 +871,6 @@ async fn webhook_trigger_worker_filter_projection_lease_fencing_and_on_delete_se
             correlation_id: CorrelationId::new(),
             input: json!({"issue_action": "opened"}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
             delivery_lease: Some(WebhookDeliveryFence {
                 delivery_id: stale_item.delivery_id.as_uuid(),
                 execution_id: stale_item.lease.execution.as_uuid(),

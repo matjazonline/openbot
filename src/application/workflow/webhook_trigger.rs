@@ -41,15 +41,6 @@ pub const MAX_WEBHOOK_ERROR_DETAIL_BYTES: usize = 512;
 /// without limit while its sender stays over the rate (finding 03 #3, FC-P03-F1). The bound may
 /// be overrun by the number of concurrent ingress requests for the trigger.
 pub const MAX_UNSETTLED_WEBHOOK_DELIVERIES: i64 = 1_000;
-/// How long a delivery may be deferred for rate or capacity before it is dead-lettered as
-/// `deferral_expired`, counted from `received_at` on the database clock.
-pub const MAX_WEBHOOK_DEFERRAL: Duration = Duration::from_secs(24 * 60 * 60);
-/// Shortest wait before a deferred delivery is offered again; the wait is a quarter of the
-/// delivery's age within [`WEBHOOK_DEFERRAL_MIN_BACKOFF`, `WEBHOOK_DEFERRAL_MAX_BACKOFF`].
-pub const WEBHOOK_DEFERRAL_MIN_BACKOFF: Duration = Duration::from_secs(15);
-/// Longest wait before a deferred delivery is offered again.
-pub const WEBHOOK_DEFERRAL_MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
-
 /// Why a delivery settled `ignored` (finding 03 #19). Stored as its code, one of
 /// `valid_webhook_delivery_ignore_reason`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +102,7 @@ pub enum WebhookDeliveryErrorClass {
     Internal,
     /// Waiting for a rate or capacity limit (`retryable`); the attempt was given back.
     Deferred,
-    /// Deferred for longer than [`MAX_WEBHOOK_DEFERRAL`] (`dead_letter`).
+    /// Deferred for longer than [`MAX_ADMISSION_DEFERRAL`] (`dead_letter`).
     DeferralExpired,
 }
 
@@ -331,7 +322,7 @@ pub trait WebhookDeliveryQueue: Send + Sync {
 
     /// Puts a leased delivery back after a rate or capacity refusal: `retryable` with the
     /// claim's attempt given back and the deferral backoff, or `dead_letter` as
-    /// `deferral_expired` once [`MAX_WEBHOOK_DEFERRAL`] has passed since `received_at`. Fenced on
+    /// `deferral_expired` once [`MAX_ADMISSION_DEFERRAL`] has passed since `received_at`. Fenced on
     /// the lease like every settlement; `false` means the lease was lost.
     async fn defer(
         &self,

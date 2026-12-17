@@ -406,7 +406,6 @@ fn admission_request(
         correlation_id: delivery.correlation_id,
         input,
         delivery_policy: DeliveryPolicy::Deliver,
-        company_concurrency_limit: None,
         delivery_lease: Some(WebhookDeliveryFence {
             delivery_id: delivery.delivery_id.as_uuid(),
             execution_id: delivery.lease.execution.as_uuid(),

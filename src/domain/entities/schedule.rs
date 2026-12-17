@@ -208,6 +208,8 @@ pub struct ClaimedScheduleRun {
     pub id: Uuid,
     pub materialization_generation: Uuid,
     pub scheduled_for: DateTime<Utc>,
+    /// When the occurrence was recorded, which a late capture does after its slot.
+    pub captured_at: DateTime<Utc>,
     pub binding_id: Uuid,
     pub schedule_id: Uuid,
     pub company_id: Uuid,
@@ -260,7 +262,8 @@ pub struct ScheduleRun {
     pub run_id: Option<Uuid>,
     /// The run's state (`workflow_runs.state`), when there is a run.
     pub run_state: Option<String>,
-    /// Why admission refused the occurrence (`unavailable`, `input_rejected`, `key_conflict`).
+    /// Why admission refused the occurrence (`unavailable`, `input_rejected`, `key_conflict`,
+    /// `queue_full`, or a budget, resource or role refusal's code).
     pub refusal: Option<String>,
     pub role_refusal: Option<super::department::RoleAdmissionRefusal>,
     pub last_error: Option<String>,

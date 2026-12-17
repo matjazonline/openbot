@@ -60,6 +60,8 @@ pub struct AppState {
     pub workflow: Arc<crate::infra::workflow::WorkflowServices>,
     pub model_usage: Arc<dyn crate::services::model_usage::ModelUsageStore>,
     pub run_counts: Arc<dyn crate::application::run_counts::RunCountsReader>,
+    /// Every company's current work and the workflow job limits, for deployment operators.
+    pub operator_companies: Arc<crate::use_cases::operator_companies::OperatorCompanyUseCases>,
     pub thread_activity: Arc<dyn crate::application::thread_activity::ThreadActivityReader>,
     pub message_outcomes: Arc<dyn crate::application::message_outcomes::MessageOutcomeReader>,
     pub db: PgPool,
@@ -318,6 +320,12 @@ impl axum::extract::FromRef<AppState> for Arc<crate::use_cases::mcp::McpUseCases
 impl FromRef<AppState> for Arc<dyn crate::services::model_usage::ModelUsageStore> {
     fn from_ref(state: &AppState) -> Self {
         state.model_usage.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<crate::use_cases::operator_companies::OperatorCompanyUseCases> {
+    fn from_ref(state: &AppState) -> Self {
+        state.operator_companies.clone()
     }
 }
 

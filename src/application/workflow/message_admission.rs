@@ -3,6 +3,7 @@
 //! it as a reply (D1.5), and otherwise admits one run per eligible binding, each independently.
 //! Eligibility belongs to the bindings' message triggers, never to channel settings.
 
+use super::trigger_admission::admission_deferral_over;
 use super::triggers::MessageTriggerInput;
 use super::waits::{IngressReply, ReplyIngress, WorkflowEventId, WorkflowWaits};
 use super::{
@@ -16,7 +17,7 @@ use crate::domain::entities::message::CanonicalMessageId;
 use crate::domain::monitoring::MonitoringService;
 use crate::domain::workflow::{
     BindingRevision, CompanyId, MessageFacts, MessageTrigger, RunId, TriggerId, TriggerRef,
-    TriggerSource, WorkflowBindingId,
+    TriggerRefusalReason, TriggerSource, WorkflowBindingId,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -109,6 +110,9 @@ pub enum IntentDeferral {
     Transient,
     /// A reply's wait has not parked yet; attempt-neutral and bounded by the park grace.
     NotYet,
+    /// The company's run queue is full; attempt-neutral and bounded by
+    /// [`MAX_ADMISSION_DEFERRAL`](super::trigger_admission::MAX_ADMISSION_DEFERRAL), the wait every source of runs gets.
+    QueueFull,
 }
 
 /// The durable intent queue. Every write after a claim is fenced by it; `false` means the claim
@@ -171,6 +175,7 @@ enum Attempt {
     /// The binding no longer wants the message after a re-read.
     Ineligible,
     Transient,
+    QueueFull,
 }
 
 pub struct MessageAdmissions<Q, A, W> {
@@ -242,6 +247,7 @@ where
             return Ok(());
         }
         let mut transient = false;
+        let mut queue_full = false;
         for binding in self.queue.candidate_bindings(&intent).await? {
             if !binding.trigger.admits(intent.facts) {
                 continue;
@@ -258,21 +264,32 @@ where
                 }
                 Attempt::Ineligible => {}
                 Attempt::Transient => transient = true,
+                // The other bindings' runs would join the same queue.
+                Attempt::QueueFull => {
+                    queue_full = true;
+                    break;
+                }
             }
         }
-        if transient && intent.attempts < MAX_INTENT_ATTEMPTS {
-            return self.defer(&intent, IntentDeferral::Transient).await;
-        }
-        if transient {
-            // The last attempt: every binding still without an outcome failed transiently.
+        let exhausted = if queue_full {
+            if !admission_deferral_over(intent.accepted_at) {
+                return self.defer(&intent, IntentDeferral::QueueFull).await;
+            }
+            Some(TriggerRefusalReason::QueueFull.code())
+        } else if transient {
+            if intent.attempts < MAX_INTENT_ATTEMPTS {
+                return self.defer(&intent, IntentDeferral::Transient).await;
+            }
+            Some("transient_exhausted")
+        } else {
+            None
+        };
+        if let Some(cause) = exhausted {
+            // The last attempt: every binding still without an outcome failed the same way.
             for binding in self.queue.candidate_bindings(&intent).await? {
                 if binding.trigger.admits(intent.facts)
                     && !self
-                        .record(
-                            &intent,
-                            &binding,
-                            BindingOutcome::Failed("transient_exhausted"),
-                        )
+                        .record(&intent, &binding, BindingOutcome::Failed(cause))
                         .await?
                 {
                     return Ok(());
@@ -395,6 +412,7 @@ where
             match classify(result) {
                 Classified::Settled(outcome) => return Ok(Attempt::Outcome(outcome)),
                 Classified::Transient => return Ok(Attempt::Transient),
+                Classified::QueueFull => return Ok(Attempt::QueueFull),
                 Classified::Stale => {
                     match self.queue.candidate_binding(intent, binding.id).await? {
                         Some(current) if current.trigger.admits(intent.facts) => binding = current,
@@ -443,6 +461,9 @@ pub(crate) enum Classified {
     Settled(BindingOutcome),
     Stale,
     Transient,
+    /// The company's run queue is full: the caller holds the work and asks again, without
+    /// spending an attempt, for at most [`MAX_ADMISSION_DEFERRAL`](super::trigger_admission::MAX_ADMISSION_DEFERRAL).
+    QueueFull,
 }
 
 /// By producing condition (p08 F005): a concurrent reconfiguration is `Stale`, a refusal of
@@ -620,6 +641,10 @@ mod tests {
         assert!(matches!(
             classify(Err(AppError::Database("down".into()))),
             Classified::Transient
+        ));
+        assert!(matches!(
+            classify(Err(AppError::RunQueueFull)),
+            Classified::QueueFull
         ));
     }
 }

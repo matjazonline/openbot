@@ -27,6 +27,9 @@ mod tenant_fk_tests;
 #[path = "direct_workflow_tests.rs"]
 mod direct_workflow;
 
+#[path = "message_queue_full_tests.rs"]
+mod queue_full;
+
 type Admission = WorkflowService<
     PostgresPersistence,
     PostgresPersistence,

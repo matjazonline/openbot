@@ -23,16 +23,28 @@ use crate::domain::workflow::{
     WorkflowTriggerKind,
 };
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-/// Default per-company ceiling on concurrently active (`queued` / `running`, unexpired) workflow
-/// runs admitted through external triggers. Independent of `workflow_capacity_policy` (worker I/O).
-pub const DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT: u32 = 32;
-/// Maximum configurable per-company external trigger concurrency ceiling.
-pub const MAX_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT: u32 = 1024;
+/// How long accepted work may be deferred for rate or capacity before it ends unadmitted, counted
+/// from its acceptance. A webhook delivery is then dead-lettered as `deferral_expired`.
+pub const MAX_ADMISSION_DEFERRAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Shortest wait before deferred work is offered again; the wait is a quarter of the work's age
+/// within [`ADMISSION_DEFERRAL_MIN_BACKOFF`, `ADMISSION_DEFERRAL_MAX_BACKOFF`].
+pub const ADMISSION_DEFERRAL_MIN_BACKOFF: Duration = Duration::from_secs(15);
+/// Longest wait before deferred work is offered again.
+pub const ADMISSION_DEFERRAL_MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
+
+/// Whether work accepted then has been deferred for as long as any may.
+pub(crate) fn admission_deferral_over(accepted_at: DateTime<Utc>) -> bool {
+    (Utc::now() - accepted_at)
+        .to_std()
+        .is_ok_and(|waited| waited >= MAX_ADMISSION_DEFERRAL)
+}
+
 /// Bounded re-reads when a binding is reconfigured concurrently during admission.
 const MAX_STALE_RETRIES: usize = 3;
 
@@ -55,7 +67,6 @@ pub struct ExternalTriggerClaim {
     pub company: CompanyId,
     pub trigger_kind: WorkflowTriggerKind,
     pub trigger_row_id: Uuid,
-    pub company_concurrency_limit: u32,
     pub delivery_lease: Option<WebhookDeliveryFence>,
     pub watcher_lease: Option<Box<ChangeWatcherFence>>,
 }
@@ -97,9 +108,6 @@ pub struct ExternalTriggerAdmissionRequest {
     pub correlation_id: CorrelationId,
     pub input: Value,
     pub delivery_policy: DeliveryPolicy,
-    /// Optional per-company active run concurrency override (`1..=1024`). Defaults to
-    /// [`DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT`].
-    pub company_concurrency_limit: Option<u32>,
     /// Optional webhook delivery lease fence verified and settled atomically inside admission.
     pub delivery_lease: Option<WebhookDeliveryFence>,
     /// Optional change-watcher lease fence and atomic state delta settled inside admission.
@@ -112,7 +120,8 @@ pub enum ExternalAdmissionOutcome {
     Admitted(RunId),
     /// Deterministic refusal recorded on the trigger; callers must not retry.
     Refused(TriggerRefusalReason),
-    /// A rate or capacity limit refused admission for now (`RateLimited` or `BudgetExceeded`),
+    /// A rate or capacity limit refused admission for now (`RateLimited`, `BudgetExceeded` or
+    /// `QueueFull`),
     /// recorded on the trigger like a refusal. The caller retries later without spending an
     /// attempt: a delivery acknowledged with 202 is never dropped for capacity (finding 03 #3).
     Deferred(TriggerRefusalReason),
@@ -250,6 +259,7 @@ pub(crate) fn classify_admission_result(result: AppResult<AdmissionResult>) -> C
         Err(AppError::TriggerConcurrencyLimit) => {
             Classified::Settled(BindingOutcome::Refused("budget_exceeded"))
         }
+        Err(AppError::RunQueueFull) => Classified::QueueFull,
         // Inactive or archived binding, run-as no longer owner/admin or not visible, unready
         // resources: all non-disclosing NotFound.
         Err(AppError::NotFound(_)) => Classified::Settled(BindingOutcome::Refused("unavailable")),
@@ -363,16 +373,6 @@ where
                 "External trigger admission requires webhook or change_watch trigger kind".into(),
             ));
         }
-        let company_concurrency_limit = request
-            .company_concurrency_limit
-            .unwrap_or(DEFAULT_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT);
-        if !(1..=MAX_EXTERNAL_TRIGGER_COMPANY_CONCURRENCY_LIMIT)
-            .contains(&company_concurrency_limit)
-        {
-            return Err(AppError::BadRequest(
-                "company_concurrency_limit must be between 1 and 1024".into(),
-            ));
-        }
         if !self
             .policy
             .allows_external_triggers(request.company_id)
@@ -400,7 +400,7 @@ where
                 }
             };
 
-            let admit_request = build_admit_request(&request, context, company_concurrency_limit)?;
+            let admit_request = build_admit_request(&request, context)?;
             let result = self.admitter.admit(admit_request).await;
             match classify_external_result(result) {
                 ExternalClassified::Admitted(run) => {
@@ -553,6 +553,9 @@ fn classify_external_result(result: AppResult<AdmissionResult>) -> ExternalClass
         Err(AppError::TriggerConcurrencyLimit | AppError::BudgetExhausted(_)) => {
             ExternalClassified::Deferred(TriggerRefusalReason::BudgetExceeded)
         }
+        Err(AppError::RunQueueFull) => {
+            ExternalClassified::Deferred(TriggerRefusalReason::QueueFull)
+        }
         Err(AppError::BadRequest(_)) => {
             ExternalClassified::Refused(TriggerRefusalReason::SchemaMismatch)
         }
@@ -593,7 +596,6 @@ fn preflight_refusal_reason(preflight: ExternalTriggerPreflight) -> TriggerRefus
 fn build_admit_request(
     request: &ExternalTriggerAdmissionRequest,
     context: ExternalTriggerContext,
-    company_concurrency_limit: u32,
 ) -> AppResult<AdmitWorkflowRequest> {
     let source = match request.trigger_kind {
         WorkflowTriggerKind::Webhook => TriggerSource::Webhook {
@@ -633,7 +635,6 @@ fn build_admit_request(
             company: request.company_id,
             trigger_kind: request.trigger_kind,
             trigger_row_id: request.trigger_row_id,
-            company_concurrency_limit,
             delivery_lease: request.delivery_lease,
             watcher_lease: request.watcher_lease.clone(),
         })),
@@ -742,7 +743,6 @@ mod tests {
             correlation_id: CorrelationId::new(),
             input: serde_json::json!({"ok": true}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
             delivery_lease: None,
             watcher_lease: None,
         }
@@ -803,6 +803,12 @@ mod tests {
                 "budget_exceeded",
             ),
             (
+                Err(AppError::RunQueueFull),
+                None,
+                TriggerRefusalReason::QueueFull,
+                "queue_full",
+            ),
+            (
                 Err(AppError::BadRequest("schema failed".into())),
                 None,
                 TriggerRefusalReason::SchemaMismatch,
@@ -833,7 +839,9 @@ mod tests {
             let outcome = service.admit_external(req).await.unwrap();
             // Finding 03 #3: rate and capacity limits defer; everything else refuses.
             let expected = match expected_reason {
-                TriggerRefusalReason::RateLimited | TriggerRefusalReason::BudgetExceeded => {
+                TriggerRefusalReason::RateLimited
+                | TriggerRefusalReason::BudgetExceeded
+                | TriggerRefusalReason::QueueFull => {
                     ExternalAdmissionOutcome::Deferred(expected_reason)
                 }
                 _ => ExternalAdmissionOutcome::Refused(expected_reason),

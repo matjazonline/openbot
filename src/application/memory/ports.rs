@@ -2,6 +2,11 @@ use async_trait::async_trait;
 use secrecy::SecretString;
 use uuid::Uuid;
 
+/// The most memory requests one process may be configured to have in flight: for runs, and for
+/// promised saves and (separately) lifecycle calls.
+pub const MAX_INTERACTIVE_IN_FLIGHT: usize = 32;
+pub const MAX_BACKGROUND_IN_FLIGHT: usize = 16;
+
 /// An opaque service identifier (`^[A-Za-z0-9._:-]{1,128}$`): tenant external ids are company
 /// UUIDs and namespace external ids are random UUIDs, so a UUID's hyphenated form always fits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -1071,7 +1071,6 @@ async fn change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_
             correlation_id: CorrelationId::new(),
             input: json!({"version": 1}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
             delivery_lease: None,
             watcher_lease: Some(Box::new(ChangeWatcherFence {
                 watcher_id,

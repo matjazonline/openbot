@@ -102,10 +102,13 @@ pub enum DeliveryCompletion {
 /// Persistence for the delivery queue. Every method is a durable, fenced transition.
 #[async_trait]
 pub trait MemoryDeliveryStore: Send + Sync {
+    /// Leaves out companies with as many sends in flight as their limit on background memory
+    /// calls, or as `most_per_company`, whichever is lower.
     async fn claim_delivery(
         &self,
         worker: Uuid,
         lease: Duration,
+        most_per_company: usize,
     ) -> AppResult<DeliveryClaimOutcome>;
     async fn complete_delivery(
         &self,
@@ -185,12 +188,17 @@ impl MemoryDeliveryWorker {
     }
 
     /// Send up to `lanes` intents at once (at least one). The claim leaves out companies that
-    /// already have a save in flight (their share of the Delivery pool), so one company's
-    /// backlog holds at most one lane and other companies' saves proceed in the rest. Only the
-    /// sends overlap: the lanes take turns on the store (one short claim or completion each).
+    /// already have their limit of saves in flight, so one company's backlog holds at most that
+    /// many lanes and other companies' saves proceed in the rest. Only the sends overlap: the
+    /// lanes take turns on the store (one short claim or completion each).
     pub fn with_lanes(mut self, lanes: usize) -> Self {
         self.lanes = lanes.max(1);
         self
+    }
+
+    /// One lane always stays for another company, unless there is only one.
+    fn most_per_company(&self) -> usize {
+        self.lanes.saturating_sub(1).max(1)
     }
 
     /// Until `stop`: `lanes` concurrent loops, each working while intents are due, polling when
@@ -228,7 +236,7 @@ impl MemoryDeliveryWorker {
                 return Ok(false);
             }
             self.store
-                .claim_delivery(self.worker, DELIVERY_LEASE)
+                .claim_delivery(self.worker, DELIVERY_LEASE, self.most_per_company())
                 .await?
         };
         let claim = match claimed {

@@ -106,10 +106,47 @@ Worker capacity is `WORKFLOW_WORKER_SLOTS` (1–16, default 2) per process. Star
 `DATABASE_MAX_CONNECTIONS >= 14 + 2 × WORKFLOW_WORKER_SLOTS` (default pool 20): fourteen connections
 cover shared workers/listener/headroom including the final-reply publisher, metrics sampler and
 the memory lifecycle and delivery workers; two per workflow slot cover
-work and renewal. Tenant admission limits and fair polling are additional controls; increasing
-slots does not remove them. Mixed-load tests exercise full tenants, unsupported work, poison,
+work and renewal. Job limits and fair polling are additional controls; increasing slots does not
+remove them. Mixed-load tests exercise full tenants, unsupported work, poison,
 waiting and hung work, quiet tenants and sustained refill. Inspect queue age before increasing
 capacity, and retain the lease and stock-stack CI budget alarms.
+
+### Job limits
+
+Two limits bound how many workflow jobs run at once, whatever the number of slots: a total across
+all companies (default 16, at most 1024) and a limit per company (default 2, always below the
+total). Deployment operators (`OPERATOR_EMAILS`) change both at `/ui/operator/companies`, and can
+give one company its own limit on that company's page.
+
+- A change applies to the next job claimed; nothing restarts. Lowering a limit stops no running
+  job: new ones wait until the count is below the limit.
+- A company's own limit must be below the total when it is saved. If the total is lowered under it
+  later, one less than the total applies, so another company can always run a job.
+- The total does not add capacity. At most the sum of every process's `WORKFLOW_WORKER_SLOTS` jobs
+  run at once; the page shows that number and says when it is below the total. Changing the slots
+  needs a restart.
+- The list page records who last changed its limits. Both pages refuse a save made from an outdated
+  page, and both kinds of change are logged with the operator's account id.
+
+The same forms set what else one company may hold, as a default and, on a company's page, its own:
+
+| Limit | Default | Range | Past it |
+| --- | --- | --- | --- |
+| Webhook and watcher runs, active | 32 | 1–1024 | Deliveries are [deferred](#webhook-rate-limit-tuning); watchers check again later. |
+| Runs waiting to start (top-level, not yet started) | 10000 | 1–10000 | Messages, schedules and webhook deliveries are held without spending an attempt and retried for up to 24 hours, then recorded as `queue_full` (a delivery as `deferral_expired`). A room turn waits until its discussion's deadline. A manual start is refused with `429` `run.queue_full`. |
+| Inbound provider events at once, per process | 2 | 1–3 | The event waits for one of the process's 4 slots. |
+| Memory calls during runs, per process | 2 | 1–31 | The call waits, within its deadline. |
+| Background memory calls | 1 | 1–15 | Saves stay queued; lifecycle calls wait. |
+
+Runs admitted at the same moment can each pass the check on runs waiting to start, so that count can
+end slightly above its limit. Child runs, and runs an agent starts with a tool call, belong to work
+that already started: they are not counted and never held back.
+
+`/ui/operator/companies` lists companies, the busiest first, with running and queued jobs, active
+and waiting runs, and runs failed in the last 24 hours. A company's page adds its current runs
+(workflow, desk, step, state and deadline, never their content), runs finished and model tokens
+used in the last 24 hours, and how many webhook and watcher runs and runs waiting to start it holds
+against its limits, and links to its queue, latency and delivery metrics.
 
 ## Deliberate fresh cutover
 
@@ -577,7 +614,7 @@ not a multi-instance audit ledger. Bodies, credentials and approval tokens are e
 
 Signed inbound webhooks and diff-gated change-watchers admit immutable workflow runs through the
 same workflow admission spine and per-department spend caps as email and scheduled triggers, and
-also enforce a per-company active-run ceiling (default `32`) on external trigger admissions
+also enforce a per-company active-run ceiling (default `32`, set by [operators](#job-limits)) on external trigger admissions
 (`Webhook` and `ChangeWatch`). Manage both under `/ui/triggers` (linked from `/ui/schedules`).
 Access follows strict per-unit management authority: company admins manage company-wide and desk
 triggers; delegated unit managers see and manage only triggers attached to their managed desks;
@@ -667,8 +704,9 @@ Code-owned webhook ingress bounds (not separate environment variables):
 ### Webhook rate-limit tuning
 
 - **Per-trigger transactional admission limit:** configure `max_runs_per_minute` (`1..=600`) per
-  webhook trigger. A delivery over the admission budget, or over the company ceiling of `32`
-  queued or running runs admitted by external triggers (other runs do not count), is deferred
+  webhook trigger. A delivery over the admission budget, or over the company ceiling (default `32`)
+  queued or running runs admitted by external triggers (other runs do not count), or arriving while
+  the company's [limit on runs waiting to start](#job-limits) is reached, is deferred
   rather than dropped: it returns to `retryable` with last error class `deferred`, its attempt
   given back, and is offered again after a quarter of its age (`15` seconds to `5` minutes).
   A delivery still deferred `24` hours after it was received is dead-lettered as

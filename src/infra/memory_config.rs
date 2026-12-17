@@ -3,6 +3,7 @@
 //! Every key here is read once at startup. Nothing contacts the service: a wrong URL or a revoked
 //! provisioner token shows up on the first request, never as a startup claim that it was checked.
 //! The provisioner token is a credential, so it is kept out of the broad `AppConfig`.
+use crate::application::memory::{MAX_BACKGROUND_IN_FLIGHT, MAX_INTERACTIVE_IN_FLIGHT};
 use secrecy::{ExposeSecret, SecretString};
 use std::time::Duration;
 use uuid::Uuid;
@@ -13,11 +14,6 @@ pub const TIMEOUT_ENV: &str = "MEMORY_SERVICE_TIMEOUT_MS";
 pub const RECALL_DEADLINE_ENV: &str = "MEMORY_SERVICE_RECALL_DEADLINE_MS";
 pub const INTERACTIVE_ENV: &str = "MEMORY_SERVICE_INTERACTIVE_IN_FLIGHT";
 pub const BACKGROUND_ENV: &str = "MEMORY_SERVICE_BACKGROUND_IN_FLIGHT";
-
-/// Per-company operations in flight on each pool (E1). Fixed, not configuration: they are the
-/// fairness rule, and a recall with its concurrent scope packs counts as one operation.
-pub const PER_COMPANY_INTERACTIVE: usize = 2;
-pub const PER_COMPANY_BACKGROUND: usize = 1;
 
 /// A bounded integer setting: default and inclusive range.
 struct Bound {
@@ -43,13 +39,13 @@ const INTERACTIVE: Bound = Bound {
     name: INTERACTIVE_ENV,
     default: 8,
     min: 1,
-    max: 32,
+    max: MAX_INTERACTIVE_IN_FLIGHT as u64,
 };
 const BACKGROUND: Bound = Bound {
     name: BACKGROUND_ENV,
     default: 4,
     min: 1,
-    max: 16,
+    max: MAX_BACKGROUND_IN_FLIGHT as u64,
 };
 
 /// The provisioner admin token. Its credential id is not secret; it names the `managed_by` the

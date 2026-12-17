@@ -32,6 +32,7 @@ use crate::application::workflow::webhook_trigger::{
 use crate::application::workflow::webhook_trigger_worker::{
     WebhookTriggerWorker, WebhookWorkerTick,
 };
+use crate::application::workflow::work_limits::OwnWorkLimits;
 use crate::domain::entities::correlation::CorrelationId;
 use crate::domain::workflow::webhook_signing::standard_webhooks_key;
 use crate::domain::workflow::{
@@ -206,12 +207,7 @@ impl Hooks {
         .unwrap()
     }
 
-    fn external_request(
-        &self,
-        trigger: Uuid,
-        key: &str,
-        limit: u32,
-    ) -> ExternalTriggerAdmissionRequest {
+    fn external_request(&self, trigger: Uuid, key: &str) -> ExternalTriggerAdmissionRequest {
         ExternalTriggerAdmissionRequest {
             company_id: self.company(),
             trigger_kind: WorkflowTriggerKind::Webhook,
@@ -221,7 +217,6 @@ impl Hooks {
             correlation_id: CorrelationId::new(),
             input: json!({}),
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: Some(limit),
             delivery_lease: None,
             watcher_lease: None,
         }
@@ -342,8 +337,18 @@ async fn the_company_ceiling_counts_only_external_trigger_runs() {
 
     let service: TriggerAdmissionService<Admission, PostgresPersistence> =
         TriggerAdmissionService::new(admission(&h.p), h.p.clone());
+    let set_limit = async |trigger_runs| {
+        let own = OwnWorkLimits {
+            trigger_runs: Some(trigger_runs),
+            ..OwnWorkLimits::NONE
+        };
+        let operator = h.fixture.target.actor.user_id();
+        h.p.set_own_work_limits(operator, h.company().as_uuid(), own)
+            .await;
+    };
+    set_limit(1).await;
     let first = service
-        .admit_external(h.external_request(trigger, "ceiling-1", 1))
+        .admit_external(h.external_request(trigger, "ceiling-1"))
         .await
         .unwrap();
     let ExternalAdmissionOutcome::Admitted(first_run) = first else {
@@ -351,7 +356,7 @@ async fn the_company_ceiling_counts_only_external_trigger_runs() {
     };
     assert_eq!(
         service
-            .admit_external(h.external_request(trigger, "ceiling-2", 1))
+            .admit_external(h.external_request(trigger, "ceiling-2"))
             .await
             .unwrap(),
         ExternalAdmissionOutcome::Deferred(TriggerRefusalReason::BudgetExceeded)
@@ -378,10 +383,11 @@ async fn the_company_ceiling_counts_only_external_trigger_runs() {
     .execute(&h.pool)
     .await
     .unwrap();
+    set_limit(2).await;
     // This admission prunes the trigger's ledger rows older than an hour, except active runs.
     assert!(matches!(
         service
-            .admit_external(h.external_request(trigger, "ceiling-3", 2))
+            .admit_external(h.external_request(trigger, "ceiling-3"))
             .await
             .unwrap(),
         ExternalAdmissionOutcome::Admitted(_)
@@ -389,11 +395,60 @@ async fn the_company_ceiling_counts_only_external_trigger_runs() {
     assert_eq!(ledger_rows().await, 1, "a queued run keeps its ledger row");
     assert_eq!(
         service
-            .admit_external(h.external_request(trigger, "ceiling-4", 2))
+            .admit_external(h.external_request(trigger, "ceiling-4"))
             .await
             .unwrap(),
         ExternalAdmissionOutcome::Deferred(TriggerRefusalReason::BudgetExceeded)
     );
+}
+
+/// A delivery that finds the company's run queue full waits without spending an attempt, and is
+/// admitted once there is a place.
+#[tokio::test]
+async fn webhook_delivery_waits_while_the_run_queue_is_full() {
+    let h = Hooks::new("queue-desk").await;
+    let (_, key, secret) = h.minted("queue-hook", "github_sha256").await;
+    let limit_queue = async |queued_runs| {
+        let own = OwnWorkLimits {
+            queued_runs: Some(queued_runs),
+            ..OwnWorkLimits::NONE
+        };
+        let operator = h.fixture.target.actor.user_id();
+        h.p.set_own_work_limits(operator, h.company().as_uuid(), own)
+            .await;
+    };
+    // Each needs its own payload: the same one again is a duplicate of the stored delivery.
+    let post = async |payload: &[u8]| -> Uuid {
+        let (status, body) = h.post_github(&key, &secret, payload, "queue").await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert!(body["duplicate"].is_null(), "{body}");
+        body["delivery_id"].as_str().unwrap().parse().unwrap()
+    };
+    limit_queue(1).await;
+    let admitted = post(br#"{"n":1}"#).await;
+    h.drain().await;
+    assert_eq!(h.delivery_state(admitted).await.0, "completed");
+    let held = post(br#"{"n":2}"#).await;
+    h.drain().await;
+    assert_eq!(
+        h.delivery_state(held).await,
+        (
+            "retryable".into(),
+            0,
+            Some("deferred".into()),
+            Some("Admission deferred: queue_full".into())
+        )
+    );
+    limit_queue(2).await;
+    sqlx::query(
+        "UPDATE workflow_webhook_deliveries SET available_at = clock_timestamp() WHERE id = $1",
+    )
+    .bind(held)
+    .execute(&h.pool)
+    .await
+    .unwrap();
+    h.drain().await;
+    assert_eq!(h.delivery_state(held).await.0, "completed");
 }
 
 /// Finding 03 #3: a deferral is fenced on the lease, gives the claim's attempt back and waits

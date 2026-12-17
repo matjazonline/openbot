@@ -15,6 +15,7 @@ impl IntoResponse for AppError {
             AppError::BudgetExhausted(_) => "budget_exhausted",
             AppError::TriggerRateLimited => "trigger_rate_limited",
             AppError::TriggerConcurrencyLimit => "trigger_concurrency_limit",
+            AppError::RunQueueFull => "run_queue_full",
             AppError::UnitArchived => "unit_archived",
             AppError::InteractiveUnsupported => "interactive_unsupported",
             AppError::RoomStepUnsupported => "room_step_unsupported",
@@ -57,6 +58,11 @@ impl IntoResponse for AppError {
             AppError::TriggerConcurrencyLimit => (
                 StatusCode::TOO_MANY_REQUESTS,
                 axum::Json(serde_json::json!({"code":"budget_exceeded","error":AppError::TriggerConcurrencyLimit.to_string()})),
+            ).into_response(),
+            AppError::RunQueueFull => (
+                StatusCode::TOO_MANY_REQUESTS,
+                axum::Json(serde_json::json!({"code":AppError::RUN_QUEUE_FULL,
+                    "error":AppError::RunQueueFull.to_string()})),
             ).into_response(),
             AppError::UnitArchived => (
                 StatusCode::CONFLICT,

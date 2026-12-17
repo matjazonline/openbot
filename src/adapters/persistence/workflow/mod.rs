@@ -68,6 +68,7 @@ mod checkpoints;
 pub mod child_publication;
 mod child_waits;
 mod children;
+mod company_load;
 mod completion;
 mod completion_job;
 pub(crate) mod decisions;
@@ -144,6 +145,7 @@ mod wait_commit;
 mod waits;
 mod wakeups;
 mod watch_skip;
+mod work_limits;
 mod workflow_tool_calls;
 pub(in crate::adapters::persistence) mod workflow_tools;
 

@@ -951,6 +951,8 @@ const THEME_INIT_SCRIPT: &str = r#"
 
 /// The HTML shell for every `/ui` response: daisyUI over the Tailwind browser build, plus htmx.
 pub(super) fn ui_layout(title: &str, body: &str) -> String {
+    // Titles carry company and department names.
+    let title = escape_html_text(title);
     let app_css = crate::adapters::http::routes::assets::app_css_url();
     let app_js = crate::adapters::http::routes::assets::app_js_url();
     let theme_init_js = crate::adapters::http::routes::assets::theme_init_js_url();
@@ -1624,7 +1626,7 @@ fn top_bar(user: &MailboxUser<'_>, company: Option<&Company>) -> String {
                         <li><a href="/ui/profile">Profile</a></li>
                         <li><a href="/ui/notifications">Notifications</a></li>
                         <li><a href="/ui/invites">My Invites</a></li>
-{agent_library}
+{operator_entries}
                         <li>
                             <button type="button" class="w-full text-left" data-action="confirm-logout">{sign_out} Log out</button>
                         </li>
@@ -1642,7 +1644,7 @@ fn top_bar(user: &MailboxUser<'_>, company: Option<&Company>) -> String {
         back = icon(Icon::ArrowLeft, BUTTON_ICON),
         sign_out = icon(Icon::SignOut, BUTTON_ICON),
         chip = account_chip(user, FragmentSwap::Inline),
-        agent_library = agent_library_entry(user),
+        operator_entries = operator_entries(user),
     )
 }
 
@@ -1659,16 +1661,17 @@ fn rail_toggle_button() -> String {
     )
 }
 
-/// The operator-only way into the global agent library.
+/// The operator-only way into the global libraries and the companies' limits.
 ///
-/// Hidden from everyone else rather than shown disabled: `/ui/agent-library` answers a
-/// non-operator with "not found", so an entry they could see would promise a page that, for them,
-/// is not there. It lives in the account menu rather than the rail because the library is global
-/// -- it is the one workspace that is not scoped to the company the rail points at.
-fn agent_library_entry(user: &MailboxUser<'_>) -> &'static str {
+/// Hidden from everyone else rather than shown disabled: each page answers a non-operator with
+/// "not found", so an entry they could see would promise a page that, for them, is not there.
+/// They live in the account menu rather than the rail because they are global -- not scoped to
+/// the company the rail points at.
+fn operator_entries(user: &MailboxUser<'_>) -> &'static str {
     if user.is_operator {
         r##"                        <li><a href="/ui/agent-library">Agent library</a></li>
-                        <li><a href="/ui/skill-library">Skill library</a></li>"##
+                        <li><a href="/ui/skill-library">Skill library</a></li>
+                        <li><a href="/ui/operator/companies">Companies and limits</a></li>"##
     } else {
         ""
     }

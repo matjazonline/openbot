@@ -972,7 +972,6 @@ where
                             correlation_id: CorrelationId::new(),
                             input,
                             delivery_policy: DeliveryPolicy::Deliver,
-                            company_concurrency_limit: None,
                             delivery_lease: None,
                             watcher_lease: Some(Box::new(fence)),
                         };
@@ -1110,7 +1109,6 @@ where
             correlation_id: CorrelationId::new(),
             input,
             delivery_policy: DeliveryPolicy::Deliver,
-            company_concurrency_limit: None,
             delivery_lease: None,
             watcher_lease: Some(Box::new(fence)),
         };

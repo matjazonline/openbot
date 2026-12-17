@@ -142,7 +142,7 @@ pub fn triggers_page(page: &TriggersPage<'_>) -> String {
     );
 
     ui_shell(&UiShell {
-        title: &format!("{} Triggers", escape_html_text(&company.name)),
+        title: &format!("{} Triggers", company.name),
         user: page.user,
         company: Some(company),
         section: UiSection::Schedules,

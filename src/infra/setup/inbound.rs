@@ -88,6 +88,7 @@ pub(super) fn build(
         .with_interactive_hint_responder(hint_responder)
         .with_delivery_wakeups(chat.delivery_wakeups)
         .with_monitoring(f.monitoring.clone())
+        .with_limits(f.persistence.clone())
         .with_intent_wakeups(workflow.intent_wakeups.clone()),
     );
     let inbox = Arc::new(MonitoredInboundEventInbox::new(

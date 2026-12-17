@@ -466,3 +466,72 @@ async fn shutdown_during_active_work_cancels_the_decode_future_before_returning(
     // breaks: once `run` has returned, no decode future is still alive behind the process.
     assert!(cancelled.load(Ordering::SeqCst));
 }
+
+/// Limits that cannot be read.
+struct NoLimits;
+
+#[async_trait]
+impl WorkLimitReader for NoLimits {
+    async fn work_limits(
+        &self,
+        _companies: &[uuid::Uuid],
+    ) -> AppResult<HashMap<uuid::Uuid, WorkLimits>> {
+        Err(AppError::Internal("scripted limit outage".into()))
+    }
+}
+
+/// Counts the events being decoded at once, none of which ever finishes.
+struct CountingDecoder(Arc<AtomicUsize>);
+
+#[async_trait]
+impl InboundEventDecoder for CountingDecoder {
+    fn transport(&self) -> TransportKind {
+        TransportKind::Slack
+    }
+
+    async fn decode(&self, _event: &InboundEventRecord) -> InboundEventDecodeOutcome {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        std::future::pending().await
+    }
+}
+
+/// How many events of one busy company start under `limits`, from five of its installations.
+async fn started_together(limits: Arc<dyn WorkLimitReader>) -> usize {
+    let started = Arc::new(AtomicUsize::new(0));
+    let decoders = InboundEventDecoderRegistry::new()
+        .register(Arc::new(CountingDecoder(started.clone())))
+        .unwrap();
+    let company = uuid::Uuid::new_v4();
+    let batch = (0..5)
+        .map(|_| claimed(company, Some(InstallationId::random())))
+        .collect();
+    let (shutdown_tx, shutdown_rx) = broadcast::channel(1);
+    let worker = InboundEventWorker::new(
+        Arc::new(LoopQueue::new(vec![batch])),
+        Arc::new(RefusingCommitter),
+        Arc::new(decoders),
+        InboundEventWakeups::new(),
+    )
+    .with_limits(limits);
+    let handle = tokio::spawn(Arc::new(worker).run(shutdown_rx));
+    // Time is paused, so this ends only once every event that can start has.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    shutdown_tx.send(()).unwrap();
+    handle.await.unwrap();
+    started.load(Ordering::SeqCst)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_company_has_as_many_inbound_events_at_once_as_its_limit() {
+    let limit = |inbound_events| {
+        Arc::new(WorkLimits {
+            inbound_events,
+            ..WorkLimits::default()
+        })
+    };
+    assert_eq!(started_together(limit(1)).await, 1);
+    assert_eq!(started_together(limit(3)).await, 3);
+    // Whatever is stored, a slot stays for another company's events.
+    assert_eq!(started_together(limit(9)).await, WORKER_CONCURRENCY - 1);
+    assert_eq!(started_together(Arc::new(NoLimits)).await, 1);
+}
