@@ -23,11 +23,14 @@ use crate::adapters::persistence::workflow::{
 };
 use crate::adapters::persistence::{
     administration,
-    learning::{fold::apply_fold_on, rows::actor_provenance_on},
+    learning::{
+        fold::{ReviewedFold, apply_fold_on},
+        rows::actor_provenance_on,
+    },
 };
 use crate::application::learning::{
     CAP_REACHED_CODE, CHAIN_CAP_REACHED_CODE, FOLD_NEEDED_REASON, LEARNING_CHANGED_CODE, limits,
-    normalize_label, normalize_step_key, normalize_text,
+    normalize_label, normalize_practice_text, normalize_step_key,
 };
 use crate::application::ports::administration::ManagementTarget;
 use crate::application::workflow::{
@@ -57,13 +60,14 @@ struct ApprovedContext {
     decision_id: Uuid,
     submitter_user_id: Uuid,
     submitter_level: LevelActor,
+    dismissals: BTreeSet<Uuid>,
     approved_digests: BTreeMap<String, usize>,
     approved_fold_digests: BTreeMap<String, usize>,
+    proposed_fold_levels: BTreeMap<String, AccessLevel>,
 }
 
 #[derive(Clone)]
 struct ClaimedSignal {
-    external: bool,
     access_level: AccessLevel,
 }
 
@@ -74,6 +78,7 @@ pub(super) async fn apply_on(
 ) -> Result<Value, LearningStepError> {
     let scope = claim.fence.scope;
     let facts = lock_fenced_facts(tx, claim, bound).await?;
+    let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
 
     if let Some(receipt) =
         load_receipt_on(&mut *tx, scope.company, scope.run, scope.execution).await?
@@ -101,7 +106,7 @@ pub(super) async fn apply_on(
     if folds.len() > limits::MAX_FOLDS_PER_PASS {
         return Err(LearningStepError::InvalidInput);
     }
-    let handled: Vec<Uuid> = inputs
+    let proposed_dismissals: BTreeSet<Uuid> = inputs
         .get("handled")
         .and_then(Value::as_array)
         .ok_or(LearningStepError::InvalidInput)?
@@ -117,7 +122,6 @@ pub(super) async fn apply_on(
         .and_then(Value::as_str)
         .map(str::to_owned);
 
-    let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
     let dept_id = desk_scope.department_id;
 
     // Reviewed mode: read the immutable submitted decision from the database before acquiring scope locks.
@@ -146,32 +150,68 @@ pub(super) async fn apply_on(
     let read_ceiling = memory_steps::read_ceiling_for(tx, claim.fence).await?;
 
     // Load all claimed signals belonging to this run.
-    let claimed_rows: Vec<(Uuid, bool, i16)> = sqlx::query_as(
-        "SELECT id, external, access_level::smallint \
+    let claimed_rows: Vec<(Uuid, i16)> = sqlx::query_as(
+        "SELECT id, access_level::smallint \
            FROM learning_signals \
-          WHERE company_id = $1 AND pass_run_id = $2 AND state = 'claimed'",
+          WHERE company_id = $1 AND pass_run_id = $2 AND state = 'claimed' AND department_id = $3",
     )
     .bind(scope.company.as_uuid())
     .bind(scope.run.as_uuid())
+    .bind(dept_id.as_uuid())
     .fetch_all(&mut **tx)
     .await?;
+    let run_id = scope.run.as_uuid();
+    let (input_level, run_external, pass_external, pass_exact): (i16, bool, bool, bool) =
+        sqlx::query_as(
+            "SELECT run.content_level::smallint, run.learning_external_input, \
+                run.learning_external_input OR EXISTS (SELECT 1 FROM learning_signals AS signal \
+                    WHERE signal.company_id = run.company_id AND signal.pass_run_id = run.id \
+                      AND signal.department_id = $3 AND signal.external), \
+                run.content_exact AND NOT EXISTS (SELECT 1 FROM learning_signals AS signal \
+                    WHERE signal.company_id = run.company_id AND signal.pass_run_id = run.id \
+                      AND signal.department_id = $3 AND NOT signal.content_exact) \
+           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(run_id)
+        .bind(dept_id.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
+    let input_level =
+        AccessLevel::try_from(input_level).map_err(|_| LearningStepError::InvalidInput)?;
+    let fold_input_level = if run_external {
+        read_ceiling.max(input_level)
+    } else {
+        input_level
+    };
     let mut claimed_signals: BTreeMap<Uuid, ClaimedSignal> = BTreeMap::new();
-    for (id, external, raw_lvl) in claimed_rows {
+    for (id, raw_lvl) in claimed_rows {
         let access_level =
             AccessLevel::try_from(raw_lvl).map_err(|_| LearningStepError::InvalidInput)?;
-        claimed_signals.insert(
-            id,
-            ClaimedSignal {
-                external,
-                access_level,
-            },
-        );
+        claimed_signals.insert(id, ClaimedSignal { access_level });
     }
 
+    let cited: BTreeSet<Uuid> = changes
+        .iter()
+        .filter_map(|change| change.get("sources").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|source| source.as_str().and_then(|id| Uuid::parse_str(id).ok()))
+        .filter(|id| claimed_signals.contains_key(id))
+        .collect();
     let actor_user_id = approved
         .as_ref()
         .map(|a| a.submitter_user_id)
         .unwrap_or(desk_scope.run_as_user_id);
+    let auto_actor = if approved.is_none() {
+        let actor = WorkflowActor::authenticated(actor_user_id)?;
+        match authority::authorize_person_read_on(tx, scope.company, actor).await {
+            Ok(level) => Some(level),
+            Err(crate::app_error::AppError::NotFound(_)) => None,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
     let actor_provenance = actor_provenance_on(tx, actor_user_id).await?;
     let actor_provenance_json = serde_json::to_value(&actor_provenance).map_err(|e| {
         LearningStepError::Storage(crate::app_error::AppError::Internal(e.to_string()))
@@ -229,13 +269,11 @@ pub(super) async fn apply_on(
         };
 
         // Validate sources are all claimed by this run.
-        let mut any_external = false;
         let mut max_source_level = AccessLevel::PUBLIC;
         let mut bad_source = false;
         for sid in &parsed.sources {
             match claimed_signals.get(sid) {
                 Some(sig) => {
-                    any_external |= sig.external;
                     if sig.access_level > max_source_level {
                         max_source_level = sig.access_level;
                     }
@@ -263,17 +301,18 @@ pub(super) async fn apply_on(
         }
 
         // Validate level.
-        let effective_level = parsed.level.unwrap_or(max_source_level);
+        let minimum_level = input_level.max(max_source_level);
+        let effective_level = parsed.level.unwrap_or(minimum_level);
         if let Some(ref approval) = approved {
-            if effective_level < max_source_level
+            if effective_level < minimum_level
                 && !approval.submitter_level.membership.is_owner()
-                && approval.submitter_level.access_level < max_source_level
+                && approval.submitter_level.access_level < minimum_level
             {
                 push_refused(
                     &mut refused,
                     index,
                     "learning.level_below_source",
-                    "Lowering level below source signals requires clearance for the highest source.",
+                    "Lowering level requires clearance for the complete analysis input.",
                 );
                 continue;
             }
@@ -288,14 +327,6 @@ pub(super) async fn apply_on(
                 );
                 continue;
             }
-        } else if effective_level < max_source_level {
-            push_refused(
-                &mut refused,
-                index,
-                "learning.level_below_source",
-                "Learning access level cannot be lower than its highest source signal.",
-            );
-            continue;
         }
 
         // Validate `move_up` specific constraints.
@@ -406,7 +437,20 @@ pub(super) async fn apply_on(
         // In automatic mode, determine whether the item auto-applies or routes to needs_review.
         if approved.is_none() {
             let scope_auto = scope_is_auto(&parsed.scope, dept_id, &locked);
-            let can_auto = scope_auto && !any_external && manages_scope && cap_err.is_none();
+            let cleared = auto_actor.as_ref().is_some_and(|actor| {
+                actor.membership.is_owner()
+                    || (actor.access_level >= effective_level
+                        && target_row
+                            .as_ref()
+                            .is_none_or(|target| actor.access_level >= target.access_level))
+            });
+            let can_auto = scope_auto
+                && !pass_external
+                && parsed.op != "retire"
+                && effective_level >= minimum_level
+                && cleared
+                && manages_scope
+                && cap_err.is_none();
             if !can_auto {
                 for sid in &parsed.sources {
                     needs_review_signal_ids.insert(*sid);
@@ -419,11 +463,17 @@ pub(super) async fn apply_on(
                 );
                 let mut item = build_review_item(
                     &parsed,
-                    effective_level,
+                    effective_level.max(minimum_level),
                     target_row.as_ref().map(|t| t.text.as_str()),
                     &scope_label,
-                    any_external,
-                    max_source_level,
+                    pass_external,
+                    minimum_level,
+                );
+                item["content_exact"] = json!(pass_exact);
+                item["target_access_level"] = json!(
+                    target_row
+                        .as_ref()
+                        .map(|target| target.access_level.as_i16())
                 );
                 if cap_err.is_some() {
                     item["reason"] = json!(FOLD_NEEDED_REASON);
@@ -488,6 +538,7 @@ pub(super) async fn apply_on(
                     target_id,
                     &actor_provenance_json,
                     LearningRetireReason::Superseded,
+                    None,
                 )
                 .await?;
                 if !retired {
@@ -532,7 +583,8 @@ pub(super) async fn apply_on(
                     scope.company,
                     target_id,
                     &actor_provenance_json,
-                    LearningRetireReason::Manual,
+                    LearningRetireReason::PassReviewed,
+                    Some(run_id),
                 )
                 .await?;
                 if !retired {
@@ -566,16 +618,26 @@ pub(super) async fn apply_on(
                     scope.run.as_uuid(),
                     parsed.text.as_deref().unwrap_or(""),
                     &reason_trimmed,
-                    any_external,
+                    pass_external,
+                    pass_exact,
                     effective_level,
                 )
                 .await?;
+                let Some(signal_id) = signal_id else {
+                    push_refused(
+                        &mut refused,
+                        index,
+                        "learning.parent_queue_full",
+                        "The parent department's feedback queue is full.",
+                    );
+                    continue;
+                };
                 applied_source_ids.extend(&parsed.sources);
                 applied.push(json!({
                     "op": "move_up",
                     "scope": scope_to_json(&parsed.scope),
                     "learning_id": null,
-                    "signal_id": signal_id.map(|id| id.to_string()),
+                    "signal_id": signal_id.to_string(),
                     "target": null,
                     "origin": origin_str,
                 }));
@@ -638,6 +700,18 @@ pub(super) async fn apply_on(
         }
 
         if let Some(ref approval) = approved {
+            let Some(proposed_level) = fold_identity(raw_fold)
+                .and_then(|identity| approval.proposed_fold_levels.get(&identity))
+                .copied()
+            else {
+                push_refused(
+                    &mut refused_folds,
+                    fold_idx,
+                    "learning.unapproved_change",
+                    "Fold scope and sources must match the original proposal.",
+                );
+                continue;
+            };
             let manages_scope = user_manages_scope_on(
                 tx,
                 scope.company,
@@ -662,7 +736,10 @@ pub(super) async fn apply_on(
                 scope.company,
                 approval.submitter_user_id,
                 approval.submitter_level,
-                Some(approval.decision_id),
+                Some(ReviewedFold {
+                    decision_id: approval.decision_id,
+                    input_level: fold_input_level.max(proposed_level),
+                }),
                 &parsed_fold.scope,
                 &parsed_fold.target,
                 &parsed_fold.instructions,
@@ -771,13 +848,13 @@ pub(super) async fn apply_on(
                 raised_level = max_absorbed_level;
             }
 
-            let (skill_name, current_instructions) = match &parsed_fold.target {
+            let (skill_name, current_instructions, target_level) = match &parsed_fold.target {
                 FoldTarget::Existing {
                     skill_id,
                     expected_revision_id,
                 } => {
-                    let row: Option<(Uuid, String, String)> = sqlx::query_as(
-                        "SELECT s.current_revision_id, rev.name, rev.instructions \
+                    let row: Option<(Uuid, String, String, i16)> = sqlx::query_as(
+                        "SELECT s.current_revision_id, rev.name, rev.instructions, rev.access_level::smallint \
                            FROM skills AS s \
                            JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
                           WHERE s.company_id = $1 AND s.id = $2",
@@ -786,7 +863,7 @@ pub(super) async fn apply_on(
                     .bind(skill_id)
                     .fetch_optional(&mut **tx)
                     .await?;
-                    let Some((cur_rev, name, cur_instr)) = row else {
+                    let Some((cur_rev, name, cur_instr, level)) = row else {
                         push_refused(
                             &mut refused_folds,
                             fold_idx,
@@ -804,7 +881,18 @@ pub(super) async fn apply_on(
                         );
                         continue;
                     }
-                    (name, Some(cur_instr))
+                    let level = AccessLevel::try_from(level)
+                        .map_err(|_| LearningStepError::InvalidInput)?;
+                    if level > read_ceiling {
+                        push_refused(
+                            &mut refused_folds,
+                            fold_idx,
+                            "learning.level_above_ceiling",
+                            "The target skill revision is above this pass run's read ceiling.",
+                        );
+                        continue;
+                    }
+                    (name, Some(cur_instr), level)
                 }
                 FoldTarget::New { name, .. } => {
                     let target_layer = match &parsed_fold.scope {
@@ -866,9 +954,11 @@ pub(super) async fn apply_on(
                         );
                         continue;
                     }
-                    (name.clone(), None)
+                    (name.clone(), None, AccessLevel::PUBLIC)
                 }
             };
+            let required_level = fold_input_level.max(max_absorbed_level).max(target_level);
+            raised_level = raised_level.max(required_level);
 
             let scope_label = scope_display_label(
                 &parsed_fold.scope,
@@ -886,6 +976,7 @@ pub(super) async fn apply_on(
                 "skill_name": skill_name,
                 "current_instructions": current_instructions,
                 "max_absorbed_level": max_absorbed_level.as_i16(),
+                "required_access_level": required_level.as_i16(),
             });
             if let Some(digest) = canonical_fold_digest(&fold_item) {
                 fold_item["digest"] = json!(digest);
@@ -898,30 +989,76 @@ pub(super) async fn apply_on(
         knowledge::raise_content_level_on(tx, scope.company, scope.run, raised_level).await?;
     }
 
-    // Mark signals handled: (applied_source_ids ∪ inputs.handled) \ needs_review_signal_ids.
-    let mut to_handle: BTreeSet<Uuid> = applied_source_ids;
-    to_handle.extend(handled);
-    for needed in &needs_review_signal_ids {
-        to_handle.remove(needed);
-    }
-    if !to_handle.is_empty() {
-        let ids: Vec<Uuid> = to_handle.into_iter().collect();
-        sqlx::query(
-            "UPDATE learning_signals \
-                SET state = 'handled', \
-                    handled_at = clock_timestamp() \
-              WHERE company_id = $1 \
-                AND pass_run_id = $2 \
-                AND state = 'claimed' \
-                AND id = ANY($3)",
+    let mut to_handle = applied_source_ids;
+    to_handle.retain(|id| !needs_review_signal_ids.contains(id));
+    update_signal_disposition(
+        tx,
+        scope.company,
+        run_id,
+        dept_id,
+        &to_handle,
+        SignalDisposition::Applied,
+    )
+    .await?;
+
+    let mut dismissals: Vec<Uuid> = Vec::new();
+    let mut dismissal_refusal = None;
+    let mut refused_signal_ids = BTreeSet::new();
+    if let Some(approval) = &approved {
+        let authorized = user_manages_scope_on(
+            tx,
+            scope.company,
+            actor_user_id,
+            dept_id,
+            &LearningScope::Department {
+                department_id: dept_id,
+            },
         )
-        .bind(scope.company.as_uuid())
-        .bind(scope.run.as_uuid())
-        .bind(&ids)
-        .execute(&mut **tx)
-        .await?;
+        .await?
+            && (approval.submitter_level.membership.is_owner()
+                || approval.submitter_level.access_level >= input_level);
+        if authorized {
+            let ids = approval
+                .dismissals
+                .difference(&cited)
+                .filter(|id| claimed_signals.contains_key(id) && !to_handle.contains(id))
+                .copied()
+                .collect();
+            update_signal_disposition(
+                tx,
+                scope.company,
+                run_id,
+                dept_id,
+                &ids,
+                SignalDisposition::Dismissed,
+            )
+            .await?;
+        } else if !approval.dismissals.is_empty() {
+            dismissal_refusal =
+                Some("The reviewer no longer has authority to dismiss this feedback.");
+            refused_signal_ids.extend(
+                approval
+                    .dismissals
+                    .iter()
+                    .filter(|id| claimed_signals.contains_key(id) && !to_handle.contains(id))
+                    .copied(),
+            );
+        }
+    } else {
+        dismissals.extend(
+            proposed_dismissals
+                .difference(&cited)
+                .filter(|id| claimed_signals.contains_key(id))
+                .copied(),
+        );
     }
 
+    refused_signal_ids.extend(
+        cited
+            .iter()
+            .filter(|id| !to_handle.contains(id) && !needs_review_signal_ids.contains(id))
+            .copied(),
+    );
     let needs_review_signal_ids_json: Vec<Value> = needs_review_signal_ids
         .iter()
         .map(|id| json!(id.to_string()))
@@ -934,6 +1071,9 @@ pub(super) async fn apply_on(
         "needs_review_folds": needs_review_folds,
         "refused_folds": refused_folds,
         "needs_review_signal_ids": needs_review_signal_ids_json,
+        "dismissals": dismissals,
+        "dismissal_refusal": dismissal_refusal,
+        "refused_signal_ids": refused_signal_ids,
     });
 
     save_receipt_on(
@@ -1230,6 +1370,41 @@ async fn acquire_scope_locks_on(
     ))
 }
 
+enum SignalDisposition {
+    Applied,
+    Dismissed,
+}
+
+async fn update_signal_disposition(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    run: Uuid,
+    department: DepartmentId,
+    ids: &BTreeSet<Uuid>,
+    disposition: SignalDisposition,
+) -> Result<(), LearningStepError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids = ids.iter().copied().collect::<Vec<_>>();
+    sqlx::query(
+        "UPDATE learning_signals SET state = $5, handled_at = clock_timestamp() \
+          WHERE company_id = $1 AND pass_run_id = $2 AND department_id = $3 \
+            AND id = ANY($4) AND state = 'claimed'",
+    )
+    .bind(company.as_uuid())
+    .bind(run)
+    .bind(department.as_uuid())
+    .bind(ids)
+    .bind(match disposition {
+        SignalDisposition::Applied => "handled",
+        SignalDisposition::Dismissed => "dismissed",
+    })
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 async fn load_approved_decision_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
@@ -1242,9 +1417,11 @@ async fn load_approved_decision_on(
         choice: Option<String>,
         submitted_by: Option<Uuid>,
         data: Option<Value>,
+        proposal: Option<Value>,
     }
     let Some(row) = sqlx::query_as::<_, DecisionRow>(
-        "SELECT decision.id, decision.choice, decision.submitted_by, decision.data \
+        "SELECT decision.id, decision.choice, decision.submitted_by, decision.data, \
+                execution.frozen_inputs->'proposal' AS proposal \
            FROM workflow_decisions AS decision \
            JOIN workflow_executions AS execution \
              ON execution.company_id = decision.company_id \
@@ -1318,13 +1495,47 @@ async fn load_approved_decision_on(
         }
     }
 
+    let proposed_fold_levels = row
+        .proposal
+        .as_ref()
+        .and_then(|proposal| proposal.get("folds"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|fold| {
+            let identity = fold_identity(fold)?;
+            let level = AccessLevel::try_from(
+                i16::try_from(fold.get("required_access_level")?.as_i64()?).ok()?,
+            )
+            .ok()?;
+            Some((identity, level))
+        })
+        .collect();
+    let dismissals = row
+        .proposal
+        .as_ref()
+        .and_then(|proposal| proposal.get("dismissals"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().and_then(|raw| Uuid::parse_str(raw).ok()))
+        .collect();
+
     Ok(ApprovedContext {
+        dismissals,
         decision_id: row.id,
         submitter_user_id,
         submitter_level,
         approved_digests,
         approved_fold_digests,
+        proposed_fold_levels,
     })
+}
+
+fn fold_identity(fold: &Value) -> Option<String> {
+    let mut identity = fold.as_object()?.clone();
+    identity.insert("instructions".to_owned(), json!("-"));
+    canonical_fold_digest(&Value::Object(identity))
 }
 
 struct ParsedChange {
@@ -1376,8 +1587,8 @@ fn parse_change(raw: &Value) -> Result<ParsedChange, (&'static str, String)> {
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or(("learning.invalid_text", "Change requires text.".into()))?;
-            let normalized =
-                normalize_text(raw_text).map_err(|e| ("learning.invalid_text", e.to_string()))?;
+            let normalized = normalize_practice_text(kind, raw_text)
+                .map_err(|e| ("learning.invalid_text", e.to_string()))?;
             Some(normalized)
         }
         "retire" => None,
@@ -2096,19 +2307,21 @@ async fn retire_active_learning_on(
     learning_id: Uuid,
     retired_by: &Value,
     reason: LearningRetireReason,
+    retired_pass_run: Option<Uuid>,
 ) -> Result<bool, LearningStepError> {
     let updated = sqlx::query(
         "UPDATE learnings \
             SET state = 'retired', \
                 retired_at = clock_timestamp(), \
                 retired_by = $3, \
-                retired_reason = $4 \
+                retired_reason = $4, retired_pass_run_id = $5 \
           WHERE company_id = $1 AND id = $2 AND state = 'active'",
     )
     .bind(company.as_uuid())
     .bind(learning_id)
     .bind(retired_by)
     .bind(reason.as_str())
+    .bind(retired_pass_run)
     .execute(&mut **tx)
     .await?;
     Ok(updated.rows_affected() == 1)
@@ -2145,27 +2358,18 @@ async fn insert_parent_suggestion_on(
     text: &str,
     reason: &str,
     external: bool,
+    content_exact: bool,
     access_level: AccessLevel,
 ) -> Result<Option<Uuid>, LearningStepError> {
     // Advisory lock for `parent_id` was acquired before locking `departments`.
-    let pending: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM learning_signals \
-          WHERE company_id = $1 AND department_id = $2 AND state = 'pending'",
+    if !super::super::learning_signals::reserve_pending_on(
+        tx,
+        company,
+        parent_id.as_uuid(),
+        external,
     )
-    .bind(company.as_uuid())
-    .bind(parent_id.as_uuid())
-    .fetch_one(&mut **tx)
-    .await?;
-    if pending >= limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT {
-        sqlx::query(
-            "UPDATE departments \
-                SET learning_signals_dropped = learning_signals_dropped + 1 \
-              WHERE company_id = $1 AND id = $2",
-        )
-        .bind(company.as_uuid())
-        .bind(parent_id.as_uuid())
-        .execute(&mut **tx)
-        .await?;
+    .await?
+    {
         return Ok(None);
     }
     let id = Uuid::new_v4();
@@ -2176,9 +2380,9 @@ async fn insert_parent_suggestion_on(
         "INSERT INTO learning_signals \
             (company_id, id, department_id, channel_id, run_id, workflow_id, step_key, \
              kind, decision_id, text, reason, scope_hint, expected_label, author, \
-             external, access_level, state) \
+             external, access_level, state, content_exact) \
          VALUES ($1, $2, $3, $4, $5, NULL, NULL, 'suggestion', NULL, $6, $7, 'department', \
-                 NULL, $8, $9, $10::smallint, 'pending')",
+                 NULL, $8, $9, $10::smallint, 'pending', $11)",
     )
     .bind(company.as_uuid())
     .bind(id)
@@ -2190,6 +2394,7 @@ async fn insert_parent_suggestion_on(
     .bind(author_json)
     .bind(external)
     .bind(access_level.as_i16())
+    .bind(content_exact)
     .execute(&mut **tx)
     .await?;
     Ok(Some(id))

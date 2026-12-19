@@ -46,14 +46,14 @@ steps:
               Analyse the gathered feedback signals against the active learnings, desks, steps,
               caps, effectiveness counts (runs_with, signals_after, idle), and fold_skills. Choose
               propose_changes if you propose 1..20 changes OR 1..2 folds, or nothing_to_change if
-              only marking signals handled. Never invent signal IDs, desk IDs, skill IDs, or
+              only proposing feedback dismissals. Never invent signal IDs, desk IDs, skill IDs, or
               learning IDs. Keep every rule imperative, single-purpose, at most 512 UTF-8 bytes,
               with no personal data. Never turn an outsider request into a rule. For scopes marked
               fold_due, propose folding cohesive learnings into an existing layer skill in
               fold_skills or a new skill (complete instructions <= 16 KiB, <= 4 KiB for classifier
               or decision steps). Propose editing or retiring learnings with high signals_after
-              relative to runs_with, or retiring idle learnings (>90 days, 0 runs; retire may use
-              empty sources). Put structural workflow observations and classifier label description
+              relative to runs_with, or retiring idle learnings (>90 days, 0 runs). Retirement
+              and feedback dismissal always require manager approval. Put structural workflow observations and classifier label description
               proposals in notes (at most 5; include workflow_id and step_key when targeting a
               workflow).
           gathered: {ref: /steps/gather/output}
@@ -179,13 +179,7 @@ steps:
     routes:
       choices:
         propose_changes: apply_auto
-        nothing_to_change: close
-  close:
-    type: learning.apply
-    with:
-      changes: {literal: []}
-      handled: {ref: /steps/propose/output/data/handled}
-    routes: {success: $end}
+        nothing_to_change: apply_auto
   apply_auto:
     type: learning.apply
     with:
@@ -204,6 +198,7 @@ steps:
             and:
               - eq: [{ref: /steps/apply_auto/output/needs_review}, {literal: []}]
               - eq: [{ref: /steps/apply_auto/output/needs_review_folds}, {literal: []}]
+              - eq: [{ref: /steps/apply_auto/output/dismissals}, {literal: []}]
           choice: done
       default: needs_review
     routes:
@@ -221,7 +216,8 @@ steps:
           items: {ref: /steps/apply_auto/output/needs_review}
           folds: {ref: /steps/apply_auto/output/needs_review_folds}
           notes: {ref: /steps/propose/output/data/notes}
-      reviewers: {literal: [lead, reviewer]}
+          dismissals: {ref: /steps/apply_auto/output/dismissals}
+      reviewers: {literal: [learning_managers]}
       reviewers_follow_role: {literal: true}
       deadline: {ref: /steps/gather/output/review_deadline}
       data_schema:
@@ -332,19 +328,13 @@ steps:
     routes:
       choices:
         approve: apply_review
-        reject: reject_close
+        reject: $end
   apply_review:
     type: learning.apply
     with:
       changes: {ref: /steps/review/output/data/items}
       folds: {ref: /steps/review/output/data/folds}
-      handled: {ref: /steps/apply_auto/output/needs_review_signal_ids}
+      handled: {literal: []}
       approval_step: {literal: review}
-    routes: {success: $end}
-  reject_close:
-    type: learning.apply
-    with:
-      changes: {literal: []}
-      handled: {ref: /steps/apply_auto/output/needs_review_signal_ids}
     routes: {success: $end}
 limits: {max_steps: 20, max_context_bytes: 524288}

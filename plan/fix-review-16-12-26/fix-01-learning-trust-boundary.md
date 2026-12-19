@@ -231,4 +231,34 @@ for retires.
 
 ## Results
 
-Not started.
+In progress in [phase p01](phases/p01/docs/TASK.md) under implement-astra-reviewed-2-3.
+The independent architecture gate passed as FR16-P01-B1-G2. Implementation review
+FR16-P01-B1-R1 returned findings F04–F10.
+FR16-P01-B1-R2 confirmed the implementation corrections for reviewer eligibility,
+external input, prompt rendering, and refusal reporting by inspection. Its queue ordering
+and test coverage findings have a verified follow-up correction pending independent recheck.
+
+- The baseline `cargo test --locked --offline --lib learning_e2e_` passed all 10 tests.
+- The first changed-code `cargo test --locked --offline --lib learning_` run reported 63 passed,
+  18 failed and 2 ignored. The author corrected the reviewer account-discovery mismatch,
+  decision capture timing, and prompt byte-budget regression.
+- The second run passed 80 tests. Two fixtures incorrectly assumed their source runs were
+  exact. The third run passed 81 tests and exposed a fixture that assumed a superseded
+  registration was still active. The corrected test checks stale registration refusal and
+  verifies that the refused run made no writes.
+- The init migration loaded on a fresh isolated PostgreSQL fixture. The transport boundary
+  check passed during development. Commands, results, and output are retained in the phase
+  records.
+- The corrected managed-pass test passed in isolation and in the learning suite, including
+  same-binding wrong-version admission and stale-run refusal. The bound MCP checkpoint
+  and child input propagation cases passed. The agent history suite ran 168 tests
+  successfully with one ignored case. The final focused learning run passed 87 cases
+  with two ignored. The initial baseline did not run the five new scripted scenarios.
+- D1.1 through D1.5 follow the defaults in the README. D1.2 leaves automatic retirement
+  unreachable, so retirement records only the reviewed pass reason.
+- 1.8 is included. Direct capture and parent suggestions share queue capacity, including
+  claimed signals. The outsider cap reserves room for member feedback. A dropped decision
+  signal is visible to the submitter.
+- 1.9 is included. Unaccounted HTTP, MCP and tool results mark the run as externally
+  influenced at the point of consumption. Child input and returned child results carry
+  the marker across run boundaries, and subsequent feedback carries that classification.

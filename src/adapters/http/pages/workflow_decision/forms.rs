@@ -250,9 +250,14 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
             .unwrap_or("");
 
         let outsider = if item.external {
-            r#" <span class="badge badge-warning badge-xs">Outsider source</span>"#
+            r#" <span class="badge badge-warning badge-xs">Outsider-influenced pass</span>"#
         } else {
             ""
+        };
+        let inexact = if item.content_exact {
+            ""
+        } else {
+            r#" <span class="badge badge-warning badge-xs">Input level is inexact</span>"#
         };
         let reason_badge = if item.reason.as_deref() == Some("fold_needed") {
             r#" <span class="badge badge-warning badge-xs">Fold needed (cap reached)</span>"#
@@ -387,7 +392,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                         <span class="badge badge-outline badge-xs">{op}</span>
                         <span class="badge badge-ghost badge-xs">{kind}</span>
                         <span class="font-medium">{scope_label}</span>
-                        {outsider}{reason_badge}
+                        {outsider}{inexact}{reason_badge}
                     </div>
                     <label class="flex items-center gap-2 text-xs font-medium" for="lr-keep-{i}">
                         <input id="lr-keep-{i}" type="checkbox" name="lr:{i}:keep" value="1" data-lr-keep="1" class="checkbox checkbox-sm"{checked}>
@@ -441,14 +446,18 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                 )
             })
             .unwrap_or_default();
-        let level_warning = if fold.max_absorbed_level > 0 {
+        let level_warning = if fold.required_access_level > 0 {
             format!(
-                r#"<div role="alert" class="alert alert-warning text-xs">Absorbs learnings up to access level L{}. Folded skill revisions are visible to everyone in the skill's unit.</div>"#,
-                fold.max_absorbed_level
+                r#"<div role="alert" class="alert alert-warning text-xs">The folded revision requires access level L{}.</div>"#,
+                fold.required_access_level
             )
         } else {
             String::new()
         };
+        let attachment_scope = crate::adapters::http::pages::learning::fold_attachment_scope(
+            &fold.attachments,
+            fold.hidden_attachments,
+        );
         let absorbed_list: String = fold
             .absorbed_summaries
             .iter()
@@ -488,6 +497,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                     </label>
                 </div>
                 {level_warning}
+                {attachment_scope}
                 <div class="rounded-box bg-base-100 p-2 space-y-1">
                     <p class="text-xs font-semibold">Absorbs {n} active learning(s):</p>
                     <ul class="list-disc pl-5 space-y-1">{absorbed_list}</ul>
@@ -534,7 +544,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
         <input type="hidden" name="lrf_count" value="{fold_count}">
         <fieldset class="space-y-3" data-learning-review-form="1">
             <legend class="font-semibold">Proposed learning changes</legend>
-            <p class="text-xs opacity-70">Uncheck Keep to drop an item. Approve stays disabled while any kept item is invalid; Reject applies nothing and marks these signals handled.</p>
+            <p class="text-xs opacity-70">Uncheck Keep to skip an item. Approve applies valid kept items and dismisses any feedback listed above. Reject leaves the feedback for a later pass.</p>
             {cards}
             {folds_section}
         </fieldset>"#,

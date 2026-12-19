@@ -48,10 +48,8 @@ impl FollowDecision {
 }
 
 pub(super) fn enabled(follow: bool, selectors: &[ReviewerSelector]) -> bool {
-    follow
-        && !ReviewerSelection::from_selectors(selectors)
-            .roles
-            .is_empty()
+    let selection = ReviewerSelection::from_selectors(selectors);
+    follow && (selection.learning_managers || !selection.roles.is_empty())
 }
 
 /// Called after wait/decision creation, with the company and run already owned.
@@ -171,7 +169,11 @@ async fn replace_on(
     let reviewers =
         storage::reviewers_on(db, current, revision, &principals, previous.as_ref()).await?;
     let assignment = ReviewerAssignment {
-        format: ReviewerAssignmentFormat::V1,
+        format: if selection.learning_managers {
+            ReviewerAssignmentFormat::LearningManagers
+        } else {
+            ReviewerAssignmentFormat::V1
+        },
         company_id: current.company(),
         decision_id: DecisionId(current.decision_id),
         root_run_id: RunId::new(current.root_run_id),

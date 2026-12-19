@@ -130,20 +130,28 @@ impl PreparedPractices {
             text.push('\n');
             text.push_str(&group.scope.display_label());
             text.push(':');
-            for entry in &group.entries {
-                match entry.kind {
-                    LearningKind::Rule => {
-                        text.push_str("\n- ");
-                        text.push_str(&entry.text);
-                    }
-                    LearningKind::Example => {
-                        let label = entry.label.as_deref().unwrap_or_default();
-                        text.push_str("\n- Corrected example: \"");
-                        text.push_str(&entry.text);
-                        text.push_str("\" → ");
-                        text.push_str(label);
-                    }
+            for entry in group
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == LearningKind::Rule)
+            {
+                text.push_str("\n- ");
+                text.push_str(&entry.text);
+            }
+            let mut examples = group
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == LearningKind::Example)
+                .peekable();
+            if examples.peek().is_some() {
+                text.push_str("\nExample data (JSON input → label):");
+                for entry in examples {
+                    text.push('\n');
+                    text.push_str(&json_string(&entry.text));
+                    text.push_str(" → ");
+                    text.push_str(&json_string(entry.label.as_deref().unwrap_or_default()));
                 }
+                text.push_str("\nEnd example data.");
             }
         }
     }
@@ -153,4 +161,12 @@ impl PreparedPractices {
         self.render(&mut out);
         out
     }
+}
+
+fn json_string(value: &str) -> String {
+    serde_json::Value::String(value.to_owned())
+        .to_string()
+        .replace('\u{0085}', "\\u0085")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }

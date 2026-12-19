@@ -1,0 +1,12 @@
+
+running 7 tests
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_concurrent_step_skill_edits_serialize_against_4kib_write_skew ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_required_tools_refused_visibility_and_position_compaction ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_unit_unavailable_withheld_step_warning_and_room_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::skill_revision_agent_pins_revision_until_republished_and_where_used_scoping ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_classifier_and_decision_step_4kib_cap_and_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::skill_revision_immutability_concurrent_edits_restore_and_diff ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 6193 filtered out; finished in 8.13s
+

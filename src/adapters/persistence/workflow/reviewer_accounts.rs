@@ -2,7 +2,6 @@
 use super::*;
 use crate::application::workflow::activation::ActivationRequest;
 use crate::application::workflow::decisions::specification;
-use crate::application::workflow::reviewer_assignment::ReviewerSelection;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -134,10 +133,7 @@ async fn business_hints_on(
         Err(AppError::BadRequest(_) | AppError::WorkflowRole(_)) => return Ok(Some(hints)),
         Err(error) => return Err(error),
     };
-    let follow = spec.reviewers_follow_role
-        && !ReviewerSelection::from_selectors(&spec.reviewers)
-            .roles
-            .is_empty();
+    let follow = follow_reviewers::enabled(spec.reviewers_follow_role, &spec.reviewers);
     hints.purpose = BusinessPurpose::Prepare {
         inputs: activation.inputs,
         follow,

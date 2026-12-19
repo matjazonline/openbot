@@ -5,12 +5,12 @@ fn answer() -> String {
     json!({"canvas_id":"canvas-a","status":"draft","summary":"Synthetic draft; visual review not performed."}).to_string()
 }
 
-fn draft_turns() -> Vec<LlmTurn> {
-    vec![
-        // The guides are listed, not inlined: the editor reads each through `read_skill` first.
-        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-1"})),
-        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-2"})),
-        LlmTurn::tool_call("read_skill", json!({"name":"doop-document-guide-3"})),
+fn draft_turns(revisions: &[Uuid]) -> Vec<LlmTurn> {
+    let mut turns: Vec<_> = revisions
+        .iter()
+        .map(|id| LlmTurn::tool_call("read_skill", json!({"revision_id":id})))
+        .collect();
+    turns.extend([
         LlmTurn::tool_call("get_canvas", json!({"canvas_id":"canvas-a"})),
         LlmTurn::tool_call(
             "create_frame",
@@ -19,7 +19,8 @@ fn draft_turns() -> Vec<LlmTurn> {
         ),
         LlmTurn::tool_call("get_frame", json!({"frame_id":"frame-a"})),
         LlmTurn::text(answer()),
-    ]
+    ]);
+    turns
 }
 
 fn responses(d: &Document) {
@@ -38,7 +39,16 @@ fn responses(d: &Document) {
 async fn doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas() {
     let d = Box::pin(Document::new(McpErrorPolicy::FailStep)).await;
     responses(&d);
-    let mut llm = scripted_llm(draft_turns()).await;
+    let revisions: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT current_revision_id FROM skills
+          WHERE company_id=$1 AND slug::text LIKE 'doop-document-guide-%' ORDER BY slug",
+    )
+    .bind(d.f.target.company.as_uuid())
+    .fetch_all(d.f.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(revisions.len(), 3);
+    let mut llm = scripted_llm(draft_turns(&revisions)).await;
     register_scripted_agent_base_url(d.agent, &llm.base_url);
     let scope = d.runtime().admit(input()).await.unwrap();
     let paused = d

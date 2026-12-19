@@ -715,7 +715,7 @@ async fn http_slug_settings_form_api_pickers_and_unit_messages_round_trip() {
     let root = f.p.test_root_unit(f.company).await;
     let mut tx = f.p.pool().begin().await.unwrap();
     let (owned, _) = crate::adapters::persistence::unit_resources::owned_resources_on(
-        &mut tx, f.company, root, 20,
+        &mut tx, f.owner, f.company, root, 20,
     )
     .await
     .unwrap();

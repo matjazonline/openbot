@@ -121,6 +121,218 @@ fn payload(slug: &str) -> Value {
 }
 
 #[tokio::test]
+async fn skill_revision_history_bounds_large_asset_requests_through_both_routes() {
+    use crate::entities::access_level::AccessLevel;
+    use crate::use_cases::skill::SkillManagementPersistence;
+
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    sqlx::query("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=$1")
+        .bind(f.admin)
+        .execute(&f.database.pool)
+        .await
+        .unwrap();
+    let (app, authority) = app(&f).await;
+    let owner = cookie(&f, &authority, f.owner).await;
+    let admin = cookie(&f, &authority, f.admin).await;
+    let mut input = payload("large-history");
+    input["access_level"] = json!(6);
+    input["files"] = json!([
+        SkillFile::from_bytes(
+            "assets/example.bin".into(),
+            &vec![0x71; MAX_SKILL_ASSET_BYTES / 2],
+            false
+        )
+        .unwrap(),
+        SkillFile::from_bytes(
+            "assets/second.bin".into(),
+            &vec![0x38; MAX_SKILL_ASSET_BYTES / 2],
+            false
+        )
+        .unwrap(),
+    ]);
+    let response = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            &format!("/api/companies/{}/skills", f.company),
+            &owner,
+            serde_json::to_vec(&input).unwrap(),
+            "application/json",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let first: Skill = serde_json::from_value(value(response).await).unwrap();
+    let mut current = first.current_revision_id;
+    let mut second = current;
+    for edit in 2..=35 {
+        let updated = SkillManagementPersistence::update_company(
+            &*f.persistence,
+            f.owner,
+            f.company,
+            first.id,
+            current,
+            SkillWrite {
+                slug: "large-history".into(),
+                name: "Directory skill".into(),
+                description: "Use its files.".into(),
+                instructions: format!("Instruction version {edit}."),
+                access_level: Some(AccessLevel::PUBLIC),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+        current = updated.current_revision_id;
+        if edit == 2 {
+            second = current;
+        }
+    }
+
+    let suffix = format!("companies/{}/skills/{}", f.company, first.id);
+    let get = |path: String, viewer: &HeaderValue| {
+        app.clone()
+            .oneshot(request("GET", &path, viewer, vec![], "application/json"))
+    };
+    let response = get(format!("/api/{suffix}/revisions"), &admin)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 24 * 1024).await.unwrap();
+    let page: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(page["entries"].as_array().unwrap().len(), 32);
+    assert_eq!(page["entries"][0]["number"], 35);
+    let before = page["next_before"].as_i64().unwrap();
+    for query in ["".into(), format!("?revision_before={before}")] {
+        let response = get(format!("/ui/{suffix}{query}"), &admin).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+        let html = String::from_utf8_lossy(&body);
+        if query.is_empty() {
+            assert!(html.contains("Revision history (32)") && html.contains("Older revisions"));
+            assert!(!html.contains(&first.current_revision_id.to_string()));
+        } else {
+            assert!(
+                html.contains("Revision history (3)") && html.contains("Requires access level L6")
+            );
+            assert!(!html.contains("Instruction version 2."));
+        }
+    }
+    let tail = value(
+        get(
+            format!("/api/{suffix}/revisions?revision_before={before}"),
+            &admin,
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    let entries = tail["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[2]["id"], json!(first.current_revision_id));
+    assert_eq!(entries[2]["readable"], false);
+    assert!(entries[2]["created_by"].is_null());
+
+    let path = format!(
+        "/ui/{suffix}/diff?from={}&to={second}",
+        first.current_revision_id
+    );
+    assert_eq!(
+        get(path.clone(), &admin).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    let diff = get(path, &owner).await.unwrap();
+    assert_eq!(diff.status(), StatusCode::OK);
+    let body = to_bytes(diff.into_body(), 24 * 1024).await.unwrap();
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("Instruction version 2.") && html.contains("example.bin"));
+    assert!(!html.contains("Instruction version 35."));
+}
+
+#[tokio::test]
+async fn library_skill_text_writers_refuse_missing_and_stale_revisions() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let (app, authority) = app(&f).await;
+    let owner = cookie(&f, &authority, f.owner).await;
+    let input = payload("library-conflict");
+    let write = |path: &str, data: &Value| {
+        app.clone().oneshot(request(
+            if path == "/api/skill-library" {
+                "POST"
+            } else {
+                "PUT"
+            },
+            path,
+            &owner,
+            serde_json::to_vec(data).unwrap(),
+            "application/json",
+        ))
+    };
+    let initial: Skill =
+        serde_json::from_value(value(write("/api/skill-library", &input).await.unwrap()).await)
+            .unwrap();
+    let path = format!("/api/skill-library/{}", initial.id);
+    assert_eq!(
+        write(&path, &input).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut winner = input.clone();
+    winner["expected_revision_id"] = json!(initial.current_revision_id);
+    winner["instructions"] = json!("Committed winner.");
+    let saved = write(&path, &winner).await.unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved: Skill = serde_json::from_value(value(saved).await).unwrap();
+    assert_eq!(
+        write(&path, &winner).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+
+    for (expected, message) in [
+        (None, "expected_revision_id is required"),
+        (Some(initial.current_revision_id), "modified concurrently"),
+    ] {
+        let mut fields = vec![
+            ("slug", "library-conflict".to_owned()),
+            ("name", "Directory skill".to_owned()),
+            ("description", "Use its files.".to_owned()),
+            ("instructions", "Stale form.".to_owned()),
+        ];
+        if let Some(expected) = expected {
+            fields.push(("expected_revision_id", expected.to_string()));
+        }
+        let response = app
+            .clone()
+            .oneshot(request(
+                "PUT",
+                &format!("/ui/skill-library/{}", initial.id),
+                &owner,
+                serde_urlencoded::to_string(fields).unwrap().into_bytes(),
+                "application/x-www-form-urlencoded",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = to_bytes(response.into_body(), SKILL_FORM_BODY_LIMIT)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&html).contains(message));
+    }
+    let stored = app
+        .oneshot(request("GET", &path, &owner, vec![], "application/json"))
+        .await
+        .unwrap();
+    let stored: Skill = serde_json::from_value(value(stored).await).unwrap();
+    assert_eq!(stored.current_revision_id, saved.current_revision_id);
+    assert_eq!(stored.instructions, "Committed winner.");
+}
+
+#[tokio::test]
 async fn skill_bundle_http_maximum_json_uses_the_real_company_and_operator_routes() {
     let Some(f) = Fixture::new().await else {
         return;
@@ -259,6 +471,7 @@ fn dump_skill_bundle_browser_fixtures() {
     let now = chrono::Utc::now();
     let rev1_id = Uuid::from_u128(903);
     let skill = Skill {
+        access_level: crate::entities::access_level::AccessLevel::PUBLIC,
         unit_id: None,
         id: Uuid::from_u128(901),
         company_id: Some(Uuid::from_u128(902)),
@@ -282,18 +495,13 @@ fn dump_skill_bundle_browser_fixtures() {
         created_at: now,
         updated_at: now,
     };
-    let revisions = [crate::entities::skill::SkillRevision {
+    let revisions = [crate::entities::skill::SkillRevisionSummary {
         id: rev1_id,
-        company_id: skill.company_id,
-        skill_id: skill.id,
         number: 1,
-        name: skill.name.clone(),
-        description: skill.description.clone(),
-        instructions: skill.instructions.clone(),
-        files: skill.files.clone(),
-        required_tools: Vec::new(),
-        created_by: skill.created_by.clone(),
-        decision_id: None,
+        access_level: skill.access_level,
+        readable: true,
+        created_by: Some(skill.created_by.clone()),
+        source: Some(crate::entities::skill::SkillRevisionSource::Manual),
         restored_from_id: None,
         restored_from_number: None,
         created_at: now,
@@ -315,6 +523,7 @@ fn dump_skill_bundle_browser_fixtures() {
             editable: true,
             detail: pages::SkillDetailPanels {
                 revisions: &revisions,
+                revision_next_before: None,
                 where_used: Some(&where_used),
                 revision_usage: None,
             },
@@ -350,12 +559,22 @@ fn dump_skill_bundle_browser_fixtures() {
     let revision =
         |id: u128, number: i32, instructions: &str, restored_from: Option<(Uuid, i32)>| {
             crate::entities::skill::SkillRevision {
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+                slug: crate::entities::value_objects::SkillSlug::parse("test-skill").unwrap(),
                 id: Uuid::from_u128(id),
                 number,
                 instructions: instructions.into(),
+                company_id: skill.company_id,
+                skill_id: skill.id,
+                name: skill.name.clone(),
+                description: skill.description.clone(),
+                files: skill.files.clone(),
+                required_tools: skill.required_tools.clone(),
+                created_by: skill.created_by.clone(),
+                decision_id: None,
+                created_at: now,
                 restored_from_id: restored_from.map(|(id, _)| id),
                 restored_from_number: restored_from.map(|(_, number)| number),
-                ..revisions[0].clone()
             }
         };
     let first = revision(903, 1, "Ask for the policy number first.\n", None);
@@ -370,6 +589,7 @@ fn dump_skill_bundle_browser_fixtures() {
                    revisions: &[crate::entities::skill::SkillRevision],
                    notice: Option<&str>| {
         let stored = Skill {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             current_revision_id: current.id,
             revision_number: current.number,
             instructions: current.instructions.clone(),
@@ -377,6 +597,20 @@ fn dump_skill_bundle_browser_fixtures() {
         };
         let draft = pages::SkillDraft::stored(&stored);
         let summaries = [crate::entities::skill::SkillSummary::from(&stored)];
+        let revisions: Vec<_> = revisions
+            .iter()
+            .map(|revision| crate::entities::skill::SkillRevisionSummary {
+                id: revision.id,
+                number: revision.number,
+                access_level: revision.access_level,
+                readable: true,
+                created_by: Some(revision.created_by.clone()),
+                source: Some(revision.source()),
+                restored_from_id: revision.restored_from_id,
+                restored_from_number: revision.restored_from_number,
+                created_at: revision.created_at,
+            })
+            .collect();
         pages::company_skills_section(&pages::SkillSection {
             units: &[],
             default_unit: None,
@@ -389,7 +623,8 @@ fn dump_skill_bundle_browser_fixtures() {
             notice,
             editable: true,
             detail: pages::SkillDetailPanels {
-                revisions,
+                revisions: &revisions,
+                revision_next_before: None,
                 where_used: Some(&where_used),
                 revision_usage: None,
             },

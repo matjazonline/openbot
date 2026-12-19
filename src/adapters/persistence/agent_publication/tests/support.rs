@@ -101,9 +101,11 @@ impl Fixture {
         let skill = self
             .p
             .create_company(
+                self.scope.actor.user_id(),
                 self.scope.company.as_uuid(),
                 self.p.test_root_unit(self.scope.company.as_uuid()).await,
                 SkillWrite {
+                    access_level: None,
                     files: None,
                     slug: format!("skill-{}", Uuid::new_v4().simple()),
                     name: "Shared instructions".into(),

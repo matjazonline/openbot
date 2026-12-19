@@ -191,6 +191,8 @@ fn learning_review_fixture() -> (
         "notes": ["Step triage should ask for the order number."]
     });
     let lr = LearningReviewView {
+        dismissals: vec![],
+        refusals: vec![],
         department_name: "Support".into(),
         notes: vec![
             crate::application::workflow::learning_steps::LearningReviewNote {
@@ -226,6 +228,7 @@ fn learning_review_fixture() -> (
             label: None,
             level: 0,
             max_source_level: 0,
+            content_exact: true,
             external: true,
             reason: None,
             rationale: "Repeated customer ticket corrections.".into(),
@@ -246,7 +249,7 @@ fn learning_pass_decision_review_view_renders_items_outsider_restricted_sources_
     assert!(shows_learning_review(&lr_decision));
     let html = workflow_decision_section(&lr_decision, None, Some(&lr_projection), None, None);
     assert!(html.contains("id=\"learning-review-header\""));
-    assert!(html.contains("Outsider source"));
+    assert!(html.contains("Outsider-influenced pass"));
     assert!(html.contains("source restricted"));
     assert!(html.contains("Step triage should ask for the order number."));
     assert!(

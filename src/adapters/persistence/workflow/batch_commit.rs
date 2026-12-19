@@ -10,18 +10,15 @@ pub(super) struct CompletedStep<'a> {
     pub activated: &'a ActivatedExecution,
     pub graph: &'a crate::domain::workflow::ValidatedWorkflow,
 }
-impl CompletedStep<'_> {
-    fn output_exact(self, output: &serde_json::Value) -> AppResult<bool> {
+impl<'a> CompletedStep<'a> {
+    fn kind(self) -> AppResult<&'a str> {
         let definition = self
             .graph
             .definition()
             .steps
             .get(&self.activated.step)
             .ok_or_else(invalid)?;
-        Ok(crate::application::workflow::exactness::step_output_exact(
-            definition.step_type.as_str(),
-            output,
-        ))
+        Ok(definition.step_type.as_str())
     }
 }
 
@@ -44,7 +41,10 @@ pub(super) async fn complete(
 ) -> AppResult<CompletionProgress> {
     check_deadline(db, request).await?;
     let activated = step.activated;
-    let exact = step.output_exact(&completion.output)?;
+    let step_kind = step.kind()?;
+    let exact =
+        crate::application::workflow::exactness::step_output_exact(step_kind, &completion.output);
+    let external = matches!(step_kind, "http.request" | "mcp.call" | "tool.call");
     // Box the proposal/approval boundary: every completion family reaches this writer.
     let Some(final_reply) = Box::pin(channel_reply_refusal::prepare_on(
         db, app_domain, request, completion, owner, notices,
@@ -93,10 +93,11 @@ pub(super) async fn complete(
         return Err(invalid());
     }
     let changed = sqlx::query(
-        "UPDATE workflow_runs SET state = $3, terminal_execution_id = $4, content_exact = content_exact AND $5 \
+        "UPDATE workflow_runs SET state = $3, terminal_execution_id = $4, \
+                content_exact = content_exact AND $5, learning_external_input = learning_external_input OR $6 \
          WHERE company_id = $1 AND id = $2 AND state IN ('queued','running') AND deadline > clock_timestamp()",
     ).bind(request.company.as_uuid()).bind(request.run.as_uuid()).bind(match completion.state { RunState::Running => "running", RunState::Succeeded => "succeeded", RunState::Failed => "failed", _ => return Err(invalid()) })
-        .bind(if next.is_none() { Some(request.execution.as_uuid()) } else { None }).bind(exact).execute(&mut *db).await?;
+        .bind(if next.is_none() { Some(request.execution.as_uuid()) } else { None }).bind(exact).bind(external).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(AppError::Conflict(
             "Workflow deadline or state changed".into(),

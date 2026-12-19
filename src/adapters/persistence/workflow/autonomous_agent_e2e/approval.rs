@@ -21,7 +21,11 @@ async fn publish_after_park(
     };
     let state = p.authoring_state(scope).await.unwrap();
     let skill = p
-        .get_company(scope.company.as_uuid(), state.skills[0].id)
+        .get_company(
+            scope.actor.user_id(),
+            scope.company.as_uuid(),
+            state.skills[0].id,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -31,6 +35,7 @@ async fn publish_after_park(
         skill.id,
         skill.current_revision_id,
         SkillWrite {
+            access_level: None,
             files: None,
             slug: skill.slug.as_str().into(),
             name: skill.name,

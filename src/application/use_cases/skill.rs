@@ -37,6 +37,8 @@ pub struct SkillWrite {
     pub name: String,
     pub description: String,
     pub instructions: String,
+    /// Omit on an edit to keep the current revision's level.
+    pub access_level: Option<crate::entities::access_level::AccessLevel>,
     /// None preserves stored assets on update; an explicit empty list clears them.
     pub files: Option<Vec<crate::entities::skill_bundle::SkillFile>>,
     /// Workflow tools an agent must grant for this skill (06-D5); `None` keeps them.
@@ -64,6 +66,9 @@ impl SkillWrite {
             slug,
             current_revision_id: Uuid::nil(),
             revision_number: 1,
+            access_level: self
+                .access_level
+                .unwrap_or(crate::entities::access_level::AccessLevel::PUBLIC),
             name: self.name.clone(),
             description: self.description.clone(),
             instructions: self.instructions.clone(),
@@ -131,6 +136,7 @@ impl SkillPage {
 pub trait SkillManagementPersistence: Send + Sync {
     async fn create_company(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         unit_id: Uuid,
         write: SkillWrite,
@@ -143,11 +149,23 @@ pub trait SkillManagementPersistence: Send + Sync {
         skill_id: Uuid,
         created_by: CreationProvenance,
     ) -> AppResult<Skill>;
-    async fn get_company(&self, company_id: Uuid, skill_id: Uuid) -> AppResult<Option<Skill>>;
+    async fn get_company(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Option<Skill>>;
+    async fn managed_skill_unit(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Option<Uuid>>;
     async fn get_library(&self, skill_id: Uuid) -> AppResult<Option<Skill>>;
     /// Company skills owned by one of `units`.
     async fn list_company_page(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         units: &[Uuid],
         page: SkillPageRequest,
@@ -186,16 +204,30 @@ pub trait SkillManagementPersistence: Send + Sync {
     ) -> AppResult<Skill>;
     async fn list_revisions(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         skill_id: Uuid,
-    ) -> AppResult<Vec<SkillRevision>>;
+        before: Option<i32>,
+    ) -> AppResult<crate::entities::skill::SkillRevisionPage>;
+    async fn get_revision(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+        revision_id: Uuid,
+    ) -> AppResult<Option<SkillRevision>>;
     async fn where_used(
         &self,
         actor: Uuid,
         company_id: Uuid,
         skill_id: Uuid,
     ) -> AppResult<SkillWhereUsed>;
-    async fn update_library(&self, skill_id: Uuid, write: SkillWrite) -> AppResult<Skill>;
+    async fn update_library(
+        &self,
+        skill_id: Uuid,
+        expected_revision_id: Uuid,
+        write: SkillWrite,
+    ) -> AppResult<Skill>;
     async fn delete_company(
         &self,
         company_id: Uuid,
@@ -255,7 +287,7 @@ pub trait SkillManagementPersistence: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct StoredAgentCapabilities {
     pub agent: Agent,
-    pub skills: Vec<Skill>,
+    pub skills: Vec<SkillSummary>,
 }
 
 #[async_trait]
@@ -264,6 +296,7 @@ pub trait AgentCapabilityReader: Send + Sync {
         &self,
         company_id: Uuid,
         agent_id: Uuid,
+        viewer: Option<Uuid>,
     ) -> AppResult<Option<StoredAgentCapabilities>>;
 }
 
@@ -333,7 +366,11 @@ impl SkillUseCases {
         skill_id: Uuid,
     ) -> AppResult<Option<(Skill, Uuid)>> {
         self.verify_skill_manager(user_id, company_id).await?;
-        let Some(skill) = self.persistence.get_company(company_id, skill_id).await? else {
+        let Some(skill) = self
+            .persistence
+            .get_company(user_id, company_id, skill_id)
+            .await?
+        else {
             return Ok(None);
         };
         let unit = skill
@@ -347,6 +384,19 @@ impl SkillUseCases {
         )
         .await?;
         Ok(managed.then_some((skill, unit)))
+    }
+
+    async fn require_managed_skill_unit(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Uuid> {
+        self.verify_skill_manager(user_id, company_id).await?;
+        self.persistence
+            .managed_skill_unit(user_id, company_id, skill_id)
+            .await?
+            .ok_or_else(skill_not_found)
     }
 
     async fn creation_unit(
@@ -391,7 +441,7 @@ impl SkillUseCases {
         .await?;
         Ok(self
             .capabilities
-            .load_capabilities(company_id, agent_id)
+            .load_capabilities(company_id, agent_id, Some(user_id))
             .await?
             .filter(|stored| stored.agent.company_id == Some(company_id)))
     }
@@ -405,7 +455,7 @@ impl SkillUseCases {
     ) -> AppResult<Option<StoredAgentCapabilities>> {
         Ok(self
             .capabilities
-            .load_capabilities(Uuid::nil(), agent_id)
+            .load_capabilities(Uuid::nil(), agent_id, None)
             .await?
             .filter(|stored| stored.agent.is_library()))
     }
@@ -422,7 +472,7 @@ impl SkillUseCases {
         write.created_by = Some(CreationProvenance::user(user_id));
         write.normalize()?;
         self.persistence
-            .create_company(company_id, unit, write)
+            .create_company(user_id, company_id, unit, write)
             .await
     }
 
@@ -448,7 +498,7 @@ impl SkillUseCases {
     ) -> AppResult<SkillPage> {
         let units = self.managed_units(user_id, company_id).await?;
         self.persistence
-            .list_company_page(company_id, &units, page.validate()?)
+            .list_company_page(user_id, company_id, &units, page.validate()?)
             .await
     }
 
@@ -515,11 +565,28 @@ impl SkillUseCases {
         user_id: Uuid,
         company_id: Uuid,
         skill_id: Uuid,
-    ) -> AppResult<Vec<SkillRevision>> {
-        self.managed_skill(user_id, company_id, skill_id)
+        before: Option<i32>,
+    ) -> AppResult<crate::entities::skill::SkillRevisionPage> {
+        self.require_managed_skill_unit(user_id, company_id, skill_id)
+            .await?;
+        self.persistence
+            .list_revisions(user_id, company_id, skill_id, before)
+            .await
+    }
+
+    pub async fn get_revision(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+        revision_id: Uuid,
+    ) -> AppResult<SkillRevision> {
+        self.require_managed_skill_unit(user_id, company_id, skill_id)
+            .await?;
+        self.persistence
+            .get_revision(user_id, company_id, skill_id, revision_id)
             .await?
-            .ok_or_else(skill_not_found)?;
-        self.persistence.list_revisions(company_id, skill_id).await
+            .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))
     }
 
     #[instrument(skip_all, fields(%user_id, %company_id, %skill_id))]
@@ -529,9 +596,8 @@ impl SkillUseCases {
         company_id: Uuid,
         skill_id: Uuid,
     ) -> AppResult<SkillWhereUsed> {
-        self.managed_skill(user_id, company_id, skill_id)
-            .await?
-            .ok_or_else(skill_not_found)?;
+        self.require_managed_skill_unit(user_id, company_id, skill_id)
+            .await?;
         self.persistence
             .where_used(user_id, company_id, skill_id)
             .await
@@ -654,10 +720,9 @@ impl SkillUseCases {
         company_id: Uuid,
         skill_id: Uuid,
     ) -> AppResult<()> {
-        let (_, unit) = self
-            .managed_skill(user_id, company_id, skill_id)
-            .await?
-            .ok_or_else(skill_not_found)?;
+        let unit = self
+            .require_managed_skill_unit(user_id, company_id, skill_id)
+            .await?;
         self.persistence
             .delete_company(company_id, unit, skill_id)
             .await
@@ -731,12 +796,15 @@ impl SkillUseCases {
         &self,
         caller: &Caller,
         skill_id: Uuid,
+        expected_revision_id: Uuid,
         mut write: SkillWrite,
     ) -> AppResult<Skill> {
         require_operator(caller)?;
         write.created_by = Some(CreationProvenance::system());
         write.normalize()?;
-        self.persistence.update_library(skill_id, write).await
+        self.persistence
+            .update_library(skill_id, expected_revision_id, write)
+            .await
     }
 
     /// Operator only.
@@ -754,6 +822,7 @@ mod tests {
 
     fn write(instructions: &str) -> SkillWrite {
         SkillWrite {
+            access_level: None,
             files: None,
             required_tools: None,
             slug: "  REVIEW-Invoice  ".into(),
@@ -809,7 +878,9 @@ mod tests {
             Err(AppError::NotFound(_))
         ));
         assert!(matches!(
-            use_cases.update_library(&caller, stored.id, draft()).await,
+            use_cases
+                .update_library(&caller, stored.id, stored.current_revision_id, draft())
+                .await,
             Err(AppError::NotFound(_))
         ));
         assert!(matches!(
@@ -840,6 +911,7 @@ mod tests {
     fn skill() -> Skill {
         let now = Utc::now();
         Skill {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: None,
             files: Vec::new(),
             required_tools: Vec::new(),

@@ -25,8 +25,9 @@ pub(super) async fn resolve_on(
     let ReviewerSelection {
         mut principals,
         roles,
+        learning_managers,
     } = ReviewerSelection::from_selectors(selectors);
-    if principals.len() > registry::MAX_REVIEWERS {
+    if learning_managers || principals.len() > registry::MAX_REVIEWERS {
         return Err(invalid());
     }
     if roles.is_empty() {

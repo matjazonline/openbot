@@ -559,6 +559,7 @@ impl PlanAgent {
 pub struct AgentSkillRow {
     pub id: Uuid,
     pub unit: DepartmentId,
+    pub access_level: crate::entities::access_level::AccessLevel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

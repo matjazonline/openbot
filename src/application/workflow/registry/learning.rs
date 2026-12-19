@@ -54,7 +54,9 @@ pub(super) fn learning_change_schema() -> Value {
             "current_text": {"anyOf": [{"type": "string", "maxLength": limits::MAX_LEARNING_TEXT_BYTES}, {"type": "null"}]},
             "scope_label": {"anyOf": [{"type": "string", "maxLength": 256}, {"type": "null"}]},
             "external": {"type": "boolean"},
+            "content_exact": {"type": "boolean"},
             "max_source_level": {"type": "integer", "minimum": 0, "maximum": 9},
+            "target_access_level": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 9}, {"type": "null"}]},
             "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
         },
         "required": ["op", "scope", "kind", "sources", "rationale"],
@@ -97,6 +99,7 @@ pub(super) fn learning_fold_schema() -> Value {
             "skill_name": {"anyOf": [{"type": "string", "maxLength": 120}, {"type": "null"}]},
             "current_instructions": {"anyOf": [{"type": "string", "maxLength": limits::MAX_FOLD_INSTRUCTIONS_BYTES}, {"type": "null"}]},
             "max_absorbed_level": {"type": "integer", "minimum": 0, "maximum": 9},
+            "required_access_level": {"type": "integer", "minimum": 0, "maximum": 9},
             "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
         },
         "required": ["scope", "target", "instructions", "absorbs", "rationale"],
@@ -117,6 +120,7 @@ pub(super) fn gather_contract() -> Contract {
             "workflow_id": {"anyOf": [uuid(), {"type": "null"}]},
             "step_key": {"anyOf": [text(limits::MAX_STEP_KEY_BYTES), {"type": "null"}]},
             "external": {"type": "boolean"},
+            "content_exact": {"type": "boolean"},
             "access_level": {"type": "integer", "minimum": 0, "maximum": 9},
             "deferrals": {"type": "integer", "minimum": 0, "maximum": 10},
             "created_at": {"type": "string", "format": "date-time", "maxLength": MAX_DEADLINE}
@@ -127,6 +131,7 @@ pub(super) fn gather_contract() -> Contract {
             "text",
             "channel_id",
             "external",
+            "content_exact",
             "access_level",
             "deferrals",
             "created_at",
@@ -345,7 +350,10 @@ pub(super) fn apply_contract() -> Contract {
                 "applied_folds": array(applied_fold, 0, limits::MAX_FOLDS_PER_PASS),
                 "needs_review_folds": array(learning_fold_schema(), 0, limits::MAX_FOLDS_PER_PASS),
                 "refused_folds": array(refused_item, 0, limits::MAX_FOLDS_PER_PASS),
-                "needs_review_signal_ids": array(uuid(), 0, limits::MAX_HANDLED_SIGNALS)
+                "needs_review_signal_ids": array(uuid(), 0, limits::MAX_HANDLED_SIGNALS),
+                "dismissals": array(uuid(), 0, limits::MAX_GATHER_SIGNALS),
+                "dismissal_refusal": {"anyOf": [text(1024), {"type":"null"}]},
+                "refused_signal_ids": array(uuid(), 0, limits::MAX_GATHER_SIGNALS)
             }),
             &[
                 "applied",
@@ -355,6 +363,9 @@ pub(super) fn apply_contract() -> Contract {
                 "needs_review_folds",
                 "refused_folds",
                 "needs_review_signal_ids",
+                "dismissals",
+                "dismissal_refusal",
+                "refused_signal_ids",
             ],
         ),
     )

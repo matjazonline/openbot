@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "round": "FR16-P01-B1-R1",
+  "artifact": "8c9c47db005ba36a904b1bd36e33c412497ccfee5d6ec63d691c80a54c26b90b",
+  "checks": [
+    {
+      "criteria": [
+        "P01-schema"
+      ],
+      "command": "psql -X -h localhost -d openbot_fr16_p01_author_migration -v ON_ERROR_STOP=1 --single-transaction -f migrations/20260817000000_init_schema.sql",
+      "fixture": "fresh p01 author migration database, no application tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-migration-final.txt",
+          "sha256": "ca42e696209509ead3b3d9a4529e6df4c16a785b922c02480257a2981654081e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P01-transport"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "checkout, no database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-transport-boundary.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.10"
+      ],
+      "command": "cargo test --locked --offline --lib learning_",
+      "fixture": "p01 author base database and isolated DB-backed test fixtures",
+      "status": "NOT EXERCISED",
+      "reason": "Latest source is compiling. Prior result is a predecessor artifact with two outdated test setups."
+    },
+    {
+      "criteria": [
+        "1.9-checkpoint"
+      ],
+      "command": "cargo test --locked --offline --lib knowledge_e2e_private_search_refuses_public_mcp_to_model_and_allows_level_nine_crm",
+      "fixture": "phase-owned PostgreSQL test fixture, scripted model, local MCP service",
+      "status": "NOT EXERCISED",
+      "reason": "Queued after the running learning test command."
+    }
+  ]
+}

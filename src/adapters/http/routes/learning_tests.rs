@@ -133,6 +133,117 @@ async fn seed_workflow(f: &Fixture, company_id: Uuid, dept_id: Uuid, source: &st
 }
 
 #[tokio::test]
+async fn learning_fold_ui_skill_attachments_show_visible_targets_and_count_hidden_ones() {
+    use crate::{
+        application::ports::department::DepartmentRoleAssignment,
+        entities::{department::DepartmentRole, skill::LayerSkillTarget, transport::PrincipalId},
+        use_cases::skill::{SkillUseCases, SkillWrite},
+    };
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let departments = f.departments();
+    let mut ids = Vec::new();
+    for (name, slug) in [
+        ("Visible queue", "visible-queue"),
+        ("Private sibling", "private-sibling"),
+    ] {
+        ids.push(
+            departments
+                .create_department(
+                    f.owner.id,
+                    f.company.id,
+                    DepartmentWrite {
+                        name: name.into(),
+                        slug: slug.into(),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let principal: Uuid = sqlx::query_scalar(
+        "SELECT principal_id FROM department_members WHERE company_id=$1 AND root_user_id=$2",
+    )
+    .bind(f.company.id)
+    .bind(f.member.id)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    departments
+        .assign_role(
+            f.owner.id,
+            f.company.id,
+            ids[0],
+            DepartmentRoleAssignment {
+                principal: PrincipalId::new(principal),
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let skills = SkillUseCases::new(
+        f.persistence.clone(),
+        f.persistence.clone(),
+        f.persistence.clone(),
+    );
+    let skill = skills
+        .create_company(
+            f.owner.id,
+            f.company.id,
+            Some(ids[0].as_uuid()),
+            SkillWrite {
+                slug: "shared-fold-target".into(),
+                name: "Shared fold target".into(),
+                description: "Guide for the queue.".into(),
+                instructions: "Check the queue.".into(),
+                created_by: None,
+                access_level: None,
+                files: None,
+                required_tools: None,
+            },
+        )
+        .await
+        .unwrap();
+    for department in &ids {
+        skills
+            .attach_layer_skill(
+                f.owner.id,
+                f.company.id,
+                LayerSkillTarget::Department {
+                    department_id: department.as_uuid(),
+                },
+                skill.id,
+            )
+            .await
+            .unwrap();
+    }
+    let harness = RouterHarness::new(&f);
+    let url = format!(
+        "/ui/departments/{}/learnings/fold?company_id={}",
+        ids[0].as_uuid(),
+        f.company.id
+    );
+    for (viewer, can_see_sibling) in [(f.owner.id, true), (f.member.id, false)] {
+        let (status, html) = harness
+            .ui_req(viewer, Method::GET, &url, None, "http://localhost")
+            .await;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(html.contains("department · Visible queue"));
+        assert!(html.contains("This fold creates a new skill for this scope"));
+        assert_eq!(html.contains("Private sibling"), can_see_sibling);
+        assert_eq!(
+            html.contains("1 more attachment(s) outside your view"),
+            !can_see_sibling
+        );
+    }
+}
+
+#[tokio::test]
 async fn learning_http_views_and_json_api() {
     let Some(f) = Fixture::new().await else {
         return;

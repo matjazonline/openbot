@@ -972,7 +972,7 @@ impl DepartmentPersistence for PostgresDepartments {
             AdministrationEvent::Deleted,
         )
         .await?;
-        delete_department_on(&mut tx, scope.company, department).await?;
+        delete_department_on(&mut tx, scope, department).await?;
         tx.commit().await.map_err(lifecycle::delete_error)?;
         Ok(())
     }

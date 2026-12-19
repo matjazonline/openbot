@@ -256,14 +256,12 @@ fn choices(
     }
 }
 
-/// Compute `max(run.content_level, max(visible related history run content_level))` for the
-/// submitting reviewer so captured decision signals inherit the highest level displayed on
-/// the decision page (`02-capturing-feedback.md` Batch A.3).
-pub(super) async fn displayed_level_on(
+/// Label the displayed material before submission adds the reviewer's own text to the run.
+pub(super) async fn displayed_content_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: ActivationRequest,
     actor: WorkflowActor,
-) -> AppResult<crate::entities::access_level::AccessLevel> {
+) -> AppResult<super::super::learning_signals::SignalCaptureContent> {
     #[derive(sqlx::FromRow)]
     struct RunLineage {
         channel_id: Option<Uuid>,
@@ -295,18 +293,26 @@ pub(super) async fn displayed_level_on(
         &related,
     )
     .await?;
-    let own = levels
-        .get(&scope.run.as_uuid())
-        .copied()
-        .ok_or_else(invalid)?;
-    let mut highest = own.content;
-    for (run_id, visibility) in levels {
-        if run_id != scope.run.as_uuid() && visibility.is_visible() && visibility.content > highest
-        {
-            highest = visibility.content;
-        }
+    if !levels.contains_key(&scope.run.as_uuid()) {
+        return Err(invalid());
     }
-    Ok(highest)
+    let displayed: Vec<Uuid> = levels
+        .into_iter()
+        .filter_map(|(id, visibility)| {
+            (id == scope.run.as_uuid() || visibility.is_visible()).then_some(id)
+        })
+        .collect();
+    let (level, exact): (i16, bool) = sqlx::query_as(
+        "SELECT max(CASE WHEN content_exact THEN content_level ELSE knowledge_ceiling END)::smallint, \
+                bool_and(content_exact) FROM workflow_runs WHERE company_id=$1 AND id=ANY($2)",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(displayed)
+    .fetch_one(&mut **tx)
+    .await?;
+    let level = crate::entities::access_level::AccessLevel::try_from(level)
+        .map_err(|error| AppError::Internal(error.into()))?;
+    Ok(super::super::learning_signals::SignalCaptureContent::Displayed { level, exact })
 }
 
 async fn proposal(

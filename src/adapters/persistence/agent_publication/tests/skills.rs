@@ -21,6 +21,7 @@ async fn autonomous_agent_skills_shared_edit_does_not_change_frozen_text_or_live
             skill.id,
             skill.current_revision_id,
             SkillWrite {
+                access_level: None,
                 slug: skill.slug.as_str().into(),
                 name: skill.name.clone(),
                 description: skill.description.clone(),
@@ -42,6 +43,7 @@ async fn autonomous_agent_skills_shared_edit_does_not_change_frozen_text_or_live
         skill.id,
         updated.current_revision_id,
         SkillWrite {
+            access_level: None,
             files: Some(vec![
                 crate::entities::skill_bundle::SkillFile::from_bytes(
                     "scripts/check.py".into(),

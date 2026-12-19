@@ -4,6 +4,26 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
+## Resume here · 17 December 2026
+
+Read the [handoff](phases/p02/docs/HANDOFF.md) before opening a fresh checkout. The fixes
+for 01 and the first batch of 02 are in the uncommitted `review-code` tree. Continue in
+order. Use the existing decisions and repository instructions directly. The old review
+records document earlier work and require no additional review workflow to resume.
+
+| Next work | Start with | Completion evidence |
+| --- | --- | --- |
+| [02, batch 2](fix-02-levels-folds-and-skills.md#implementation-notes-for-the-remaining-batch) | Recover the two unfinished baseline runs, then work through the five implementation sections. | Quiet passes avoid the model, declined subsets stay suppressed, reviewer statistics respect access, provenance survives retirement and large passes fit. Record lock measurements. |
+| [03](fix-03-learning-ui-and-copy.md#implementation-notes) | Exercise the real department page before editing its controller. | Browser submits the intended revision, concurrent retries create one learning, invalid writes leave no partial changes and masked warnings omit identifiers. |
+| [04](fix-04-blueprint-and-retention-seams.md#implementation-notes) | Compare exported and hand-authored documents, then measure the post-02 schema. | Preview and apply agree, gauges reflect eligible trees, measured FK lookups justify index choices and only root managers control the shared analyst. |
+| [05](fix-05-mcp-idempotency-key.md#implementation-notes) | Reproduce collisions with an honoring MCP server before changing key derivation. | Child positions survive reruns, workers respect fences and the action detail shows the actual wire key during reconciliation. |
+
+The original findings retain their historical line numbers. Look up symbols in the current
+tree with Trail and check their callers before editing. Each phase's implementation notes
+give the order of work and the cases that distinguish success from the old behavior.
+Record any changed assumption, its evidence and the resulting decision in **Results**.
+After the last phase, run the [combined checks](#verification).
+
 ## Why
 
 This plan comes from a static review, on 2026-12-16, of the commits on main after `e0aa730b`
@@ -59,14 +79,14 @@ Findings reported independently by several reviewers are merged and say so.
 | 04 | [fix-04-blueprint-and-retention-seams.md](fix-04-blueprint-and-retention-seams.md) | Blueprint preview refuses what apply refuses for learning-owned rows. Retention metrics and delete paths account for pinned pass runs. | medium |
 | 05 | [fix-05-mcp-idempotency-key.md](fix-05-mcp-idempotency-key.md) | Each round and child call gets its own key; reruns and competing claimants are tested; the key is stored and shown; docs say what agent writes get. | medium-high |
 
-Order: 01 → 02 → 03. 01 and 02 are the security fixes and go first; 02's level work and 01's
-signal level share the "level of what text came from" rule, so do them back to back. 03's first
-finding (the Learning tab) is small and can be fixed at any time. 04 and 05 are independent.
+Work sequentially in this tree, 01 → 02 → 03 → 04 → 05. Phase 03 consumes 02's source
+and fold projections. Phase 04 measures retention after 02 removes historical pass pins.
+Phase 05 shares the init migration and the final verification run.
 
-## Decisions to confirm before implementing
+## Decision defaults
 
-Each decision has a recommended default. Implement the default unless the user overrides it, and
-record the decision in the phase file's results.
+Follow the recorded 01 and 02 decisions. For outstanding work use the recommended defaults
+unless the user overrides them, and record the choice in the phase file's results.
 
 | Id | Decision | Recommended default |
 | --- | --- | --- |
@@ -91,8 +111,9 @@ record the decision in the phase file's results.
 ## Coordination
 
 - **Phase databases.** Each phase uses its own test databases on the local server:
-  `openbot_fr16_<phase>_author` and `openbot_fr16_<phase>_review`. Never run tests against the
-  shared `DATABASE_URL` database or another phase's database, because test support truncates
+  `openbot_fr16_<phase>_author` (for example `openbot_fr16_p03_author`). Set
+  `TEST_DATABASE_URL` explicitly. Reserve existing review databases for their owners. Never run
+  tests against the shared `DATABASE_URL` database or another phase's database. Test support truncates
   tables. The machine is shared: run the full suite only when no other suite is running, and
   record the load if timing tests fail.
 - **Commits.** Commit only after the user confirms, with one commit per accepted phase or for the
@@ -102,7 +123,13 @@ record the decision in the phase file's results.
 
 ## Verification
 
-Each phase lists its focused checks. For each one, record:
+Each phase lists its focused checks. For a schema change edit the single init migration
+and apply it on a fresh owned database. Confirm filtered test names and counts, since a
+zero-match invocation can pass. Run `scripts/transport-boundary-check.sh` for transport
+edits, `python3 scripts/integration-boundary.py` and `python3 scripts/check-integration-docs.py`
+for integration changes, `python3 scripts/workflow-sample-boundary.py` for workflow samples
+and `cargo test --locked --offline --test source_modules` when adding or moving Rust files.
+For each check, record:
 
 - the command and its result in the phase file's "Results" section;
 - any check that could not run, by name.

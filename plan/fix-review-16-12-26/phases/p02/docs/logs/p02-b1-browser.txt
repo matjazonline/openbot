@@ -1,0 +1,10 @@
+✔ skill ZIP uploads retain multipart bytes and show progress, success and failure in both themes (1424.033333ms)
+✔ skill revision history compares two revisions and restores an older one through htmx (451.787666ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2172.894

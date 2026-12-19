@@ -663,7 +663,7 @@ impl AgentSettingsView<'_> {
         let mut skills = self.skills(Some(agent.id)).await?;
         for selected in &capabilities.skills {
             if !skills.iter().any(|skill| skill.id == selected.id) {
-                skills.push(selected.into());
+                skills.push(selected.clone());
             }
         }
         let stored = pages::AgentDraft {

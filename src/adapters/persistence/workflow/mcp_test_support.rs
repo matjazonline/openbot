@@ -491,7 +491,7 @@ pub(in crate::adapters::persistence::workflow) async fn configured_with(
     (connection, version)
 }
 
-pub(super) fn source() -> Value {
+pub(in crate::adapters::persistence::workflow::tests) fn source() -> Value {
     json!({
         "format_version":1,
         "workflow_id":"00000000-0000-0000-0000-000000000001",

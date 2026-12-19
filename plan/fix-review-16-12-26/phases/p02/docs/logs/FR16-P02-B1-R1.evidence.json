@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "round": "FR16-P02-B1-R1",
+  "artifact": "d6a333da319180be4ad58d4808e73ec5874dc42c8f74d47a3f9cca3d98a7012c",
+  "checks": [
+    {
+      "criteria": [
+        "2.1",
+        "2.2",
+        "2.3",
+        "2.7",
+        "2.8",
+        "2.9",
+        "2.12"
+      ],
+      "command": "cargo test --locked --offline --lib -- learning_ layer_skill skill_ agent_history cloudroom_native_capture_refuses_a_restricted_skill_pin doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas blueprint_export_refuses_to_copy_restricted_skill_text --test-threads=4",
+      "fixture": "Phase p02 author database. This run preceded the final provenance and attachment-race delta.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-resume-focused-v2.txt",
+          "sha256": "0a4c03445abdfbf8a634d0d65a850311c78d6b0226a7b15968645423556f1e50"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "2.7",
+        "2.8",
+        "2.9"
+      ],
+      "command": "node --test scripts/tests/skill-bundle-browser.mjs",
+      "fixture": "Generated skill library HTML fixtures for p02.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-browser.txt",
+          "sha256": "5a614fb5d6d11130c564cc1ce0a7fa8e14096a4006a8dcf3ea9c1363d814cfc2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "2.1",
+        "2.7",
+        "2.8",
+        "2.12"
+      ],
+      "command": "psql -X -v ON_ERROR_STOP=1 -d openbot_fr16_p02_author_migration_v3 -f migrations/20260817000000_init_schema.sql",
+      "fixture": "Clean local p02 migration database.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-migration-v3.txt",
+          "sha256": "e29b3ea69ef658a5735015aba15a45f674b30784472a45a70e87ec3444080679"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "2.1",
+        "2.12"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "Repository transport boundary.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-transport.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "2.1 provenance projection",
+        "2.2 second attachment race"
+      ],
+      "command": "cargo test --locked --offline --lib -- learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once layer_skill_unit_unavailable_withheld_step_warning_and_room_isolation layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay --test-threads=2",
+      "fixture": "p02 author database",
+      "status": "NOT EXERCISED",
+      "reason": "Final targeted run in progress when the artifact was frozen. Record its result separately before acceptance."
+    }
+  ]
+}

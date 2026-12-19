@@ -285,6 +285,10 @@ async fn load_learning_review_on(
             level,
             max_source_level,
             external,
+            content_exact: item
+                .get("content_exact")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
             rationale,
             reason,
             source_ids,
@@ -352,6 +356,16 @@ async fn load_learning_review_on(
             .unwrap_or("Skill")
             .to_owned();
         let target_skill = skill_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let required_access_level = fold
+            .get("required_access_level")
+            .and_then(Value::as_i64)
+            .and_then(|level| i16::try_from(level).ok())
+            .unwrap_or(0);
+        if !viewer_level.membership.is_owner()
+            && viewer_level.access_level.as_i16() < required_access_level
+        {
+            return Ok(None);
+        }
         let target_in_scope = match (target_kind.as_str(), &fold_scope, dept_id, target_skill) {
             ("existing", Some(fold_scope), Some(dept), Some(skill)) => {
                 super::fold_target_in_scope_on(tx, company, dept, fold_scope, skill).await?
@@ -367,11 +381,13 @@ async fn load_learning_review_on(
         ) {
             (true, Some(skill), Some(rev_id)) => sqlx::query_scalar::<_, String>(
                 "SELECT instructions FROM skill_revisions \
-                  WHERE company_id = $1 AND id = $2 AND skill_id = $3",
+                  WHERE company_id = $1 AND id = $2 AND skill_id = $3
+                    AND access_level <= public.skill_reader_level($4, $1)",
             )
             .bind(company.as_uuid())
             .bind(rev_id)
             .bind(skill)
+            .bind(viewer.user_id())
             .fetch_optional(&mut **tx)
             .await?
             .or_else(|| {
@@ -380,6 +396,18 @@ async fn load_learning_review_on(
                     .map(str::to_owned)
             }),
             _ => None,
+        };
+        let (attachments, hidden_attachments) = match target_skill.filter(|_| target_in_scope) {
+            Some(skill) => {
+                crate::adapters::persistence::skill::revisions::layer_uses_on(
+                    tx,
+                    viewer.user_id(),
+                    company.as_uuid(),
+                    skill,
+                )
+                .await?
+            }
+            None => (Vec::new(), 0),
         };
         let instructions = fold
             .get("instructions")
@@ -464,11 +492,59 @@ async fn load_learning_review_on(
             absorbs,
             absorbed_summaries,
             max_absorbed_level,
+            required_access_level,
+            attachments,
+            hidden_attachments,
             rationale,
         });
     }
 
+    let dismissal_ids: Vec<Uuid> = proposal
+        .get("dismissals")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().and_then(|raw| Uuid::parse_str(raw).ok()))
+        .collect();
+    let mut dismissals = Vec::new();
+    for signal in dismissal_ids {
+        let visibility =
+            resolve_source_visibility_on(tx, company, viewer, viewer_level, signal).await?;
+        let text = if matches!(visibility, LearningReviewSource::Linked { .. }) {
+            sqlx::query_scalar(
+                "SELECT text FROM learning_signals WHERE company_id = $1 AND pass_run_id = $2 AND id = $3",
+            )
+            .bind(company.as_uuid())
+            .bind(pass_run_id)
+            .bind(signal)
+            .fetch_optional(&mut **tx)
+            .await?
+        } else {
+            None
+        };
+        dismissals.push(text.unwrap_or_else(|| "Restricted feedback".into()));
+    }
+    let refusals = sqlx::query_scalar(
+        "SELECT message FROM learning_step_receipts AS receipt \
+          JOIN workflow_executions AS execution ON execution.company_id = receipt.company_id \
+           AND execution.run_id = receipt.run_id AND execution.id = receipt.execution_id \
+          CROSS JOIN LATERAL ( \
+              SELECT item.value->>'message' AS message FROM jsonb_array_elements( \
+                  (receipt.output->'refused') || (receipt.output->'refused_folds')) AS item(value) \
+              UNION ALL SELECT receipt.output->>'dismissal_refusal' \
+          ) AS refusal \
+         WHERE receipt.company_id = $1 AND receipt.run_id = $2 \
+           AND receipt.step_kind = 'learning.apply' AND execution.frozen_inputs ? 'approval_step' \
+           AND refusal.message IS NOT NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(pass_run_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
     Ok(Some(LearningReviewView {
+        dismissals,
+        refusals,
         department_name,
         items,
         folds,

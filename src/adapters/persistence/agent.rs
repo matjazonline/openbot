@@ -764,6 +764,7 @@ impl AgentCapabilityReader for PostgresPersistence {
         &self,
         company_id: Uuid,
         agent_id: Uuid,
+        viewer: Option<Uuid>,
     ) -> AppResult<Option<StoredAgentCapabilities>> {
         let mut transaction = self.pool.begin().await.map_err(AppError::from)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -785,18 +786,28 @@ impl AgentCapabilityReader for PostgresPersistence {
             return Ok(None);
         };
         let agent: Agent = row.try_into()?;
-        let skill_rows =
-            sqlx::query_as::<_, crate::adapters::persistence::skill::SkillDb>(&format!(
-                "SELECT {} FROM agent_skills AS selection \
-                 JOIN skills AS skill ON skill.id = selection.skill_id {} \
-                 WHERE selection.agent_id = $1 ORDER BY selection.position",
-                crate::adapters::persistence::skill::SKILL_COLUMNS,
-                crate::adapters::persistence::skill::SKILL_JOIN,
-            ))
-            .bind(agent_id)
-            .fetch_all(&mut *transaction)
-            .await
-            .map_err(AppError::from)?;
+        let skill_rows = sqlx::query_as::<_, super::skill::SkillSummaryDb>(
+            "WITH viewer AS (
+                SELECT CASE WHEN $2::uuid IS NULL THEN 0 ELSE public.skill_reader_level($2, $3) END AS level
+             )
+             SELECT skill.id, skill.company_id, skill.unit_id, skill.current_revision_id,
+                    rev.number AS revision_number, rev.access_level::smallint AS access_level,
+                    skill.updated_at,
+                    CASE WHEN rev.access_level <= viewer.level THEN rev.slug::text ELSE 'restricted-skill' END AS slug,
+                    CASE WHEN rev.access_level <= viewer.level THEN rev.name ELSE 'Restricted skill' END AS name,
+                    CASE WHEN rev.access_level <= viewer.level THEN rev.description ELSE 'Requires higher skill clearance.' END AS description,
+                    CASE WHEN rev.access_level <= viewer.level THEN jsonb_array_length(rev.files) ELSE 0 END AS file_count,
+                    CASE WHEN rev.access_level <= viewer.level THEN cardinality(rev.required_tools) ELSE 0 END AS required_tool_count
+               FROM agent_skills AS selection
+               JOIN skills AS skill ON skill.id = selection.skill_id
+               JOIN skill_revisions AS rev ON rev.skill_id = skill.id AND rev.id = skill.current_revision_id
+               CROSS JOIN viewer WHERE selection.agent_id = $1 ORDER BY selection.position",
+        )
+        .bind(agent_id)
+        .bind(viewer)
+        .bind(company_id)
+        .fetch_all(&mut *transaction)
+        .await?;
         let skills = skill_rows
             .into_iter()
             .map(TryInto::try_into)

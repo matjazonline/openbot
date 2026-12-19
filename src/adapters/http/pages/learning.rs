@@ -20,7 +20,7 @@ use crate::{
             LearningKind, LearningMode, LearningScope, LearningState, LearningView,
             PracticeRecentUse,
         },
-        skill::LayerSkillAttachment,
+        skill::{LayerSkillAttachment, SkillLayerUse, SkillWhereUsed},
     },
 };
 
@@ -384,8 +384,7 @@ pub fn department_learning_section(
             "signals"
         };
         format!(
-            r#"<div role="status" class="alert alert-warning text-sm">{total_dropped} feedback {noun} dropped (pending cap of {cap} or expired review deferrals).</div>"#,
-            cap = limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT,
+            r#"<div role="status" class="alert alert-warning text-sm">{total_dropped} feedback {noun} dropped because the queue was full or feedback was deferred too many times.</div>"#,
         )
     } else {
         String::new()
@@ -939,8 +938,43 @@ pub struct FoldPanelContext<'a> {
     pub step_choices: &'a BTreeSet<String>,
     pub learnings: &'a [LearningView],
     pub attached_skills: &'a [LayerSkillAttachment],
+    pub skill_usage: &'a BTreeMap<Uuid, SkillWhereUsed>,
     pub status: Option<&'a str>,
     pub error: Option<&'a str>,
+}
+
+pub(crate) fn fold_attachment_scope(attachments: &[SkillLayerUse], hidden: u64) -> String {
+    if attachments.is_empty() && hidden == 0 {
+        return String::new();
+    }
+    let rows = attachments
+        .iter()
+        .map(|attachment| {
+            let step = attachment
+                .step_key
+                .as_ref()
+                .map(|step| format!(" · {}", escape_html_text(step)))
+                .unwrap_or_default();
+            format!(
+                "<li>{} · {}{step}</li>",
+                attachment.layer.as_str(),
+                escape_html_text(&attachment.target_label)
+            )
+        })
+        .collect::<String>();
+    let hidden_note = if hidden > 0 {
+        format!("<li>{hidden} more attachment(s) outside your view</li>")
+    } else {
+        String::new()
+    };
+    let fork = if attachments.len() as u64 + hidden > 1 {
+        "<p>This fold creates a new skill for this scope and keeps the existing skill at its other attachments.</p>"
+    } else {
+        ""
+    };
+    format!(
+        "<div class=\"text-xs\">{fork}<p>Current attachments</p><ul>{rows}{hidden_note}</ul></div>"
+    )
 }
 
 /// Renders the manual fold form for a department, desk, or workflow step scope.
@@ -1019,7 +1053,11 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
     };
 
     let mut skill_opts = String::from(r#"<option value="">Create a new skill…</option>"#);
+    let mut attachment_notes = String::new();
     for skill in ctx.attached_skills {
+        let Some(usage) = ctx.skill_usage.get(&skill.skill_id) else {
+            continue;
+        };
         let val = format!("{}:{}", skill.skill_id, skill.current_revision_id);
         skill_opts.push_str(&format!(
             r#"<option value="{val}">Update: {name} ({slug} · Rev #{rev})</option>"#,
@@ -1028,6 +1066,11 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
             slug = escape_html_text(skill.skill_slug.as_str()),
             rev = skill.current_revision_number,
         ));
+        attachment_notes.push_str(&format!(
+            "<div><strong>{}</strong>{}</div>",
+            escape_html_text(&skill.skill_name),
+            fold_attachment_scope(&usage.layers, usage.hidden_layer_count)
+        ));
     }
 
     format!(
@@ -1035,7 +1078,7 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="font-semibold">{title}</h2>
-                    <p class="text-xs opacity-70">Fold selected learnings into a single skill revision and retire the absorbed learnings atomically. Layer skills are visible to everyone who can run this scope.</p>
+                    <p class="text-xs opacity-70">Fold selected learnings into one skill revision at a level that covers its sources. Runs need clearance to use it.</p>
                 </div>
                 <a class="btn btn-ghost btn-xs" href="{cancel_attr}" hx-get="{cancel_attr}" hx-target="{target_attr}" hx-swap="outerHTML">Back</a>
             </div>
@@ -1050,6 +1093,7 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
                     <span class="text-xs font-semibold">Target skill</span>
                     <select id="fold-target-skill" name="target_skill" class="select select-sm w-full">{skill_opts}</select>
                 </label>
+                {attachment_notes}
                 <div class="grid gap-2 sm:grid-cols-2">
                     <label class="flex flex-col gap-1" for="fold-new-slug">
                         <span class="text-xs">New skill slug (when creating new)</span>

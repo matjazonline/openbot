@@ -1091,6 +1091,7 @@ mod capability_tests {
 
     fn skill(company_id: Option<Uuid>, name: &str) -> SkillSummary {
         Skill {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: None,
             files: Vec::new(),
             required_tools: Vec::new(),

@@ -265,6 +265,22 @@ pub(crate) async fn lower_content_exact_on(
     Ok(())
 }
 
+/// Mark external tool input under the live run lock, before another model turn.
+pub(super) async fn mark_learning_external_input_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE workflow_runs SET learning_external_input = true WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(run.as_uuid())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Absorb consumed content: raise the level and, when the content was inexact, lower the bit.
 pub(crate) async fn absorb_content_on(
     db: &mut PgConnection,

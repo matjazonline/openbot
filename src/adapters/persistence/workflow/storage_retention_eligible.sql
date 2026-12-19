@@ -52,6 +52,8 @@ SELECT
         WHERE signal.company_id=$1 AND signal.state='claimed')
     AND NOT EXISTS(SELECT 1 FROM learnings AS learning JOIN tree ON tree.run_id=learning.pass_run_id
         WHERE learning.company_id=$1)
+    AND NOT EXISTS(SELECT 1 FROM learnings AS learning JOIN tree ON tree.run_id=learning.retired_pass_run_id
+        WHERE learning.company_id=$1)
     AND NOT EXISTS(SELECT 1 FROM learnings AS learning
         JOIN workflow_decisions AS decision ON decision.company_id=learning.company_id AND decision.id=learning.decision_id
         JOIN tree ON tree.run_id=decision.run_id

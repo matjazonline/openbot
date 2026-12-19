@@ -169,7 +169,7 @@ impl WorkflowStorageMaintenance for PostgresPersistence {
             "WITH expired AS MATERIALIZED (
                 SELECT signal.company_id, signal.id
                   FROM learning_signals AS signal
-                 WHERE signal.state IN ('handled', 'dropped')
+                 WHERE signal.state IN ('handled', 'dismissed', 'dropped')
                    AND signal.handled_at <= clock_timestamp() - interval '90 days'
                  ORDER BY signal.handled_at, signal.id
                  LIMIT $1

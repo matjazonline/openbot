@@ -99,6 +99,7 @@ impl WorkflowTemplate {
 /// Replacing this catalogue never changes previously copied company drafts.
 pub struct TemplateCatalogue {
     entries: Vec<WorkflowTemplate>,
+    managed_learning: Option<WorkflowTemplate>,
 }
 impl TemplateCatalogue {
     pub fn build(
@@ -136,7 +137,10 @@ impl TemplateCatalogue {
                 resource_requirements: compiled.graph().definition().resources.clone(),
             });
         }
-        Ok(Self { entries })
+        Ok(Self {
+            entries,
+            managed_learning: None,
+        })
     }
     /// The templates this deployment ships (p08 D-5, D2.5): the two reply modes an assistant
     /// channel is provisioned on, both composed from the agent base, and the two role-based
@@ -180,7 +184,7 @@ impl TemplateCatalogue {
                 dependencies: &dependencies,
             })
         };
-        Self::build(
+        let mut catalogue = Self::build(
             &[
                 offer(
                     AUTONOMOUS_RESPONSE,
@@ -219,14 +223,24 @@ impl TemplateCatalogue {
                 )?,
             ],
             decoder,
-        )
+        )?;
+        let managed = catalogue
+            .entries
+            .iter()
+            .position(|entry| entry.id.as_str() == LEARNING_REVIEW)
+            .ok_or(TemplateError::Missing)?;
+        catalogue.managed_learning = Some(catalogue.entries.remove(managed));
+        Ok(catalogue)
     }
     pub fn entries(&self) -> &[WorkflowTemplate] {
         &self.entries
     }
     /// The shipped template with this id, at whatever revision the catalogue holds.
     pub fn template(&self, id: &str) -> Option<&WorkflowTemplate> {
-        self.entries.iter().find(|entry| entry.id.as_str() == id)
+        self.entries
+            .iter()
+            .chain(self.managed_learning.iter())
+            .find(|entry| entry.id.as_str() == id)
     }
     pub(super) fn selected(
         &self,

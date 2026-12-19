@@ -20,6 +20,7 @@ pub(super) struct ChildFact {
     child_run_id: Uuid,
     content_level: i16,
     content_exact: bool,
+    learning_external_input: bool,
     child_ordinal: Option<i32>,
     child_tool_call_id: Option<Uuid>,
     terminal_state: Option<String>,
@@ -43,7 +44,7 @@ pub(super) fn fact_on(
     wait: Uuid,
 ) -> impl std::future::Future<Output = Result<ChildFact, sqlx::Error>> + '_ {
     sqlx::query_as::<_, ChildFact>(
-        "SELECT wait.child_run_id, child.content_level::smallint AS content_level, child.content_exact, wait.child_ordinal, wait.child_tool_call_id, event.terminal_state, event.terminal_execution_id \
+        "SELECT wait.child_run_id, child.content_level::smallint AS content_level, child.content_exact, child.learning_external_input, wait.child_ordinal, wait.child_tool_call_id, event.terminal_state, event.terminal_execution_id \
          FROM workflow_waits AS wait \
          JOIN workflow_runs AS child ON child.company_id = wait.company_id AND child.id = wait.child_run_id \
          LEFT JOIN workflow_run_events AS event ON event.company_id = child.company_id \
@@ -78,6 +79,9 @@ pub(super) async fn resume_on(
     // An inexact child lowers its parent with its result (E3).
     super::knowledge::absorb_content_on(db, scope.company, scope.run, level, fact.content_exact)
         .await?;
+    if fact.learning_external_input {
+        super::knowledge::mark_learning_external_input_on(db, scope.company, scope.run).await?;
+    }
     let round = round(&fact)?;
     match state {
         "succeeded" => {

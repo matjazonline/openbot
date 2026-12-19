@@ -38,6 +38,7 @@ pub(super) async fn gather_on(
     // traffic, and every lease claim in the company waits while the fence is held.
     let prefetched = prefetch_effectiveness_on(tx, scope.company, scope.run).await?;
     let facts = lock_fenced_facts(tx, claim, bound).await?;
+    let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
 
     if let Some(receipt) =
         load_receipt_on(&mut *tx, scope.company, scope.run, scope.execution).await?
@@ -59,7 +60,6 @@ pub(super) async fn gather_on(
         .filter(|v| (1..=limits::MAX_GATHER_SIGNALS).contains(v))
         .ok_or(LearningStepError::InvalidInput)?;
 
-    let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
     let dept_id = desk_scope.department_id;
 
     // 1. One pass per department: lock D's row FOR UPDATE.
@@ -145,8 +145,12 @@ pub(super) async fn gather_on(
     .await?;
 
     // 2. Return deferred signals still claimed by a finished (or deleted) pass.
-    let deferred: Vec<(Uuid, i16)> = sqlx::query_as(
-        "SELECT signal.id, signal.deferrals \
+    let deferred: Vec<(Uuid, i16, bool)> = sqlx::query_as(
+        "SELECT signal.id, signal.deferrals, EXISTS ( \
+                SELECT 1 FROM learning_step_receipts AS receipt \
+                 WHERE receipt.company_id = signal.company_id AND receipt.run_id = signal.pass_run_id \
+                   AND receipt.step_kind = 'learning.apply' \
+                   AND receipt.output->'refused_signal_ids' ? signal.id::text) AS refused \
            FROM learning_signals AS signal \
            LEFT JOIN workflow_runs AS pass_run \
              ON pass_run.company_id = signal.company_id \
@@ -166,8 +170,12 @@ pub(super) async fn gather_on(
     .await?;
 
     let mut deferral_dropped: i64 = 0;
-    for (sig_id, current_deferrals) in deferred {
-        let next_deferrals = current_deferrals.saturating_add(1);
+    for (sig_id, current_deferrals, refused) in deferred {
+        let next_deferrals = if refused {
+            0
+        } else {
+            current_deferrals.saturating_add(1)
+        };
         if next_deferrals >= limits::MAX_SIGNAL_DEFERRALS {
             deferral_dropped += 1;
             sqlx::query(
@@ -187,12 +195,14 @@ pub(super) async fn gather_on(
                 "UPDATE learning_signals \
                     SET state = 'pending', \
                         pass_run_id = NULL, \
+                        queued_at = CASE WHEN $4 THEN clock_timestamp() ELSE queued_at END, \
                         deferrals = $3 \
                   WHERE company_id = $1 AND id = $2",
             )
             .bind(scope.company.as_uuid())
             .bind(sig_id)
             .bind(next_deferrals)
+            .bind(refused)
             .execute(&mut **tx)
             .await?;
         }
@@ -244,8 +254,10 @@ pub(super) async fn gather_on(
         workflow_id: Option<Uuid>,
         step_key: Option<String>,
         external: bool,
+        content_exact: bool,
         access_level: i16,
         deferrals: i16,
+        queued_at: DateTime<Utc>,
         created_at: DateTime<Utc>,
     }
 
@@ -257,7 +269,7 @@ pub(super) async fn gather_on(
                 AND department_id = $2 \
                 AND state = 'pending' \
                 AND access_level <= $3::smallint \
-              ORDER BY created_at ASC, id ASC \
+              ORDER BY queued_at ASC, id ASC \
               LIMIT $4 \
               FOR UPDATE SKIP LOCKED \
          ) \
@@ -270,7 +282,8 @@ pub(super) async fn gather_on(
          RETURNING signal.id, signal.kind, signal.text, signal.reason, signal.scope_hint, \
                    signal.expected_label, signal.channel_id, signal.workflow_id, signal.step_key, \
                    signal.external, signal.access_level::smallint AS access_level, \
-                   signal.deferrals, signal.created_at",
+                   signal.content_exact, \
+                   signal.deferrals, signal.queued_at, signal.created_at",
     )
     .bind(scope.company.as_uuid())
     .bind(dept_id.as_uuid())
@@ -282,13 +295,9 @@ pub(super) async fn gather_on(
 
     let parent_json = load_parent_department_on(tx, scope.company, dept.parent_id).await?;
 
-    // Order claimed rows deterministically oldest-first (UPDATE ... RETURNING order is unspecified).
+    // Keep the claim order when returning rows from the update.
     let mut claimed = claimed;
-    claimed.sort_by(|a, b| {
-        a.created_at
-            .cmp(&b.created_at)
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    claimed.sort_by(|a, b| a.queued_at.cmp(&b.queued_at).then_with(|| a.id.cmp(&b.id)));
 
     let mut max_level = AccessLevel::PUBLIC;
     let mut signal_steps: BTreeSet<(Uuid, String)> = BTreeSet::new();
@@ -317,6 +326,7 @@ pub(super) async fn gather_on(
             "workflow_id": row.workflow_id.map(|id| id.to_string()),
             "step_key": row.step_key,
             "external": row.external,
+            "content_exact": row.content_exact,
             "access_level": row.access_level,
             "deferrals": row.deferrals,
             "created_at": row.created_at.to_rfc3339_opts(SecondsFormat::Secs, true),
@@ -615,7 +625,9 @@ pub(super) async fn gather_on(
         }
     }
 
-    let fold_skills_json = load_fold_skills_on(tx, scope.company, dept_id, &caps_info).await?;
+    let (fold_skills_json, skill_level) =
+        load_fold_skills_on(tx, scope.company, dept_id, &caps_info, read_ceiling).await?;
+    max_level = max_level.max(skill_level);
 
     // 5. Raise the run's content level to the highest claimed signal / loaded learning level.
     if max_level > AccessLevel::PUBLIC {
@@ -894,9 +906,10 @@ async fn load_fold_skills_on(
     company: CompanyId,
     dept_id: DepartmentId,
     caps: &CapsInfo,
-) -> Result<Vec<Value>, LearningStepError> {
+    read_ceiling: AccessLevel,
+) -> Result<(Vec<Value>, AccessLevel), LearningStepError> {
     if !caps.any_fold_due {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), AccessLevel::PUBLIC));
     }
     #[derive(sqlx::FromRow)]
     struct SkillRow {
@@ -907,13 +920,21 @@ async fn load_fold_skills_on(
         revision_id: Uuid,
         revision_number: i32,
         instructions: String,
+        access_level: i16,
     }
     let mut out = Vec::new();
-    let push_rows = |out: &mut Vec<Value>, scope_json: Value, rows: Vec<SkillRow>| {
+    let mut max_level = AccessLevel::PUBLIC;
+    let mut push_rows = |out: &mut Vec<Value>,
+                         scope_json: Value,
+                         rows: Vec<SkillRow>|
+     -> Result<(), LearningStepError> {
         for r in rows {
             if out.len() >= 128 {
                 break;
             }
+            let level = AccessLevel::try_from(r.access_level)
+                .map_err(|_| LearningStepError::InvalidInput)?;
+            max_level = max_level.max(level);
             out.push(json!({
                 "scope": scope_json,
                 "skill_id": r.skill_id.to_string(),
@@ -925,61 +946,64 @@ async fn load_fold_skills_on(
                 "instructions": r.instructions,
             }));
         }
+        Ok(())
     };
 
     if caps.dept_fold_due {
         let rows: Vec<SkillRow> = sqlx::query_as(
             "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions \
+                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
                FROM layer_skills AS ls \
                JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
                JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
               WHERE ls.company_id = $1 AND ls.layer = 'department' AND ls.department_id = $2 \
                 AND cardinality(rev.required_tools) = 0 \
                 AND public.unit_reaches($1, $2, s.unit_id) \
-                AND s.unit_id = $2 \
+                AND s.unit_id = $2 AND rev.access_level <= $3::smallint \
               ORDER BY ls.position ASC, ls.id ASC",
         )
         .bind(company.as_uuid())
         .bind(dept_id.as_uuid())
+        .bind(read_ceiling.as_i16())
         .fetch_all(&mut **tx)
         .await?;
         push_rows(
             &mut out,
             json!({"kind": "department", "department_id": dept_id.as_uuid().to_string()}),
             rows,
-        );
+        )?;
     }
 
     for &desk_id in &caps.fold_due_desks {
         let rows: Vec<SkillRow> = sqlx::query_as(
             "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions \
+                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
                FROM layer_skills AS ls \
                JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
                JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
               WHERE ls.company_id = $1 AND ls.layer = 'desk' AND ls.channel_id = $2 \
                 AND cardinality(rev.required_tools) = 0 \
                 AND public.unit_reaches($1, $3, s.unit_id) \
-                AND s.unit_id = $3 \
+                AND s.unit_id = $3 AND rev.access_level <= $4::smallint \
               ORDER BY ls.position ASC, ls.id ASC",
         )
         .bind(company.as_uuid())
         .bind(desk_id)
         .bind(dept_id.as_uuid())
+        .bind(read_ceiling.as_i16())
         .fetch_all(&mut **tx)
         .await?;
         push_rows(
             &mut out,
             json!({"kind": "desk", "channel_id": desk_id.to_string()}),
             rows,
-        );
+        )?;
     }
 
     for (wf_id, step_key) in &caps.fold_due_steps {
         let rows: Vec<SkillRow> = sqlx::query_as(
             "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions \
+                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
                FROM layer_skills AS ls \
                JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
                JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
@@ -987,23 +1011,24 @@ async fn load_fold_skills_on(
                 AND ls.workflow_id = $2 AND ls.step_key = $3 \
                 AND cardinality(rev.required_tools) = 0 \
                 AND public.unit_reaches($1, $4, s.unit_id) \
-                AND s.unit_id = $4 \
+                AND s.unit_id = $4 AND rev.access_level <= $5::smallint \
               ORDER BY ls.position ASC, ls.id ASC",
         )
         .bind(company.as_uuid())
         .bind(wf_id)
         .bind(step_key)
         .bind(dept_id.as_uuid())
+        .bind(read_ceiling.as_i16())
         .fetch_all(&mut **tx)
         .await?;
         push_rows(
             &mut out,
             json!({"kind": "step", "workflow_id": wf_id.to_string(), "step_key": step_key}),
             rows,
-        );
+        )?;
     }
 
-    Ok(out)
+    Ok((out, max_level))
 }
 
 /// Effectiveness facts (`05` Batch C #1–2) for the learnings in `covered`: runs that rendered each

@@ -266,13 +266,11 @@ pub(crate) async fn load_step_skills_from_run_practices(
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT sr.skill_id, rp.skill_revision_id AS revision_id, sr.number AS revision_number, \
-                s.slug::text AS slug, sr.name, rp.layer, \
+                sr.slug::text AS slug, sr.name, rp.layer, \
                 octet_length(sr.instructions)::integer AS instructions_len \
            FROM run_practices AS rp \
            JOIN skill_revisions AS sr \
              ON sr.company_id = rp.company_id AND sr.id = rp.skill_revision_id \
-           JOIN skills AS s \
-             ON s.company_id = sr.company_id AND s.id = sr.skill_id \
           WHERE rp.company_id = $1 AND rp.run_id = $2 AND rp.execution_id = $3 \
             AND rp.skill_revision_id IS NOT NULL \
           ORDER BY CASE rp.layer \
@@ -282,7 +280,7 @@ pub(crate) async fn load_step_skills_from_run_practices(
                      WHEN 'agent' THEN 3 \
                      ELSE 4 \
                    END ASC, \
-                   s.slug ASC, sr.id ASC",
+                   sr.slug ASC, sr.id ASC",
     )
     .bind(company.as_uuid())
     .bind(run.as_uuid())

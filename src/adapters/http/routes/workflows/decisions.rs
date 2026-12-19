@@ -6,8 +6,8 @@ use crate::adapters::http::pages::{
     workflow_decision_section,
 };
 use crate::application::workflow::decisions::{
-    AddDecisionComment, DecisionCommandKey, DecisionDisposition, DecisionId, DecisionView,
-    SubmitDecision, TeachMark, TeachScope,
+    AddDecisionComment, DecisionCommandKey, DecisionDisposition, DecisionId, DecisionSubmission,
+    DecisionView, SubmitDecision, TeachMark, TeachScope,
 };
 use axum::{
     Form,
@@ -89,7 +89,7 @@ async fn submit_command(
     user: &AuthenticatedUser,
     decision: Uuid,
     body: SubmitBody,
-) -> AppResult<DecisionDisposition> {
+) -> AppResult<DecisionSubmission> {
     let submitted = engine
         .decisions()
         .submit_decision(SubmitDecision {
@@ -109,7 +109,7 @@ async fn submit_command(
     if submitted.successor.is_some() {
         engine.wake_workers();
     }
-    Ok(submitted.disposition)
+    Ok(submitted)
 }
 
 pub async fn submit(
@@ -118,8 +118,11 @@ pub async fn submit(
     Path((company_id, decision)): Path<(Uuid, Uuid)>,
     Json(body): Json<SubmitBody>,
 ) -> WorkflowResult<Json<Value>> {
-    let disposition = submit_command(&engine, company_id, &user, decision, body).await?;
-    Ok(ok(json!({"replayed": replayed(disposition)})))
+    let submission = submit_command(&engine, company_id, &user, decision, body).await?;
+    Ok(ok(json!({
+        "replayed": replayed(submission.disposition),
+        "learning_feedback_dropped": submission.learning_feedback_dropped,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -294,7 +297,13 @@ pub async fn ui_submit(
     let result = match submission_body(&view, &inputs) {
         Ok(body) => submit_command(&engine, company_id, &user, decision, body)
             .await
-            .map(|_| "Decision submitted"),
+            .map(|result| {
+                if result.learning_feedback_dropped {
+                    "Decision submitted. The feedback queue is full, so the feedback was not saved for learning."
+                } else {
+                    "Decision submitted"
+                }
+            }),
         Err(error) => Err(error),
     };
     section_after(

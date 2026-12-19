@@ -218,8 +218,9 @@ creating the ZIP; an executable script stays executable on export.
 
 Use **Replace directory** to replace the saved instruction text and all supporting files together.
 An invalid upload leaves the existing skill intact. Ordinary metadata edits preserve supporting
-files. **Download ZIP** exports the saved directory; the file list shows paths, sizes and
-executable flags. Copying a global skill into a company creates independent files. If its slug
+files. **Download ZIP** exports public revisions. The file list shows paths, sizes and
+executable flags. Portable Blueprint exports also require public revisions for skills and skill
+references they include. Copying a global skill into a company creates independent files. If its slug
 already exists, the copied frontmatter uses the new slug too. Published agent revisions retain
 the original file bytes and executable flags even after the shared skill changes.
 
@@ -237,7 +238,8 @@ Company JSON skill writes under `/api/companies/{company}/skills` and operator w
 `instructions` remains the canonical `SKILL.md` source: do not duplicate it in `files`. Omit
 `files` on update to preserve supporting files, or submit `[]` to clear them. List responses
 return file counts; load an individual skill to read its file content. These asset JSON routes
-allow bodies up to 2 MiB.
+allow bodies up to 2 MiB. Updates and directory replacements require the current
+`expected_revision_id` for both company and library skills.
 
 ## Feedback learning tools and skills
 
@@ -252,15 +254,20 @@ agent's or the desk's instructions. A run may queue at most 3 suggestions
 a slot, and a department whose pending queue is full refuses with `learning.queue_full`. See
 [feedback learning](learning.md).
 
-**Agent skills and layer skills.** An agent's skills are part of its published revision and follow
-it to every desk it works at. Layer skills are attached to a department, a desk or a workflow step
-by that layer's managers and reach every `agent.run` on that layer, whichever agent runs it; they
-carry no `required_tools` and never grant tools. When the same skill comes from several layers, the
-most specific one is used. While a step's skills total at most 8 KiB they are rendered inline;
-above that, the step lists each skill's slug and description and receives the built-in
-`read_skill` tool automatically, without a binding, to read a listed skill's frozen instructions
-on demand. `read_skill` cannot be bound to an agent by hand. `ai.classify` and `decision.agent`
-take only inline step skills of at most 4 KiB and no agent skills.
+**Agent skills and layer skills.** A published agent pins each skill to an immutable revision.
+When the same skill is attached to a layer, the agent's pin takes precedence. Among layer
+attachments, the most specific eligible layer wins. Layer skills attach to departments, desks or
+workflow steps and carry no `required_tools`.
+
+A step sees only revisions at or below its read ceiling. Including a skill raises the run's
+content level to cover its text. Steps render up to 8 KiB of skill instructions inline. Above that
+threshold, the step lists each available revision by slug, description and revision identifier.
+Pass the listed `revision_id` to the automatically supplied `read_skill` tool to read its frozen
+instructions. `ai.classify` and `decision.agent` use inline step skills up to 4 KiB.
+
+Company skill revisions record their access level. New skills default to L0 and an edit that omits
+the level keeps the current value. Native agent bundles, portable blueprints, and the shared
+skill library require public skill revisions.
 
 ## Company API
 

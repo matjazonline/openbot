@@ -523,9 +523,11 @@ async fn unit_resource_selection_native_workflow_step_refuses_a_moved_skill_term
         let root = p.test_root_unit(company.as_uuid()).await;
         let skill = SkillManagementPersistence::create_company(
             p,
+            owner.user_id(),
             company.as_uuid(),
             root,
             SkillWrite {
+                access_level: None,
                 slug: "native-unit".into(),
                 name: "Native unit".into(),
                 description: "Unit guidance".into(),

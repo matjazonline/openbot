@@ -46,7 +46,7 @@ pub struct AddLearning {
 
 impl AddLearning {
     pub fn validate(mut self) -> AppResult<Self> {
-        self.text = normalize_text(&self.text)?;
+        self.text = normalize_practice_text(self.kind, &self.text)?;
         self.label = normalize_label(self.kind, &self.scope, self.label.as_deref())?;
         if let LearningScope::Step { step_key, .. } = &mut self.scope {
             *step_key = normalize_step_key(step_key)?;
@@ -165,6 +165,19 @@ pub fn normalize_text(raw: &str) -> AppResult<String> {
         )));
     }
     Ok(trimmed.to_owned())
+}
+
+pub fn normalize_practice_text(kind: LearningKind, raw: &str) -> AppResult<String> {
+    if kind == LearningKind::Rule
+        && raw
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(AppError::BadRequest(
+            "Learning rules must be a single line without control characters.".into(),
+        ));
+    }
+    normalize_text(raw)
 }
 
 pub fn normalize_step_key(raw: &str) -> AppResult<String> {

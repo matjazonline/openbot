@@ -1,0 +1,6 @@
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6205 filtered out; finished in 9.05s
+

@@ -61,6 +61,7 @@ struct SignalRow {
     expected_label: Option<String>,
     author: Value,
     external: bool,
+    content_exact: bool,
     access_level: i16,
     state: String,
     pass_run_id: Option<Uuid>,
@@ -69,7 +70,7 @@ struct SignalRow {
 async fn signals_for_company(pool: &sqlx::PgPool, company: CompanyId) -> Vec<SignalRow> {
     sqlx::query_as(
         "SELECT id, department_id, channel_id, run_id, workflow_id, step_key, kind, decision_id, \
-                text, reason, scope_hint, expected_label, author, external, \
+                text, reason, scope_hint, expected_label, author, external, content_exact, \
                 access_level::smallint AS access_level, state, pass_run_id \
            FROM learning_signals \
           WHERE company_id = $1 \
@@ -115,7 +116,7 @@ async fn seed_default_model_connection(pool: &sqlx::PgPool, company: CompanyId) 
     .unwrap();
 }
 
-async fn enable_desk_learning(
+pub(super) async fn enable_desk_learning(
     p: &PostgresPersistence,
     company: CompanyId,
     owner: Uuid,
@@ -785,7 +786,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("UPDATE workflow_runs SET content_level = 5 WHERE company_id = $1 AND id = $2")
+    sqlx::query("UPDATE workflow_runs SET content_level = 5, content_exact = true WHERE company_id = $1 AND id = $2")
         .bind(company.as_uuid())
         .bind(f_pub.scope.run.as_uuid())
         .execute(&mut *tx)
@@ -801,6 +802,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
     assert_eq!(sigs_pub.len(), 1);
     assert!(sigs_pub[0].external, "public desk must mark external=true");
     assert_eq!(sigs_pub[0].access_level, 5);
+    assert!(sigs_pub[0].content_exact);
 
     // 2. Members-only desk with outside message in thread -> external = true
     let f_ext = Box::pin(DecisionFixture::new(1, None)).await;
@@ -852,7 +854,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE workflow_runs SET channel_id = $3, thread_id = $4 WHERE company_id = $1 AND id = $2",
+        "UPDATE workflow_runs SET channel_id = $3, thread_id = $4, content_exact = false, knowledge_ceiling = 6 WHERE company_id = $1 AND id = $2",
     )
     .bind(company.as_uuid())
     .bind(f_ext.scope.run.as_uuid())
@@ -873,6 +875,8 @@ async fn learning_capture_outsider_predicate_and_access_level() {
         sigs_ext[0].external,
         "members-only desk with outside mail in thread must mark external=true"
     );
+    assert_eq!(sigs_ext[0].access_level, 6);
+    assert!(!sigs_ext[0].content_exact);
 
     // 3. AC5: Decision on level-1 child run whose visible parent history run is level-5
     // (viewed by a level-6 reviewer) must record `access_level = 5`.
@@ -932,7 +936,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query("UPDATE workflow_runs SET content_level = 5 WHERE company_id = $1 AND id = $2")
+    sqlx::query("UPDATE workflow_runs SET content_level = 5, content_exact = true WHERE company_id = $1 AND id = $2")
         .bind(c_h.as_uuid())
         .bind(parent_scope.run.as_uuid())
         .execute(&mut *tx)
@@ -950,7 +954,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
     .await
     .unwrap();
     sqlx::query(
-        "UPDATE workflow_runs SET content_level = 1, parent_run_id = $3, parent_execution_id = $4 \
+        "UPDATE workflow_runs SET content_level = 1, content_exact = true, parent_run_id = $3, parent_execution_id = $4 \
           WHERE company_id = $1 AND id = $2",
     )
     .bind(c_h.as_uuid())
@@ -1019,8 +1023,12 @@ async fn learning_capture_pending_cap_dropped_counter_and_retention() {
     let view = f.park().await;
     let mut cmd = f.submit(&view, 0, "over-cap");
     cmd.feedback = "501st signal should be dropped at cap.".into();
-    let res = f.persistence().submit_decision(cmd).await.unwrap();
+    let res = f.persistence().submit_decision(cmd.clone()).await.unwrap();
     assert_eq!(res.disposition, DecisionDisposition::Applied);
+    assert!(res.learning_feedback_dropped);
+    let replay = f.persistence().submit_decision(cmd).await.unwrap();
+    assert_eq!(replay.disposition, DecisionDisposition::Replayed);
+    assert!(replay.learning_feedback_dropped);
 
     let pending_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM learning_signals WHERE company_id = $1 AND state = 'pending'",
@@ -1040,7 +1048,7 @@ async fn learning_capture_pending_cap_dropped_counter_and_retention() {
     let html = department_learning_section(company.as_uuid(), dept, &overview, None, None);
     assert!(
         html.contains(
-            "1 feedback signal dropped (pending cap of 500 or expired review deferrals)."
+            "1 feedback signal dropped because the queue was full or feedback was deferred too many times."
         ),
         "Learning page must surface dropped-signal counter: {html}"
     );
@@ -1813,6 +1821,20 @@ async fn learning_capture_run_failure_root_vs_child_and_error_level() {
         "route-end-run",
     )
     .await;
+    let (ceiling, content_level): (i16, i16) = sqlx::query_as(
+        "UPDATE workflow_runs SET content_exact = false
+          WHERE company_id = $1 AND id = $2
+          RETURNING knowledge_ceiling::smallint, content_level::smallint",
+    )
+    .bind(c4.as_uuid())
+    .bind(route_scope.run.as_uuid())
+    .fetch_one(p4)
+    .await
+    .unwrap();
+    assert!(
+        ceiling > content_level,
+        "the admitted fixture must distinguish the ceiling from the content level"
+    );
     let claim = s_route
         .p()
         .claim_io(route_scope, WorkflowWorkerId(Uuid::new_v4()), lease())
@@ -1846,6 +1868,8 @@ async fn learning_capture_run_failure_root_vs_child_and_error_level() {
         "authored final_error -> $end failure must write 1 run_failure signal: {sigs4:?}"
     );
     assert_eq!(sigs4[0].kind, "run_failure");
+    assert_eq!(sigs4[0].access_level, ceiling);
+    assert!(!sigs4[0].content_exact);
 }
 
 /// AC9: competing failure settlement and cancellation on the same active root run write at most

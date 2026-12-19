@@ -353,6 +353,7 @@ impl FoldFixture {
                 self.company.as_uuid(),
                 Some(unit.as_uuid()),
                 SkillWrite {
+                    access_level: None,
                     slug: slug.to_owned(),
                     name: format!("Skill {slug}"),
                     description: format!("Description for {slug}"),
@@ -1403,6 +1404,7 @@ async fn learning_fold_races_skill_edit_refused_whole() {
                 skill_id,
                 rev1_id,
                 SkillWrite {
+                    access_level: None,
                     slug: "race-edit-skill".into(),
                     name: "Skill race-edit-skill".into(),
                     description: "Updated".into(),
@@ -1588,9 +1590,11 @@ async fn learning_fold_manual_fold_and_cap_link() {
         },
         "limits": {"max_steps": 10, "max_context_bytes": 65536}
     });
-    let (_, _, binding) = f
+    let pass = f
         .publish_and_bind(f.owner, dept.id, desk, wf_src, f.owner)
         .await;
+    super::learning_pass_tests::register_test_pass(f.pool(), f.company, dept.id, pass).await;
+    let (_, _, binding) = pass;
     let run = f
         .admit_binding(f.owner, binding, desk, json!({}), "cap-auto-run")
         .await;
@@ -3228,10 +3232,7 @@ async fn learning_fold_unreviewed_fold_out_of_scope_is_refused_before_review() {
     register_scripted_agent_base_url(analyst_id, &llm.base_url);
 
     let pass_run = f.admit_pass(f.owner, dept.id, "scope-pass").await;
-    assert_eq!(
-        f.drive_run_until(pass_run, &["succeeded"]).await,
-        "succeeded"
-    );
+    assert_eq!(f.drive_run_until(pass_run, &["waiting"]).await, "waiting");
     assert_eq!(llm.finish().await.unwrap(), 1);
     let auto_out = f.step_output(pass_run, "apply_auto").await.unwrap();
     assert!(
@@ -3240,6 +3241,7 @@ async fn learning_fold_unreviewed_fold_out_of_scope_is_refused_before_review() {
             .unwrap()
             .is_empty()
     );
+    assert_eq!(auto_out["dismissals"], json!([sig]));
     let refused = auto_out["refused_folds"].as_array().unwrap();
     assert_eq!(refused.len(), 2, "{auto_out}");
     assert!(

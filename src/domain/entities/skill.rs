@@ -37,6 +37,7 @@ pub struct Skill {
     pub slug: SkillSlug,
     pub current_revision_id: Uuid,
     pub revision_number: i32,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     /// The subtitle a picker shows.
     pub description: String,
@@ -59,6 +60,7 @@ pub struct SkillSummary {
     pub slug: SkillSlug,
     pub current_revision_id: Uuid,
     pub revision_number: i32,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     pub description: String,
     pub updated_at: DateTime<Utc>,
@@ -101,6 +103,8 @@ pub struct SkillRevision {
     pub company_id: Option<Uuid>,
     pub skill_id: Uuid,
     pub number: i32,
+    pub slug: SkillSlug,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     pub description: String,
     pub instructions: String,
@@ -123,6 +127,25 @@ impl SkillRevision {
             SkillRevisionSource::Manual
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SkillRevisionSummary {
+    pub id: Uuid,
+    pub number: i32,
+    pub access_level: super::access_level::AccessLevel,
+    pub readable: bool,
+    pub created_by: Option<CreationProvenance>,
+    pub source: Option<SkillRevisionSource>,
+    pub restored_from_id: Option<Uuid>,
+    pub restored_from_number: Option<i32>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct SkillRevisionPage {
+    pub entries: Vec<SkillRevisionSummary>,
+    pub next_before: Option<i32>,
 }
 
 /// Where a skill can be attached outside an agent (`public.layer_skills`).
@@ -181,6 +204,8 @@ pub struct LayerSkillAttachment {
     pub skill_slug: SkillSlug,
     pub skill_name: String,
     pub skill_description: String,
+    pub skill_access_level: super::access_level::AccessLevel,
+    pub restricted: bool,
     pub skill_unit_id: Uuid,
     pub current_revision_id: Uuid,
     pub current_revision_number: i32,
@@ -229,6 +254,7 @@ pub struct SkillAgentRevisionUse {
 pub struct SkillWhereUsed {
     pub layers: Vec<SkillLayerUse>,
     pub agent_revisions: Vec<SkillAgentRevisionUse>,
+    pub hidden_layer_count: u64,
     pub hidden_count: u64,
 }
 
@@ -256,6 +282,7 @@ impl From<&Skill> for SkillSummary {
             slug: skill.slug.clone(),
             current_revision_id: skill.current_revision_id,
             revision_number: skill.revision_number,
+            access_level: skill.access_level,
             name: skill.name.clone(),
             description: skill.description.clone(),
             updated_at: skill.updated_at,
@@ -322,6 +349,7 @@ mod tests {
 
     fn skill(instructions: &str) -> Skill {
         Skill {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: None,
             files: Vec::new(),
             required_tools: Vec::new(),

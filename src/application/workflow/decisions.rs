@@ -329,6 +329,7 @@ pub enum DecisionDisposition {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecisionSubmission {
+    pub learning_feedback_dropped: bool,
     pub disposition: DecisionDisposition,
     pub revision: i64,
     /// The continuation committed with the submission; `None` when the route ends the run or

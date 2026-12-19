@@ -67,6 +67,7 @@ pub struct SkillSnapshot {
     /// Pinned immutable skill revision identity (`plan/.archive/feedback-learning` 04 A4).
     pub revision_id: uuid::Uuid,
     pub revision_number: i32,
+    pub access_level: crate::entities::access_level::AccessLevel,
     /// Unique skill slug (canonical identifier).
     pub name: TypeName,
     /// Human-readable display title from the pinned revision.

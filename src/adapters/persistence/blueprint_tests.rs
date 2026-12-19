@@ -572,6 +572,70 @@ async fn blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret()
 }
 
 #[tokio::test]
+async fn blueprint_export_refuses_to_copy_restricted_skill_text() {
+    use crate::{
+        entities::access_level::AccessLevel,
+        use_cases::skill::{SkillManagementPersistence, SkillWrite},
+    };
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let unit = f.create("Protected skills", None).await.id;
+    let restricted = SkillManagementPersistence::create_company(
+        &f.persistence,
+        f.owner,
+        f.company,
+        unit.as_uuid(),
+        SkillWrite {
+            slug: "protected-guide".into(),
+            name: "Protected guide".into(),
+            description: "Instructions for restricted work.".into(),
+            instructions: "Restricted guide body.".into(),
+            access_level: Some(AccessLevel::L6),
+            files: None,
+            required_tools: None,
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        export(&f, f.owner, unit, Encoding::Json).await,
+        Err(AppError::Forbidden(message)) if message.contains("public skill revisions")
+    ));
+
+    let child = f.create("Child export", Some(unit)).await.id;
+    let bytes = export(&f, f.owner, child, Encoding::Json).await.unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("protected-guide"));
+    let agent = AgentPersistence::create(
+        &f.persistence,
+        f.company,
+        AgentWrite {
+            name: "Inherited guide reader".into(),
+            slug: "inherited-guide-reader".into(),
+            skill_ids: vec![restricted.id],
+            ..AgentWrite::default()
+        },
+    )
+    .await
+    .unwrap();
+    register_native_agent_address(&f.persistence, &agent).await;
+    f.use_cases
+        .add_member(
+            f.owner,
+            f.company,
+            child,
+            principal_of_agent(&f, agent.id).await,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        export(&f, f.owner, child, Encoding::Json).await,
+        Err(AppError::Forbidden(message)) if message.contains("public skill revisions")
+    ));
+}
+
+#[tokio::test]
 async fn blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit() {
     let Some(f) = Departments::new().await else {
         return;

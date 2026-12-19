@@ -192,6 +192,7 @@ pub struct SelectedSkillSummary {
     pub assignment: AgentSkillAssignmentId,
     pub skill: Uuid,
     pub name: String,
+    pub access_level: crate::entities::access_level::AccessLevel,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -236,6 +237,21 @@ pub struct SelectedAgentSummary {
     pub model: Option<String>,
     pub tools: Vec<String>,
     pub skills: Vec<String>,
+}
+
+impl SelectedAgentSummary {
+    fn project_skills(&mut self, viewer: crate::entities::access_level::AccessLevel) {
+        for skill in &mut self.assignments {
+            if skill.access_level > viewer {
+                skill.name = "Restricted skill".into();
+            }
+        }
+        self.skills = self
+            .assignments
+            .iter()
+            .map(|skill| skill.name.clone())
+            .collect();
+    }
 }
 
 /// One practice frozen into a model step, projected for the viewer's access level
@@ -361,6 +377,11 @@ pub struct RunReadScope {
 impl RunView {
     pub fn project(&mut self, visibility: crate::application::knowledge::PayloadVisibility) {
         if visibility.is_visible() {
+            if let Some(dependencies) = &mut self.dependencies {
+                for agent in &mut dependencies.agents {
+                    agent.project_skills(visibility.viewer);
+                }
+            }
             return;
         }
         self.payload_restricted = true;
@@ -394,6 +415,9 @@ impl StepView {
             }
         }
         if visibility.is_visible() {
+            if let Some(agent) = &mut self.agent {
+                agent.project_skills(visibility.viewer);
+            }
             return;
         }
         self.payload_restricted = true;

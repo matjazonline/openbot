@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "round": "FR16-P01-B1-R3",
+  "artifact": "739cce5174d666f3556d7019f72f88aa3e979b74fa4dd68d2f03149c56a5a119",
+  "checks": [
+    {
+      "criteria": [
+        "P01-schema"
+      ],
+      "command": "psql -X -h localhost -d openbot_fr16_p01_author_migration -v ON_ERROR_STOP=1 --single-transaction -f migrations/20260817000000_init_schema.sql",
+      "fixture": "fresh p01 author migration database, unchanged migration from R2",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-migration-corrections.txt",
+          "sha256": "543cfd02a2726d8bf6f5b5765fe0e49ca7f30ddebc5e53d41e8433d9b3a7870b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P01-transport"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "review-code checkout, unchanged transport from R2",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-transport-recheck.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P01-offline-build"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run",
+      "fixture": "review-code checkout, CARGO_PROFILE_TEST_DEBUG=0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r4-build.txt",
+          "sha256": "7f89971e6cb38595e27960ce1a12e0076b8e37376c63bfe200c83a6c509a6602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9",
+        "1.10"
+      ],
+      "command": "cargo test --locked --offline --lib learning_ -- --test-threads=4",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r4-learning.txt",
+          "sha256": "605057108f3f81fedfe4fd43e47d66d78cbe73c2ca76b976a3a4abeecf71c307"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.6-prepared"
+      ],
+      "command": "cargo test --locked --offline --lib agent_history_ -- --test-threads=4",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL, preparation code unchanged in final build",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r3-agent-history.txt",
+          "sha256": "7e7177d6afd617bf8e299ef1247518e806efd32347bd57da21ea6d40bb2d4f71"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.9-child"
+      ],
+      "command": "cargo test --locked --offline --lib memory_access_level_child_copies_exactness_and_an_inexact_child_lowers_its_parent",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r3-child-input.txt",
+          "sha256": "987cfea0d3d10edf3b9bbd3040f8936828e062d317f4bef497551731b466bd41"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.9-checkpoint"
+      ],
+      "command": "target/debug/deps/open_bots-88e963ee157f2b28 knowledge_e2e_private_search_refuses_public_mcp_to_model_and_allows_level_nine_crm",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL, MCP checkpoint code unchanged in final build",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-mcp-checkpoint-recheck.txt",
+          "sha256": "d76ecba88666966a3a45dd84288dcea921d079737036b65192f2c2f1158a353a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P01-pre-fix-five-scenarios"
+      ],
+      "command": "cargo test --locked --offline --lib learning_e2e_",
+      "fixture": "p01 author before edits",
+      "status": "NOT EXERCISED",
+      "reason": "The retained baseline ran ten existing journeys. The five new scripted scenarios were exercised only on implemented code."
+    }
+  ]
+}

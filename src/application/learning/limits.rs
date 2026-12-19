@@ -45,6 +45,8 @@ pub const MIN_AGENT_RUN_HISTORY_FLOOR_TOKENS: u64 = 48_000;
 
 /// Maximum pending captured feedback signals queued per department (`02-capturing-feedback.md`).
 pub const MAX_PENDING_SIGNALS_PER_DEPARTMENT: i64 = 500;
+/// Reserve half of the department queue for internal feedback.
+pub const MAX_PENDING_OUTSIDER_SIGNALS: i64 = MAX_PENDING_SIGNALS_PER_DEPARTMENT / 2;
 
 /// Maximum `propose_learning` suggestions accepted from a single workflow run.
 pub const MAX_SUGGESTIONS_PER_RUN: i64 = 3;

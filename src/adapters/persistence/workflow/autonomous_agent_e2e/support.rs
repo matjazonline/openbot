@@ -39,11 +39,13 @@ impl Journey {
         .await;
         let skill = SkillManagementPersistence::create_company(
             &f.persistence,
+            f.target.actor.user_id(),
             f.target.company.as_uuid(),
             f.persistence
                 .test_root_unit(f.target.company.as_uuid())
                 .await,
             SkillWrite {
+                access_level: None,
                 files: None,
                 slug: "mixed-support".into(),
                 name: "Mixed support".into(),
@@ -140,6 +142,7 @@ impl Journey {
     pub async fn edit_skill(&self, instructions: &str) {
         let current = SkillManagementPersistence::get_company(
             &self.f.persistence,
+            self.scope.actor.user_id(),
             self.scope.company.as_uuid(),
             self.skill.id,
         )
@@ -153,6 +156,7 @@ impl Journey {
             self.skill.id,
             current.current_revision_id,
             SkillWrite {
+                access_level: None,
                 files: None,
                 slug: self.skill.slug.as_str().into(),
                 name: self.skill.name.clone(),

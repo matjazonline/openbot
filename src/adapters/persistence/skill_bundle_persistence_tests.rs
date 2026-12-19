@@ -29,10 +29,19 @@ async fn skill_bundle_persistence_create_update_preserve_and_scope_round_trip() 
     let initial = directory("research");
     let expected = initial.files.clone().unwrap();
     let created = p
-        .create_company(owner, p.test_root_unit(owner).await, initial.clone())
+        .create_company(
+            company_owner(&p, owner).await,
+            owner,
+            p.test_root_unit(owner).await,
+            initial.clone(),
+        )
         .await
         .unwrap();
-    let read = p.get_company(owner, created.id).await.unwrap().unwrap();
+    let read = p
+        .get_company(company_owner(&p, owner).await, owner, created.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(read.instructions, initial.instructions);
     assert_eq!(read.files, expected);
     let mut update = initial.clone();
@@ -65,10 +74,19 @@ async fn skill_bundle_persistence_create_update_preserve_and_scope_round_trip() 
         )
         .await
         .unwrap();
-    let current = p.get_company(owner, created.id).await.unwrap().unwrap();
+    let current = p
+        .get_company(company_owner(&p, owner).await, owner, created.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(current.files, updated.files);
     assert_eq!(current.instructions, update.instructions);
-    assert!(p.get_company(foreign, created.id).await.unwrap().is_none());
+    assert!(
+        p.get_company(company_owner(&p, foreign).await, foreign, created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(
         p.update_company(
             foreign_actor,
@@ -91,7 +109,7 @@ async fn skill_bundle_persistence_create_update_preserve_and_scope_round_trip() 
     .await
     .unwrap();
     assert!(
-        p.get_company(owner, created.id)
+        p.get_company(company_owner(&p, owner).await, owner, created.id)
             .await
             .unwrap()
             .unwrap()
@@ -164,7 +182,7 @@ async fn skill_bundle_library_copy_renames_only_new_identity_and_keeps_assets_in
     assert_eq!(unchanged.instructions, source.instructions);
     assert_eq!(unchanged.files, source.files);
     assert_eq!(
-        p.get_company(company, first.id)
+        p.get_company(company_owner(&p, company).await, company, first.id)
             .await
             .unwrap()
             .unwrap()
@@ -182,6 +200,7 @@ async fn skill_bundle_database_constraints_match_the_domain_and_refuse_direct_in
     let company = company(&p, "bundle-constraints").await;
     let skill = p
         .create_company(
+            company_owner(&p, company).await,
             company,
             p.test_root_unit(company).await,
             skill_write("bundle"),
@@ -254,8 +273,8 @@ async fn skill_bundle_database_constraints_match_the_domain_and_refuse_direct_in
     let mut tx = pool.begin().await.unwrap();
     let provenance = serde_json::to_value(CreationProvenance::system()).unwrap();
     let error = sqlx::query(
-        "INSERT INTO skill_revisions (id, company_id, skill_id, number, name, description, instructions, files, created_by) \
-         VALUES ($1, $2, $3, 2, 'Bad', 'Bad', 'Bad', $4, $5)",
+        "INSERT INTO skill_revisions (id, company_id, skill_id, number, name, description, instructions, files, created_by, slug) \
+         VALUES ($1, $2, $3, 2, 'Bad', 'Bad', 'Bad', $4, $5, 'bundle')",
     )
     .bind(Uuid::new_v4())
     .bind(company)

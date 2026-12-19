@@ -896,6 +896,7 @@ fn blueprint_roundtrip_every_write_field_is_carried_or_excluded(
         department_id: _, // the unit the desk is stated under
     } = channel;
     let crate::use_cases::skill::SkillWrite {
+        access_level: _,
         slug: _,
         name: _,
         description: _,

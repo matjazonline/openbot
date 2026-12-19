@@ -100,11 +100,106 @@ A copy per department is out of scope.
 3. **Retention (4.2, 4.3)**, after 02 finding 2.6 decides what stays pinned.
 4. **Analyst home (4.4) and the test helper (4.5).**
 
+## Implementation notes
+
+Start from the post-02 schema. Trace one export and the same document through preview and
+apply before deciding which checks remain. Phase 01 changed access to the managed template.
+Phase 02 changed skill visibility and which historical IDs survive deletion. Reproduce each
+case on this tree and record the earliest actual refusal.
+
+### 1. Keep managed resources out of Blueprint (4.1)
+
+1. Under `src/adapters/persistence/`, start with `blueprint_bindings.rs::desk_bindings` and
+   `desk_schedules`. Trace their callers through export and `blueprint_plan.rs::read`.
+   Use company-scoped department references to exclude managed binding and schedule IDs
+   **before** row limits, resource resolution, template inference and name matching.
+   Include disabled rows. A pass can live on a desk other than the one the document author
+   expects. Preserve ordinary bindings and schedules with similar names.
+2. Follow `src/application/blueprint/export.rs::binding_schedules` and
+   `plan/schedules.rs::schedule` under that module. Check dependent resources, procedures
+   and paths that could emit a reference to an excluded binding. Export a department with
+   learning on, disable it, preview and reapply the new export. Expect no managed operation,
+   no dangling reference and no change to the disabled pass. Re-export to check stability.
+3. Separately try a saved pre-fix document and a hand-authored managed template in another
+   unit. If existing template resolution already rejects them, keep that test and record
+   the reason. Otherwise refuse the reserved operation at preview and apply. Filtering a
+   live row can turn an update into a create, so inspect the planned operations and count
+   bindings and schedules afterwards. A managed-name collision must never create a second
+   unowned pass. Keep writer guards for direct calls and changes after preview.
+
+### 2. Compare the proposed state with the real writer (4.1)
+
+Load the minimum required facts in the bounded Blueprint reads, carry them through
+`src/application/ports/blueprint.rs::PlanInputs` to the planner, and reuse a pure policy
+check with the writer where possible. Keep these facts internal to planning. Never export
+learning bodies, hidden skill names or the analyst configuration to make validation work.
+
+| Case | Evaluate in preview | Assert through mounted preview and apply |
+| --- | --- | --- |
+| Public desk | Compare the final access mode from `plan/channels.rs::desk_changes` with the desk's **stored** learning override. Match `channels_public_learning_mode_check` and `channel.rs` error mapping. | Explicit Auto → public is refused. Include inherited mode, explicit Review and a private desk as controls. A refused document changes no other rows. |
+| Candidate model-only step | Use the candidate's model-only step keys and the sum of instruction **bytes** of current step attachments, grouped by company, workflow and step. Account for earlier planned edits to those skills. Mirror `skill/revisions.rs::check_workflow_publish_step_skills_on`. | Two attachments totaling 4,096 bytes pass. At 4,097 expect `skill.too_large_for_step`. Test a switch from agent to classifier or decision, multibyte instructions, another workflow with the same step key and an ordinary agent step. |
+| Drift after preview | Re-read the same inputs during the normal apply validation and keep transactional checks. | Change the mode, binding or attached revision between requests. Expect a stale-plan or current policy refusal and full rollback. |
+
+Check matching error codes where defined, document paths and useful messages. If a candidate
+cannot reach publication through a supported Blueprint operation, record the traced route
+and test its actual boundary. Avoid implementing an extra publication path for the fixture.
+
+### 3. Measure retention after source snapshots (4.2, 4.3)
+
+- Trace `src/application/workflow/storage.rs::sweep` through the maintenance port to
+  `workflow/storage.rs::{retention_page,oldest_terminal_root}` and
+  `workflow/storage_retention.rs::retire_on` under persistence. Use the same tree
+  membership from `workflow_run_budgets` and post-02 eligibility conditions for measurement
+  and retirement. Retain the locked final check in the delete transaction. A successful
+  observation with no eligible roots reports the established zero value. A query failure
+  must not publish a successful empty observation.
+- Distinguish the retirement age cutoff (90 days) from durable blockers. Document the
+  gauge's population and keep the existing timestamp units. If claims still pin terminal
+  trees, count distinct protected roots separately, including a blocker on a child.
+  Multiple claims on one tree count once. Avoid a query per root and avoid using the first
+  retention page as a global gauge. Preserve the sweep cursor advancing past skipped roots.
+- Build an older terminal tree with an outstanding claim and a younger eligible one, both
+  beyond the cutoff. Check the metric before deletion, after the eligible tree retires,
+  and after the claim clears and the older tree retires. Include a recent terminal root,
+  an unrelated blocker and a productive pass with only historical IDs. Observe the actual
+  monitoring sink as well as deleted rows. The skipped-attempt counter cannot measure the
+  current number of protected roots.
+- Inspect the final foreign keys and partial predicates before testing indexes. In a
+  representative isolated phase database, collect table and index statistics, run
+  `ANALYZE`, then use `EXPLAIN (ANALYZE, BUFFERS)` on the referencing predicates and a
+  representative retirement delete inside a transaction ending in `ROLLBACK`. Record
+  trigger timings and the matching and no-match plans. A top-level delete plan alone may
+  hide the FK lookup. Check the remaining signal run cascade and pass-run set-null lookup
+  across states. Add a plain company/ID index only for a demonstrated uncovered lookup.
+  Repeat with the same distribution and report scan type, rows, buffers and lock time.
+  Skip indexes for historical references removed in 02.
+
+### 4. Place the shared analyst and reuse the catalogue (4.4, 4.5)
+
+In `learning/pass.rs::resolve_analyst_agent_on`, distinguish explicit selection, reuse of
+the default and creation. Trace `company_agent.rs::create_company_agent_on` and
+`resolve_model_on`. The built-in creation path already supports
+`AgentCreationPlacement::Unplaced`, which resolves the root default and places the agent
+at root. Check authorization and use the existing placement path. Keep explicit choices
+subject to `validate_selected_analyst_on`. Verify a reused default's home before sharing it.
+Treat a conflicting child-owned slug as a configuration problem. Preserve ownership of
+custom agents and avoid silent reassignment.
+
+Enable first from child A, then sibling B. Verify one shared root agent, successful passes
+for both, denial of an edit by A's local lead and success by a root manager. Include two
+competing first enables, a child-only model default with no usable root default, and an
+explicitly selected reachable analyst. Check a failed enable leaves no partial binding,
+agent or schedule. In the onboarding route test helper use
+`src/adapters/workflow_source.rs::shipped_catalogue()`, which returns an `Arc` already.
+Run the test that builds that fixture.
+
 ## Focused checks
 
 - Blueprint preview/apply tests for both 4.1 scenarios through the mounted routes.
-- `cargo test --locked --offline --lib -- blueprint storage_retention learning_pass`.
-- `scripts/lease-budget.sh` if 4.3 adds indexes on a hot delete path.
+- `cargo test --locked --offline --lib -- blueprint run_retention storage_tests learning_pass agent_direct_address_onboarding_completion_reads_back_the_principal`.
+- Run `scripts/blueprint-hold-budget.sh --offline` when changing work under Blueprint
+  locks and `scripts/lease-budget.sh --offline` for hot delete changes. Keep the actual
+  before/after plans with the results.
 
 ## Results
 

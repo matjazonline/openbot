@@ -26,11 +26,14 @@ pub(super) async fn update_on(
     let receives_truth = matches!(&update, WorkflowCheckpointUpdate::InvocationResult { .. });
     // The funnel for every tool result: direct calls, approved or parked continuations and
     // refusals. A result from an unaccounted target lowers the run's exactness (phase 05 E3).
-    let lowers_exactness = match &update {
+    let result_accounting = match &update {
         WorkflowCheckpointUpdate::InvocationResult { invocation, .. } => {
-            !result_exact(&saved.workflow_prepared, &current, *invocation)?
+            result_accounting(&saved.workflow_prepared, &current, *invocation)?
         }
-        _ => false,
+        _ => ResultAccounting {
+            exact: true,
+            external: false,
+        },
     };
     let (next, changed) = match current.apply(mutation(update)) {
         Ok(result) => result,
@@ -65,7 +68,15 @@ pub(super) async fn update_on(
     if !receives_truth || saved.model_blocked_decision.is_some() {
         token_budget::require_progression(tx, write.fence.scope).await?;
     }
-    if lowers_exactness {
+    if result_accounting.external {
+        super::super::knowledge::mark_learning_external_input_on(
+            tx,
+            write.fence.scope.company,
+            write.fence.scope.run,
+        )
+        .await?;
+    }
+    if !result_accounting.exact {
         super::super::knowledge::lower_content_exact_on(
             tx,
             write.fence.scope.company,
@@ -81,11 +92,16 @@ pub(super) async fn update_on(
 
 /// Whether the saved call's prepared target keeps the run exact. A call naming no prepared tool
 /// (the host's unknown-tool refusal) is treated as unaccounted.
-fn result_exact(
+struct ResultAccounting {
+    exact: bool,
+    external: bool,
+}
+
+fn result_accounting(
     prepared: &Value,
     checkpoint: &RunCheckpoint,
     invocation: crate::services::harness::runs::InvocationId,
-) -> AppResult<bool> {
+) -> AppResult<ResultAccounting> {
     let saved = checkpoint
         .invocations
         .iter()
@@ -97,9 +113,14 @@ fn result_exact(
         .iter()
         .find(|tool| tool.declared.as_str() == saved.call.tool_id.as_str())
         .map(|tool| &tool.target);
-    Ok(crate::application::workflow::exactness::tool_result_exact(
-        target,
-    ))
+    use crate::application::workflow::agent::AgentToolTarget;
+    Ok(ResultAccounting {
+        exact: crate::application::workflow::exactness::tool_result_exact(target),
+        external: matches!(
+            target,
+            Some(AgentToolTarget::Http { .. } | AgentToolTarget::Mcp { .. })
+        ),
+    })
 }
 
 fn mutation(update: WorkflowCheckpointUpdate) -> Mutation {

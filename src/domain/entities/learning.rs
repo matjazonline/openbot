@@ -241,6 +241,7 @@ pub enum LearningRetireReason {
     Superseded,
     Folded,
     OrphanRetired,
+    PassReviewed,
 }
 
 impl LearningRetireReason {
@@ -250,6 +251,7 @@ impl LearningRetireReason {
             Self::Superseded => "superseded",
             Self::Folded => "folded",
             Self::OrphanRetired => "orphan_retired",
+            Self::PassReviewed => "pass_reviewed",
         }
     }
 
@@ -259,6 +261,7 @@ impl LearningRetireReason {
             "superseded" => Some(Self::Superseded),
             "folded" => Some(Self::Folded),
             "orphan_retired" => Some(Self::OrphanRetired),
+            "pass_reviewed" => Some(Self::PassReviewed),
             _ => None,
         }
     }

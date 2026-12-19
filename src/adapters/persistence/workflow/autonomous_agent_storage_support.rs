@@ -199,11 +199,13 @@ pub(super) async fn add_skill(f: &AdmissionFixture) -> crate::entities::skill::S
     use crate::use_cases::skill::{SkillManagementPersistence, SkillWrite};
     f.persistence()
         .create_company(
+            f.binding.target.actor.user_id(),
             f.binding.target.company.as_uuid(),
             f.persistence()
                 .test_root_unit(f.binding.target.company.as_uuid())
                 .await,
             SkillWrite {
+                access_level: None,
                 files: None,
                 slug: format!("skill-{}", Uuid::new_v4().simple()),
                 name: "Instructions".into(),

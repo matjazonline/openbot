@@ -36,14 +36,16 @@ skill restored. Every run records the learnings and skill revisions each step fo
 Each department has a learning mode, and each desk may override its department's mode:
 
 - **off**: no signals are captured on the desk and `propose_learning` is not offered.
-- **review**: the analysis pass proposes changes; a lead or reviewer of the department approves,
-  edits or drops each item before anything is applied.
+- **review**: the analysis pass proposes changes. A department manager approves, edits or skips
+  each item before the pass applies anything. Only a manager's approval dismisses feedback.
 - **auto**: the pass applies a change itself when all of these hold, and sends it to review
   otherwise:
   - the layer's mode is `auto` (for a step learning, every desk with an active binding of that
     workflow must be `auto`);
-  - no source signal came from a run that answers an outside correspondent (the outsider rule);
-  - the pass's `run_as` person manages the layer;
+  - every signal claimed by the pass is internal, including signals the analyst did not cite;
+  - the change's level covers the complete analysis input and the pass's `run_as` person has
+    sufficient clearance and manages the layer;
+  - the change does not retire a learning;
   - the change stays within the layer's cap.
 
 Public desks cannot be set to `auto`; their feedback is always reviewed. Auto mode only ever
@@ -64,8 +66,11 @@ retire a learning to stop it.
   [agent authoring](agent-authoring.md#feedback-learning-tools-and-skills).
 - **Run failures.** A root run that fails writes a `run_failure` signal.
 
-Each department holds at most 500 pending signals. Feedback beyond that is dropped and counted;
-the count shows on the department's Learning section.
+Each department holds at most 500 queued or claimed signals, including at most 250 influenced
+by outsiders. A claim keeps its place in the capacity count until the pass settles it.
+Feedback beyond either limit is dropped and counted in the department's Learning section. The
+decision form and suggestion tool report when a queue limit prevents capture. Signals from runs
+whose content level is inexact carry at least the producing run's read ceiling.
 
 ## Caps, the chain cap and folding
 
@@ -88,9 +93,10 @@ that layer, writing one skill revision of at most 16 KiB and retiring the absorb
 by hand from the Learning section. The next step prepared on that layer lists the skill revision
 instead of the absorbed learnings.
 
-Skill revisions are kept, and a skill's page shows its history, a diff between revisions and a
-restore action. Restoring writes a new revision with the old text; steps prepared afterwards use
-it.
+The skill page shows revision history in pages of 32 and loads the two revisions selected for a
+comparison. The comparison includes the slug, name, description, required tools, level, instructions
+and file hashes. Restoring writes a new revision with the selected revision's slug and content.
+An agent keeps its published pin until it is republished.
 
 ## Levels
 
@@ -99,6 +105,12 @@ into steps whose read ceiling allows it, and rendering it raises the run's conte
 learning's level. A pass claims only signals at or below its own read ceiling. People below a
 learning's level see a placeholder instead of its text, and only a reviewer cleared for the
 sources' level may approve a lower level.
+
+A folded skill keeps the highest level of the text it absorbs. A reviewed model fold also covers
+the inputs available to the analyst. When the target skill has other attachments, the fold
+replaces the attachment at the selected scope with a new skill. Restricted folds require a
+destination outside public desk reach. Skill history and preparation apply the viewer's or
+step's clearance to the selected revision.
 
 ## Enabling a pass
 
@@ -117,7 +129,9 @@ section, or the Learning card in the desk's settings) configures the department'
 The pass is the `learning-review` workflow template, bound on the department's own desk (the root department has none: the desk being
 turned on, else its earliest non-public desk). When every
 mode in the department is `off`, its schedule is disabled and the binding goes inactive. Pass runs
-count against the department's spend cap.
+count against the department's spend cap. Only a root run using the department's registered
+binding and provisioned workflow version can gather or apply feedback. The workflow is provisioned
+by department settings and is unavailable for copying from the library.
 
 Each pass claims up to 25 pending signals, asks the analyst for changes (add, edit, retire, move up
 to the parent department, or fold), applies what policy allows, and parks the rest for review. A
@@ -141,7 +155,8 @@ A failed pass appears with the other failed runs in the attention list.
 
 Set the department's and its desks' modes to `off` to stop capture and analysis. To stop a
 learning from applying, retire it from its layer (department, desk, or the workflow's Learnings
-panel); a retired learning stays listed with who retired it and why. When a new workflow version
+panel); a retired learning stays listed with who retired it and why. Retirement approved
+through a pass records the reviewer, the pass run, and the reviewed-pass reason. When a new workflow version
 removes a model step, the publish view lists that step's learnings and skills and lets the
 publisher move them to another step or retire them; the workflow's Learnings panel offers the same
 for steps already removed.

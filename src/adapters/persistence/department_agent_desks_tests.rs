@@ -282,6 +282,7 @@ async fn agent_direct_address_refuses_a_library_copy_it_cannot_publish() {
     let skill = SkillManagementPersistence::create_library(
         &f.persistence,
         SkillWrite {
+            access_level: None,
             slug: format!("needs-lookup-{}", Uuid::new_v4().simple()),
             name: "Needs lookup".into(),
             description: "Requires a company tool".into(),

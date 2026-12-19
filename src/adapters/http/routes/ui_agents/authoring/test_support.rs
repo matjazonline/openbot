@@ -79,6 +79,7 @@ impl Fixture {
                 self.f.company.id,
                 None,
                 crate::use_cases::skill::SkillWrite {
+                    access_level: None,
                     files: None,
                     slug: name.into(),
                     name: name.into(),

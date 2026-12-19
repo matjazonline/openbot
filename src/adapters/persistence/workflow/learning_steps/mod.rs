@@ -257,8 +257,7 @@ pub(super) struct RunDeskScope {
     pub run_as_user_id: Uuid,
 }
 
-/// Resolves the desk and owning department of the executing run. Refuses with
-/// `ScopeUnavailable` if the run has no desk channel or the department is archived.
+/// Resolves the registered department and desk of a root admitted as a managed learning pass.
 pub(super) async fn resolve_run_desk_on(
     tx: &mut PgConnection,
     company: CompanyId,
@@ -266,32 +265,25 @@ pub(super) async fn resolve_run_desk_on(
 ) -> Result<RunDeskScope, LearningStepError> {
     #[derive(sqlx::FromRow)]
     struct Row {
-        channel_id: Option<Uuid>,
-        channel_kind: Option<String>,
-        department_id: Option<Uuid>,
-        department_name: Option<String>,
-        archived: Option<bool>,
+        channel_id: Uuid,
+        department_id: Uuid,
+        department_name: String,
         run_as_user_id: Uuid,
     }
     let Some(row) = sqlx::query_as::<_, Row>(
-        "SELECT run.channel_id, \
-                channel.kind AS channel_kind, \
-                channel.department_id, \
-                department.name AS department_name, \
-                (department.archived_at IS NOT NULL) AS archived, \
-                COALESCE(rev.run_as_user_id, run.actor_id) AS run_as_user_id \
+        "SELECT run.channel_id, department.id AS department_id, \
+                department.name AS department_name, rev.run_as_user_id \
            FROM workflow_runs AS run \
-           LEFT JOIN channels AS channel \
-             ON channel.company_id = run.company_id \
-            AND channel.id = run.channel_id \
-           LEFT JOIN departments AS department \
-             ON department.company_id = channel.company_id \
-            AND department.id = channel.department_id \
-           LEFT JOIN workflow_binding_revisions AS rev \
+           JOIN departments AS department \
+             ON department.company_id = run.company_id \
+            AND department.id = managed_learning_pass_department( \
+                run.company_id, run.binding_id, run.workflow_id, run.version_id, run.channel_id) \
+           JOIN workflow_binding_revisions AS rev \
              ON rev.company_id = run.company_id \
             AND rev.binding_id = run.binding_id \
             AND rev.revision = run.binding_revision \
-          WHERE run.company_id = $1 AND run.id = $2",
+          WHERE run.company_id = $1 AND run.id = $2 AND run.parent_run_id IS NULL \
+            AND run.is_learning_pass",
     )
     .bind(company.as_uuid())
     .bind(run.as_uuid())
@@ -300,18 +292,10 @@ pub(super) async fn resolve_run_desk_on(
     else {
         return Err(LearningStepError::ScopeUnavailable);
     };
-    let (Some(channel_id), Some(department_id), Some(department_name)) =
-        (row.channel_id, row.department_id, row.department_name)
-    else {
-        return Err(LearningStepError::ScopeUnavailable);
-    };
-    if row.channel_kind.as_deref() != Some("desk") || row.archived.unwrap_or(true) {
-        return Err(LearningStepError::ScopeUnavailable);
-    }
     Ok(RunDeskScope {
-        channel_id,
-        department_id: DepartmentId::new(department_id),
-        department_name,
+        channel_id: row.channel_id,
+        department_id: DepartmentId::new(row.department_id),
+        department_name: row.department_name,
         run_as_user_id: row.run_as_user_id,
     })
 }

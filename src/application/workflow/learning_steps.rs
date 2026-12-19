@@ -147,6 +147,7 @@ pub struct LearningReviewItem {
     pub level: i16,
     pub max_source_level: i16,
     pub external: bool,
+    pub content_exact: bool,
     pub rationale: String,
     pub reason: Option<String>,
     pub source_ids: Vec<String>,
@@ -174,6 +175,9 @@ pub struct LearningReviewFold {
     pub absorbs: Vec<String>,
     pub absorbed_summaries: Vec<String>,
     pub max_absorbed_level: i16,
+    pub required_access_level: i16,
+    pub attachments: Vec<crate::entities::skill::SkillLayerUse>,
+    pub hidden_attachments: u64,
     pub rationale: String,
 }
 
@@ -195,6 +199,8 @@ pub struct LearningReviewView {
     pub items: Vec<LearningReviewItem>,
     pub folds: Vec<LearningReviewFold>,
     pub notes: Vec<LearningReviewNote>,
+    pub dismissals: Vec<String>,
+    pub refusals: Vec<String>,
     pub scope_choices: Vec<LearningScopeChoice>,
 }
 

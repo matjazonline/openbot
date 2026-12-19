@@ -91,7 +91,7 @@ impl ManagedAgents {
     async fn changes(&self, actor: WorkflowActor, agent: Uuid) -> SaveCompanyAgent {
         let state = self
             .p()
-            .load_capabilities(self.d.f.company, agent)
+            .load_capabilities(self.d.f.company, agent, None)
             .await
             .unwrap()
             .unwrap();
@@ -129,9 +129,11 @@ async fn delegated_admin_agent_create_edit_skills_tools_publish_and_delete_need_
         .unwrap();
     let skill = SkillManagementPersistence::create_company(
         m.p(),
+        m.d.f.owner,
         m.d.f.company,
         m.p().test_root_unit(m.d.f.company).await,
         SkillWrite {
+            access_level: None,
             slug: "accuracy".into(),
             name: "Accuracy".into(),
             description: "Check the answer".into(),
@@ -487,9 +489,11 @@ async fn unit_resource_move_lists_the_agents_whose_active_revision_uses_a_skill(
         .unwrap();
     let skill = SkillManagementPersistence::create_company(
         m.p(),
+        m.d.f.owner,
         m.d.f.company,
         m.d.unit.id.as_uuid(),
         SkillWrite {
+            access_level: None,
             slug: "sales-policy".into(),
             name: "Sales policy".into(),
             description: "Quote the price list".into(),
@@ -561,6 +565,7 @@ async fn unit_resource_library_agent_copies_skills_into_its_placement_or_the_roo
     let library_skill = SkillManagementPersistence::create_library(
         m.p(),
         SkillWrite {
+            access_level: None,
             slug: "portable-policy".into(),
             name: "Portable policy".into(),
             description: "Shared guidance".into(),
@@ -674,9 +679,11 @@ async fn unit_resource_move_counts_but_does_not_name_unmanaged_uses() {
         .unwrap();
     let skill = SkillManagementPersistence::create_company(
         m.p(),
+        m.d.f.owner,
         m.d.f.company,
         m.d.unit.id.as_uuid(),
         SkillWrite {
+            access_level: None,
             slug: "shared-sales-policy".into(),
             name: "Shared sales policy".into(),
             description: "Quote the price list".into(),
@@ -759,6 +766,7 @@ async fn unit_resource_selection_offers_follow_the_agent_reach() {
     let created = m.create("sales-agent", m.d.unit.id).await;
     let root = m.p().test_root_unit(m.d.f.company).await;
     let skill = |slug: &'static str| SkillWrite {
+        access_level: None,
         slug: slug.into(),
         name: slug.into(),
         description: "Unit guidance".into(),
@@ -773,10 +781,15 @@ async fn unit_resource_selection_offers_follow_the_agent_reach() {
         (m.d.unit.id.as_uuid(), "sales-guide", true),
         (m.d.sibling.id.as_uuid(), "support-guide", false),
     ] {
-        let created =
-            SkillManagementPersistence::create_company(m.p(), m.d.f.company, unit, skill(slug))
-                .await
-                .unwrap();
+        let created = SkillManagementPersistence::create_company(
+            m.p(),
+            m.d.f.owner,
+            m.d.f.company,
+            unit,
+            skill(slug),
+        )
+        .await
+        .unwrap();
         if offered {
             reachable.push(created.id);
         }
@@ -1066,7 +1079,7 @@ async fn unit_model_default_cascade_pins_the_nearest_default_and_stays_frozen() 
     .unwrap();
     let kept = m
         .p()
-        .load_capabilities(m.d.f.company, field.agent.id)
+        .load_capabilities(m.d.f.company, field.agent.id, None)
         .await
         .unwrap()
         .unwrap()

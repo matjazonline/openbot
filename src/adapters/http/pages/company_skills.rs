@@ -10,8 +10,8 @@ use crate::application::workflow::authoring::line_diff;
 use crate::entities::creation::CreationProvenance;
 use crate::entities::learning::PracticeRecentUse;
 use crate::entities::skill::{
-    MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillRevision, SkillRevisionSource, SkillSummary,
-    SkillWhereUsed,
+    MAX_SKILL_INSTRUCTIONS_BYTES, Skill, SkillRevision, SkillRevisionSource, SkillRevisionSummary,
+    SkillSummary, SkillWhereUsed,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -19,6 +19,7 @@ pub struct SkillDraft {
     pub id: Option<Uuid>,
     pub current_revision_id: Option<Uuid>,
     pub revision_number: Option<i32>,
+    pub access_level: Option<crate::entities::access_level::AccessLevel>,
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -34,6 +35,7 @@ impl SkillDraft {
             id: Some(skill.id),
             current_revision_id: Some(skill.current_revision_id),
             revision_number: Some(skill.revision_number),
+            access_level: Some(skill.access_level),
             slug: skill.slug.to_string(),
             name: skill.name.clone(),
             description: skill.description.clone(),
@@ -45,7 +47,8 @@ impl SkillDraft {
 /// Optional company-skill revision history and access-scoped usage panels.
 #[derive(Default)]
 pub struct SkillDetailPanels<'a> {
-    pub revisions: &'a [SkillRevision],
+    pub revisions: &'a [SkillRevisionSummary],
+    pub revision_next_before: Option<i32>,
     pub where_used: Option<&'a SkillWhereUsed>,
     pub revision_usage: Option<&'a BTreeMap<Uuid, PracticeRecentUse>>,
 }
@@ -88,6 +91,7 @@ pub fn company_skills_section(section: &SkillSection<'_>) -> String {
                 skill_id,
                 draft.current_revision_id,
                 section.detail.revisions,
+                section.detail.revision_next_before,
                 section.detail.revision_usage,
             ),
             section
@@ -247,6 +251,21 @@ pub fn skill_editor_fragment(
         .current_revision_id
         .map(|rev| format!(r#"<input type="hidden" name="expected_revision_id" value="{rev}">"#))
         .unwrap_or_default();
+    let access_level = if company_id.is_some() {
+        let selected = draft.access_level.map_or(0, |level| level.as_i16());
+        let options = (0..=9)
+            .map(|level| {
+                let selected = if level == selected { " selected" } else { "" };
+                format!("<option value=\"{level}\"{selected}>L{level}</option>")
+            })
+            .collect::<String>();
+        format!(
+            r#"<label class="form-control"><span class="label text-xs opacity-70">Access level</span>
+            <select class="select" name="access_level">{options}</select></label>"#
+        )
+    } else {
+        String::new()
+    };
     let delete = draft.id.map_or_else(String::new, |skill_id| {
         format!(
             r##"<button type="button" class="btn btn-error btn-outline ml-auto"
@@ -269,11 +288,12 @@ pub fn skill_editor_fragment(
                     <input class="input w-full font-mono" name="slug" required maxlength="80" value="{slug}"></label>
             </div>
             {unit}
+            {access_level}
             <label class="form-control"><span class="label text-xs opacity-70">Description</span>
                 <textarea class="textarea w-full" name="description" maxlength="500" required>{description}</textarea></label>
             <label class="form-control"><span class="label text-xs opacity-70">Instructions</span>
                 <textarea class="textarea min-h-48 w-full" name="instructions" maxlength="{max_instructions}" required>{instructions}</textarea>
-                <span class="label text-xs opacity-60">Added to the prompt of every agent or layer given this skill. At most {max_instructions} bytes.</span></label>
+                <span class="label text-xs opacity-60">Available to runs cleared for this skill's access level. At most {max_instructions} bytes.</span></label>
             <div class="flex items-center gap-3 border-t border-base-300 pt-4">
                 <button type="submit" class="btn btn-primary">
                     <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
@@ -297,7 +317,12 @@ pub fn skill_editor_fragment(
     );
     format!(
         "{editor}{unit_move}{}",
-        skill_bundle_editor(company_id, draft.id, draft.current_revision_id)
+        skill_bundle_editor(
+            company_id,
+            draft.id,
+            draft.current_revision_id,
+            draft.access_level.is_none_or(|level| level.as_i16() == 0),
+        )
     )
 }
 
@@ -310,7 +335,10 @@ fn provenance_author_label(created_by: &CreationProvenance) -> String {
 
 /// Renders the diff between two skill revisions using the shared `diff_block` renderer.
 pub fn skill_revision_diff_fragment(from: &SkillRevision, to: &SkillRevision) -> String {
-    let diff = line_diff(&from.instructions, &to.instructions);
+    let show_carriage_returns = from.instructions.contains('\r') || to.instructions.contains('\r');
+    let before = revision_text_for_diff(from, show_carriage_returns);
+    let after = revision_text_for_diff(to, show_carriage_returns);
+    let diff = line_diff(&before, &after);
     super::diff_block(
         &diff,
         &format!("Rev #{}", from.number),
@@ -318,11 +346,54 @@ pub fn skill_revision_diff_fragment(from: &SkillRevision, to: &SkillRevision) ->
     )
 }
 
+fn revision_text_for_diff(revision: &SkillRevision, show_carriage_returns: bool) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let mut text = format!(
+        "Slug: {}\nName: {}\nDescription: {}\nAccess level: L{}\nRequired tools: {}\nFinal instruction newline: {}\n",
+        revision.slug.as_str(),
+        revision.name,
+        revision.description,
+        revision.access_level.as_i16(),
+        revision.required_tools.join(", "),
+        if revision.instructions.ends_with('\n') {
+            "present"
+        } else {
+            "absent"
+        },
+    );
+    for file in &revision.files {
+        let hash = file
+            .bytes()
+            .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+            .unwrap_or_else(|_| "invalid contents".to_owned());
+        let mode = if file.executable {
+            "executable"
+        } else {
+            "regular"
+        };
+        let _ = writeln!(text, "File {} ({mode}, SHA-256 {hash})", file.path.as_str());
+    }
+    text.push_str("\nInstructions\n");
+    if show_carriage_returns {
+        text.push_str(
+            &revision
+                .instructions
+                .replace('\\', "\\\\")
+                .replace('\r', "\\r"),
+        );
+    } else {
+        text.push_str(&revision.instructions);
+    }
+    text
+}
+
 fn skill_revision_history_panel(
     company_id: Uuid,
     skill_id: Uuid,
     current_revision_id: Option<Uuid>,
-    revisions: &[SkillRevision],
+    revisions: &[SkillRevisionSummary],
+    next_before: Option<i32>,
     revision_usage: Option<&BTreeMap<Uuid, PracticeRecentUse>>,
 ) -> String {
     if revisions.is_empty() {
@@ -332,12 +403,13 @@ fn skill_revision_history_panel(
         .iter()
         .map(|rev| {
             let is_current = current_revision_id == Some(rev.id);
-            let source_label = match rev.source() {
-                SkillRevisionSource::Restore => match rev.restored_from_number {
+            let source_label = match rev.source {
+                Some(SkillRevisionSource::Restore) => match rev.restored_from_number {
                     Some(num) => format!("Restored from Rev #{num}"),
                     None => "Restore".to_owned(),
                 },
-                other => other.label().to_owned(),
+                Some(other) => other.label().to_owned(),
+                None => format!("Requires access level L{}", rev.access_level.as_i16()),
             };
             let current_badge = if is_current {
                 r#"<span class="badge badge-info badge-xs">current</span>"#
@@ -345,7 +417,7 @@ fn skill_revision_history_panel(
                 ""
             };
             let restore_btn = match current_revision_id {
-                Some(expected) if !is_current => format!(
+                Some(expected) if !is_current && rev.readable => format!(
                     r##"<form method="post" action="/ui/companies/{company_id}/skills/{skill_id}/revisions/{rev_id}/restore"
                         hx-post="/ui/companies/{company_id}/skills/{skill_id}/revisions/{rev_id}/restore"
                         hx-target="#skill-library-section" hx-swap="outerHTML"
@@ -393,18 +465,19 @@ fn skill_revision_history_panel(
                 </li>"#,
                 num = rev.number,
                 source = escape_html_text(&source_label),
-                author = escape_html_text(&provenance_author_label(&rev.created_by)),
+                author = escape_html_text(&rev.created_by.as_ref().map(provenance_author_label).unwrap_or_default()),
                 at = escape_html_text(&format_date_time(rev.created_at)),
                 rev_id = rev.id,
             )
         })
         .collect();
 
-    let compare_section = if revisions.len() >= 2 {
-        let to_default = &revisions[0];
-        let from_default = &revisions[1];
+    let readable: Vec<_> = revisions.iter().filter(|rev| rev.readable).collect();
+    let compare_section = if readable.len() >= 2 {
+        let to_default = readable[0];
+        let from_default = readable[1];
         let options = |selected: Uuid| -> String {
-            revisions
+            readable
                 .iter()
                 .map(|rev| {
                     let sel = if rev.id == selected { " selected" } else { "" };
@@ -412,12 +485,15 @@ fn skill_revision_history_panel(
                         r#"<option value="{id}"{sel}>Rev #{num} ({source})</option>"#,
                         id = rev.id,
                         num = rev.number,
-                        source = escape_html_text(rev.source().label()),
+                        source = escape_html_text(
+                            rev.source
+                                .map(SkillRevisionSource::label)
+                                .unwrap_or_default()
+                        ),
                     )
                 })
                 .collect()
         };
-        let initial_diff = skill_revision_diff_fragment(from_default, to_default);
         format!(
             r##"<div class="border-t border-base-300 pt-3 space-y-2">
                 <h4 class="text-xs font-semibold">Compare revisions</h4>
@@ -430,7 +506,7 @@ fn skill_revision_history_panel(
                         <select name="to" class="select select-sm">{to_opts}</select></label>
                     <button type="submit" class="btn btn-ghost btn-sm">Compare</button>
                 </form>
-                <div id="skill-revision-diff">{initial_diff}</div>
+                <div id="skill-revision-diff"></div>
             </div>"##,
             from_opts = options(from_default.id),
             to_opts = options(to_default.id),
@@ -438,6 +514,10 @@ fn skill_revision_history_panel(
     } else {
         String::new()
     };
+    let older = next_before.map(|before| {
+        let url = format!("/ui/companies/{company_id}/skills/{skill_id}?revision_before={before}");
+        format!(r##"<a class="btn btn-ghost btn-sm" href="{url}" hx-get="{url}" hx-target="#skill-library-section" hx-swap="outerHTML">Older revisions</a>"##)
+    }).unwrap_or_default();
 
     format!(
         r#"<section id="skill-revision-history" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
@@ -446,6 +526,7 @@ fn skill_revision_history_panel(
                 <p class="text-xs opacity-70">Revisions are immutable. Restoring writes a new revision copying the selected one.</p>
             </div>
             <ul class="space-y-2">{rows}</ul>
+            {older}
             {compare_section}
         </section>"#,
         count = revisions.len(),
@@ -476,8 +557,7 @@ fn skill_where_used_panel(used: &SkillWhereUsed) -> String {
         format!(r#"<ul class="space-y-1">{items}</ul>"#)
     };
     let agents_html = if used.agent_revisions.is_empty() {
-        r#"<p class="text-xs opacity-60">Not pinned by any agent revision you manage.</p>"#
-            .to_owned()
+        r#"<p class="text-xs opacity-60">No visible active pins.</p>"#.to_owned()
     } else {
         let items: String = used
             .agent_revisions
@@ -504,7 +584,7 @@ fn skill_where_used_panel(used: &SkillWhereUsed) -> String {
     };
     let hidden_note = if used.hidden_count > 0 {
         format!(
-            r#"<p class="text-xs opacity-60">Plus {} additional use(s) in units you do not manage.</p>"#,
+            r#"<p class="text-xs opacity-60">Additional uses omitted: {}. This includes historical pins, uses outside your access, and pins beyond the display limit.</p>"#,
             used.hidden_count
         )
     } else {
@@ -514,7 +594,7 @@ fn skill_where_used_panel(used: &SkillWhereUsed) -> String {
         r#"<section id="skill-where-used" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
             <h3 class="font-semibold">Where used</h3>
             <div class="space-y-1"><h4 class="text-xs font-semibold opacity-70">Layer attachments</h4>{layers_html}</div>
-            <div class="space-y-1"><h4 class="text-xs font-semibold opacity-70">Agent revisions</h4>{agents_html}</div>
+            <div class="space-y-1"><h4 class="text-xs font-semibold opacity-70">Agent revisions</h4>{agents_html}<p class="text-xs opacity-60">An agent uses its pinned revision when a layer also attaches this skill.</p></div>
             {hidden_note}
         </section>"#
     )
@@ -524,6 +604,7 @@ fn skill_bundle_editor(
     company: Option<Uuid>,
     id: Option<Uuid>,
     current_revision_id: Option<Uuid>,
+    public_revision: bool,
 ) -> String {
     let base = skill_url(company, None);
     let selected = skill_url(company, id);
@@ -546,8 +627,13 @@ fn skill_bundle_editor(
     } else {
         String::new()
     };
+    let download = if public_revision {
+        format!(r#"<a class="link" href="{selected}/bundle">Download ZIP</a>"#)
+    } else {
+        r#"<p class="text-sm opacity-70">ZIP export is available for public revisions.</p>"#.into()
+    };
     let saved = id.map_or_else(String::new, |_| format!(
-        r##"<a class="link" href="{selected}/bundle">Download ZIP</a>
+        r##"{download}
         <div hx-get="{selected}/bundle/files" hx-trigger="load" hx-swap="innerHTML"
             hx-sync="#skill-library-section:replace"><span class="loading loading-spinner loading-sm"></span> Loading files…</div>"##,
     ));

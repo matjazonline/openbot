@@ -1,0 +1,120 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.87s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 89 tests
+test adapters::http::routes::learning::tests::dump_learning_browser_fixtures ... ignored, writes browser fixtures; run by scripts/check-support.sh
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_capture_parse_teach_form_handles_grouped_labels_and_rejects_mismatch ... ok
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject ... ok
+test adapters::http::routes::workflows::ui::authoring::library::structural_note_tests::open_draft_note_shows_only_a_learning_review_note_for_this_workflow ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::dump_learning_publish_browser_fixtures ... ignored, writes browser fixtures; run by scripts/check-support.sh
+test adapters::http::pages::workflow_decision::tests::learning_pass_decision_review_view_renders_items_outsider_restricted_sources_and_approve_gate ... ok
+test adapters::http::routes::learning::tests::learning_every_ui_write_refuses_cross_origin_cookie_post ... ok
+test adapters::persistence::learning::tests::learning_authority_and_level_redaction ... ok
+test adapters::persistence::learning::tests::learning_caps_and_chain_cap_deep_descendant ... ok
+test adapters::persistence::learning::tests::learning_cascades_on_owner_deletion ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::learning_workflow_tab_renders_learnings_and_orphans ... ok
+test adapters::persistence::learning::tests::learning_competing_adds_for_last_slot ... ok
+test adapters::persistence::learning::tests::learning_mode_revision_and_audit ... ok
+test adapters::persistence::learning::tests::learning_storage_shapes_bounds_and_public_desk_check ... ok
+test adapters::persistence::learning::tests::learning_supersede_racing_retire ... ok
+test adapters::persistence::learning::tests::learning_effective_mode_resolution ... ok
+test adapters::http::routes::learning::tests::learning_http_views_and_json_api ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::learning_model_only_level_filter_content_rise_and_frozen_restore ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::model_only_commit_ambiguity::learning_model_only_lost_ack_after_commit_is_applied_with_exact_rows ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::learning_model_only_step_isolation_and_examples ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::learning_model_step::model_only_commit_ambiguity::learning_model_only_lost_ack_after_rollback_is_not_applied ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_frozen_restore_after_mid_run_retirement ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_render_order_and_step_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_run_step_inspection_and_level_redaction ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::learning_prompt::learning_level_filtering_and_content_level_rise ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_competing_settlement_and_cancel ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::knowledge_e2e::mcp::learning_e2e_mcp_result_taints_suggestion_on_an_internal_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_page_teach_fieldset ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_off_room_and_deskless_write_none ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_pending_cap_dropped_counter_and_retention ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_decision_feedback_teach_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_outsider_predicate_and_access_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_propose_learning_lifecycle_and_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_teach_validation_refusals ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_auto_desk_learning_from_teach_reaches_only_its_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_learnings_reach_a_nested_desk_in_order ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_level_six_learning_respects_the_run_level ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_classifier_correction_reaches_classify_not_agent_run ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_low_clearance_manager_and_reviewer_only_member_cannot_apply_high_item ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_quiet_pass_makes_no_model_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_public_desk_feedback_is_reviewed_and_edited_text_applied ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_renamed_step_moves_its_learnings ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_review_revocation_keeps_all_refusals_and_preserves_feedback ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_step_review_requires_authority_over_its_definition ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_uncited_restricted_practice_sets_internal_pass_floor ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_publish_moves_retires_label_missing_and_orphan_restoration ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_races_manual_retire_refused_whole ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_publish_moves_validation_and_clearance ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_manual_fold_and_cap_link ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_effectiveness_counts_idle_and_review_view ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_races_skill_edit_refused_whole ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_retires_absorbed_and_writes_one_revision ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_authority_revocations_run_as_and_reviewer ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_unreviewed_fold_out_of_scope_is_refused_before_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_auto_rules_per_scope_including_step_across_two_desks_different_modes ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_busy_returns_busy_without_overwriting_active_pass ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_empty_makes_zero_llm_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dropped ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_full_parent_queue_refuses_move_up_without_handling_source ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_excludes_own_failures_from_signal_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_idempotent_replay_of_gather_and_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_gather_worst_case_budget_stays_within_workflow_context_limits ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_level_ceiling_skips_above_level_and_guards_target_above_ceiling ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_move_up_creates_parent_suggestion_with_trimmed_rationale ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_outsider_and_public_desk_always_route_to_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_capture_during_gather_claim ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_desk_auto_to_review_during_auto_apply ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_add_vs_pass_add_last_slot ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_manual_retire_vs_apply_edit ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_move_up_vs_parent_cap_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_outsider_cap_leaves_room_for_internal_capture ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_two_passes_start_together ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_refused_batch_returns_behind_new_feedback ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade ... ok
+test application::use_cases::builtin_agent_library::tests::learning_analyst_definition_is_tool_free_and_encodes_all_guidance ... ok
+test application::workflow::learning_steps::tests::canonical_change_digest_is_order_independent_for_sources_and_sensitive_to_edits ... ok
+test application::workflow::publication::tests::agent_tests::practices::learning_worst_case_prompt_budget_fits_context ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_review_submit_vs_deadline_expiry ... ok
+test application::workflow::registry::learning::tests::learning_apply_compiler_gate_requires_earlier_dominating_decision_human ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_shared_source_across_auto_and_review_stays_claimed_for_review ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level' (120699262) panicked at src/adapters/persistence/workflow/learning_capture_tests.rs:1832:6:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "workflow knowledge facts cannot be lowered or rewritten", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_workflow_run_knowledge() line 11 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("workflow_guard:workflow_run_knowledge"), file: Some("pl_exec.c"), line: Some(3939), routine: Some("exec_stmt_raise") })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_step_review_requires_authority_over_its_definition stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_step_review_requires_authority_over_its_definition' (120702723) panicked at src/adapters/persistence/workflow/learning_e2e_tests.rs:1869:5:
+assertion failed: !view.reviewers.contains(&manager.as_uuid())
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_capture_tests::learning_capture_run_failure_root_vs_child_and_error_level
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_step_review_requires_authority_over_its_definition
+
+test result: FAILED. 85 passed; 2 failed; 2 ignored; 0 measured; 6111 filtered out; finished in 118.59s
+
+error: test failed, to rerun pass `--lib`

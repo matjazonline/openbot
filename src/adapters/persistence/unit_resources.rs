@@ -294,13 +294,19 @@ async fn listed(
 /// names and the total.
 pub(crate) async fn owned_resources_on(
     db: &mut PgConnection,
+    viewer: Uuid,
     company: Uuid,
     unit: Uuid,
     limit: i64,
 ) -> AppResult<(Vec<String>, i64)> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT name, count(*) OVER () FROM (
-            SELECT 'skill ' || slug::text AS name FROM skills WHERE company_id=$1 AND unit_id=$2
+            SELECT CASE WHEN revision.access_level <= public.skill_reader_level($4, $1)
+                        THEN 'skill ' || revision.slug::text ELSE 'Restricted skill' END AS name
+              FROM skills AS skill
+              JOIN skill_revisions AS revision ON revision.skill_id = skill.id
+                   AND revision.id = skill.current_revision_id
+             WHERE skill.company_id=$1 AND skill.unit_id=$2
             UNION ALL SELECT 'MCP connection ' || slug FROM company_mcp_connections
                 WHERE company_id=$1 AND unit_id=$2
             UNION ALL SELECT 'HTTP connection ' || slug || ' (' || origin || ')' FROM workflow_http_connections
@@ -312,6 +318,7 @@ pub(crate) async fn owned_resources_on(
     .bind(company)
     .bind(unit)
     .bind(limit)
+    .bind(viewer)
     .fetch_all(db)
     .await?;
     let total = rows.first().map_or(0, |row| row.1);
@@ -402,7 +409,11 @@ pub(crate) async fn check_agent_reach_on(
         resources.push((
             UnitResourceKind::Skill,
             assigned.skill.skill_id,
-            assigned.skill.name.as_str().to_owned(),
+            if assigned.skill.access_level == crate::entities::access_level::AccessLevel::PUBLIC {
+                assigned.skill.name.as_str().to_owned()
+            } else {
+                "Restricted skill".into()
+            },
         ));
     }
     let (test, start) = from.test();

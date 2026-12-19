@@ -25,7 +25,9 @@ use crate::{
             PostgresPersistence,
             department::PostgresDepartments,
             test_support::{OwnDatabase, create_channel, own_database, provisioning_templates},
-            workflow::learning_signals::{CaptureOutcome, SignalCaptureInput, capture_signal_on},
+            workflow::learning_signals::{
+                CaptureOutcome, SignalCaptureContent, SignalCaptureInput, capture_signal_on,
+            },
         },
     },
     app_error::AppError,
@@ -480,6 +482,23 @@ impl PassFixture {
         (wf, version, binding)
     }
 
+    /// Use the real binding and admission, with a registered test workflow in place of
+    /// the shipped analyst so the handler cases can supply deterministic step inputs.
+    async fn publish_test_pass(
+        &self,
+        actor: Uuid,
+        department: DepartmentId,
+        desk: Uuid,
+        source: Value,
+        run_as: Uuid,
+    ) -> (WorkflowId, VersionId, WorkflowBindingId) {
+        let suite = self
+            .publish_and_bind(actor, department, desk, source, run_as)
+            .await;
+        register_test_pass(self.pool(), self.company, department, suite).await;
+        suite
+    }
+
     async fn admit_binding(
         &self,
         actor: Uuid,
@@ -800,6 +819,26 @@ impl PassFixture {
         });
         final_state
     }
+}
+
+pub(super) async fn register_test_pass(
+    db: &sqlx::PgPool,
+    company: CompanyId,
+    department: DepartmentId,
+    (workflow, version, binding): (WorkflowId, VersionId, WorkflowBindingId),
+) {
+    sqlx::query(
+        "UPDATE departments SET learning_pass_workflow_id = $3, learning_pass_version_id = $4, \
+                learning_pass_binding_id = $5 WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(department.as_uuid())
+    .bind(workflow.as_uuid())
+    .bind(version.as_uuid())
+    .bind(binding.as_uuid())
+    .execute(db)
+    .await
+    .unwrap();
 }
 
 /// 1. Empty pass: `learning.gather` returns `state = "empty"`, `learning-review` ends immediately
@@ -1127,7 +1166,7 @@ async fn learning_pass_level_ceiling_skips_above_level_and_guards_target_above_c
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(mgr_user, dept.id, desk, wf_src, mgr_user)
+        .publish_test_pass(mgr_user, dept.id, desk, wf_src, mgr_user)
         .await;
     let run = f
         .admit_binding(mgr_user, binding, desk, json!({}), "level-run-1")
@@ -1359,7 +1398,7 @@ async fn learning_pass_auto_rules_per_scope_including_step_across_two_desks_diff
             "scope": {"kind": "desk", "channel_id": desk_auto.to_string()},
             "target": to_retire.id.as_uuid().to_string(),
             "kind": "rule",
-            "sources": [s1.to_string()],
+            "sources": [],
             "rationale": "no longer relevant"
         }
     ]);
@@ -1379,7 +1418,7 @@ async fn learning_pass_auto_rules_per_scope_including_step_across_two_desks_diff
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, d1.id, desk_auto, wf_src, f.owner)
+        .publish_test_pass(f.owner, d1.id, desk_auto, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, desk_auto, json!({}), "auto-scope-run")
@@ -1392,8 +1431,14 @@ async fn learning_pass_auto_rules_per_scope_including_step_across_two_desks_diff
         0,
         "unexpected refusals: {out}"
     );
-    assert_eq!(out["applied"].as_array().unwrap().len(), 5, "{out}");
-    assert_eq!(out["needs_review"].as_array().unwrap().len(), 2, "{out}");
+    assert_eq!(out["applied"].as_array().unwrap().len(), 4, "{out}");
+    let review = out["needs_review"].as_array().unwrap();
+    assert_eq!(review.len(), 3, "{out}");
+    assert!(
+        review
+            .iter()
+            .any(|item| item["op"] == "retire" && item["sources"] == json!([]))
+    );
 
     let source_links: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM learning_sources WHERE company_id = $1 AND signal_id = $2",
@@ -1497,7 +1542,7 @@ async fn learning_pass_outsider_and_public_desk_always_route_to_review() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, own_desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, own_desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, own_desk, json!({}), "outsider-run")
@@ -1509,7 +1554,10 @@ async fn learning_pass_outsider_and_public_desk_always_route_to_review() {
     let review = out["needs_review"].as_array().unwrap();
     assert_eq!(review.len(), 2);
     assert_eq!(review[0]["external"], true);
-    assert_eq!(review[1]["external"], false);
+    assert_eq!(
+        review[1]["external"], true,
+        "the pass also read an outsider signal"
+    );
     let serialized = serde_json::to_string(review).unwrap();
     assert!(
         !serialized.contains(secret_raw),
@@ -1659,7 +1707,7 @@ async fn learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enfo
         "learning-pass decision feedback must never self-capture"
     );
 
-    // 7b. Reject path: `reject` choice triggers `reject_close`, marks signal handled with 0 learnings.
+    // 7b. Reject path: a rejected change leaves its source available to the next pass.
     let sig_rej = f
         .insert_signal(
             dept.id,
@@ -1723,7 +1771,7 @@ async fn learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enfo
             .fetch_one(f.pool())
             .await
             .unwrap();
-    assert_eq!(rej_sig_state, "handled");
+    assert_eq!(rej_sig_state, "claimed");
 
     // 7c. Forged change, duplicate change (multiset), and clearance guard in reviewed `learning.apply`.
     let (low_mgr, low_mgr_p) = f.add_member("member", AccessLevel::L1).await;
@@ -1816,7 +1864,7 @@ async fn learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enfo
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, tamper_b) = f
-        .publish_and_bind(f.owner, dept.id, desk, tamper_wf, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, tamper_wf, f.owner)
         .await;
     let tamper_run = f
         .admit_binding(f.owner, tamper_b, desk, json!({}), "tamper-run")
@@ -1949,7 +1997,7 @@ async fn learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enfo
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, cap_b) = f
-        .publish_and_bind(f.owner, dept.id, desk, cap_wf, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, cap_wf, f.owner)
         .await;
     let cap_run = f
         .admit_binding(f.owner, cap_b, desk, json!({}), "cap-review-run")
@@ -2037,7 +2085,7 @@ async fn learning_pass_move_up_creates_parent_suggestion_with_trimmed_rationale(
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, child.id, child_desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, child.id, child_desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, child_desk, json!({}), "moveup-run")
@@ -2168,7 +2216,7 @@ async fn learning_pass_shared_source_across_auto_and_review_stays_claimed_for_re
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, desk_auto, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk_auto, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, desk_auto, json!({}), "shared-src-run")
@@ -2329,7 +2377,7 @@ async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cas
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, wf_src, f.owner)
         .await;
     let pass_run = f
         .admit_binding(f.owner, binding, desk, json!({}), "ret-pass-run")
@@ -2636,7 +2684,7 @@ async fn learning_pass_idempotent_replay_of_gather_and_apply() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, b_apply) = f
-        .publish_and_bind(f.owner, dept.id, desk, apply_wf, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, apply_wf, f.owner)
         .await;
     let apply_run = f
         .admit_binding(f.owner, b_apply, desk, json!({}), "replay-apply-run")
@@ -2918,7 +2966,7 @@ async fn learning_pass_authority_revocations_run_as_and_reviewer() {
         },
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
-    let (_, _, binding) = f.publish_and_bind(mgr, dept.id, desk, wf_src, mgr).await;
+    let (_, _, binding) = f.publish_test_pass(mgr, dept.id, desk, wf_src, mgr).await;
     let run = f
         .admit_binding(mgr, binding, desk, json!({}), "revoke-run")
         .await;
@@ -3088,7 +3136,7 @@ async fn learning_pass_race_capture_during_gather_claim() {
                     scope_hint: Some(LearningSignalScopeHint::Department),
                     expected_label: None,
                     author: LearningSignalAuthor::system(),
-                    access_level: AccessLevel::PUBLIC,
+                    content: SignalCaptureContent::Run,
                 },
             )
             .await
@@ -3191,7 +3239,7 @@ async fn learning_pass_race_manual_retire_vs_apply_edit() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, desk, json!({}), "r3-apply")
@@ -3309,7 +3357,7 @@ async fn learning_pass_race_desk_auto_to_review_during_auto_apply() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, desk, json!({}), "r4-apply")
@@ -3344,7 +3392,7 @@ async fn learning_pass_race_desk_auto_to_review_during_auto_apply() {
     let (apply_res, mode_res) = tokio::join!(
         tokio::spawn(async move {
             b1.wait().await;
-            p1.apply(&claim).await.unwrap()
+            p1.apply(&claim).await
         }),
         tokio::spawn(async move {
             b2.wait().await;
@@ -3363,8 +3411,24 @@ async fn learning_pass_race_desk_auto_to_review_during_auto_apply() {
         }),
     );
     f.release_claim(&c_rel).await;
-    let out = apply_res.unwrap();
     let _ = mode_res.unwrap();
+    let out = match apply_res.unwrap() {
+        Ok(out) => out,
+        // Provisioning restores the shipped version when the mode write wins this race.
+        Err(crate::application::workflow::learning_steps::LearningStepError::ScopeUnavailable) => {
+            let committed: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM learnings WHERE company_id=$1 AND pass_run_id=$2",
+            )
+            .bind(company.as_uuid())
+            .bind(run.as_uuid())
+            .fetch_one(f.pool())
+            .await
+            .unwrap();
+            assert_eq!(committed, 0);
+            return;
+        }
+        Err(error) => panic!("unexpected apply error: {error:?}"),
+    };
     let applied = out["applied"].as_array().unwrap().len();
     let review = out["needs_review"].as_array().unwrap().len();
     assert!(
@@ -3444,7 +3508,7 @@ async fn learning_pass_race_manual_add_vs_pass_add_last_slot() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, dept.id, desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, dept.id, desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, desk, json!({}), "r5-apply")
@@ -3652,6 +3716,15 @@ async fn learning_pass_race_review_submit_vs_deadline_expiry() {
 /// parent's 499/500 pending-signal cap -> zero deadlock, pending == 500, dropped == 1!
 #[tokio::test]
 async fn learning_pass_race_move_up_vs_parent_cap_capture() {
+    parent_queue_capacity(1).await;
+}
+
+#[tokio::test]
+async fn learning_pass_full_parent_queue_refuses_move_up_without_handling_source() {
+    parent_queue_capacity(0).await;
+}
+
+async fn parent_queue_capacity(free: i64) {
     let f = Box::pin(PassFixture::new()).await;
     let parent = f.create_dept("Race7Parent", "r7-parent", None).await;
     let child = f
@@ -3679,7 +3752,7 @@ async fn learning_pass_race_move_up_vs_parent_cap_capture() {
     .bind(parent.id.as_uuid())
     .bind(parent_desk)
     .bind(parent_src_run.as_uuid())
-    .bind(limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT - 1)
+    .bind(limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT - free)
     .bind(&filler_author)
     .execute(f.pool())
     .await
@@ -3729,7 +3802,7 @@ async fn learning_pass_race_move_up_vs_parent_cap_capture() {
         "limits": {"max_steps": 10, "max_context_bytes": 131072}
     });
     let (_, _, binding) = f
-        .publish_and_bind(f.owner, child.id, child_desk, wf_src, f.owner)
+        .publish_test_pass(f.owner, child.id, child_desk, wf_src, f.owner)
         .await;
     let run = f
         .admit_binding(f.owner, binding, child_desk, json!({}), "r7-moveup")
@@ -3773,7 +3846,7 @@ async fn learning_pass_race_move_up_vs_parent_cap_capture() {
                     scope_hint: Some(LearningSignalScopeHint::Department),
                     expected_label: None,
                     author: LearningSignalAuthor::system(),
-                    access_level: AccessLevel::PUBLIC,
+                    content: SignalCaptureContent::Run,
                 },
             )
             .await
@@ -3782,9 +3855,30 @@ async fn learning_pass_race_move_up_vs_parent_cap_capture() {
             outcome
         }),
     );
+    let applied = apply_res.unwrap();
+    let capture = cap_res.unwrap();
+    assert_eq!(f.persistence.apply(&c_rel).await.unwrap(), applied);
     f.release_claim(&c_rel).await;
-    let _ = apply_res.unwrap();
-    let _ = cap_res.unwrap();
+    let source_state: String =
+        sqlx::query_scalar("SELECT state FROM learning_signals WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(child_sig)
+            .fetch_one(f.pool())
+            .await
+            .unwrap();
+    if free > 0 && capture == CaptureOutcome::DroppedCap {
+        assert_eq!(applied["applied"].as_array().unwrap().len(), 1);
+        assert_eq!(source_state, "handled");
+    } else {
+        if free == 0 {
+            assert_eq!(capture, CaptureOutcome::DroppedCap);
+        } else {
+            assert!(matches!(capture, CaptureOutcome::Inserted(_)));
+        }
+        assert_eq!(applied["applied"], json!([]));
+        assert_eq!(applied["refused"][0]["code"], "learning.parent_queue_full");
+        assert_eq!(source_state, "claimed");
+    }
 
     let pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM learning_signals \
@@ -3805,7 +3899,220 @@ async fn learning_pass_race_move_up_vs_parent_cap_capture() {
     .unwrap();
     assert_eq!(pending, limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT);
     assert_eq!(
-        dropped, 1,
-        "one of the two contenders at 499/500 must be counted dropped"
+        dropped,
+        2 - free,
+        "each call without space must be counted dropped exactly once"
     );
+}
+
+#[tokio::test]
+async fn learning_pass_race_outsider_cap_leaves_room_for_internal_capture() {
+    let f = Box::pin(PassFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let outsider_desk = f.create_desk(dept.id, "Public", "public", true).await;
+    let internal_desk = f.pass_desk(dept.id).await;
+    let (_, external_run) = f
+        .create_source_run(dept.id, outsider_desk, "outside-source")
+        .await;
+    let (_, internal_run) = f
+        .create_source_run(dept.id, internal_desk, "inside-source")
+        .await;
+    sqlx::query(
+        "INSERT INTO learning_signals             (company_id, id, department_id, channel_id, run_id, kind, text, reason, author, external, state)          SELECT $1, gen_random_uuid(), $2, $3, $4, 'suggestion', 'Earlier signal ' || seed,                 'Earlier feedback', $6, true, 'pending' FROM generate_series(1, $5) AS seed",
+    )
+    .bind(f.company.as_uuid())
+    .bind(dept.id.as_uuid())
+    .bind(outsider_desk)
+    .bind(external_run.as_uuid())
+    .bind(limits::MAX_PENDING_OUTSIDER_SIGNALS - 1)
+    .bind(serde_json::to_value(LearningSignalAuthor::system()).unwrap())
+    .execute(f.pool())
+    .await
+    .unwrap();
+
+    let barrier = Barrier::new(3);
+    let capture = |run, text: &'static str| {
+        let f = &f;
+        async move {
+            let mut tx = f.pool().begin().await.unwrap();
+            let outcome = capture_signal_on(
+                &mut tx,
+                SignalCaptureInput {
+                    company: f.company,
+                    run,
+                    workflow_id: None,
+                    step_key: None,
+                    kind: LearningSignalKind::Suggestion,
+                    decision_id: None,
+                    text: text.into(),
+                    reason: Some("Review this feedback".into()),
+                    scope_hint: None,
+                    expected_label: None,
+                    author: LearningSignalAuthor::system(),
+                    content: SignalCaptureContent::Run,
+                },
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            outcome
+        }
+    };
+    let submit = |run, text| {
+        let barrier = &barrier;
+        let capture = &capture;
+        async move {
+            barrier.wait().await;
+            capture(run, text).await
+        }
+    };
+    let (a, b, internal) = tokio::join!(
+        submit(external_run, "First external contender"),
+        submit(external_run, "Second external contender"),
+        submit(internal_run, "Internal contender"),
+    );
+    assert!(matches!(internal, CaptureOutcome::Inserted(_)));
+    assert!(matches!(
+        (a, b),
+        (CaptureOutcome::Inserted(_), CaptureOutcome::DroppedCap)
+            | (CaptureOutcome::DroppedCap, CaptureOutcome::Inserted(_))
+    ));
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE external), count(*) FILTER (WHERE NOT external)            FROM learning_signals WHERE company_id=$1 AND department_id=$2 AND state='pending'",
+    )
+    .bind(f.company.as_uuid())
+    .bind(dept.id.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(counts, (limits::MAX_PENDING_OUTSIDER_SIGNALS, 1));
+    let run = f
+        .admit_pass(f.owner, dept.id, "claim-outsider-capacity")
+        .await;
+    let claim = f.first_claim(run).await;
+    let gathered = f.persistence.gather(&claim).await.unwrap();
+    assert_eq!(
+        gathered["signals"].as_array().unwrap().len(),
+        limits::MAX_GATHER_SIGNALS
+    );
+    f.release_claim(&claim).await;
+    assert_eq!(
+        capture(
+            external_run,
+            "A new outsider cannot replace a claimed signal"
+        )
+        .await,
+        CaptureOutcome::DroppedCap,
+    );
+}
+
+#[tokio::test]
+async fn learning_pass_refused_batch_returns_behind_new_feedback() {
+    let f = Box::pin(PassFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Auto).await;
+    let invalid = f
+        .learning
+        .add_manual(
+            f.owner,
+            f.company,
+            AddLearning {
+                scope: LearningScope::Department {
+                    department_id: dept.id,
+                },
+                kind: LearningKind::Rule,
+                text: "First line\nSecond line".into(),
+                label: None,
+                access_level: AccessLevel::PUBLIC,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(invalid.to_string().contains("single line"));
+    let desk = f.pass_desk(dept.id).await;
+    let (_, source) = f.create_source_run(dept.id, desk, "refused-source").await;
+    let mut refused_ids = Vec::new();
+    for index in 0..limits::MAX_GATHER_SIGNALS {
+        refused_ids.push(
+            f.insert_signal(
+                dept.id,
+                desk,
+                source,
+                None,
+                None,
+                &format!("Earlier note {index}"),
+                false,
+                AccessLevel::PUBLIC,
+                "pending",
+                None,
+                0,
+            )
+            .await,
+        );
+    }
+    let workflow = json!({
+        "format_version": 1,
+        "workflow_id": Uuid::nil(),
+        "input_schema": {"type":"object"},
+        "parameter_schema": {"type":"object"},
+        "output_schema": {"type":"object"},
+        "resources": [],
+        "entry": "gather",
+        "steps": {
+            "gather": {"type":"learning.gather", "with":{"max_signals":{"literal":25}}, "routes":{"success":"apply"}},
+            "apply": {"type":"learning.apply", "with":{
+                "changes":{"literal":[{
+                    "op":"add", "scope":{"kind":"department","department_id":dept.id},
+                    "kind":"rule", "text":"First line\nSecond line", "level":0,
+                    "sources":refused_ids, "rationale":"Invalid multi-line rule"
+                }]},
+                "handled":{"literal":[]}
+            }, "routes":{"success":"$end"}}
+        },
+        "limits":{"max_steps":10,"max_context_bytes":131072}
+    });
+    let (_, _, binding) = f
+        .publish_test_pass(f.owner, dept.id, desk, workflow, f.owner)
+        .await;
+    let first = f
+        .admit_binding(f.owner, binding, desk, json!({}), "refused-first")
+        .await;
+    f.drive_run_until(first, &["succeeded"]).await;
+    let output = f.step_output(first, "apply").await.unwrap();
+    assert_eq!(output["applied"], json!([]));
+    assert_eq!(output["refused"][0]["code"], "learning.invalid_text");
+    let later = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "A new note.",
+            false,
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+            0,
+        )
+        .await;
+    let second = f
+        .admit_binding(f.owner, binding, desk, json!({}), "refused-second")
+        .await;
+    let claim = f.first_claim(second).await;
+    let gather = f.persistence.gather(&claim).await.unwrap();
+    f.release_claim(&claim).await;
+    assert_eq!(gather["signals"][0]["id"], json!(later));
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM learning_signals WHERE company_id=$1 AND id=ANY($2)
+          AND state IN ('pending', 'claimed')",
+    )
+    .bind(f.company.as_uuid())
+    .bind(refused_ids)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(remaining as usize, limits::MAX_GATHER_SIGNALS);
 }

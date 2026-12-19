@@ -556,10 +556,15 @@ impl<'a> Planner<'a> {
         if skills {
             for (slug, skill) in agent.record.skills.iter().zip(&agent.skills) {
                 if !reach.end.contains(&UnitRef::Existing(skill.unit.as_uuid())) {
+                    let label = if skill.access_level <= self.inputs.actor_level {
+                        format!("skill `{slug}`")
+                    } else {
+                        "restricted skill".into()
+                    };
                     self.refuse(
                         RefusalCode::UnknownReference,
                         format!("{path}.skills"),
-                        format!("after this plan the skill `{slug}` is outside this agent's reach"),
+                        format!("after this plan the {label} is outside this agent's reach"),
                     );
                 }
             }

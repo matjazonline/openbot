@@ -87,6 +87,33 @@ pub(crate) async fn step_is_model_only_in_any_source_on(
         .any(|source| step_is_model_only_in_source(source, step_key)))
 }
 
+pub(crate) async fn step_is_bound_model_only_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    workflow: Uuid,
+    step: &str,
+) -> AppResult<bool> {
+    let sources: Vec<String> = sqlx::query_scalar(
+        "SELECT version.source
+           FROM workflow_versions AS version
+          WHERE version.company_id = $1 AND version.workflow_id = $2
+            AND EXISTS (
+              SELECT 1 FROM workflow_bindings AS binding
+              JOIN workflow_binding_revisions AS config ON config.company_id = binding.company_id
+               AND config.binding_id = binding.id AND config.revision = binding.configuration_revision
+              WHERE binding.company_id = version.company_id AND binding.active
+                AND config.version_id = version.id
+            )",
+    )
+    .bind(company.as_uuid())
+    .bind(workflow)
+    .fetch_all(db)
+    .await?;
+    Ok(sources
+        .iter()
+        .any(|source| step_is_model_only_in_source(source, step)))
+}
+
 /// Shared constraint check run by `update_company`, `restore_company`, AND
 /// `update_company_skill_on` (`blueprint_apply`) before writing a new skill revision
 /// (`FBL-P04-G1-F4`).
@@ -201,6 +228,8 @@ struct SkillRevisionRow {
     company_id: Option<Uuid>,
     skill_id: Uuid,
     number: i32,
+    slug: String,
+    access_level: i16,
     name: String,
     description: String,
     instructions: String,
@@ -222,6 +251,13 @@ impl TryFrom<SkillRevisionRow> for SkillRevision {
             company_id: row.company_id,
             skill_id: row.skill_id,
             number: row.number,
+            slug: crate::entities::value_objects::SkillSlug::parse(&row.slug).map_err(|error| {
+                AppError::Internal(format!("Invalid skill revision {id} slug: {error}"))
+            })?,
+            access_level: crate::entities::access_level::AccessLevel::try_from(row.access_level)
+                .map_err(|error| {
+                    AppError::Internal(format!("Invalid skill revision {id} access level: {error}"))
+                })?,
             name: row.name,
             description: row.description,
             instructions: row.instructions,
@@ -239,37 +275,128 @@ impl TryFrom<SkillRevisionRow> for SkillRevision {
     }
 }
 
-pub(crate) async fn list_revisions_on(
-    pool: &PgPool,
-    company_id: Uuid,
-    skill_id: Uuid,
-) -> AppResult<Vec<SkillRevision>> {
-    let rows: Vec<SkillRevisionRow> = sqlx::query_as(
-        "SELECT rev.id, rev.company_id, rev.skill_id, rev.number, rev.name, rev.description, \
-                rev.instructions, rev.files, rev.required_tools, rev.created_by, rev.decision_id, \
-                rev.restored_from_id, origin_rev.number AS restored_from_number, rev.created_at \
-           FROM skill_revisions AS rev \
-           LEFT JOIN skill_revisions AS origin_rev \
-             ON origin_rev.skill_id = rev.skill_id AND origin_rev.id = rev.restored_from_id \
-          WHERE rev.company_id = $1 AND rev.skill_id = $2 \
-          ORDER BY rev.number DESC",
-    )
-    .bind(company_id)
-    .bind(skill_id)
-    .fetch_all(pool)
-    .await?;
-    rows.into_iter().map(TryInto::try_into).collect()
-}
-
-/// Access-scoped "Where used" view (`FBL-P04-G1-F6`): returns only layer attachments and live
-/// agent revisions in units/workflows/agents the actor manages; unmanaged references are folded
-/// into `hidden_count` without leaking names or IDs.
-pub(crate) async fn where_used_on(
+pub(crate) async fn get_revision_on(
     pool: &PgPool,
     actor: Uuid,
     company_id: Uuid,
     skill_id: Uuid,
-) -> AppResult<SkillWhereUsed> {
+    revision_id: Uuid,
+) -> AppResult<Option<SkillRevision>> {
+    let row: Option<SkillRevisionRow> = sqlx::query_as(
+        "SELECT rev.id, rev.company_id, rev.skill_id, rev.number, rev.slug::text AS slug, \
+                rev.access_level::smallint AS access_level, rev.name, rev.description, \
+                rev.instructions, rev.files, rev.required_tools, rev.created_by, rev.decision_id, \
+                rev.restored_from_id, origin_rev.number AS restored_from_number, rev.created_at \
+           FROM skill_revisions AS rev \
+           JOIN skills AS skill ON skill.company_id = rev.company_id AND skill.id = rev.skill_id \
+           LEFT JOIN skill_revisions AS origin_rev \
+             ON origin_rev.skill_id = rev.skill_id AND origin_rev.id = rev.restored_from_id \
+          WHERE rev.company_id = $1 AND rev.skill_id = $2 AND rev.id = $3 \
+            AND public.unit_management_role($4, $1, skill.unit_id) IS NOT NULL \
+            AND rev.access_level <= public.skill_reader_level($4, $1)",
+    )
+    .bind(company_id)
+    .bind(skill_id)
+    .bind(revision_id)
+    .bind(actor)
+    .fetch_optional(pool)
+    .await?;
+    row.map(TryInto::try_into).transpose()
+}
+
+pub(crate) async fn list_revisions_on(
+    pool: &PgPool,
+    actor: Uuid,
+    company_id: Uuid,
+    skill_id: Uuid,
+    before: Option<i32>,
+) -> AppResult<crate::entities::skill::SkillRevisionPage> {
+    use crate::entities::{
+        access_level::AccessLevel,
+        skill::{SkillRevisionPage, SkillRevisionSource, SkillRevisionSummary},
+    };
+    const PAGE_SIZE: usize = 32;
+    #[derive(sqlx::FromRow)]
+    struct RevisionSummaryRow {
+        id: Uuid,
+        number: i32,
+        access_level: i16,
+        readable: bool,
+        created_by: Option<serde_json::Value>,
+        decision_id: Option<Uuid>,
+        restored_from_id: Option<Uuid>,
+        restored_from_number: Option<i32>,
+        created_at: DateTime<Utc>,
+    }
+    let mut rows: Vec<RevisionSummaryRow> = sqlx::query_as(
+        "WITH viewer AS (SELECT public.skill_reader_level($3, $1) AS clearance)
+         SELECT rev.id, rev.number, rev.access_level::smallint AS access_level,
+                rev.access_level <= viewer.clearance AS readable,
+                CASE WHEN rev.access_level <= viewer.clearance THEN rev.created_by END AS created_by,
+                rev.decision_id, rev.restored_from_id, origin.number AS restored_from_number,
+                rev.created_at
+           FROM skill_revisions AS rev
+           JOIN skills AS skill ON skill.company_id = rev.company_id AND skill.id = rev.skill_id
+           CROSS JOIN viewer
+           LEFT JOIN skill_revisions AS origin ON origin.skill_id = rev.skill_id AND origin.id = rev.restored_from_id
+          WHERE rev.company_id = $1 AND rev.skill_id = $2 AND viewer.clearance >= 0
+            AND public.unit_management_role($3, $1, skill.unit_id) IS NOT NULL
+            AND ($4::int IS NULL OR rev.number < $4)
+          ORDER BY rev.number DESC LIMIT $5",
+    )
+    .bind(company_id)
+    .bind(skill_id)
+    .bind(actor)
+    .bind(before)
+    .bind((PAGE_SIZE + 1) as i64)
+    .fetch_all(pool)
+    .await?;
+    let has_more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
+    let next_before = rows.last().filter(|_| has_more).map(|row| row.number);
+    let entries = rows
+        .into_iter()
+        .map(|row| {
+            let access_level = AccessLevel::try_from(row.access_level)
+                .map_err(|error| AppError::Internal(error.into()))?;
+            let source = row
+                .readable
+                .then(|| match (row.restored_from_id, row.decision_id) {
+                    (Some(_), _) => SkillRevisionSource::Restore,
+                    (_, Some(_)) => SkillRevisionSource::ReviewedFold,
+                    _ => SkillRevisionSource::Manual,
+                });
+            Ok(SkillRevisionSummary {
+                id: row.id,
+                number: row.number,
+                access_level,
+                readable: row.readable,
+                created_by: row
+                    .created_by
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(|error| {
+                        AppError::Internal(format!("Invalid skill revision provenance: {error}"))
+                    })?,
+                source,
+                restored_from_id: row.restored_from_id.filter(|_| row.readable),
+                restored_from_number: row.restored_from_number.filter(|_| row.readable),
+                created_at: row.created_at,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    Ok(SkillRevisionPage {
+        entries,
+        next_before,
+    })
+}
+
+pub(crate) async fn layer_uses_on(
+    db: &mut sqlx::PgConnection,
+    actor: Uuid,
+    company_id: Uuid,
+    skill_id: Uuid,
+) -> AppResult<(Vec<SkillLayerUse>, u64)> {
     #[derive(sqlx::FromRow)]
     struct LayerUseRow {
         attachment_id: Uuid,
@@ -301,7 +428,7 @@ pub(crate) async fn where_used_on(
     .bind(actor)
     .bind(company_id)
     .bind(skill_id)
-    .fetch_all(pool)
+    .fetch_all(db)
     .await?;
 
     let mut layers = Vec::new();
@@ -323,62 +450,87 @@ pub(crate) async fn where_used_on(
         });
     }
 
+    Ok((layers, hidden_count))
+}
+
+/// Access-scoped "Where used" view (`FBL-P04-G1-F6`): returns only layer attachments and live
+/// agent revisions in units/workflows/agents the actor manages; unmanaged references are folded
+/// into `hidden_count` without leaking names or IDs.
+pub(crate) async fn where_used_on(
+    pool: &PgPool,
+    actor: Uuid,
+    company_id: Uuid,
+    skill_id: Uuid,
+) -> AppResult<SkillWhereUsed> {
+    let mut db = pool.acquire().await?;
+    let (layers, mut hidden_count) = layer_uses_on(&mut db, actor, company_id, skill_id).await?;
+    let hidden_layer_count = hidden_count;
+
     #[derive(sqlx::FromRow)]
     struct AgentRevUseRow {
-        agent_id: Uuid,
-        agent_name: String,
-        agent_revision_id: Uuid,
-        is_active: bool,
-        skill_revision_id: Uuid,
+        total: i64,
+        agent_id: Option<Uuid>,
+        agent_name: Option<String>,
+        agent_revision_id: Option<Uuid>,
+        skill_revision_id: Option<Uuid>,
         skill_revision_number: Option<i32>,
-        visible: bool,
     }
     let agent_rows: Vec<AgentRevUseRow> = sqlx::query_as(
-        "SELECT ars.agent_id, agent.name AS agent_name, ars.revision_id AS agent_revision_id, \
-                (active.revision_id = ars.revision_id) AS is_active, \
-                ars.skill_revision_id, rev.number AS skill_revision_number, \
-                (public.agent_management_role($1, $2, ars.agent_id) IS NOT NULL) AS visible \
-           FROM agent_revision_skills AS ars \
-           JOIN agent_skill_assignments AS assign \
-             ON assign.company_id = ars.company_id \
-            AND assign.agent_id = ars.agent_id \
-            AND assign.id = ars.assignment_id \
-            AND assign.live_skill_id = $3 \
-           JOIN agents AS agent ON agent.company_id = ars.company_id AND agent.id = ars.agent_id \
-           JOIN agent_revisions AS arev \
-             ON arev.company_id = ars.company_id AND arev.id = ars.revision_id \
-           LEFT JOIN agent_active_revisions AS active \
-             ON active.company_id = ars.company_id AND active.agent_id = ars.agent_id \
-           LEFT JOIN skill_revisions AS rev \
-             ON rev.skill_id = ars.skill_id AND rev.id = ars.skill_revision_id \
-          WHERE ars.company_id = $2 AND ars.skill_id = $3 \
-          ORDER BY is_active DESC, agent.name ASC, arev.created_at DESC, ars.revision_id DESC",
+        "WITH linked AS NOT MATERIALIZED (
+            SELECT ars.*
+              FROM agent_revision_skills AS ars
+              JOIN agent_skill_assignments AS assign
+                ON assign.company_id = ars.company_id
+               AND assign.agent_id = ars.agent_id
+               AND assign.id = ars.assignment_id
+               AND assign.live_skill_id = $3
+             WHERE ars.company_id = $2 AND ars.skill_id = $3
+        )
+        SELECT history.total, live.*
+          FROM (SELECT count(*) AS total FROM linked) AS history
+          LEFT JOIN LATERAL (
+              SELECT linked.agent_id, agent.name AS agent_name,
+                     linked.revision_id AS agent_revision_id,
+                     linked.skill_revision_id, revision.number AS skill_revision_number
+                FROM linked
+                JOIN agent_active_revisions AS active ON active.company_id = linked.company_id
+                   AND active.agent_id = linked.agent_id AND active.revision_id = linked.revision_id
+                JOIN agents AS agent ON agent.company_id = linked.company_id AND agent.id = linked.agent_id
+                JOIN skill_revisions AS revision ON revision.skill_id = linked.skill_id
+                   AND revision.id = linked.skill_revision_id
+               WHERE public.agent_management_role($1, $2, linked.agent_id) IS NOT NULL
+                 AND revision.access_level <= public.skill_reader_level($1, $2)
+               ORDER BY agent.name, linked.agent_id, linked.revision_id
+               LIMIT 32
+          ) AS live ON true
+          ORDER BY live.agent_name, live.agent_id, live.agent_revision_id",
     )
     .bind(actor)
     .bind(company_id)
     .bind(skill_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
 
-    let mut agent_revisions = Vec::new();
-    for row in agent_rows {
-        if !row.visible {
-            hidden_count += 1;
-            continue;
-        }
-        agent_revisions.push(SkillAgentRevisionUse {
-            agent_id: row.agent_id,
-            agent_name: row.agent_name,
-            agent_revision_id: row.agent_revision_id,
-            is_active: row.is_active,
-            skill_revision_id: row.skill_revision_id,
-            skill_revision_number: row.skill_revision_number,
-        });
-    }
+    let total_agent_uses = agent_rows.first().map_or(0, |row| row.total as u64);
+    let agent_revisions: Vec<_> = agent_rows
+        .into_iter()
+        .filter_map(|row| {
+            Some(SkillAgentRevisionUse {
+                agent_id: row.agent_id?,
+                agent_name: row.agent_name?,
+                agent_revision_id: row.agent_revision_id?,
+                is_active: true,
+                skill_revision_id: row.skill_revision_id?,
+                skill_revision_number: row.skill_revision_number,
+            })
+        })
+        .collect();
+    hidden_count += total_agent_uses.saturating_sub(agent_revisions.len() as u64);
 
     Ok(SkillWhereUsed {
         layers,
         agent_revisions,
+        hidden_layer_count,
         hidden_count,
     })
 }

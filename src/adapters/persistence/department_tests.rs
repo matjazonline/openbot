@@ -437,6 +437,52 @@ async fn department_write_round_trips_create_rename_reparent_and_delete() {
     );
 }
 
+#[tokio::test]
+async fn department_delete_refusal_masks_restricted_skill_slug_for_parent_manager() {
+    use crate::{
+        entities::access_level::AccessLevel,
+        use_cases::skill::{SkillManagementPersistence, SkillWrite},
+    };
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let parent = f.create("Parent unit", None).await;
+    let child = f.create("Protected child", Some(parent.id)).await;
+    f.drop_desk(child.id).await;
+    SkillManagementPersistence::create_company(
+        &f.persistence,
+        f.owner,
+        f.company,
+        child.id.as_uuid(),
+        SkillWrite {
+            slug: "protected-deletion-slug".into(),
+            name: "Restricted guide".into(),
+            description: "Access-controlled guide.".into(),
+            instructions: "Restricted instructions.".into(),
+            access_level: Some(AccessLevel::L6),
+            files: None,
+            required_tools: None,
+            created_by: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    for (actor, cleared) in [(f.admin, false), (f.owner, true)] {
+        let error = f
+            .use_cases
+            .delete_department(actor, f.company, child.id)
+            .await
+            .unwrap_err();
+        let AppError::Conflict(message) = error else {
+            panic!("expected the owned-resource refusal, got {error}");
+        };
+        assert!(message.contains("still owns skills or connections"));
+        assert_eq!(message.contains("protected-deletion-slug"), cleared);
+        assert_eq!(message.contains("Restricted skill"), !cleared);
+    }
+}
+
 /// PATCH semantics (01DEP-P01-G1-F3): an edit that names only one field keeps every other, and an
 /// explicit `None` parent makes the department a root.
 #[tokio::test]

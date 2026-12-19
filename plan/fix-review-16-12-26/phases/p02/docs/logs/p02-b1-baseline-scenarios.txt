@@ -1,0 +1,18 @@
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/private/var/folders/y1/v99y__1j741fh8z9fqd8rvlc0000gn/T/openbot-fr16-p02-baseline.iirJ8L/replay)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 12m 39s
+     Running unittests src/lib.rs (/Users/mac02/orca/workspaces/openbot/review-code/target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 2 tests
+test adapters::http::routes::skill_library::http_tests::p02_baseline_json_history_returns_all_full_assets ... baseline JSON history returned 35 revisions and 24489764 bytes
+ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::p02_baseline_authored_move_blocks_frozen_classifier ... baseline accepted the authored move and then refused the frozen classifier on the live skill budget
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6200 filtered out; finished in 8.61s
+

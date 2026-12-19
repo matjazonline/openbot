@@ -6182,6 +6182,7 @@ CREATE TABLE public.workflow_runs (
     -- Whether content_level is a complete account of what the run consumed (phase 05 E3).
     -- Every writer states it; it is only ever lowered.
     content_exact boolean NOT NULL,
+    learning_external_input boolean DEFAULT false NOT NULL,
     company_id uuid NOT NULL,
     id uuid NOT NULL,
     binding_id uuid NOT NULL,
@@ -12431,6 +12432,8 @@ BEGIN
        OR NEW.content_level < OLD.content_level
        OR (OLD.state IN ('succeeded','failed','cancelled') AND NEW.content_level IS DISTINCT FROM OLD.content_level)
        OR (NEW.content_exact AND NOT OLD.content_exact)
+       OR (OLD.learning_external_input AND NOT NEW.learning_external_input)
+       OR (OLD.state IN ('succeeded','failed','cancelled') AND NEW.learning_external_input IS DISTINCT FROM OLD.learning_external_input)
        OR (OLD.state IN ('succeeded','failed','cancelled') AND NEW.content_exact IS DISTINCT FROM OLD.content_exact)
     THEN
         RAISE EXCEPTION 'workflow knowledge facts cannot be lowered or rewritten'
@@ -12438,7 +12441,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
-CREATE TRIGGER workflow_run_knowledge BEFORE UPDATE OF knowledge_ceiling,content_level,content_exact ON public.workflow_runs
+CREATE TRIGGER workflow_run_knowledge BEFORE UPDATE OF knowledge_ceiling,content_level,content_exact,learning_external_input ON public.workflow_runs
     FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_run_knowledge();
 
 CREATE FUNCTION public.guard_message_access_level() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -15344,7 +15347,7 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
         WHERE checkpoint.company_id=exchange.company_id AND checkpoint.id=exchange.checkpoint_id
             AND checkpoint.task_id=exchange.job_id AND checkpoint.workflow_run_id=exchange.run_id
             AND checkpoint.workflow_execution_id=exchange.execution_id AND checkpoint.agent_id=exchange.agent_id
-            AND checkpoint.workflow_prepared->>'version'='11'
+            AND checkpoint.workflow_prepared->>'version'='13'
             AND ((exchange.payload_retained AND checkpoint.workflow_prepared=exchange.frozen_preparation)
                 OR (NOT exchange.payload_retained AND exchange.preparation_digest=sha256(convert_to(checkpoint.workflow_prepared::text,'UTF8'))))
             AND checkpoint.checkpoint->'seed'=checkpoint.workflow_prepared->'history'->'seed'
@@ -15439,7 +15442,7 @@ BEGIN
           AND execution.completed_at IS NULL FOR SHARE OF run NOWAIT;
     PERFORM 1 FROM public.agent_history_conversations WHERE company_id=owner.company_id
         AND id=owner.conversation_id AND active_exchange_id=owner.id FOR UPDATE;
-    IF NOT FOUND OR document->>'version' IS DISTINCT FROM '11'
+    IF NOT FOUND OR document->>'version' IS DISTINCT FROM '13'
         OR document->>'mcp_error_policy' NOT IN ('observe','fail_step')
         OR document->>'mcp_error_policy' IS DISTINCT FROM
             (CASE WHEN source.frozen_inputs ? 'mcp_error_policy'
@@ -15457,18 +15460,22 @@ BEGIN
         IF jsonb_typeof(skill_item) IS DISTINCT FROM 'object'
             OR NOT (skill_item ? 'skill_id' AND skill_item ? 'revision_id' AND skill_item ? 'revision_number'
                     AND skill_item ? 'slug' AND skill_item ? 'name' AND skill_item ? 'description'
-                    AND skill_item ? 'instructions' AND skill_item ? 'layer')
-            OR (skill_item-ARRAY['skill_id','revision_id','revision_number','slug','name','description','instructions','layer']::text[])<>'{}'::jsonb
+                    AND skill_item ? 'instructions' AND skill_item ? 'layer' AND skill_item ? 'access_level')
+            OR (skill_item-ARRAY['skill_id','revision_id','revision_number','slug','name','description','instructions','layer','access_level']::text[])<>'{}'::jsonb
             OR jsonb_typeof(skill_item->'skill_id') IS DISTINCT FROM 'string'
             OR jsonb_typeof(skill_item->'revision_id') IS DISTINCT FROM 'string'
             OR jsonb_typeof(skill_item->'revision_number') IS DISTINCT FROM 'number'
             OR (skill_item->>'revision_number') !~ '^[1-9][0-9]*$'
+            OR jsonb_typeof(skill_item->'access_level') IS DISTINCT FROM 'number'
+            OR (skill_item->>'access_level') !~ '^[0-9]$'
             OR jsonb_typeof(skill_item->'slug') IS DISTINCT FROM 'string'
             OR jsonb_typeof(skill_item->'name') IS DISTINCT FROM 'string'
             OR jsonb_typeof(skill_item->'description') IS DISTINCT FROM 'string'
             OR jsonb_typeof(skill_item->'instructions') IS DISTINCT FROM 'string'
             OR octet_length(skill_item->>'instructions') NOT BETWEEN 1 AND 16384
             OR skill_item->>'layer' NOT IN ('agent','department','desk','step')
+        THEN RETURN false; END IF;
+        IF (skill_item->>'access_level')::smallint > source.content_level
         THEN RETURN false; END IF;
         BEGIN
             PERFORM (skill_item->>'skill_id')::uuid, (skill_item->>'revision_id')::uuid;
@@ -15487,8 +15494,9 @@ BEGIN
             OR (withheld_item->>'revision_number') !~ '^[1-9][0-9]*$'
             OR jsonb_typeof(withheld_item->'slug') IS DISTINCT FROM 'string'
             OR jsonb_typeof(withheld_item->'name') IS DISTINCT FROM 'string'
-            OR withheld_item->>'layer' NOT IN ('department','desk','step')
-            OR withheld_item->>'reason' IS DISTINCT FROM 'skill.unit_unavailable'
+            OR jsonb_typeof(withheld_item->'reason') IS DISTINCT FROM 'string'
+            OR withheld_item->>'layer' NOT IN ('agent','department','desk','step')
+            OR withheld_item->>'reason' NOT IN ('skill.unit_unavailable','skill.above_read_ceiling','skill.pinned')
         THEN RETURN false; END IF;
         BEGIN
             PERFORM (withheld_item->>'skill_id')::uuid, (withheld_item->>'revision_id')::uuid;
@@ -16353,6 +16361,7 @@ CREATE TABLE public.departments (
     learning_signals_dropped bigint NOT NULL DEFAULT 0,
     learning_pass_run_id uuid,
     learning_pass_workflow_id uuid,
+    learning_pass_version_id uuid,
     learning_pass_binding_id uuid,
     learning_pass_schedule_id uuid,
     learning_analyst_agent_id uuid,
@@ -18266,6 +18275,9 @@ CREATE FUNCTION public.workflow_follow_selection(value jsonb) RETURNS jsonb LANG
 DECLARE item jsonb; principal uuid; pins uuid[]:='{}'; roles text[]:='{}'; role_name text;
 BEGIN
     IF jsonb_typeof(value) IS DISTINCT FROM 'array' OR jsonb_array_length(value) NOT BETWEEN 1 AND 19 THEN RETURN NULL; END IF;
+    IF value = '["learning_managers"]'::jsonb THEN
+        RETURN '{"principals":[],"roles":[],"learning_managers":true}'::jsonb;
+    END IF;
     FOR item IN SELECT member.value FROM jsonb_array_elements(value) AS member(value) LOOP
         IF jsonb_typeof(item)='string' THEN
             role_name:=item #>> '{}';
@@ -18426,7 +18438,9 @@ BEGIN
     IF actual IS NULL OR (NEW.root_run_id,NEW.manifest_id,NEW.version_id,NEW.step,NEW.context_department_id)
         IS DISTINCT FROM (actual.root_run_id,actual.manifest_id,actual.version_id,actual.step_id,actual.role_context_department_id)
         OR NEW.selectors IS DISTINCT FROM actual.frozen_inputs->'reviewers'
-        OR expected IS NULL OR NEW.selection IS DISTINCT FROM expected OR jsonb_array_length(expected->'roles')=0
+        OR expected IS NULL OR NEW.selection IS DISTINCT FROM expected
+        OR (jsonb_array_length(expected->'roles')=0 AND expected->>'learning_managers' IS DISTINCT FROM 'true')
+        OR (expected->>'learning_managers' = 'true' AND NOT public.workflow_is_managed_learning_pass(NEW.company_id, NEW.run_id))
         OR NEW.assignment_revision<>1 OR canonical->>'type' IS DISTINCT FROM 'decision.human'
         OR canonical->'with'->'reviewers_follow_role' IS DISTINCT FROM '{"literal":true}'::jsonb
         OR NOT public.workflow_follow_is_open(NEW.company_id,NEW.decision_id) THEN
@@ -18463,6 +18477,13 @@ CREATE FUNCTION public.workflow_follow_role_members(spec public.workflow_follow_
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE reference jsonb; names text[]:='{}'; role_name text; revision bigint; captured jsonb; members uuid[]:='{}'; person uuid; refused boolean:=false;
 BEGIN
+    IF spec.selection->>'learning_managers' = 'true' THEN
+        IF refs IS DISTINCT FROM '[]'::jsonb THEN RETURN NULL; END IF;
+        members := public.workflow_learning_review_managers(spec.company_id, spec.run_id, spec.decision_id);
+        RETURN CASE WHEN cardinality(members)=0 THEN '{"refusal":"role_unavailable","principals":[]}'::jsonb
+                    WHEN cardinality(members)>16 THEN '{"refusal":"too_many","principals":[]}'::jsonb
+                    ELSE jsonb_build_object('refusal',NULL,'principals',to_jsonb(members)) END;
+    END IF;
     IF jsonb_typeof(refs) IS DISTINCT FROM 'array' OR jsonb_array_length(refs) NOT BETWEEN 1 AND 3 THEN RETURN NULL; END IF;
     FOR reference IN SELECT item.value FROM jsonb_array_elements(refs) AS item(value) LOOP
         role_name:=reference->>'role'; revision:=(reference->>'resolution_revision')::bigint;
@@ -18511,14 +18532,15 @@ BEGIN
     saved:=NEW.content;
     IF spec IS NULL OR NEW.assignment_revision<>spec.assignment_revision
         OR saved - ARRAY['roles','reviewers','refusal'] IS DISTINCT FROM jsonb_build_object(
-            'format','workflow-reviewer-assignment-v1','company_id',spec.company_id,'decision_id',spec.decision_id,
+            'format',CASE WHEN spec.selection->>'learning_managers' = 'true'
+                THEN 'workflow-learning-reviewer-assignment-v1' ELSE 'workflow-reviewer-assignment-v1' END,'company_id',spec.company_id,'decision_id',spec.decision_id,
             'root_run_id',spec.root_run_id,'manifest_id',spec.manifest_id,'version_id',spec.version_id,
             'step',spec.step,'context_department_id',spec.context_department_id,'assignment_revision',NEW.assignment_revision)
         OR jsonb_typeof(saved->'reviewers') IS DISTINCT FROM 'array' OR NOT(saved ? 'refusal') THEN
         RAISE EXCEPTION 'reviewer assignment identity must exactly match its flagged source'
             USING ERRCODE='23514',CONSTRAINT='workflow_guard:guard_workflow_reviewer_assignment';
     END IF;
-    IF saved->'roles' IS DISTINCT FROM (SELECT jsonb_agg(value ORDER BY value->>'role') FROM jsonb_array_elements(saved->'roles') AS role(value))
+    IF saved->'roles' IS DISTINCT FROM (SELECT coalesce(jsonb_agg(value ORDER BY value->>'role'), '[]') FROM jsonb_array_elements(saved->'roles') AS role(value))
         OR saved->'reviewers' IS DISTINCT FROM (SELECT coalesce(jsonb_agg(value ORDER BY (value->>'ordinal')::smallint),'[]')
             FROM jsonb_array_elements(saved->'reviewers') AS member(value)) THEN
         RAISE EXCEPTION 'canonical assignment arrays must be ordered'
@@ -24051,6 +24073,7 @@ CREATE TABLE public.learnings (
     retired_at timestamp with time zone,
     retired_by jsonb,
     retired_reason text,
+    retired_pass_run_id uuid,
     replaces_id uuid,
     folded_into uuid,
     CONSTRAINT learnings_pkey PRIMARY KEY (id),
@@ -24067,6 +24090,11 @@ CREATE TABLE public.learnings (
         REFERENCES public.workflow_decisions(company_id, id),
     CONSTRAINT learnings_pass_run_fk FOREIGN KEY (company_id, pass_run_id)
         REFERENCES public.workflow_runs(company_id, id),
+    CONSTRAINT learnings_retired_pass_run_fk FOREIGN KEY (company_id, retired_pass_run_id)
+        REFERENCES public.workflow_runs(company_id, id),
+    CONSTRAINT learnings_retired_pass_run_check CHECK (
+        (retired_reason IS NOT DISTINCT FROM 'pass_reviewed') = (retired_pass_run_id IS NOT NULL)
+    ),
     CONSTRAINT learnings_replaces_fk FOREIGN KEY (company_id, replaces_id)
         REFERENCES public.learnings(company_id, id),
     CONSTRAINT learnings_scope_check CHECK (
@@ -24080,6 +24108,9 @@ CREATE TABLE public.learnings (
     ),
     CONSTRAINT learnings_text_check CHECK (
         btrim(text) = text AND octet_length(text) BETWEEN 1 AND 512
+        AND (kind <> 'rule' OR (
+            text !~ '[[:cntrl:]]' AND text !~ U&'[\2028\2029]'
+        ))
     ),
     CONSTRAINT learnings_origin_check CHECK (
         (origin = 'manual'::text AND decision_id IS NULL AND pass_run_id IS NULL)
@@ -24089,7 +24120,7 @@ CREATE TABLE public.learnings (
     CONSTRAINT learnings_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
     CONSTRAINT learnings_state_check CHECK (
         (state = 'active'::text AND retired_at IS NULL AND retired_by IS NULL AND retired_reason IS NULL AND folded_into IS NULL)
-        OR (state = 'retired'::text AND retired_at IS NOT NULL AND retired_by IS NOT NULL AND public.valid_creation_provenance(retired_by) AND retired_reason IN ('manual', 'superseded', 'folded', 'orphan_retired') AND (folded_into IS NULL OR retired_reason = 'folded'::text))
+        OR (state = 'retired'::text AND retired_at IS NOT NULL AND retired_by IS NOT NULL AND public.valid_creation_provenance(retired_by) AND retired_reason IN ('manual', 'superseded', 'folded', 'orphan_retired', 'pass_reviewed') AND (folded_into IS NULL OR retired_reason = 'folded'::text))
     ),
     CONSTRAINT learnings_not_self_replace CHECK (replaces_id IS NULL OR replaces_id <> id)
 );
@@ -24164,9 +24195,9 @@ BEGIN
         END IF;
         RAISE EXCEPTION 'Retired learnings are immutable' USING ERRCODE = '23514';
     END IF;
-    IF (to_jsonb(NEW) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into']::text[])
+    IF (to_jsonb(NEW) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into', 'retired_pass_run_id']::text[])
         IS DISTINCT FROM
-       (to_jsonb(OLD) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into']::text[])
+       (to_jsonb(OLD) - ARRAY['state', 'retired_at', 'retired_by', 'retired_reason', 'folded_into', 'retired_pass_run_id']::text[])
     THEN
         RAISE EXCEPTION 'Learnings are immutable except for retirement' USING ERRCODE = '23514';
     END IF;
@@ -24219,10 +24250,12 @@ CREATE TABLE public.learning_signals (
     expected_label text,
     author jsonb NOT NULL,
     external boolean NOT NULL,
+    content_exact boolean DEFAULT true NOT NULL,
     access_level public.access_level DEFAULT 0 NOT NULL,
     state text DEFAULT 'pending'::text NOT NULL,
     pass_run_id uuid,
     deferrals smallint DEFAULT 0 NOT NULL,
+    queued_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     handled_at timestamp with time zone,
     CONSTRAINT learning_signals_pkey PRIMARY KEY (id),
@@ -24287,7 +24320,7 @@ CREATE TABLE public.learning_signals (
     CONSTRAINT learning_signals_state_check CHECK (
         (state = 'pending'::text AND pass_run_id IS NULL AND handled_at IS NULL)
         OR (state = 'claimed'::text AND pass_run_id IS NOT NULL AND handled_at IS NULL)
-        OR (state IN ('handled', 'dropped') AND handled_at IS NOT NULL)
+        OR (state IN ('handled', 'dismissed', 'dropped') AND handled_at IS NOT NULL)
     ),
     CONSTRAINT learning_signals_deferrals_check CHECK (deferrals >= 0 AND deferrals <= 10)
 );
@@ -24301,7 +24334,7 @@ CREATE UNIQUE INDEX learning_signals_one_failure_per_run_idx
     WHERE kind = 'run_failure'::text;
 
 CREATE INDEX learning_signals_pending_dept_idx
-    ON public.learning_signals (company_id, department_id, created_at, id)
+    ON public.learning_signals (company_id, department_id, queued_at, id)
     WHERE state = 'pending'::text;
 
 CREATE INDEX learning_signals_run_suggestions_idx
@@ -24312,9 +24345,13 @@ CREATE INDEX learning_signals_pass_claimed_idx
     ON public.learning_signals (company_id, pass_run_id)
     WHERE state = 'claimed'::text;
 
+CREATE INDEX learning_signals_active_queue_idx
+    ON public.learning_signals (company_id, department_id)
+    WHERE state IN ('pending', 'claimed');
+
 CREATE INDEX learning_signals_retention_idx
     ON public.learning_signals (handled_at, id)
-    WHERE state IN ('handled', 'dropped');
+    WHERE state IN ('handled', 'dismissed', 'dropped');
 
 CREATE FUNCTION public.guard_learning_signal_desk_kind() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -24339,6 +24376,9 @@ ALTER TABLE ONLY public.departments
         REFERENCES public.workflow_runs(company_id, id) ON DELETE SET NULL (learning_pass_run_id),
     ADD CONSTRAINT departments_learning_pass_workflow_fk FOREIGN KEY (company_id, learning_pass_workflow_id)
         REFERENCES public.workflow_definitions(company_id, id) ON DELETE SET NULL (learning_pass_workflow_id),
+    ADD CONSTRAINT departments_learning_pass_version_fk
+        FOREIGN KEY (company_id, learning_pass_workflow_id, learning_pass_version_id)
+        REFERENCES public.workflow_versions(company_id, workflow_id, id) ON DELETE SET NULL (learning_pass_version_id),
     ADD CONSTRAINT departments_learning_pass_binding_fk FOREIGN KEY (company_id, learning_pass_binding_id)
         REFERENCES public.workflow_bindings(company_id, id) ON DELETE SET NULL (learning_pass_binding_id),
     ADD CONSTRAINT departments_learning_pass_schedule_fk FOREIGN KEY (company_id, learning_pass_schedule_id)
@@ -24346,9 +24386,104 @@ ALTER TABLE ONLY public.departments
     ADD CONSTRAINT departments_learning_analyst_agent_fk FOREIGN KEY (company_id, learning_analyst_agent_id)
         REFERENCES public.agents(company_id, id) ON DELETE SET NULL (learning_analyst_agent_id);
 
+-- The provisioned version is part of pass identity. Ordinary publication can reuse the
+-- workflow and binding IDs without granting learning step authority to that version.
+CREATE FUNCTION public.managed_learning_pass_department(
+    company uuid, binding uuid, definition uuid, version uuid, desk uuid
+) RETURNS uuid LANGUAGE sql STABLE AS $$
+    SELECT department.id
+    FROM public.channels AS channel
+    JOIN public.departments AS department
+      ON department.company_id = channel.company_id AND department.id = channel.department_id
+    WHERE channel.company_id = company AND channel.id = desk AND channel.kind = 'desk'
+      AND department.archived_at IS NULL
+      AND department.learning_pass_binding_id = binding
+      AND department.learning_pass_workflow_id = definition
+      AND department.learning_pass_version_id = version
+$$;
+
+CREATE FUNCTION public.workflow_is_managed_learning_pass(company uuid, run_identity uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM public.workflow_runs AS run
+        WHERE run.company_id = company AND run.id = run_identity
+          AND run.is_learning_pass AND run.parent_run_id IS NULL
+          AND public.managed_learning_pass_department(
+              run.company_id, run.binding_id, run.workflow_id, run.version_id, run.channel_id) IS NOT NULL)
+$$;
+
+-- Review recipients and edited submissions share the authority for each kept target.
+CREATE FUNCTION public.workflow_learning_review_items_allowed(
+    company uuid, actor uuid, clearance smallint, proposal jsonb
+) RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(
+            COALESCE(proposal->'items', '[]') || COALESCE(proposal->'folds', '[]')
+        ) AS work(item)
+        WHERE item->>'keep' IS DISTINCT FROM 'false'
+          AND (GREATEST((item->>'level')::smallint, (item->>'max_source_level')::smallint,
+                        (item->>'max_absorbed_level')::smallint, (item->>'required_access_level')::smallint,
+                        (item->>'target_access_level')::smallint, 0) > clearance
+               OR (item->'scope'->>'kind' = 'step' AND
+                   public.workflow_definition_management_role(
+                       actor, company, (item->'scope'->>'workflow_id')::uuid) IS NULL)))
+$$;
+
+CREATE FUNCTION public.workflow_learning_review_managers(company uuid, run_identity uuid, decision_id uuid)
+RETURNS uuid[] LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE managed AS (
+        SELECT run.content_level, execution.frozen_inputs->'proposal' AS proposal,
+               public.managed_learning_pass_department(
+            run.company_id, run.binding_id, run.workflow_id, run.version_id, run.channel_id) AS department
+        FROM public.workflow_runs AS run
+        JOIN public.workflow_decisions AS decision ON decision.company_id = run.company_id
+          AND decision.run_id = run.id AND decision.id = decision_id
+        JOIN public.workflow_executions AS execution ON execution.company_id = decision.company_id
+          AND execution.run_id = decision.run_id AND execution.id = decision.execution_id
+        WHERE run.company_id = company AND run.id = run_identity
+          AND run.is_learning_pass AND run.parent_run_id IS NULL
+    ), ancestors AS (
+        SELECT department.id, department.parent_id, department.archived_at, 1 AS depth
+        FROM managed JOIN public.departments AS department
+          ON department.company_id = company AND department.id = managed.department
+        UNION ALL
+        SELECT department.id, department.parent_id, department.archived_at, ancestors.depth + 1
+        FROM ancestors JOIN public.departments AS department
+          ON department.company_id = company AND department.id = ancestors.parent_id
+        WHERE ancestors.depth < 8
+    ), candidates AS (
+        SELECT holder.principal_id
+        FROM ancestors JOIN public.department_roles AS holder
+          ON holder.company_id = company AND holder.department_id = ancestors.id
+        WHERE ancestors.archived_at IS NULL AND public.heads_unit(holder)
+        UNION
+        SELECT holder.principal_id
+        FROM public.departments AS root
+        JOIN public.department_roles AS holder
+          ON holder.company_id = root.company_id AND holder.department_id = root.id
+        WHERE root.company_id = company AND root.is_root AND holder.role IN ('owner', 'admin')
+    )
+    SELECT ARRAY(
+        SELECT principal.id FROM managed CROSS JOIN candidates
+        JOIN public.principals AS principal
+          ON principal.company_id = company AND principal.id = candidates.principal_id
+        JOIN LATERAL public.membership_of(principal.user_id, company) AS member ON true
+        WHERE managed.department IS NOT NULL AND principal.kind = 'person'
+          AND public.unit_management_role(principal.user_id, company, managed.department) IS NOT NULL
+          AND (member.role = 'owner' OR member.access_level >= managed.content_level)
+          AND public.workflow_learning_review_items_allowed(
+              company, principal.user_id,
+              CASE WHEN member.role = 'owner' THEN 9::smallint ELSE member.access_level::smallint END,
+              managed.proposal)
+          AND public.workflow_follow_reviewer_eligible(company, run_identity, principal.id)
+        ORDER BY principal.id LIMIT 17)
+$$;
+
 CREATE UNIQUE INDEX departments_learning_pass_schedule_unique
     ON public.departments (company_id, learning_pass_schedule_id)
     WHERE learning_pass_schedule_id IS NOT NULL;
+
+CREATE INDEX learnings_retired_pass_run_idx ON public.learnings (company_id, retired_pass_run_id)
+    WHERE retired_pass_run_id IS NOT NULL;
 
 CREATE TABLE public.learning_sources (
     company_id uuid NOT NULL,
@@ -24366,6 +24501,16 @@ CREATE TABLE public.learning_sources (
 
 CREATE INDEX learning_sources_signal_idx
     ON public.learning_sources (company_id, signal_id);
+
+-- A queue refusal is known after submission. Keep it alongside the immutable decision
+-- so the original submitter receives the same result on replay.
+CREATE TABLE public.learning_decision_capture_refusals (
+    company_id uuid NOT NULL,
+    decision_id uuid NOT NULL,
+    PRIMARY KEY (company_id, decision_id),
+    FOREIGN KEY (company_id, decision_id)
+        REFERENCES public.workflow_decisions(company_id, id) ON DELETE CASCADE
+);
 
 CREATE TABLE public.learning_step_receipts (
     company_id uuid NOT NULL,
@@ -24391,6 +24536,8 @@ CREATE TABLE public.skill_revisions (
     company_id uuid,
     skill_id uuid NOT NULL,
     number integer NOT NULL,
+    slug public.citext NOT NULL,
+    access_level public.access_level DEFAULT 0 NOT NULL,
     name text NOT NULL,
     description text NOT NULL,
     instructions text NOT NULL,
@@ -24404,7 +24551,12 @@ CREATE TABLE public.skill_revisions (
     CONSTRAINT skill_revisions_company_id_id_key UNIQUE (company_id, id),
     CONSTRAINT skill_revisions_skill_number_key UNIQUE (skill_id, number),
     CONSTRAINT skill_revisions_skill_id_key UNIQUE (skill_id, id),
+    CONSTRAINT skill_revisions_skill_slug_key UNIQUE (skill_id, id, slug),
     CONSTRAINT skill_revisions_number_check CHECK (number >= 1),
+    CONSTRAINT skill_revisions_slug_check CHECK (
+        char_length(slug::text) <= 120 AND slug::text ~ '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+    ),
+    CONSTRAINT skill_revisions_library_public_check CHECK (company_id IS NOT NULL OR access_level = 0),
     CONSTRAINT skill_revisions_name_bounded CHECK (((btrim(name) <> ''::text) AND (char_length(name) <= 120))),
     CONSTRAINT skill_revisions_description_bounded CHECK (((btrim(description) <> ''::text) AND (char_length(description) <= 500))),
     CONSTRAINT skill_revisions_instructions_bounded CHECK (((btrim(instructions) <> ''::text) AND (octet_length(instructions) <= 16384))),
@@ -24426,13 +24578,21 @@ CREATE TABLE public.skill_revisions (
 CREATE INDEX skill_revisions_skill_number_desc_idx
     ON public.skill_revisions (skill_id, number DESC);
 
+CREATE FUNCTION public.skill_reader_level(actor uuid, company uuid)
+RETURNS smallint LANGUAGE sql STABLE AS $$
+    SELECT COALESCE((
+        SELECT CASE WHEN member.role = 'owner' THEN 9 ELSE member.access_level::smallint END
+        FROM public.membership_of(actor, company) AS member
+    ), -1)::smallint
+$$;
+
 CREATE INDEX skill_revisions_decision_idx
     ON public.skill_revisions (company_id, decision_id)
     WHERE decision_id IS NOT NULL;
 
 ALTER TABLE ONLY public.skills
-    ADD CONSTRAINT skills_current_revision_fk FOREIGN KEY (id, current_revision_id)
-        REFERENCES public.skill_revisions(skill_id, id) DEFERRABLE INITIALLY DEFERRED;
+    ADD CONSTRAINT skills_current_revision_fk FOREIGN KEY (id, current_revision_id, slug)
+        REFERENCES public.skill_revisions(skill_id, id, slug) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY public.learnings
     ADD CONSTRAINT learnings_folded_into_fk FOREIGN KEY (company_id, folded_into)

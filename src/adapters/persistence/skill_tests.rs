@@ -60,6 +60,7 @@ async fn company_owner(persistence: &PostgresPersistence, company_id: Uuid) -> U
 
 fn skill_write(slug: impl Into<String>) -> SkillWrite {
     let mut write = SkillWrite {
+        access_level: None,
         files: None,
         required_tools: None,
         slug: slug.into(),
@@ -90,6 +91,7 @@ async fn a_company_skill_round_trips() {
     let company_id = company(&persistence, "roundtrip").await;
     let created = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("invoice-review"),
@@ -97,7 +99,11 @@ async fn a_company_skill_round_trips() {
         .await
         .unwrap();
     let loaded = persistence
-        .get_company(company_id, created.id)
+        .get_company(
+            company_owner(&persistence, company_id).await,
+            company_id,
+            created.id,
+        )
         .await
         .unwrap()
         .unwrap();
@@ -177,6 +183,7 @@ async fn another_companys_skill_is_not_readable_updatable_or_deletable() {
     let intruder = company(&persistence, "intruder").await;
     let skill = persistence
         .create_company(
+            company_owner(&persistence, owner).await,
             owner,
             persistence.test_root_unit(owner).await,
             skill_write("private-skill"),
@@ -186,7 +193,11 @@ async fn another_companys_skill_is_not_readable_updatable_or_deletable() {
 
     assert!(
         persistence
-            .get_company(intruder, skill.id)
+            .get_company(
+                company_owner(&persistence, intruder).await,
+                intruder,
+                skill.id
+            )
             .await
             .unwrap()
             .is_none()
@@ -216,7 +227,7 @@ async fn another_companys_skill_is_not_readable_updatable_or_deletable() {
     );
     assert!(
         persistence
-            .get_company(owner, skill.id)
+            .get_company(company_owner(&persistence, owner).await, owner, skill.id)
             .await
             .unwrap()
             .is_some()
@@ -233,6 +244,7 @@ async fn capability_selection_is_scoped_and_updates_atomically() {
     let other_company_id = company(&persistence, "atomic-other").await;
     let skill = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("owned-skill"),
@@ -241,6 +253,7 @@ async fn capability_selection_is_scoped_and_updates_atomically() {
         .unwrap();
     let foreign = persistence
         .create_company(
+            company_owner(&persistence, other_company_id).await,
             other_company_id,
             persistence.test_root_unit(other_company_id).await,
             skill_write("foreign-skill"),
@@ -265,7 +278,7 @@ async fn capability_selection_is_scoped_and_updates_atomically() {
             .is_err()
     );
     let snapshot = persistence
-        .load_capabilities(company_id, agent.id)
+        .load_capabilities(company_id, agent.id, None)
         .await
         .unwrap()
         .unwrap();
@@ -288,6 +301,7 @@ async fn a_capability_snapshot_never_mixes_an_agent_row_with_a_different_relatio
     let company_id = company(&persistence, "snapshot-version").await;
     let first = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("snapshot-first"),
@@ -296,6 +310,7 @@ async fn a_capability_snapshot_never_mixes_an_agent_row_with_a_different_relatio
         .unwrap();
     let second = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("snapshot-second"),
@@ -344,7 +359,7 @@ async fn a_capability_snapshot_never_mixes_an_agent_row_with_a_different_relatio
 
     for _ in 0..200 {
         let snapshot = persistence
-            .load_capabilities(company_id, agent.id)
+            .load_capabilities(company_id, agent.id, None)
             .await
             .unwrap()
             .unwrap();
@@ -372,6 +387,7 @@ async fn deleting_either_side_cascades_a_company_agent_skill_selection() {
     let company_id = company(&persistence, "cascade").await;
     let skill = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("cascade-skill"),
@@ -468,6 +484,7 @@ async fn picking_a_library_agent_copies_its_skills_with_the_agent_and_channel() 
     // Force the shared indirect-copy path to choose a new native identity.
     SkillManagementPersistence::create_company(
         &persistence,
+        company_owner(&persistence, company_id).await,
         company_id,
         persistence.test_root_unit(company_id).await,
         bundled.clone(),
@@ -518,27 +535,32 @@ async fn picking_a_library_agent_copies_its_skills_with_the_agent_and_channel() 
         .unwrap()
         .agent;
     let snapshot = persistence
-        .load_capabilities(company_id, created.id)
+        .load_capabilities(company_id, created.id, None)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(snapshot.skills.len(), 1);
     assert_eq!(snapshot.skills[0].company_id, Some(company_id));
     assert_ne!(snapshot.skills[0].id, source_skill.id);
-    assert_eq!(snapshot.skills[0].files, source_skill.files);
+    let copied = persistence
+        .get_company(
+            company_owner(&persistence, company_id).await,
+            company_id,
+            snapshot.skills[0].id,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(copied.files, source_skill.files);
     assert_eq!(
-        crate::entities::skill_bundle::skill_markdown_metadata(&snapshot.skills[0].instructions)
+        crate::entities::skill_bundle::skill_markdown_metadata(&copied.instructions)
             .unwrap()
             .unwrap()
             .name,
         snapshot.skills[0].slug.as_str()
     );
     assert!(snapshot.skills[0].slug.as_str().ends_with("-2"));
-    assert!(
-        snapshot.skills[0]
-            .instructions
-            .ends_with("\nRun scripts/check.py.\n")
-    );
+    assert!(copied.instructions.ends_with("\nRun scripts/check.py.\n"));
     assert!(
         persistence
             .get_library(source_skill.id)
@@ -557,6 +579,7 @@ async fn database_bounds_skill_positions() {
     let company_id = company(&persistence, "bounds").await;
     let skill = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("bounded-skill"),
@@ -586,6 +609,7 @@ async fn database_scope_trigger_refuses_live_cross_library_skill_links() {
     let company_id = company(&persistence, "scope-trigger").await;
     let company_skill = persistence
         .create_company(
+            company_owner(&persistence, company_id).await,
             company_id,
             persistence.test_root_unit(company_id).await,
             skill_write("company-only"),
@@ -657,6 +681,13 @@ async fn a_stored_skill_the_domain_refuses_is_a_contextual_conversion_error() {
         &[],
     )
     .await;
-    let error = persistence.get_company(company_id, id).await.unwrap_err();
+    let error = persistence
+        .get_company(
+            company_owner(&persistence, company_id).await,
+            company_id,
+            id,
+        )
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains(&id.to_string()), "{error}");
 }

@@ -1,0 +1,262 @@
+diff --git a/src/adapters/http/routes/skill_library/http_tests.rs b/src/adapters/http/routes/skill_library/http_tests.rs
+index 1e6fb1eb..87db108f 100644
+--- a/src/adapters/http/routes/skill_library/http_tests.rs
++++ b/src/adapters/http/routes/skill_library/http_tests.rs
+@@ -424,3 +424,86 @@ fn dump_skill_bundle_browser_fixtures() {
+     )
+     .unwrap();
+ }
++
++#[tokio::test]
++async fn p02_baseline_json_history_returns_all_full_assets() {
++    use crate::use_cases::skill::SkillManagementPersistence;
++
++    let Some(f) = Fixture::new().await else {
++        return;
++    };
++    sqlx::query("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=$1")
++        .bind(f.admin)
++        .execute(&f.database.pool)
++        .await
++        .unwrap();
++    let (app, authority) = app(&f).await;
++    let owner = cookie(&f, &authority, f.owner).await;
++    let mut input = payload("large-history");
++    input["files"] = json!([
++        SkillFile::from_bytes(
++            "assets/example.bin".into(),
++            &vec![0x71; MAX_SKILL_ASSET_BYTES / 2],
++            false
++        )
++        .unwrap(),
++        SkillFile::from_bytes(
++            "assets/second.bin".into(),
++            &vec![0x38; MAX_SKILL_ASSET_BYTES / 2],
++            false
++        )
++        .unwrap(),
++    ]);
++    let response = app
++        .clone()
++        .oneshot(request(
++            "POST",
++            &format!("/api/companies/{}/skills", f.company),
++            &owner,
++            serde_json::to_vec(&input).unwrap(),
++            "application/json",
++        ))
++        .await
++        .unwrap();
++    assert_eq!(response.status(), StatusCode::CREATED);
++    let first: Skill = serde_json::from_value(value(response).await).unwrap();
++    let mut current = first.current_revision_id;
++    for edit in 2..=35 {
++        let updated = SkillManagementPersistence::update_company(
++            &*f.persistence,
++            f.owner,
++            f.company,
++            first.id,
++            current,
++            SkillWrite {
++                slug: "large-history".into(),
++                name: "Directory skill".into(),
++                description: "Use its files.".into(),
++                instructions: format!("Instruction version {edit}."),
++                files: None,
++                required_tools: None,
++                created_by: None,
++            },
++        )
++        .await
++        .unwrap();
++        current = updated.current_revision_id;
++    }
++
++    let suffix = format!("companies/{}/skills/{}", f.company, first.id);
++    let get = |path: String, viewer: &HeaderValue| {
++        app.clone()
++            .oneshot(request("GET", &path, viewer, vec![], "application/json"))
++    };
++    let response = get(format!("/api/{suffix}/revisions"), &owner)
++        .await
++        .unwrap();
++    assert_eq!(response.status(), StatusCode::OK);
++    let body = to_bytes(response.into_body(), 40 * 1024 * 1024).await.unwrap();
++    let payload: Value = serde_json::from_slice(&body).unwrap();
++    let revisions = payload.as_array().unwrap();
++    assert_eq!(revisions.len(), 35);
++    assert!(body.len() > MAX_SKILL_ASSET_BYTES * 35);
++    assert_eq!(revisions[0]["files"].as_array().unwrap().len(), 2);
++    eprintln!("baseline JSON history returned {} revisions and {} bytes", revisions.len(), body.len());
++}
+diff --git a/src/adapters/persistence/workflow/learning_e2e_tests.rs b/src/adapters/persistence/workflow/learning_e2e_tests.rs
+index 13b96baf..3adada11 100644
+--- a/src/adapters/persistence/workflow/learning_e2e_tests.rs
++++ b/src/adapters/persistence/workflow/learning_e2e_tests.rs
+@@ -2127,3 +2127,166 @@ async fn learning_e2e_review_revocation_keeps_all_refusals_and_preserves_feedbac
+             .any(|message| message.contains("dismiss"))
+     );
+ }
++
++#[tokio::test]
++async fn p02_baseline_authored_move_blocks_frozen_classifier() {
++    use crate::domain::entities::skill::{LayerSkillTarget, MAX_MODEL_ONLY_STEP_SKILL_BYTES};
++    use crate::application::workflow::checkpoints::WorkflowCheckpointStore;
++    let f = Box::pin(FoldFixture::new()).await;
++    let dept = f.create_dept("Support", "support", None).await;
++    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
++        .await;
++    let desk = f.pass_desk(dept.id).await;
++    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
++    let key = f.agent_key(analyst).await;
++    let initial = workflow(
++        "target",
++        json!({
++            "target": classify(&key, "finish"), "finish": finish(),
++        }),
++    );
++    let (definition, bound_version, binding) = f
++        .publish_and_bind(f.owner, dept.id, desk, initial, f.owner)
++        .await;
++    let (original_skill, original_revision) = f
++        .create_skill(dept.id, "classifier-guide", "Frozen billing guidance.")
++        .await;
++    f.skills
++        .attach_layer_skill(
++            f.owner,
++            f.company.as_uuid(),
++            LayerSkillTarget::Step {
++                workflow_id: definition.as_uuid(),
++                step_key: "target".into(),
++            },
++            original_skill,
++        )
++        .await
++        .unwrap();
++    let frozen_run = f
++        .admit_binding(f.owner, binding, desk, json!({}), "classifier-before-move")
++        .await;
++    let claim = f.first_claim(frozen_run).await;
++    let prepared = f
++        .persistence
++        .prepare_agent(&claim, lease())
++        .await
++        .unwrap()
++        .expect_ready();
++    assert_eq!(
++        prepared.prepared.skills().items[0].revision_id,
++        original_revision
++    );
++    let frozen = prepared.prepared.spec(claim.fence).unwrap();
++    f.persistence
++        .open_workflow_checkpoint(claim.fence, &frozen, lease())
++        .await
++        .unwrap();
++    f.persistence
++        .release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
++        .await
++        .unwrap();
++    let target = DefinitionTarget {
++        company: f.company,
++        actor: f.actor(f.owner),
++        workflow: definition,
++    };
++    let definitions = f.engine.services().definitions(vec![], vec![]);
++    let mut next = workflow(
++        "old",
++        json!({
++            "old": agent_run(&key, "Collect the details.", "target"),
++            "target": agent_run(&key, "Review the details.", "finish"),
++            "finish": finish(),
++        }),
++    );
++    next["workflow_id"] = json!(definition.as_uuid());
++    definitions
++        .save(SaveDraft {
++            target,
++            expected: Some(DraftRevision::new(1).unwrap()),
++            content: DraftContent {
++                title: "Agent steps".into(),
++                description: String::new(),
++                source: next.to_string(),
++            },
++        })
++        .await
++        .unwrap();
++    definitions
++        .publish(PublishDraft {
++            target,
++            expected: DraftRevision::new(2).unwrap(),
++            version: VersionId::new(Uuid::new_v4()),
++            key: IdempotencyKey::parse("publish-agent-steps").unwrap(),
++            practice_moves: vec![],
++        })
++        .await
++        .unwrap();
++    let (skill, _) = f
++        .create_skill(
++            dept.id,
++            "oversized-step-guide",
++            &"x".repeat(MAX_MODEL_ONLY_STEP_SKILL_BYTES + 1),
++        )
++        .await;
++    f.skills
++        .attach_layer_skill(
++            f.owner,
++            f.company.as_uuid(),
++            LayerSkillTarget::Step {
++                workflow_id: definition.as_uuid(),
++                step_key: "old".into(),
++            },
++            skill,
++        )
++        .await
++        .unwrap();
++    let still_bound: Uuid = sqlx::query_scalar(
++        "SELECT config.version_id FROM workflow_bindings AS binding
++          JOIN workflow_binding_revisions AS config ON config.company_id=binding.company_id
++           AND config.binding_id=binding.id AND config.revision=binding.configuration_revision
++         WHERE binding.company_id=$1 AND binding.id=$2 AND binding.active",
++    )
++    .bind(f.company.as_uuid())
++    .bind(binding.as_uuid())
++    .fetch_one(f.pool())
++    .await
++    .unwrap();
++    assert_eq!(still_bound, bound_version.as_uuid());
++
++    next["entry"] = json!("target");
++    next["steps"].as_object_mut().unwrap().remove("old");
++    definitions
++        .save(SaveDraft {
++            target,
++            expected: Some(DraftRevision::new(2).unwrap()),
++            content: DraftContent {
++                title: "Moved step".into(),
++                description: String::new(),
++                source: next.to_string(),
++            },
++        })
++        .await
++        .unwrap();
++    let published = definitions
++        .publish(PublishDraft {
++            target,
++            expected: DraftRevision::new(3).unwrap(),
++            version: VersionId::new(Uuid::new_v4()),
++            key: IdempotencyKey::parse("publish-moved-guide").unwrap(),
++            practice_moves: vec![PracticeMove::move_to("old", "target")],
++        })
++        .await;
++    published.expect("baseline accepts the move onto a still-bound classifier");
++    let retry = f.first_claim(frozen_run).await;
++    assert_ne!(retry.fence.worker, claim.fence.worker);
++    let result = f.persistence.prepare_agent(&retry, lease()).await;
++    match result {
++        Err(crate::app_error::AppError::BadRequest(message)) => assert!(message.contains("skill.too_large_for_step"), "{message}"),
++        Err(error) => panic!("expected a step skill budget error, got {error}"),
++        Ok(_) => panic!("baseline unexpectedly resumed the checkpoint"),
++    }
++    eprintln!("baseline accepted the authored move and then refused the frozen classifier on the live skill budget");
++    f.persistence.release_io(retry.fence, lease(), LeaseReleaseCause::LocalInterruption).await.unwrap();
++}

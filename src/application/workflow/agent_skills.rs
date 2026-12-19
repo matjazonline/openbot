@@ -74,7 +74,8 @@ pub struct PreparedSkill {
     pub skill_id: Uuid,
     pub revision_id: Uuid,
     pub revision_number: i32,
-    /// Unique skill slug within the company; canonical rendering and `read_skill` lookup key.
+    pub access_level: crate::entities::access_level::AccessLevel,
+    /// Descriptive slug at the time the revision was written.
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -117,10 +118,14 @@ impl PreparedSkills {
     pub fn from_agent_skills(skills: &[ResolvedAgentSkill]) -> Self {
         let items: Vec<PreparedSkill> = skills
             .iter()
+            .filter(|assigned| {
+                assigned.skill.access_level == crate::entities::access_level::AccessLevel::PUBLIC
+            })
             .map(|assigned| PreparedSkill {
                 skill_id: assigned.skill.skill_id,
                 revision_id: assigned.skill.revision_id,
                 revision_number: assigned.skill.revision_number.max(1),
+                access_level: assigned.skill.access_level,
                 slug: assigned.skill.name.as_str().to_owned(),
                 name: if assigned.skill.display_name.is_empty() {
                     assigned.skill.name.as_str().to_owned()
@@ -174,6 +179,10 @@ impl PreparedSkills {
         self.items.iter().map(|s| s.instructions.len()).sum()
     }
 
+    pub fn max_access_level(&self) -> Option<crate::entities::access_level::AccessLevel> {
+        self.items.iter().map(|skill| skill.access_level).max()
+    }
+
     pub fn validate_for_step(&self, step: ModelStep) -> AppResult<()> {
         if self.items.len() > 128 || self.withheld.len() > 128 {
             return Err(AppError::BadRequest(
@@ -200,8 +209,10 @@ impl PreparedSkills {
         }
         for withheld in &self.withheld {
             if withheld.revision_number < 1
-                || withheld.layer == SkillLayer::Agent
-                || withheld.reason != UNIT_UNAVAILABLE_CODE
+                || !matches!(
+                    withheld.reason.as_str(),
+                    UNIT_UNAVAILABLE_CODE | "skill.above_read_ceiling" | "skill.pinned"
+                )
             {
                 return Err(AppError::BadRequest(
                     "Withheld skill entry is invalid".into(),
@@ -258,7 +269,7 @@ impl PreparedSkills {
                 }
             }
             SkillRenderMode::OnDemand => {
-                text.push_str("\n\nAvailable skills (call read_skill with a skill name to read its full instructions):");
+                text.push_str("\n\nAvailable skills (call read_skill with a listed revision_id to read its full instructions):");
                 for skill in &self.items {
                     text.push_str("\n- ");
                     text.push_str(&skill.slug);
@@ -266,14 +277,18 @@ impl PreparedSkills {
                     text.push_str(skill.layer.as_str());
                     text.push_str("): ");
                     text.push_str(&skill.description);
+                    text.push_str(" [revision_id: ");
+                    text.push_str(&skill.revision_id.to_string());
+                    text.push(']');
                 }
             }
         }
     }
 
-    pub fn find_by_slug(&self, slug: &str) -> Option<&PreparedSkill> {
-        let trimmed = slug.trim();
-        self.items.iter().find(|skill| skill.slug == trimmed)
+    pub fn find_revision(&self, revision_id: Uuid) -> Option<&PreparedSkill> {
+        self.items
+            .iter()
+            .find(|skill| skill.revision_id == revision_id)
     }
 }
 
@@ -290,13 +305,12 @@ pub fn read_skill_prepared_tool() -> AppResult<PreparedTool> {
         input_schema: json!({
             "type": "object",
             "additionalProperties": false,
-            "required": ["name"],
+            "required": ["revision_id"],
             "properties": {
-                "name": {
+                "revision_id": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120,
-                    "description": "Slug of a listed skill from the step's available skills."
+                    "format": "uuid",
+                    "description": "Revision identifier listed in the step's available skills."
                 }
             }
         }),

@@ -24,12 +24,14 @@ use crate::{
         workflow::{
             IdempotencyKey, RelatedAssociation, RelatedChannelId,
             agent::AgentPreparation,
+            checkpoints::WorkflowCheckpointStore,
             decisions::*,
             lease::{LeasePolicy, LeaseReleaseCause, WorkflowLeases},
             lifecycle::{
                 BindingTarget, ConfigureBinding, DefinitionTarget, DraftContent, PracticeMove,
                 PublishDraft, SaveDraft, SetBindingActivity,
             },
+            run_views::{RunReadScope, RunViews},
         },
     },
     domain::{
@@ -37,7 +39,10 @@ use crate::{
             access_level::AccessLevel,
             agent_capability::{AgentBuiltinTool, AgentId, AgentToolBinding},
             department::DepartmentRole,
-            learning::{LearningKind, LearningMode, LearningScope},
+            learning::{
+                FoldLearningsInput, FoldTarget, LearningId, LearningKind, LearningMode,
+                LearningScope,
+            },
             skill::LayerSkillTarget,
         },
         workflow::{DraftRevision, RunId, VersionId, WorkflowBindingId},
@@ -285,26 +290,32 @@ async fn proposing_agent(f: &FoldFixture) -> (Uuid, String) {
     )
     .await
     .unwrap();
+    publish_fixture_agent(f, agent.id, "proposing").await;
+    (agent.id, slug.into())
+}
+
+async fn publish_fixture_agent(f: &FoldFixture, agent: Uuid, label: &str) {
+    let request = fixture_agent_publication(f, agent, label).await;
+    AgentPublications::publish_agent(&f.persistence, request)
+        .await
+        .unwrap();
+}
+
+async fn fixture_agent_publication(f: &FoldFixture, agent: Uuid, label: &str) -> PublishAgent {
     let scope = AgentPublicationScope {
         company: f.company,
         actor: f.actor(f.owner),
-        agent: AgentId::new(agent.id),
+        agent: AgentId::new(agent),
     };
     let preview = AgentPublications::preview_agent(&f.persistence, scope)
         .await
         .unwrap();
-    AgentPublications::publish_agent(
-        &f.persistence,
-        PublishAgent {
-            scope,
-            expected_draft_revision: preview.draft_revision,
-            expected_active_revision: preview.active_revision,
-            key: AgentPublicationKey::parse(format!("e2e:{}", agent.id)).unwrap(),
-        },
-    )
-    .await
-    .unwrap();
-    (agent.id, slug.into())
+    PublishAgent {
+        scope,
+        expected_draft_revision: preview.draft_revision,
+        expected_active_revision: preview.active_revision,
+        key: AgentPublicationKey::parse(format!("e2e:{agent}:{label}")).unwrap(),
+    }
 }
 
 /// Bind an already published `version` actively on `desk`, running as `run_as`.
@@ -372,9 +383,29 @@ async fn learning_e2e_auto_desk_learning_from_teach_reaches_only_its_desk() {
         .publish_and_bind(f.owner, dept.id, desk, source.clone(), f.owner)
         .await;
 
+    // Manual input is inexact and takes the starter's ceiling. A level-zero start
+    // exercises the automatic public-level teaching path.
+    let (starter, principal) = f.add_member(AccessLevel::PUBLIC).await;
+    f.departments
+        .add_member(f.owner, f.company.as_uuid(), dept.id, principal)
+        .await
+        .unwrap();
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            DepartmentRoleAssignment {
+                principal,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
     let llm = scripted(analyst, vec![LlmTurn::text("\"Refund approved.\"")]).await;
     let first = f
-        .admit_binding(f.owner, binding, desk, json!({}), "j1-first")
+        .admit_binding(starter, binding, desk, json!({}), "j1-first")
         .await;
     f.drive_run_until(first, &["waiting"]).await;
     assert_eq!(llm.finish().await.unwrap(), 1);
@@ -664,8 +695,8 @@ async fn learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed() {
         .await;
     f.drive_run_until(first, &["succeeded"]).await;
     assert_eq!(llm.finish().await.unwrap(), 2);
-    let (signal, author, external): (Uuid, Value, bool) = sqlx::query_as(
-        "SELECT id, author, external FROM learning_signals WHERE company_id = $1 AND kind = 'suggestion'",
+    let (signal, author, external, level, exact): (Uuid, Value, bool, i16, bool) = sqlx::query_as(
+        "SELECT id, author, external, access_level::smallint, content_exact FROM learning_signals WHERE company_id = $1 AND kind = 'suggestion'",
     )
     .bind(f.company.as_uuid())
     .fetch_one(f.pool())
@@ -673,6 +704,7 @@ async fn learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed() {
     .unwrap();
     assert_eq!(author["actor_type"], "agent");
     assert!(!external);
+    assert_eq!((level, exact), (9, false));
 
     let proposed = json!({
         "op": "add",
@@ -684,7 +716,16 @@ async fn learning_e2e_agent_suggestion_is_proposed_reviewed_and_followed() {
         "rationale": "Agent suggestion from a member's instruction."
     });
     let llm = scripted(analyst, vec![analyst_turn(json!([proposed]), json!([]))]).await;
-    reviewed_pass(&f, dept.id, "j4-pass", vec![kept(proposed)], vec![]).await;
+    let pass = reviewed_pass(&f, dept.id, "j4-pass", vec![kept(proposed)], vec![]).await;
+    let gather = f.step_output(pass, "gather").await.unwrap();
+    let captured = gather["signals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == json!(signal))
+        .unwrap();
+    assert_eq!(captured["access_level"], 9);
+    assert_eq!(captured["content_exact"], false);
     assert_eq!(llm.finish().await.unwrap(), 1);
     let (learning, origin, _) = learning_by_text(&f, rule).await;
     assert_eq!(origin, "reviewed");
@@ -924,7 +965,11 @@ async fn learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill() {
                     kind: LearningKind::Rule,
                     text: text.clone(),
                     label: None,
-                    access_level: AccessLevel::PUBLIC,
+                    access_level: if index == 3 {
+                        AccessLevel::L6
+                    } else {
+                        AccessLevel::PUBLIC
+                    },
                 },
             )
             .await
@@ -932,7 +977,8 @@ async fn learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill() {
         rules.push((learning.id.as_uuid(), text));
     }
     let absorbed: Vec<Uuid> = rules.iter().take(3).map(|(id, _)| *id).collect();
-    let instructions = "Returns checklist: check items 0, 1 and 2 before accepting a return.";
+    let instructions =
+        "Returns checklist: check items 0, 1 and 2 and verify item 3 before accepting a return.";
     let fold = json!({
         "scope": {"kind": "desk", "channel_id": desk},
         "target": {
@@ -966,6 +1012,16 @@ async fn learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill() {
     .fetch_one(f.pool())
     .await
     .unwrap();
+    let folded_level: i16 = sqlx::query_scalar(
+        "SELECT COALESCE((to_jsonb(revision)->>'access_level')::smallint, 0::smallint)
+           FROM skill_revisions AS revision WHERE company_id=$1 AND id=$2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(revision)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(folded_level, AccessLevel::L6.as_i16());
     let folded: Vec<(String, Option<Uuid>)> = sqlx::query_as(
         "SELECT retired_reason, folded_into FROM learnings WHERE company_id = $1 AND id = ANY($2)",
     )
@@ -975,13 +1031,17 @@ async fn learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill() {
     .await
     .unwrap();
     assert_eq!(folded, vec![("folded".to_owned(), Some(revision)); 3]);
-    let _ = skill;
-
+    // The remaining high input proved the fold's classification floor. Retire it before
+    // running the consumer so the folded skill is its sole level-six input.
+    f.learning
+        .retire_manual(f.owner, f.company, LearningId::new(rules[3].0), None)
+        .await
+        .unwrap();
     let source = workflow(
         "draft",
         json!({"draft": agent_run(&key, "Can I return this?", "finish"), "finish": finish()}),
     );
-    let (_, _, binding) = f
+    let (_, version, binding) = f
         .publish_and_bind(f.owner, dept.id, desk, source, f.owner)
         .await;
     let mut llm = scripted(analyst, vec![LlmTurn::text("\"Yes.\"")]).await;
@@ -1009,11 +1069,816 @@ async fn learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill() {
             .all(|(learning, ..)| learning.is_none_or(|id| !absorbed.contains(&id))),
         "{rows:?}"
     );
-    assert_eq!(rows.len(), near_cap - 3 + 1, "{rows:?}");
+    assert_eq!(rows.len(), near_cap - 4 + 1, "{rows:?}");
+    assert_eq!(content_level(&f, run).await, 6);
+
+    let (low_user, low_principal) = f.add_member(AccessLevel::PUBLIC).await;
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            DepartmentRoleAssignment {
+                principal: low_principal,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let low_binding = bind_version(&f, desk, version, low_user).await;
+    let mut llm = scripted(analyst, vec![LlmTurn::text("\"Yes.\"")]).await;
+    let low_run = f
+        .admit_binding(low_user, low_binding, desk, json!({}), "j7-low")
+        .await;
+    assert_eq!(
+        f.drive_run_until(low_run, &["succeeded"]).await,
+        "succeeded"
+    );
+    let observed = llm.observed();
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    assert!(!prompt(&observed[0]).contains(instructions));
+    assert!(!prompt(&observed[0]).contains("Returns checklist"));
+    let rows = practices(&f, low_run, "draft").await;
+    assert!(rows.iter().all(|(_, skill, _)| skill.is_none()));
+    assert_eq!(content_level(&f, low_run).await, 0);
+    let folded = Box::pin(pin_before_competing_fold(
+        &f,
+        analyst,
+        skill,
+        FoldLearningsInput {
+            scope: LearningScope::Desk { channel_id: desk },
+            target: FoldTarget::Existing {
+                skill_id: skill,
+                expected_revision_id: revision,
+            },
+            instructions: "Later restricted fold text.".into(),
+            absorbs: vec![LearningId::new(rules[4].0)],
+        },
+        revision,
+        instructions,
+    ))
+    .await;
+    Box::pin(verify_folded_pin_after_public_layer(
+        &f,
+        FoldedSkillConsumer {
+            agent: analyst,
+            skill,
+            pinned_revision: revision,
+            layer_revision: folded.revision_id,
+            department: dept.id,
+            desk,
+            binding,
+            low_binding,
+            low_user,
+            instructions,
+        },
+    ))
+    .await;
+}
+
+async fn pin_before_competing_fold(
+    f: &FoldFixture,
+    agent_id: Uuid,
+    skill: Uuid,
+    fold: FoldLearningsInput,
+    revision: Uuid,
+    instructions: &str,
+) -> crate::domain::entities::learning::FoldResult {
+    use crate::adapters::persistence::test_support::wait_until_blocked_by;
+    let agent = AgentPersistence::get_by_id(&f.persistence, agent_id)
+        .await
+        .unwrap()
+        .unwrap();
+    AgentPersistence::update(
+        &f.persistence,
+        agent_id,
+        AgentWrite {
+            name: agent.name,
+            slug: agent.slug,
+            provider: agent.provider,
+            model: agent.model,
+            system_prompt: agent.system_prompt,
+            skill_ids: vec![skill],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let publish = fixture_agent_publication(f, agent_id, "pinned").await;
+    let (blocker, blocker_pid) = lock_fixture_skill(f, skill).await;
+    let (published, (folded, ())) = tokio::join!(
+        AgentPublications::publish_agent(&f.persistence, publish),
+        async {
+            let publisher = wait_until_blocked_by(f.pool(), blocker_pid).await;
+            tokio::join!(f.learning.fold_manual(f.owner, f.company, fold), async {
+                wait_until_blocked_by(f.pool(), publisher).await;
+                blocker.rollback().await.unwrap();
+            })
+        }
+    );
+    let published = published.unwrap();
+    let pinned = &published.definition.skills[0].skill;
+    assert_eq!(pinned.skill_id, skill);
+    assert_eq!(pinned.revision_id, revision);
+    assert_eq!(pinned.instructions, instructions);
+    let folded = folded.unwrap();
+    assert_eq!(folded.skill_id, skill);
+    assert_ne!(folded.revision_id, revision);
+    folded
+}
+
+struct FoldedSkillConsumer<'a> {
+    agent: Uuid,
+    skill: Uuid,
+    pinned_revision: Uuid,
+    layer_revision: Uuid,
+    department: crate::domain::entities::department::DepartmentId,
+    desk: Uuid,
+    binding: WorkflowBindingId,
+    low_binding: WorkflowBindingId,
+    low_user: Uuid,
+    instructions: &'a str,
+}
+
+async fn verify_folded_pin_after_public_layer(f: &FoldFixture, consumer: FoldedSkillConsumer<'_>) {
+    use crate::domain::entities::skill::INLINE_SKILL_BYTES;
+    let public = f
+        .skills
+        .update_company(
+            f.owner,
+            f.company.as_uuid(),
+            consumer.skill,
+            consumer.layer_revision,
+            SkillWrite {
+                slug: "returns-checklist".into(),
+                name: "Returns checklist".into(),
+                description: "Public replacement summary.".into(),
+                instructions: "Public layer replacement text.".into(),
+                access_level: Some(AccessLevel::PUBLIC),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let (padding, _) = f
+        .create_skill(
+            consumer.department,
+            "on-demand-guide",
+            &"x".repeat(INLINE_SKILL_BYTES + 1),
+        )
+        .await;
+    f.skills
+        .attach_layer_skill(
+            f.owner,
+            f.company.as_uuid(),
+            LayerSkillTarget::Desk {
+                channel_id: consumer.desk,
+            },
+            padding,
+        )
+        .await
+        .unwrap();
+
+    for (actor, binding, permitted, key) in [
+        (f.owner, consumer.binding, true, "returns-on-demand"),
+        (
+            consumer.low_user,
+            consumer.low_binding,
+            false,
+            "returns-on-demand-low",
+        ),
+    ] {
+        let run = f
+            .admit_binding(actor, binding, consumer.desk, json!({}), key)
+            .await;
+        if permitted {
+            let claim = f.first_claim(run).await;
+            let launch = f
+                .persistence
+                .clone()
+                .with_app_domain("agents.test")
+                .prepare_agent(&claim, lease())
+                .await
+                .unwrap()
+                .expect_ready();
+            assert!(
+                launch
+                    .prepared
+                    .skills()
+                    .items
+                    .iter()
+                    .any(|entry| entry.revision_id == consumer.pinned_revision)
+            );
+            f.persistence
+                .release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
+                .await
+                .unwrap();
+        }
+        let mut llm = scripted(
+            consumer.agent,
+            vec![
+                LlmTurn::tool_call(
+                    "read_skill",
+                    json!({"revision_id": consumer.pinned_revision}),
+                ),
+                LlmTurn::text("\"Done.\""),
+            ],
+        )
+        .await;
+        f.drive_run_until(run, &["succeeded"]).await;
+        let requests = llm.observed();
+        assert_eq!(llm.finish().await.unwrap(), 2);
+        assert_eq!(
+            prompt(&requests[0]).contains("Item checks for returns"),
+            permitted
+        );
+        assert!(!prompt(&requests[0]).contains(consumer.instructions));
+        let tool_result = requests[1].to_string();
+        assert_eq!(tool_result.contains(consumer.instructions), permitted);
+        assert_eq!(tool_result.contains("unknown_skill"), !permitted);
+        assert!(!tool_result.contains("Public layer replacement text."));
+        let rows = practices(f, run, "draft").await;
+        assert_eq!(
+            rows.contains(&(None, Some(consumer.pinned_revision), "agent".into())),
+            permitted
+        );
+        assert!(
+            rows.iter()
+                .all(|(_, skill, _)| *skill != Some(public.current_revision_id))
+        );
+        assert_eq!(content_level(f, run).await, if permitted { 6 } else { 0 });
+        if !permitted {
+            check_pinned_skill_provenance(f, run, actor, consumer.skill).await;
+        }
+    }
+}
+
+async fn check_pinned_skill_provenance(f: &FoldFixture, run: RunId, low_user: Uuid, skill: Uuid) {
+    let execution: Uuid = sqlx::query_scalar(
+        "SELECT id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND step_id='draft'",
+    )
+    .bind(f.company.as_uuid())
+    .bind(run.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    for (viewer, expected) in [
+        (low_user, "Restricted skill"),
+        (f.owner, "returns-checklist"),
+    ] {
+        let scope = RunReadScope {
+            company: f.company,
+            run,
+            viewer: f.actor(viewer),
+        };
+        let run_view = f.persistence.run_view(scope).await.unwrap().unwrap();
+        let step_view = f
+            .persistence
+            .step_view(scope, execution)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!run_view.payload_restricted);
+        assert!(!step_view.payload_restricted);
+        let mut agents = run_view.dependencies.unwrap().agents;
+        agents.push(step_view.agent.unwrap());
+        assert_eq!(agents.len(), 2);
+        for agent in agents {
+            assert_eq!(agent.skills, [expected]);
+            assert_eq!(agent.assignments.len(), 1);
+            assert_eq!(agent.assignments[0].skill, skill);
+            assert_eq!(agent.assignments[0].name, expected);
+        }
+    }
 }
 
 /// 8. Restoring a skill: the next run uses the restored text, while a run that froze its
 /// preparation before the restore keeps the text it had when it resumes.
+#[tokio::test]
+async fn learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once() {
+    use crate::domain::entities::learning::{FoldLearningsInput, FoldTarget};
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.create_desk(dept.id, "Support desk", false).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let scope = LearningScope::Desk { channel_id: desk };
+    let (skill, revision) = f
+        .create_skill(dept.id, "shared-checklist", "Original checklist.")
+        .await;
+    let restricted = f
+        .skills
+        .update_company(
+            f.owner,
+            f.company.as_uuid(),
+            skill,
+            revision,
+            SkillWrite {
+                slug: "shared-checklist".into(),
+                name: "Restricted shared checklist".into(),
+                description: "Restricted checklist for support.".into(),
+                instructions: "Original restricted checklist.".into(),
+                access_level: Some(AccessLevel::L6),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let revision = restricted.current_revision_id;
+    let (low_lead, lead_principal) = f.add_member(AccessLevel::PUBLIC).await;
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            DepartmentRoleAssignment {
+                principal: lead_principal,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    f.skills
+        .attach_layer_skill(
+            f.owner,
+            f.company.as_uuid(),
+            LayerSkillTarget::Desk { channel_id: desk },
+            skill,
+        )
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for index in 0..limits::MAX_DESK_RULES * 3 / 4 {
+        let rule = f
+            .learning
+            .add_manual(
+                f.owner,
+                f.company,
+                AddLearning {
+                    scope: scope.clone(),
+                    kind: LearningKind::Rule,
+                    text: format!("Verify request field {index}."),
+                    label: None,
+                    access_level: AccessLevel::PUBLIC,
+                },
+            )
+            .await
+            .unwrap();
+        ids.push(rule.id);
+    }
+    let absorbs = ids[..2].to_vec();
+    let proposed = json!({
+        "scope": {"kind":"desk","channel_id":desk},
+        "target": {"kind":"existing","skill_id":skill,"expected_revision_id":revision},
+        "instructions": "Verify the first two fields.",
+        "absorbs": absorbs.iter().map(|id| id.as_uuid()).collect::<Vec<_>>(),
+        "rationale": "Combine two field checks.",
+    });
+    let llm = scripted(
+        analyst,
+        vec![analyst_turn(json!([]), json!([proposed.clone()]))],
+    )
+    .await;
+    let run = f.admit_pass(f.owner, dept.id, "racing-fold-pass").await;
+    assert_eq!(f.drive_run_until(run, &["waiting"]).await, "waiting");
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let decision = decision_of(&f, run).await;
+    let low_view = f
+        .engine
+        .services()
+        .learning_review(f.company, f.actor(low_lead), DecisionId(decision))
+        .await
+        .unwrap();
+    assert!(low_view.is_none());
+    let owner_view = f
+        .engine
+        .services()
+        .learning_review(f.company, f.actor(f.owner), DecisionId(decision))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(owner_view.folds[0].attachments.len(), 1);
+    assert_eq!(
+        owner_view.folds[0].attachments[0].target_label,
+        "Support desk"
+    );
+    assert_eq!(
+        submit(
+            &f,
+            decision,
+            "racing-fold-approval",
+            "approve",
+            json!({"items":[], "folds":[kept(proposed)]}),
+            "",
+            None,
+        )
+        .await
+        .disposition,
+        DecisionDisposition::Applied
+    );
+
+    let (state, manual) = Box::pin(compete_with_second_attachment(
+        &f,
+        dept.id.as_uuid(),
+        skill,
+        run,
+        FoldLearningsInput {
+            scope,
+            target: FoldTarget::Existing {
+                skill_id: skill,
+                expected_revision_id: revision,
+            },
+            instructions: "Manually verify the first two fields.".into(),
+            absorbs: absorbs.clone(),
+        },
+    ))
+    .await;
+    assert_eq!(state, "succeeded");
+    let output = f.step_output(run, "apply_review").await.unwrap();
+    assert!(manual.is_ok(), "{manual:?}");
+    assert_eq!(output["applied_folds"].as_array().unwrap().len(), 0);
+    assert_eq!(output["refused_folds"][0]["code"], "learning.changed");
+    let layers: Vec<(String, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT layer.layer, skill.id, skill.current_revision_id FROM layer_skills AS layer
+           JOIN skills AS skill ON skill.company_id=layer.company_id AND skill.id=layer.skill_id
+          WHERE layer.company_id=$1 AND (layer.department_id=$2 OR layer.channel_id=$3)
+          ORDER BY layer.layer",
+    )
+    .bind(f.company.as_uuid())
+    .bind(dept.id.as_uuid())
+    .bind(desk)
+    .fetch_all(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(layers.len(), 2);
+    assert_eq!(layers[0], ("department".into(), skill, revision));
+    assert_eq!(layers[1].0, "desk");
+    assert_ne!(layers[1].1, skill);
+    let fork_level: i16 = sqlx::query_scalar(
+        "SELECT access_level::smallint FROM skill_revisions WHERE company_id=$1 AND id=$2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(layers[1].2)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(fork_level, AccessLevel::L6.as_i16());
+    let folded: Vec<(String, Option<Uuid>)> = sqlx::query_as(
+        "SELECT state, folded_into FROM learnings WHERE company_id=$1 AND id=ANY($2)",
+    )
+    .bind(f.company.as_uuid())
+    .bind(absorbs.iter().map(|id| id.as_uuid()).collect::<Vec<_>>())
+    .fetch_all(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        folded,
+        vec![("retired".into(), Some(layers[1].2)); absorbs.len()]
+    );
+}
+
+async fn compete_with_second_attachment(
+    f: &FoldFixture,
+    department: Uuid,
+    skill: Uuid,
+    pass: RunId,
+    fold: crate::domain::entities::learning::FoldLearningsInput,
+) -> (
+    String,
+    crate::app_error::AppResult<crate::domain::entities::learning::FoldResult>,
+) {
+    use crate::adapters::persistence::test_support::wait_until_blocked_by;
+
+    let (blocker, blocker_pid) = lock_fixture_skill(f, skill).await;
+
+    let (attached, (state, manual)) = tokio::join!(
+        f.skills.attach_layer_skill(
+            f.owner,
+            f.company.as_uuid(),
+            LayerSkillTarget::Department {
+                department_id: department,
+            },
+            skill,
+        ),
+        async {
+            let attachment_writer = wait_until_blocked_by(f.pool(), blocker_pid).await;
+            let start_reviewed_fold = tokio::sync::Notify::new();
+            let (manual, (), state) = tokio::join!(
+                f.learning.fold_manual(f.owner, f.company, fold),
+                async {
+                    let manual_writer = wait_until_blocked_by(f.pool(), attachment_writer).await;
+                    start_reviewed_fold.notify_one();
+                    wait_until_blocked_by(f.pool(), manual_writer).await;
+                    blocker.rollback().await.unwrap();
+                },
+                async {
+                    start_reviewed_fold.notified().await;
+                    f.drive_run_until(pass, &["succeeded"]).await
+                },
+            );
+            (state, manual)
+        },
+    );
+    attached.expect("the second attachment commits before the waiting fold");
+    (state, manual)
+}
+
+async fn lock_fixture_skill(
+    f: &FoldFixture,
+    skill: Uuid,
+) -> (sqlx::Transaction<'static, sqlx::Postgres>, i32) {
+    let mut blocker = f.pool().begin().await.unwrap();
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM skills WHERE company_id=$1 AND id=$2 FOR NO KEY UPDATE")
+        .bind(f.company.as_uuid())
+        .bind(skill)
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+
+    (blocker, blocker_pid)
+}
+
+#[tokio::test]
+async fn learning_e2e_restricted_department_fold_refuses_a_public_descendant_desk() {
+    use crate::domain::entities::learning::{FoldLearningsInput, FoldTarget};
+    let f = Box::pin(FoldFixture::new()).await;
+    let department = f.create_dept("Support", "support", None).await;
+    let descendant = f
+        .create_dept("Front line", "front", Some(department.id))
+        .await;
+    f.create_desk(descendant.id, "Public desk", true).await;
+    let scope = LearningScope::Department {
+        department_id: department.id,
+    };
+    let source = f
+        .learning
+        .add_manual(
+            f.owner,
+            f.company,
+            AddLearning {
+                scope: scope.clone(),
+                kind: LearningKind::Rule,
+                text: "Restricted department guidance.".into(),
+                label: None,
+                access_level: AccessLevel::L6,
+            },
+        )
+        .await
+        .unwrap();
+    let result = f
+        .learning
+        .fold_manual(
+            f.owner,
+            f.company,
+            FoldLearningsInput {
+                scope,
+                target: FoldTarget::New {
+                    slug: "restricted-department-guide".into(),
+                    name: "Department guide".into(),
+                    description: "Folded department guidance.".into(),
+                },
+                instructions: "Restricted department guidance.".into(),
+                absorbs: vec![source.id],
+            },
+        )
+        .await;
+    assert!(
+        matches!(result, Err(crate::app_error::AppError::Forbidden(message)) if message.contains("public desk"))
+    );
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM learnings WHERE company_id=$1 AND id=$2")
+            .bind(f.company.as_uuid())
+            .bind(source.id.as_uuid())
+            .fetch_one(f.pool())
+            .await
+            .unwrap();
+    assert_eq!(state, "active");
+}
+
+#[tokio::test]
+async fn learning_e2e_publish_move_checks_model_only_steps_on_still_bound_versions() {
+    use crate::domain::entities::skill::{LayerSkillTarget, MAX_MODEL_ONLY_STEP_SKILL_BYTES};
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let key = f.agent_key(analyst).await;
+    let initial = workflow(
+        "target",
+        json!({
+            "target": classify(&key, "finish"), "finish": finish(),
+        }),
+    );
+    let (definition, bound_version, binding) = f
+        .publish_and_bind(f.owner, dept.id, desk, initial, f.owner)
+        .await;
+    let (original_skill, original_revision) = f
+        .create_skill(dept.id, "classifier-guide", "Frozen billing guidance.")
+        .await;
+    f.skills
+        .attach_layer_skill(
+            f.owner,
+            f.company.as_uuid(),
+            LayerSkillTarget::Step {
+                workflow_id: definition.as_uuid(),
+                step_key: "target".into(),
+            },
+            original_skill,
+        )
+        .await
+        .unwrap();
+    let frozen_run = f
+        .admit_binding(f.owner, binding, desk, json!({}), "classifier-before-move")
+        .await;
+    let claim = f.first_claim(frozen_run).await;
+    let prepared = f
+        .persistence
+        .prepare_agent(&claim, lease())
+        .await
+        .unwrap()
+        .expect_ready();
+    assert_eq!(
+        prepared.prepared.skills().items[0].revision_id,
+        original_revision
+    );
+    let frozen = prepared.prepared.spec(claim.fence).unwrap();
+    f.persistence
+        .open_workflow_checkpoint(claim.fence, &frozen, lease())
+        .await
+        .unwrap();
+    f.persistence
+        .release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
+        .await
+        .unwrap();
+    let target = DefinitionTarget {
+        company: f.company,
+        actor: f.actor(f.owner),
+        workflow: definition,
+    };
+    let definitions = f.engine.services().definitions(vec![], vec![]);
+    let mut next = workflow(
+        "old",
+        json!({
+            "old": agent_run(&key, "Collect the details.", "target"),
+            "target": agent_run(&key, "Review the details.", "finish"),
+            "finish": finish(),
+        }),
+    );
+    next["workflow_id"] = json!(definition.as_uuid());
+    definitions
+        .save(SaveDraft {
+            target,
+            expected: Some(DraftRevision::new(1).unwrap()),
+            content: DraftContent {
+                title: "Agent steps".into(),
+                description: String::new(),
+                source: next.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    definitions
+        .publish(PublishDraft {
+            target,
+            expected: DraftRevision::new(2).unwrap(),
+            version: VersionId::new(Uuid::new_v4()),
+            key: IdempotencyKey::parse("publish-agent-steps").unwrap(),
+            practice_moves: vec![],
+        })
+        .await
+        .unwrap();
+    let (skill, _) = f
+        .create_skill(
+            dept.id,
+            "oversized-step-guide",
+            &"x".repeat(MAX_MODEL_ONLY_STEP_SKILL_BYTES + 1),
+        )
+        .await;
+    f.skills
+        .attach_layer_skill(
+            f.owner,
+            f.company.as_uuid(),
+            LayerSkillTarget::Step {
+                workflow_id: definition.as_uuid(),
+                step_key: "old".into(),
+            },
+            skill,
+        )
+        .await
+        .unwrap();
+    let still_bound: Uuid = sqlx::query_scalar(
+        "SELECT config.version_id FROM workflow_bindings AS binding
+          JOIN workflow_binding_revisions AS config ON config.company_id=binding.company_id
+           AND config.binding_id=binding.id AND config.revision=binding.configuration_revision
+         WHERE binding.company_id=$1 AND binding.id=$2 AND binding.active",
+    )
+    .bind(f.company.as_uuid())
+    .bind(binding.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(still_bound, bound_version.as_uuid());
+
+    next["entry"] = json!("target");
+    next["steps"].as_object_mut().unwrap().remove("old");
+    definitions
+        .save(SaveDraft {
+            target,
+            expected: Some(DraftRevision::new(2).unwrap()),
+            content: DraftContent {
+                title: "Moved step".into(),
+                description: String::new(),
+                source: next.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    let published = definitions
+        .publish(PublishDraft {
+            target,
+            expected: DraftRevision::new(3).unwrap(),
+            version: VersionId::new(Uuid::new_v4()),
+            key: IdempotencyKey::parse("publish-moved-guide").unwrap(),
+            practice_moves: vec![PracticeMove::move_to("old", "target")],
+        })
+        .await;
+    assert!(
+        matches!(published, Err(crate::application::workflow::lifecycle::LifecycleError::Application(
+            crate::app_error::AppError::BadRequest(message)
+        )) if message.contains("skill.too_large_for_step"))
+    );
+    let step_key: String = sqlx::query_scalar(
+        "SELECT step_key FROM layer_skills WHERE company_id=$1 AND workflow_id=$2 AND skill_id=$3",
+    )
+    .bind(f.company.as_uuid())
+    .bind(definition.as_uuid())
+    .bind(skill)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(step_key, "old");
+    f.skills
+        .update_company(
+            f.owner,
+            f.company.as_uuid(),
+            original_skill,
+            original_revision,
+            SkillWrite {
+                slug: "classifier-guide".into(),
+                name: "Classifier guide".into(),
+                description: "Current classifier guide.".into(),
+                instructions: "Live replacement after the attempted move.".into(),
+                access_level: None,
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let retry = f.first_claim(frozen_run).await;
+    assert_ne!(retry.fence.worker, claim.fence.worker);
+    let replayed = f
+        .persistence
+        .prepare_agent(&retry, lease())
+        .await
+        .unwrap()
+        .expect_ready();
+    assert_eq!(
+        replayed.prepared.skills().items[0].revision_id,
+        original_revision
+    );
+    assert_eq!(
+        replayed.prepared.spec(retry.fence).unwrap().prepared,
+        frozen.prepared
+    );
+    f.persistence
+        .release_io(retry.fence, lease(), LeaseReleaseCause::LocalInterruption)
+        .await
+        .unwrap();
+
+    let mut llm = scripted(analyst, vec![LlmTurn::text("\"billing\"")]).await;
+    f.drive_run_until(frozen_run, &["succeeded"]).await;
+    let requests = llm.observed();
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let sent = prompt(&requests[0]);
+    assert!(sent.contains("Frozen billing guidance."));
+    assert!(!sent.contains("Live replacement after the attempted move."));
+}
+
 #[tokio::test]
 async fn learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text() {
     let f = Box::pin(FoldFixture::new()).await;
@@ -1043,6 +1908,7 @@ async fn learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_
             skill,
             first_revision,
             SkillWrite {
+                access_level: None,
                 slug: "claims-intake".into(),
                 name: "Skill claims-intake".into(),
                 description: "Description for claims-intake".into(),
@@ -1246,4 +2112,854 @@ async fn learning_e2e_quiet_pass_makes_no_model_calls() {
     assert_eq!(llm.finish().await.unwrap(), 0);
     let gather = f.step_output(pass, "gather").await.unwrap();
     assert_eq!(gather["state"], "empty", "{gather}");
+}
+
+#[tokio::test]
+async fn learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let parent = f.create_dept("Operations", "operations", None).await;
+    let dept = f.create_dept("Support", "support", Some(parent.id)).await;
+    let (_, lead) = f.add_member(AccessLevel::L9).await;
+    let (sponsor, sponsor_principal) = f.add_member(AccessLevel::L9).await;
+    for (principal, role) in [
+        (lead, DepartmentRole::Lead),
+        (sponsor_principal, DepartmentRole::Sponsor),
+    ] {
+        f.departments
+            .add_member(f.owner, f.company.as_uuid(), dept.id, principal)
+            .await
+            .unwrap();
+        f.departments
+            .assign_role(
+                f.owner,
+                f.company.as_uuid(),
+                dept.id,
+                DepartmentRoleAssignment {
+                    principal,
+                    role,
+                    decider: role == DepartmentRole::Sponsor,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Auto).await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f.create_source_run(dept.id, desk, "mixed-source").await;
+    let cited = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "The greeting is too formal.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let outsider = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "Keep the original refund limit.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    sqlx::query("UPDATE learning_signals SET external = true WHERE company_id = $1 AND id = $2")
+        .bind(f.company.as_uuid())
+        .bind(outsider)
+        .execute(f.pool())
+        .await
+        .unwrap();
+    let target = f
+        .learning
+        .add_manual(
+            f.owner,
+            f.company,
+            AddLearning {
+                scope: LearningScope::Department {
+                    department_id: dept.id,
+                },
+                kind: LearningKind::Rule,
+                text: "Verify high-value refunds.".into(),
+                label: None,
+                access_level: AccessLevel::PUBLIC,
+            },
+        )
+        .await
+        .unwrap();
+    let edit_target = f
+        .learning
+        .add_manual(
+            f.owner,
+            f.company,
+            AddLearning {
+                scope: LearningScope::Department {
+                    department_id: dept.id,
+                },
+                kind: LearningKind::Rule,
+                text: "Use a formal greeting.".into(),
+                label: None,
+                access_level: AccessLevel::PUBLIC,
+            },
+        )
+        .await
+        .unwrap();
+    let scope = json!({"kind": "department", "department_id": dept.id});
+    let proposed = json!([
+        {"op": "edit", "scope": scope, "kind": "rule", "target": edit_target.id.as_uuid(),
+         "text": "Use a short greeting.", "sources": [cited], "rationale": "Internal feedback"},
+        {"op": "retire", "scope": scope, "kind": "rule", "target": target.id.as_uuid(),
+         "sources": [], "rationale": "The rule may be obsolete"},
+        {"op": "move_up", "scope": scope, "kind": "rule", "text": "Use a short greeting.",
+         "sources": [cited], "rationale": "Operations also greets customers"}
+    ]);
+    let review = [kept(proposed[1].clone()), kept(proposed[2].clone())];
+    let llm = scripted(analyst, vec![analyst_turn(proposed, json!([]))]).await;
+    let run = f.admit_pass(f.owner, dept.id, "mixed-pass").await;
+    assert_eq!(f.drive_run_until(run, &["waiting"]).await, "waiting");
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let gather = f.step_output(run, "gather").await.unwrap();
+    let signals = gather["signals"].as_array().unwrap();
+    assert!(signals.iter().any(|signal| signal["id"] == json!(cited)));
+    assert!(signals.iter().any(|signal| signal["id"] == json!(outsider)));
+    let apply = f.step_output(run, "apply_auto").await.unwrap();
+    assert_eq!(apply["applied"], json!([]));
+    let queued = apply["needs_review"].as_array().unwrap();
+    assert_eq!(queued.len(), 3, "{apply}");
+    assert_eq!(queued[0]["text"], "Use a short greeting.");
+    assert_eq!(queued[1]["op"], "retire");
+    let decision = decision_of(&f, run).await;
+    let initial = f
+        .persistence
+        .read_decision(f.company, f.actor(f.owner), DecisionId(decision))
+        .await
+        .unwrap();
+    assert!(initial.reviewers.contains(&lead.as_uuid()));
+    assert!(initial.reviewers.contains(&sponsor_principal.as_uuid()));
+    f.departments
+        .clear_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            crate::application::ports::department::DepartmentRoleRemoval {
+                role: DepartmentRole::Lead,
+                principal: lead,
+                successor: None,
+            },
+        )
+        .await
+        .unwrap();
+    let reassigned = f
+        .persistence
+        .read_decision(f.company, f.actor(sponsor), DecisionId(decision))
+        .await
+        .unwrap();
+    assert!(!reassigned.reviewers.contains(&lead.as_uuid()));
+    assert!(reassigned.reviewers.contains(&sponsor_principal.as_uuid()));
+    let submitted = f
+        .submit_decision_as(
+            sponsor,
+            decision,
+            "mixed-retire",
+            "approve",
+            json!({"items": review, "folds": []}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submitted.disposition, DecisionDisposition::Applied);
+    f.drive_run_until(run, &["succeeded"]).await;
+    let retirement: (String, Option<Uuid>) = sqlx::query_as(
+        "SELECT retired_reason, retired_pass_run_id FROM learnings WHERE company_id=$1 AND id=$2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(target.id.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        retirement,
+        ("pass_reviewed".to_owned(), Some(run.as_uuid()))
+    );
+    let parent_external: bool = sqlx::query_scalar(
+        "SELECT external FROM learning_signals WHERE company_id=$1 AND run_id=$2 AND department_id=$3",
+    )
+    .bind(f.company.as_uuid())
+    .bind(run.as_uuid())
+    .bind(parent.id.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert!(parent_external);
+}
+
+#[tokio::test]
+async fn learning_e2e_only_registered_pass_can_claim_the_department_queue() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Managed pass", "managed", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f
+        .create_source_run(dept.id, desk, "registered-source")
+        .await;
+    let signal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "Check the recipient.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let mut copy = workflow(
+        "gather",
+        json!({
+            "gather": {"type": "learning.gather", "with": {"max_signals": {"literal": 25}},
+                "routes": {"success": "finish"}},
+            "finish": finish()
+        }),
+    );
+    copy["limits"]["max_context_bytes"] = json!(524288);
+    let (copy_workflow, copy_version, copy_binding) = f
+        .publish_and_bind(f.owner, dept.id, desk, copy.clone(), f.owner)
+        .await;
+    let copied = f
+        .admit_binding(f.owner, copy_binding, desk, json!({}), "copied-pass")
+        .await;
+    let mut apply_copy = workflow(
+        "apply",
+        json!({"apply": {"type": "learning.apply",
+                        "with": {"changes": {"literal": []}, "handled": {"literal": []}},
+                        "routes": {"success": "$end"}}}),
+    );
+    apply_copy["output_schema"] = json!({"type": "object"});
+    let (_, _, binding) = f
+        .publish_and_bind(f.owner, dept.id, desk, apply_copy, f.owner)
+        .await;
+    let copied_apply = f
+        .admit_binding(f.owner, binding, desk, json!({}), "copied-apply")
+        .await;
+    let managed = f.admit_pass(f.owner, dept.id, "managed-pass").await;
+    let no_change = LlmTurn::text(
+        json!({
+            "choice": "nothing_to_change",
+            "data": {"changes": [], "folds": [], "handled": [signal], "notes": []}
+        })
+        .to_string(),
+    );
+    let llm = scripted(analyst, vec![no_change]).await;
+
+    let (copied_state, copied_apply_state, managed_state) = tokio::join!(
+        f.drive_run_until(copied, &["failed"]),
+        f.drive_run_until(copied_apply, &["failed"]),
+        f.drive_run_until(managed, &["waiting"]),
+    );
+    assert_eq!(
+        (copied_state.as_str(), managed_state.as_str()),
+        ("failed", "waiting")
+    );
+    assert_eq!(copied_apply_state, "failed");
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let registered: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM workflow_runs WHERE company_id=$1 AND id=ANY($2) AND is_learning_pass",
+    )
+    .bind(f.company.as_uuid())
+    .bind([copied.as_uuid(), copied_apply.as_uuid(), managed.as_uuid()])
+    .fetch_all(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(registered, vec![managed.as_uuid()]);
+    let state: (String, Option<Uuid>) = sqlx::query_as(
+        "SELECT state, pass_run_id FROM learning_signals WHERE company_id=$1 AND id=$2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(signal)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(state, ("claimed".to_owned(), Some(managed.as_uuid())));
+    let view = f
+        .persistence
+        .read_decision(
+            f.company,
+            f.actor(f.owner),
+            DecisionId(decision_of(&f, managed).await),
+        )
+        .await
+        .unwrap();
+    assert_eq!(view.proposal["dismissals"], json!([signal]));
+    assert_eq!(
+        submit(
+            &f,
+            view.decision.0,
+            "dismiss-feedback",
+            "approve",
+            json!({"items": [], "folds": []}),
+            "",
+            None
+        )
+        .await
+        .disposition,
+        DecisionDisposition::Applied,
+    );
+    f.drive_run_until(managed, &["succeeded"]).await;
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM learning_signals WHERE company_id=$1 AND id=$2")
+            .bind(f.company.as_uuid())
+            .bind(signal)
+            .fetch_one(f.pool())
+            .await
+            .unwrap();
+    assert_eq!(state, "dismissed");
+
+    use super::learning_pass_tests::register_test_pass;
+    register_test_pass(
+        f.pool(),
+        f.company,
+        dept.id,
+        (copy_workflow, copy_version, copy_binding),
+    )
+    .await;
+    let stale = f
+        .admit_binding(
+            f.owner,
+            copy_binding,
+            desk,
+            json!({}),
+            "before-version-change",
+        )
+        .await;
+
+    copy["workflow_id"] = json!(copy_workflow.as_uuid());
+    copy["limits"]["max_context_bytes"] = json!(262144);
+    let target = DefinitionTarget {
+        company: f.company,
+        actor: f.actor(f.owner),
+        workflow: copy_workflow,
+    };
+    let definitions = f.engine.services().definitions(vec![], vec![]);
+    definitions
+        .save(SaveDraft {
+            target,
+            expected: Some(DraftRevision::new(1).unwrap()),
+            content: DraftContent {
+                title: "Next pass version".into(),
+                description: String::new(),
+                source: copy.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    let next_version = VersionId::new(Uuid::new_v4());
+    definitions
+        .publish(PublishDraft {
+            target,
+            expected: DraftRevision::new(2).unwrap(),
+            version: next_version,
+            key: IdempotencyKey::parse("next-pass-version").unwrap(),
+            practice_moves: vec![],
+        })
+        .await
+        .unwrap();
+    register_test_pass(
+        f.pool(),
+        f.company,
+        dept.id,
+        (copy_workflow, next_version, copy_binding),
+    )
+    .await;
+    let wrong = f
+        .admit_binding(
+            f.owner,
+            copy_binding,
+            desk,
+            json!({}),
+            "after-version-change",
+        )
+        .await;
+    for (run, was_registered) in [(stale, true), (wrong, false)] {
+        let identity: (Uuid, Uuid, bool) = sqlx::query_as(
+            "SELECT binding_id, version_id, is_learning_pass FROM workflow_runs
+              WHERE company_id=$1 AND id=$2",
+        )
+        .bind(f.company.as_uuid())
+        .bind(run.as_uuid())
+        .fetch_one(f.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            identity,
+            (
+                copy_binding.as_uuid(),
+                copy_version.as_uuid(),
+                was_registered
+            )
+        );
+        assert_eq!(f.drive_run_until(run, &["failed"]).await, "failed");
+        assert!(f.step_output(run, "gather").await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn learning_e2e_low_clearance_manager_and_reviewer_only_member_cannot_apply_high_item() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    let (manager, manager_principal) = f.add_member(AccessLevel::L2).await;
+    let (reviewer, reviewer_principal) = f.add_member(AccessLevel::L9).await;
+    for (principal, role) in [
+        (manager_principal, DepartmentRole::Lead),
+        (reviewer_principal, DepartmentRole::Reviewer),
+    ] {
+        f.departments
+            .add_member(f.owner, f.company.as_uuid(), dept.id, principal)
+            .await
+            .unwrap();
+        f.departments
+            .assign_role(
+                f.owner,
+                f.company.as_uuid(),
+                dept.id,
+                DepartmentRoleAssignment {
+                    principal,
+                    role,
+                    decider: false,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    f.set_dept_mode(manager, dept.id, LearningMode::Auto).await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f.create_source_run(dept.id, desk, "clearance-source").await;
+    let signal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "Check the recipient.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let proposed = json!({
+        "op": "add", "scope": {"kind": "department", "department_id": dept.id},
+        "kind": "rule", "text": "Verify the recipient.", "level": 9,
+        "sources": [signal], "rationale": "Internal feedback"
+    });
+    let llm = scripted(analyst, vec![analyst_turn(json!([proposed]), json!([]))]).await;
+    let run = f.admit_pass(manager, dept.id, "clearance-pass").await;
+    assert_eq!(f.drive_run_until(run, &["waiting"]).await, "waiting");
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let auto = f.step_output(run, "apply_auto").await.unwrap();
+    assert_eq!(auto["applied"], json!([]));
+    assert_eq!(auto["needs_review"][0]["level"], 9);
+
+    let decision = decision_of(&f, run).await;
+    let view = f
+        .persistence
+        .read_decision(f.company, f.actor(f.owner), DecisionId(decision))
+        .await
+        .unwrap();
+    assert!(!view.reviewers.contains(&manager_principal.as_uuid()));
+    assert!(!view.reviewers.contains(&reviewer_principal.as_uuid()));
+    assert!(
+        f.submit_decision_as(
+            reviewer,
+            decision,
+            "reviewer-only",
+            "approve",
+            json!({"items": [kept(proposed.clone())], "folds": []}),
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        f.submit_decision_as(
+            manager,
+            decision,
+            "under-cleared",
+            "approve",
+            json!({"items": [kept(proposed.clone())], "folds": []}),
+        )
+        .await
+        .is_err()
+    );
+    let submission = submit(
+        &f,
+        decision,
+        "owner-approved",
+        "approve",
+        json!({"items": [kept(proposed)], "folds": []}),
+        "",
+        None,
+    )
+    .await;
+    assert_eq!(submission.disposition, DecisionDisposition::Applied);
+    f.drive_run_until(run, &["succeeded"]).await;
+    let review = f.step_output(run, "apply_review").await.unwrap();
+    assert_eq!(review["applied"].as_array().unwrap().len(), 1);
+    assert_eq!(review["refused"], json!([]));
+}
+
+#[tokio::test]
+async fn learning_e2e_step_review_requires_authority_over_its_definition() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    let owning_dept = f
+        .create_dept("Definition owners", "definitions", None)
+        .await;
+    let (manager_user, manager) = f.add_member(AccessLevel::L9).await;
+    f.departments
+        .add_member(f.owner, f.company.as_uuid(), dept.id, manager)
+        .await
+        .unwrap();
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            DepartmentRoleAssignment {
+                principal: manager,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, practice_agent) = proposing_agent(&f).await;
+    let target_workflow = workflow(
+        "draft",
+        json!({
+            "draft": agent_run(&practice_agent, "Write a response.", "finish"),
+            "finish": finish()
+        }),
+    );
+    let (definition, _, _) = f
+        .publish_and_bind(
+            f.owner,
+            owning_dept.id,
+            desk,
+            target_workflow.clone(),
+            f.owner,
+        )
+        .await;
+    let other_desk = f.create_desk(owning_dept.id, "Other desk", false).await;
+    let (other_definition, _, _) = f
+        .publish_and_bind(
+            f.owner,
+            owning_dept.id,
+            other_desk,
+            target_workflow,
+            f.owner,
+        )
+        .await;
+    let (_, source) = f
+        .create_source_run(dept.id, desk, "step-manager-source")
+        .await;
+    let signal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            Some(definition),
+            Some("draft"),
+            "Check the recipient.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let proposed = json!({
+        "op": "add", "scope": {"kind": "step", "workflow_id": definition.as_uuid(), "step_key":"draft"},
+        "kind": "rule", "text": "Verify the recipient.", "level": 0,
+        "sources": [signal], "rationale": "Internal workflow feedback"
+    });
+    let llm = scripted(analyst, vec![analyst_turn(json!([proposed]), json!([]))]).await;
+    let run = f.admit_pass(f.owner, dept.id, "step-manager-pass").await;
+    assert_eq!(f.drive_run_until(run, &["waiting"]).await, "waiting");
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let view = f
+        .persistence
+        .read_decision(
+            f.company,
+            f.actor(f.owner),
+            DecisionId(decision_of(&f, run).await),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        view.proposal["items"][0]["scope"]["workflow_id"],
+        json!(definition.as_uuid())
+    );
+    assert!(view.reviewers.contains(&manager.as_uuid()));
+    let mut retargeted = proposed.clone();
+    retargeted["scope"]["workflow_id"] = json!(other_definition.as_uuid());
+    assert!(
+        f.submit_decision_as(
+            manager_user,
+            view.decision.0,
+            "unmanaged-step",
+            "approve",
+            json!({"items": [kept(retargeted)], "folds": []}),
+        )
+        .await
+        .is_err()
+    );
+    let submission = f
+        .submit_decision_as(
+            manager_user,
+            view.decision.0,
+            "step-manager-approved",
+            "approve",
+            json!({"items": [kept(proposed)], "folds": []}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(submission.disposition, DecisionDisposition::Applied);
+    assert_eq!(f.drive_run_until(run, &["succeeded"]).await, "succeeded");
+    let output = f.step_output(run, "apply_review").await.unwrap();
+    assert_eq!(output["applied"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn learning_e2e_uncited_restricted_practice_sets_internal_pass_floor() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let parent = f.create_dept("Finance", "finance", None).await;
+    let dept = f.create_dept("Support", "support", Some(parent.id)).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Auto).await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f
+        .create_source_run(dept.id, desk, "restricted-source")
+        .await;
+    let cited = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "The greeting is too formal.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let scope = LearningScope::Department {
+        department_id: dept.id,
+    };
+    let restricted_text = "The internal approval code is HERON.";
+    let _secret = f
+        .learning
+        .add_manual(
+            f.owner,
+            f.company,
+            AddLearning {
+                scope: scope.clone(),
+                kind: LearningKind::Rule,
+                text: restricted_text.into(),
+                label: None,
+                access_level: AccessLevel::L6,
+            },
+        )
+        .await
+        .unwrap();
+    let scope = json!({"kind": "department", "department_id": dept.id});
+    let changes = json!([
+        {"op": "add", "scope": scope, "kind": "rule", "text": restricted_text,
+         "level": 0, "sources": [cited], "rationale": "Internal feedback"},
+        {"op": "move_up", "scope": scope, "kind": "rule", "text": restricted_text,
+         "level": 0, "sources": [cited], "rationale": "Useful in the parent department"}
+    ]);
+    let mut llm = scripted(analyst, vec![analyst_turn(changes, json!([]))]).await;
+    let run = f.admit_pass(f.owner, dept.id, "restricted-pass").await;
+    assert_eq!(f.drive_run_until(run, &["waiting"]).await, "waiting");
+    let requests = llm.observed();
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    assert!(prompt(&requests[0]).contains(restricted_text));
+    let apply = f.step_output(run, "apply_auto").await.unwrap();
+    assert_eq!(apply["applied"], json!([]));
+    let items = apply["needs_review"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    for item in items {
+        assert_eq!(item["external"], false);
+        assert_eq!(item["max_source_level"], 6);
+        assert_eq!(item["level"], 6);
+    }
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM learning_signals WHERE company_id=$1 AND run_id=$2 AND department_id=$3",
+    )
+    .bind(f.company.as_uuid())
+    .bind(run.as_uuid())
+    .bind(parent.id.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(leaked, 0);
+}
+
+#[tokio::test]
+async fn learning_e2e_review_revocation_keeps_all_refusals_and_preserves_feedback() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let dept = f.create_dept("Support", "support", None).await;
+    let (reviewer, principal) = f.add_member(AccessLevel::L9).await;
+    f.departments
+        .add_member(f.owner, f.company.as_uuid(), dept.id, principal)
+        .await
+        .unwrap();
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            DepartmentRoleAssignment {
+                principal,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f
+        .create_source_run(dept.id, desk, "review-revocation-source")
+        .await;
+    let cited = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "Update the opening.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let dismissal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "A duplicate observation.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let changes = (0..limits::MAX_PROPOSED_CHANGES)
+        .map(|index| {
+            json!({
+                "op": "add", "scope": {"kind":"department", "department_id":dept.id},
+                "kind": "rule", "text": format!("Check condition {index}."),
+                "level": 0, "sources": [cited], "rationale": "Review the opening"
+            })
+        })
+        .collect::<Vec<_>>();
+    let turn = LlmTurn::text(
+        json!({
+            "choice": "propose_changes",
+            "data": {"changes": changes, "folds": [], "handled": [dismissal], "notes": []},
+        })
+        .to_string(),
+    );
+    let llm = scripted(analyst, vec![turn]).await;
+    let run = f.admit_pass(f.owner, dept.id, "review-revocation").await;
+    f.drive_run_until(run, &["waiting"]).await;
+    assert_eq!(llm.finish().await.unwrap(), 1);
+    let decision = decision_of(&f, run).await;
+    let items = changes.into_iter().map(kept).collect::<Vec<_>>();
+    assert_eq!(
+        f.submit_decision_as(
+            reviewer,
+            decision,
+            "review-before-revoke",
+            "approve",
+            json!({"items":items, "folds":[]})
+        )
+        .await
+        .unwrap()
+        .disposition,
+        DecisionDisposition::Applied,
+    );
+    f.departments
+        .clear_role(
+            f.owner,
+            f.company.as_uuid(),
+            dept.id,
+            crate::application::ports::department::DepartmentRoleRemoval {
+                role: DepartmentRole::Lead,
+                principal,
+                successor: None,
+            },
+        )
+        .await
+        .unwrap();
+    f.drive_run_until(run, &["succeeded"]).await;
+    let output = f.step_output(run, "apply_review").await.unwrap();
+    assert_eq!(output["applied"], json!([]));
+    let refused = output["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), limits::MAX_PROPOSED_CHANGES);
+    assert!(
+        refused
+            .iter()
+            .all(|item| item["code"] == "learning.not_authorized")
+    );
+    assert!(output["dismissal_refusal"].is_string());
+    let still_claimed: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM learning_signals WHERE company_id=$1 AND pass_run_id=$2 AND state='claimed'",
+    )
+    .bind(f.company.as_uuid())
+    .bind(run.as_uuid())
+    .fetch_all(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        still_claimed.into_iter().collect::<BTreeSet<_>>(),
+        BTreeSet::from([cited, dismissal]),
+    );
+    let projected =
+        crate::adapters::persistence::workflow::learning_steps::review_view::load_learning_review(
+            &f.persistence,
+            f.company,
+            f.actor(f.owner),
+            DecisionId(decision),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        projected
+            .refusals
+            .iter()
+            .any(|message| message.contains("dismiss"))
+    );
 }

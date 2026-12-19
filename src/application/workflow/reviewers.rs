@@ -11,6 +11,7 @@ pub const MAX_REVIEWER_SELECTORS: usize =
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewerSelector {
+    LearningManagers,
     Principal(PrincipalId),
     Role(DepartmentRole),
 }
@@ -27,7 +28,9 @@ pub fn parse_reviewers(value: &Value) -> AppResult<Vec<ReviewerSelector>> {
     }
     let mut selected = Vec::with_capacity(items.len());
     for item in items {
-        let selector = if let Some(role) = item.as_str() {
+        let selector = if item.as_str() == Some("learning_managers") && items.len() == 1 {
+            ReviewerSelector::LearningManagers
+        } else if let Some(role) = item.as_str() {
             ReviewerSelector::Role(role.parse().map_err(|_| invalid())?)
         } else {
             let fields = item.as_object().ok_or_else(invalid)?;

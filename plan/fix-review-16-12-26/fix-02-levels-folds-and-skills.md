@@ -5,7 +5,8 @@
 > or staged rollouts for existing data.
 
 Source commit: `8dfd11f2`, [archived feedback-learning plan](../.archive/feedback-learning/README.md), phases p04–p05.
-Status: proposed, 2026-12-16.
+Status on 17 December 2026 — batch 1 accepted, batch 2 design settled.
+Resume at [the remaining work](#implementation-notes-for-the-remaining-batch).
 
 ## Outcome
 
@@ -199,7 +200,7 @@ move and publish moves check only the latest source (`fold.rs:1180-1264`, `defin
 **Fix direction:** restore frozen skills before validating, and check moves against every
 version still bound. Prove the path in step 1 or drop it.
 
-## Steps
+## Original scope and steps
 
 1. **Reproduce.** Through the real pass and the real preparation path: a level-6 fold rendered
    into a level-0 run; a fold into a skill shared with a parent layer; an agent pin overridden by
@@ -214,14 +215,185 @@ version still bound. Prove the path in step 1 or drop it.
 8. **Docs.** `docs/learning.md` (levels, folds, effectiveness), `docs/agent-authoring.md`
    (pinned revisions), the fold warning copy.
 
+## Implementation notes for the remaining batch
+
+Start with the [handoff](phases/p02/docs/HANDOFF.md) and the last six paragraphs of
+[decision r2](phases/p02/docs/logs/FR16-P02-B2-G2.decision.txt). The findings above describe
+the original code. Use the symbol names below against the working tree. Paths starting in
+`learning/`, `skill/` or `workflow/` in these notes are under `src/adapters/persistence/`.
+
+### 1. Establish the baseline and reduce the work under lock (2.10, 2.11)
+
+- Reproduce inherited pressure and large gather as described in the handoff. Add a many-step
+  case as well. Capture the first failing stage, encoded bytes, node and list counts, terminal
+  reason and analyst calls. Distinguish invalid setup from a real limit. Record a disposition
+  for each performance hypothesis, including cases you cannot demonstrate.
+- Start the write change in `learning/run_practices.rs::record_run_practices_on`. Keep
+  `expected_keys` as the single deduplicated set used for writing and checking a checkpoint.
+  Bind equal-length arrays of nullable learning IDs, nullable revision IDs and layers in one
+  traversal. Use one `INSERT … SELECT … FROM unnest($4::uuid[], $5::uuid[], $6::text[])` with
+  the same company, run, execution and conflict behavior. Preserve the existing transaction,
+  replacement before the first model-only checkpoint and exact set comparison on replay.
+  Check empty, duplicate and mixed entries. Count INSERT executions for a multi-row freeze
+  using isolated query statistics or a statement-level test probe. Compare actual stored
+  tuples before and after retry, including an ambiguous commit.
+- In `workflow/learning_steps/gather.rs`, batch counts by tenant and scope. Pair workflow ID
+  **and** step key in the join. Fetch source metadata once per distinct workflow. Capture
+  the following different inputs before expensive parsing. Recheck them after acquiring the
+  existing locks in their current order.
+
+| Consumer | Facts that must still match |
+| --- | --- |
+| Gather step labels and kinds | Selected published version ID, or draft revision and continued absence of a published version if using the draft. |
+| Manual/reviewed fold, step attachment, skill edit and restore | Draft revision, complete set of stored published version IDs, relevant attachments and current revisions. See `skill/revisions.rs::step_is_model_only_in_any_source_on`. |
+| Publish and orphan move | Candidate source or draft revision plus active bindings, configurations and their selected versions and affected attachments. Keep `step_is_bound_model_only_on` semantics even when the latest version is less restrictive. |
+
+On drift, restart from a fresh read where retry is supported, otherwise return the normal
+stale-write refusal before mutation. Keep current audience, ownership, archive, lease and
+capacity checks under lock. Trace both `apply_on` and `apply_fold_on` for secondary source
+parses. Pause between prefetch and lock, commit a second writer's publish, rebind or attachment
+change, then resume. Assert fresh labels or a clean refusal, no partial retirements, and a
+still-bound classifier's byte limit. Record statement counts and lock-held time for the affected
+entry point. The default `scripts/lease-budget.sh --offline` filters cover shared operations
+and need this direct evidence for learning paths.
+
+### 2. Retain source metadata without retaining the pass (2.6)
+
+Edit the init migration and the writer together. Keep the company/learning owner and
+`(company_id, learning_id, signal_id)` key of `learning_sources`. Replace its cascading
+signal dependency with original channel ID, kind, external flag, access level, author and
+capture time from the signal. Distinguish capture time from insertion time. Keep free text,
+reason and model input out of the snapshot. In `insert_learning_sources_on`, select the
+distinct validated source IDs from this company's claimed rows for this pass in the same
+transaction as the new learning. Check the inserted set against the expected set. A missing
+source must roll back the affected write. Test add and supersede. Preserve the old row's
+evidence through retirement and follow the retired learning's `folded_into` for fold history.
+
+Detach these four historical references from live foreign keys **and** the corresponding
+exclusions at the end of `workflow/storage_retention_eligible.sql`. Preserve origin and
+retirement shape checks, tenant verification when writing, and the UUID values.
+
+| Exercise through the managed pass | Historical reference |
+| --- | --- |
+| Automatic add | `learnings.pass_run_id` |
+| Approved change | `learnings.decision_id` |
+| Reviewed retirement | `learnings.retired_pass_run_id` |
+| Reviewed fold | `skill_revisions.decision_id` |
+
+Keep the `learning_signals.state = 'claimed'` protection and other independent retention
+guards. Update the old pin expectation in
+`learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade`. Keep its
+source-run cascade and surviving-learning assertions. For each row above, sweep handled
+signals and retire the eligible tree through the storage APIs. Confirm receipt, payload
+and run removal, then open a surviving management view.
+Batch-load sources for the returned page. Test separately for a viewer who can see the result
+after an authorized lowering, a viewer cleared for both, and a viewer who lost channel access.
+Apply the source level and current original-channel policy even after signal deletion. Return a
+generic restricted source for a denied or deleted channel. Propagate operational errors. Render
+a run or decision link only after checking current existence and access. Check HTML and JSON
+for hidden IDs and authors. Also show a claim still blocks retirement until disposition.
+[Phase 04](fix-04-blueprint-and-retention-seams.md) measures the surviving blockers.
+
+### 3. Move effectiveness to human review (2.5)
+
+Remove the prefetch, per-learning fields and retirement advice from gather, its registry
+schema, `src/application/workflow/templates/learning-review.yaml` and any analyst prompt or
+fixtures consuming them. Replace obsolete prefetch tests with viewer tests. Inspect the
+actual scripted analyst request for absence of `runs_with`, `signals_after` and `idle`.
+
+In `workflow/learning_steps/review_view.rs`, replace per-item `load_item_effectiveness_on`
+reads with one batched result keyed by visible edit/retire target. Use one immutable pass
+cutoff (for example the pass run's creation time) and the same half-open preceding 30 days
+for practice use and signal capture. Apply current viewer permissions on every read.
+
+1. Deduplicate eligible `run_practices` by company, learning and visible run. That set gives
+   the denominator. Count a run once in the numerator if at least one authorized signal on
+   that run matches the learning's scope. Include unclaimed signals. Filter by signal level
+   and current channel access before counting.
+2. An explicit `scope_hint` wins. Match department by department ID, desk by channel ID, step
+   by workflow ID plus step key. Without a hint only a named step can match. A desk hint on
+   a signal with a step must still count only for the desk.
+3. At four runs hide both numbers and the ratio. At five show them as runs and runs with
+   matching feedback. Render idle independently in `pages/workflow_decision.rs` and
+   `pages/workflow_decision/forms.rs` using the existing age and scope-use rule with
+   viewer-authorized inputs. Test two matching signals on one of five runs yield 1/5,
+   another scope on that run gets zero, post-cutoff feedback changes neither number, and
+   loss of access recomputes what the viewer can see. Exercise idle with no sample.
+
+### 4. Select a bounded, actionable gather (2.4, 2.10)
+
+Work in `gather_on`, `load_caps_on`, `load_fold_skills_on` and the shared fold checks.
+Preserve the fenced receipt fast path, one active pass per department, claim order and the
+transaction that saves output, raises the content level and checks the live lease.
+
+1. Reserve the envelope, clipping indicators, omission counts and all claimed signal shapes
+   first (up to 25). Keep IDs, source identity, level and trust flags. Clip free text at
+   UTF-8 boundaries and measure escaped JSON. Test quotes, control characters and multibyte
+   input. Preserve the phase 01 rule that **every** claimed signal contributes to trust.
+2. Separate cap reporting from scheduling. Chain pressure still constrains writes. Apply
+   `is_fold_due` to visible active rows the department can fold at its own scope. Consider
+   rules and step examples separately. Exclude unchanged declined sets. Batch-read attachment
+   identities and sizes before fetching selected bodies. Prioritize scopes named by signals,
+   then break ties with a stable ordering over run ID and scope identity.
+3. Admit related metadata, cap rows and fold inputs together. Enforce each registry ceiling
+   independently (200 desks and desk caps, 100 steps and step caps, 512 learnings, 128 fold
+   skills, 128 labels per step). Reserve space for the actual workflow context, JSON nodes,
+   serialized step output and rendered analyst input. The template's 524,288 bytes cover
+   more than the gather object. Test the production validator and worker. If a scope cannot
+   fit, omit its fold offer and count the omission. Include each selected learning in full,
+   required labels and complete existing target instructions. A step with 10 rules and 20
+   examples can offer a coherent subset of up to 20 IDs.
+4. For a new skill require a free slot and legal owner. For replacement require exclusive
+   attachment and the writer's unit and audience checks. On a model-only step compute
+   remaining bytes as 4,096 less the total of **other** attachments, capped by the per-skill
+   limit. A full-size existing target can shrink. Recheck against the level of the final
+   bounded input, including signals, loaded skills, learnings and the managed analyst's own
+   input floor. Apply the same external-input rule as `apply_on`. If selection changes,
+   recompute the level and eligibility before saving. Keep the writer authoritative.
+5. Without claims or surviving candidates return the existing empty outcome before model
+   entry. Test three passes with 12 parent and 6 child rules, a saturated unowned layer,
+   exhausted classifier headroom and a public candidate with unrelated selected level-6
+   context. Expect zero calls. Add positive cases for legal replacement and local pressure.
+   Check exact receipt replay and unchanged claims on the same run. Use two controlled run
+   IDs with different tie orders to demonstrate different optional selections.
+
+### 5. Persist human declines (2.4)
+
+The template's reject route ends the workflow. Record declines in the successful human
+submission transaction. Follow `workflow/decisions.rs::submit_on_typed` past command replay
+into `submit_business_on` and its existing `learning_review` eligibility check. Restrict
+the write to an authorized, accepted managed review. Use the frozen proposal and the
+eligible active-set fingerprint captured when offered. Carry the fingerprint in trusted
+pass storage keyed by scope. Keep it out of model-authored fields and editable form data.
+Compute it over the full eligible set before clipping so a different page of the same
+scope cannot undo a decline.
+
+- On reject decline every frozen fold. On approval subtract the multiset of kept, matching
+  folds from the frozen set. The HTML parser omits unchecked rows. JSON can send
+  `keep: false`. Use the same proposal matching as `apply.rs::fold_identity` for permitted
+  instruction edits. Preserve the separate canonical approval check on the actual write.
+- Store company, managed-pass department, typed scope, digest of sorted unique absorbed IDs
+  and compatible visible active-set fingerprint. Enforce uniqueness including scope
+  variants with missing fields. Keep this independent of pass retention. Command replay
+  creates no duplicate. Expiry, stale submission and refused writes create no decline.
+- Suppress quiet work on a matching set in gather and refuse the same declined subset in
+  unreviewed apply **before** queuing review on a later feedback pass. Test actual
+  reproposal, partial approval, explicit reject, concurrent manual change, changed set,
+  shared workflow in a second department and an unaffected manual fold. Verify a refused
+  fold cannot retire any rows or advance a skill.
+
 ## Focused checks
 
 - The step-1 scenarios through the production entry points, with competing-writer tests for a
   fold racing a pin change and a fold racing a pass.
-- `cargo test --locked --offline --lib -- learning_ layer_skill skill_` plus the agent-history
-  preparation tests.
-- `scripts/lease-budget.sh` if 2.11 changes lock scope.
+- During implementation run the individual case first. Then run
+  `cargo test --locked --offline --lib -- learning_ layer_skill skill_ agent_history run_retention`.
+- Run `scripts/lease-budget.sh --offline` if 2.11 changes lock scope. Record the separate
+  learning-path measurements from section 1.
 
 ## Results
 
-Not started.
+Batch 1 (2.1–2.3, 2.7–2.9 and 2.12) passed [R3](phases/p02/docs/REVIEW.md).
+[TASK](phases/p02/docs/TASK.md) records commands, focused checks, corrections and evidence
+gaps. Batch 2 (2.4–2.6, 2.10 and 2.11) has a design decision only. The [baseline run](phases/p02/docs/logs/p02-b2-baseline-cases.txt)
+stops during its first test. Neither reproduction has a recorded result.

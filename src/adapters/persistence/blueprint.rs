@@ -22,6 +22,7 @@ use crate::application::ports::blueprint::{
 };
 use crate::domain::local_agents::LocalPermissions;
 use crate::domain::workflow::{CompanyId, TypeName};
+use crate::entities::access_level::AccessLevel;
 use crate::entities::agent_capability::{AgentBuiltinTool, AgentId, AgentToolAlias};
 use crate::entities::channel::{Channel, ChannelKind};
 use crate::entities::department::{Department, DepartmentId, DepartmentRole};
@@ -170,8 +171,18 @@ pub(super) async fn read(
     let agents = agents(db, company, AgentScope::MembersOf(&ids), MAX_AGENTS)
         .await?
         .into_iter()
-        .map(|(agent, _)| agent)
-        .collect();
+        .map(|(agent, skills)| {
+            if skills
+                .iter()
+                .any(|skill| skill.access_level != AccessLevel::PUBLIC)
+            {
+                return Err(AppError::Forbidden(
+                    "Blueprints require public skill revisions.".into(),
+                ));
+            }
+            Ok(agent)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
     let skills = skills(db, company, SkillScope::OwnedBy(&ids), MAX_SKILLS)
         .await?
         .into_iter()
@@ -683,10 +694,11 @@ pub(super) async fn agents(
             agents[*index].bindings.push(binding);
         }
     }
-    let skills: Vec<(Uuid, String, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT assigned.agent_id, skill.slug::text, skill.id, skill.unit_id \
+    let skills: Vec<(Uuid, String, Uuid, Uuid, i16)> = sqlx::query_as(
+        "SELECT assigned.agent_id, revision.slug::text, skill.id, skill.unit_id, revision.access_level::smallint \
          FROM agent_skills AS assigned \
          JOIN skills AS skill ON skill.company_id = assigned.company_id AND skill.id = assigned.skill_id \
+         JOIN skill_revisions AS revision ON revision.skill_id = skill.id AND revision.id = skill.current_revision_id \
          WHERE assigned.company_id = $1 AND assigned.agent_id = ANY($2) \
          ORDER BY assigned.agent_id, assigned.position",
     )
@@ -695,12 +707,14 @@ pub(super) async fn agents(
     .fetch_all(&mut *db)
     .await?;
     let mut rows: Vec<Vec<AgentSkillRow>> = vec![Vec::new(); agents.len()];
-    for (agent, slug, id, unit) in skills {
+    for (agent, slug, id, unit, access_level) in skills {
         if let Some(index) = position.get(&agent) {
             agents[*index].skills.push(SkillSlug::from(slug));
             rows[*index].push(AgentSkillRow {
                 id,
                 unit: DepartmentId::new(unit),
+                access_level: AccessLevel::try_from(access_level)
+                    .map_err(|_| malformed("skill access level"))?,
             });
         }
     }
@@ -754,6 +768,7 @@ struct SkillRow {
     unit_id: Uuid,
     slug: String,
     current_revision_id: Uuid,
+    access_level: i16,
     name: String,
     description: String,
     instructions: String,
@@ -852,6 +867,7 @@ pub(super) async fn skills(
         format!(
             "SELECT skill.id, skill.unit_id, skill.slug::text AS slug, skill.current_revision_id, \
                     rev.name, rev.description, rev.instructions, \
+                    rev.access_level::smallint AS access_level, \
                     rev.required_tools, jsonb_array_length(rev.files) AS files \
              FROM skills AS skill \
              JOIN skill_revisions AS rev \
@@ -879,6 +895,11 @@ pub(super) async fn skills(
     };
     rows.into_iter()
         .map(|row| {
+            if row.access_level != 0 {
+                return Err(AppError::Forbidden(
+                    "Blueprints require public skill revisions.".into(),
+                ));
+            }
             Ok((
                 row.id,
                 SkillRecord {

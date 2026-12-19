@@ -305,6 +305,7 @@ pub(super) async fn reconcile_department_pass_on(
     sqlx::query(
         "UPDATE departments \
             SET learning_pass_workflow_id = $3, \
+                learning_pass_version_id = $7, \
                 learning_pass_binding_id = $4, \
                 learning_pass_schedule_id = $5, \
                 learning_analyst_agent_id = $6 \
@@ -316,6 +317,7 @@ pub(super) async fn reconcile_department_pass_on(
     .bind(binding_id.as_uuid())
     .bind(schedule_id)
     .bind(analyst_id)
+    .bind(version_id.as_uuid())
     .execute(&mut **tx)
     .await?;
 

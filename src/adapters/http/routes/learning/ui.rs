@@ -870,6 +870,29 @@ fn parse_fold_form(body: &str) -> AppResult<ParsedFoldForm> {
     })
 }
 
+async fn fold_skill_usage(
+    state: &LearningRouteState,
+    actor: Uuid,
+    company: Uuid,
+    attached: &[crate::entities::skill::LayerSkillAttachment],
+) -> AppResult<std::collections::BTreeMap<Uuid, crate::entities::skill::SkillWhereUsed>> {
+    let mut usage = std::collections::BTreeMap::new();
+    for skill in attached.iter().filter(|skill| !skill.restricted) {
+        match state
+            .skill_use_cases
+            .where_used(actor, company, skill.skill_id)
+            .await
+        {
+            Ok(row) => {
+                usage.insert(skill.skill_id, row);
+            }
+            Err(AppError::NotFound(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(usage)
+}
+
 async fn render_department_fold(
     state: &LearningRouteState,
     actor: Uuid,
@@ -893,6 +916,7 @@ async fn render_department_fold(
         )
         .await?;
     let empty_steps = BTreeSet::new();
+    let skill_usage = fold_skill_usage(state, actor, company_id, &attached).await?;
     Ok(Html(pages::fold_learnings_panel(
         &pages::FoldPanelContext {
             container_id: "department-learning-section",
@@ -903,6 +927,7 @@ async fn render_department_fold(
             step_choices: &empty_steps,
             learnings: &overview.active,
             attached_skills: &attached,
+            skill_usage: &skill_usage,
             status,
             error,
         },
@@ -994,6 +1019,7 @@ async fn render_desk_fold(
         .list_layer_skills(actor, company_id, LayerSkillTarget::Desk { channel_id })
         .await?;
     let empty_steps = BTreeSet::new();
+    let skill_usage = fold_skill_usage(state, actor, company_id, &attached).await?;
     Ok(Html(pages::fold_learnings_panel(
         &pages::FoldPanelContext {
             container_id: "channel-learning-card",
@@ -1006,6 +1032,7 @@ async fn render_desk_fold(
             step_choices: &empty_steps,
             learnings: &overview.active,
             attached_skills: &attached,
+            skill_usage: &skill_usage,
             status,
             error,
         },
@@ -1126,6 +1153,7 @@ async fn render_workflow_fold(
         }
         None => Vec::new(),
     };
+    let skill_usage = fold_skill_usage(state, actor, company_id, &attached).await?;
     Ok(Html(pages::fold_learnings_panel(
         &pages::FoldPanelContext {
             container_id: "workflow-learnings-panel",
@@ -1136,6 +1164,7 @@ async fn render_workflow_fold(
             step_choices: &step_choices,
             learnings: &overview.active,
             attached_skills: &attached,
+            skill_usage: &skill_usage,
             status,
             error,
         },

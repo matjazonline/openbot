@@ -99,6 +99,7 @@ pub fn select_reviewer_references(
         .map(|reviewer| match reviewer {
             ReviewerSelector::Principal(id) => json!({"kind":"principal","id":id.as_uuid()}),
             ReviewerSelector::Role(role) => json!(role.as_str()),
+            ReviewerSelector::LearningManagers => json!("learning_managers"),
         })
         .collect();
     parse_reviewers(&json!(values)).map_err(|_| {

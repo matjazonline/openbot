@@ -280,6 +280,7 @@ pub(super) async fn submit(
         successor_of(db, scope).await?
     };
     Ok(DecisionSubmission {
+        learning_feedback_dropped: false,
         disposition: DecisionDisposition::Applied,
         revision: command.expected_revision + 1,
         successor,

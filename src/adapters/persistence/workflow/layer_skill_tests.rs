@@ -16,6 +16,8 @@ use crate::{
                 AgentPreparation, AgentPreparationResult, AgentToolTarget, PREPARED_AGENT_VERSION,
                 SkillLayer, SkillRenderMode,
             },
+            completion::WorkflowCompletion,
+            lease::FencedWorkflowResult,
             run_views::{RunReadScope, RunViews},
         },
     },
@@ -30,6 +32,7 @@ use crate::{
         },
     },
 };
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::Barrier;
 
@@ -99,7 +102,7 @@ async fn insert_child_dept(
 async fn create_dept_manager(
     p: &PostgresPersistence,
     company: CompanyId,
-    _owner: Uuid,
+    level: crate::entities::access_level::AccessLevel,
     dept: DepartmentId,
     label: &str,
 ) -> Uuid {
@@ -118,7 +121,7 @@ async fn create_dept_manager(
         company,
         user.id,
         "member".parse().unwrap(),
-        crate::entities::access_level::AccessLevel::MAX,
+        level,
     )
     .await;
     let principal: Uuid = sqlx::query_scalar(
@@ -153,6 +156,7 @@ async fn create_dept_manager(
 
 fn plain_skill(slug: &str, name: &str, instructions: &str) -> SkillWrite {
     SkillWrite {
+        access_level: None,
         slug: slug.into(),
         name: name.into(),
         description: format!("Description for {slug}."),
@@ -178,7 +182,11 @@ async fn skill_revision_immutability_concurrent_edits_restore_and_diff() {
             owner,
             company.as_uuid(),
             Some(root.as_uuid()),
-            plain_skill("triage-guide", "Triage Guide", "Step 1: Read carefully.\n"),
+            plain_skill(
+                "triage-guide",
+                "Triage Guide",
+                "---\nname: triage-guide\ndescription: Description for triage-guide.\n---\nStep 1: Read carefully.\n",
+            ),
         )
         .await
         .unwrap();
@@ -220,7 +228,11 @@ async fn skill_revision_immutability_concurrent_edits_restore_and_diff() {
                 company.as_uuid(),
                 v1.id,
                 v1.current_revision_id,
-                plain_skill("triage-guide", "Triage Guide", "Step 1: Edit A.\n"),
+                plain_skill(
+                    "renamed-triage",
+                    "Triage Guide",
+                    "---\nname: renamed-triage\ndescription: Description for renamed-triage.\n---\nStep 1: Edit A.\n",
+                ),
             )
             .await
         },
@@ -231,7 +243,11 @@ async fn skill_revision_immutability_concurrent_edits_restore_and_diff() {
                 company.as_uuid(),
                 v1.id,
                 v1.current_revision_id,
-                plain_skill("triage-guide", "Triage Guide", "Step 1: Edit B.\n"),
+                plain_skill(
+                    "renamed-triage",
+                    "Triage Guide",
+                    "---\nname: renamed-triage\ndescription: Description for renamed-triage.\n---\nStep 1: Edit B.\n",
+                ),
             )
             .await
         }
@@ -262,26 +278,41 @@ async fn skill_revision_immutability_concurrent_edits_restore_and_diff() {
         .unwrap();
     assert_eq!(v3.revision_number, 3);
     assert_eq!(v3.instructions, v1.instructions);
+    assert_eq!(v3.slug, v1.slug);
 
     let revs = uc
-        .list_revisions(owner, company.as_uuid(), v1.id)
+        .list_revisions(owner, company.as_uuid(), v1.id, None)
         .await
-        .unwrap();
+        .unwrap()
+        .entries;
     assert_eq!(revs.len(), 3);
     assert_eq!(revs[0].number, 3);
-    assert_eq!(revs[0].source(), SkillRevisionSource::Restore);
+    assert_eq!(revs[0].source, Some(SkillRevisionSource::Restore));
     assert_eq!(revs[0].restored_from_id, Some(v1.current_revision_id));
     assert_eq!(revs[0].restored_from_number, Some(1));
-    assert_eq!(revs[0].created_by.actor_type, CreatorType::User);
-    assert_eq!(revs[0].created_by.actor_id, Some(owner));
+    assert_eq!(
+        revs[0].created_by.as_ref().unwrap().actor_type,
+        CreatorType::User
+    );
+    assert_eq!(revs[0].created_by.as_ref().unwrap().actor_id, Some(owner));
     assert_eq!(revs[1].number, 2);
-    assert_eq!(revs[1].source(), SkillRevisionSource::Manual);
-    assert_eq!(revs[1].created_by.actor_id, Some(owner));
+    assert_eq!(revs[1].source, Some(SkillRevisionSource::Manual));
+    assert_eq!(revs[1].created_by.as_ref().unwrap().actor_id, Some(owner));
 
     // 4. Diff between Rev #1 and Rev #2 reuses diff_block cleanly.
-    let diff_html = skill_revision_diff_fragment(&revs[2], &revs[1]);
+    let from = uc
+        .get_revision(owner, company.as_uuid(), v1.id, revs[2].id)
+        .await
+        .unwrap();
+    let to = uc
+        .get_revision(owner, company.as_uuid(), v1.id, revs[1].id)
+        .await
+        .unwrap();
+    let diff_html = skill_revision_diff_fragment(&from, &to);
     assert!(diff_html.contains("Rev #1") && diff_html.contains("Rev #2"));
     assert!(diff_html.contains("Read carefully"));
+    assert!(diff_html.contains("Slug: renamed-triage"));
+    verify_skill_revision_byte_diff(&from);
 
     // 5. Copying a library skill into the company starts at Rev #1.
     let lib = SkillManagementPersistence::create_library(
@@ -297,6 +328,162 @@ async fn skill_revision_immutability_concurrent_edits_restore_and_diff() {
         .unwrap();
     assert_eq!(copied.revision_number, 1);
     assert_ne!(copied.current_revision_id, lib.current_revision_id);
+    let update = plain_skill("lib-starter", "Lib Starter", "New library instructions.");
+    let changed = SkillManagementPersistence::update_library(
+        f.s.p(),
+        lib.id,
+        lib.current_revision_id,
+        update.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed.revision_number, 2);
+    assert!(matches!(
+        SkillManagementPersistence::update_library(
+            f.s.p(),
+            lib.id,
+            lib.current_revision_id,
+            update
+        )
+        .await,
+        Err(AppError::Conflict(_))
+    ));
+}
+
+fn verify_skill_revision_byte_diff(base: &crate::entities::skill::SkillRevision) {
+    use crate::entities::skill_bundle::SkillFile;
+    let mut before = base.clone();
+    before.instructions = "Follow the label.\n".into();
+    before.files = vec![SkillFile::from_bytes("check.py".into(), b"old", false).unwrap()];
+    let mut after = before.clone();
+    after.instructions = "Follow the label.".into();
+    let html = skill_revision_diff_fragment(&before, &after);
+    assert!(
+        html.contains("Final instruction newline: present")
+            && html.contains("Final instruction newline: absent")
+    );
+    after.instructions = "Follow the label.\r\n".into();
+    let html = skill_revision_diff_fragment(&before, &after);
+    assert!(html.contains(r"Follow the label.\r"));
+
+    after.instructions = before.instructions.clone();
+    after.description = "New description only.".into();
+    after.files = vec![SkillFile::from_bytes("check.py".into(), b"new", true).unwrap()];
+    let html = skill_revision_diff_fragment(&before, &after);
+    assert!(html.contains("New description only."));
+    assert!(html.contains("check.py (regular, SHA-256"));
+    assert!(html.contains("check.py (executable, SHA-256"));
+    use sha2::{Digest, Sha256};
+    for data in [b"old", b"new"] {
+        assert!(html.contains(&format!("{:x}", Sha256::digest(data))));
+    }
+}
+
+#[tokio::test]
+async fn skill_revision_history_masks_restricted_revisions_and_rejects_restore() {
+    use crate::entities::access_level::AccessLevel;
+    let f = Box::pin(HistoryThread::new()).await;
+    let company = f.s.fixture.target.company;
+    let pool = f.s.pool();
+    let owner = owner_of(pool, company).await;
+    let root = root_dept(pool, company).await;
+    let department = insert_child_dept(pool, company, root, "Restricted", "restricted").await;
+    let lead = create_dept_manager(f.s.p(), company, AccessLevel::PUBLIC, department, "low").await;
+    let uc = skill_uc(f.s.p());
+    let mut write = plain_skill("checked-rule", "Checked rule", "Restricted input example.");
+    write.access_level = Some(AccessLevel::L6);
+    let protected = uc
+        .create_company(owner, company.as_uuid(), Some(department.as_uuid()), write)
+        .await
+        .unwrap();
+    let mut public = plain_skill("checked-rule", "Checked rule", "Visible replacement text.");
+    public.access_level = Some(AccessLevel::PUBLIC);
+    let current = uc
+        .update_company(
+            owner,
+            company.as_uuid(),
+            protected.id,
+            protected.current_revision_id,
+            public,
+        )
+        .await
+        .unwrap();
+    let history = uc
+        .list_revisions(lead, company.as_uuid(), protected.id, None)
+        .await
+        .unwrap();
+    assert!(history.entries[0].readable);
+    assert_eq!(history.entries[1].id, protected.current_revision_id);
+    assert!(!history.entries[1].readable);
+    assert_eq!(history.entries[1].access_level, AccessLevel::L6);
+    assert!(matches!(
+        uc.get_revision(
+            lead,
+            company.as_uuid(),
+            protected.id,
+            protected.current_revision_id
+        )
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        uc.restore_company(
+            lead,
+            company.as_uuid(),
+            protected.id,
+            current.current_revision_id,
+            protected.current_revision_id
+        )
+        .await,
+        Err(AppError::Forbidden(_))
+    ));
+    assert_eq!(
+        uc.get_revision(
+            owner,
+            company.as_uuid(),
+            protected.id,
+            protected.current_revision_id
+        )
+        .await
+        .unwrap()
+        .instructions,
+        "Restricted input example.",
+    );
+
+    let mut revision = current;
+    for edit in 0..33 {
+        revision = uc
+            .update_company(
+                owner,
+                company.as_uuid(),
+                revision.id,
+                revision.current_revision_id,
+                plain_skill(
+                    "checked-rule",
+                    "Checked rule",
+                    &format!("Public edit {edit}."),
+                ),
+            )
+            .await
+            .unwrap();
+    }
+    let recent = uc
+        .list_revisions(lead, company.as_uuid(), protected.id, None)
+        .await
+        .unwrap();
+    assert_eq!(recent.entries.len(), 32);
+    let boundary = recent.next_before.expect("older revisions");
+    let older = uc
+        .list_revisions(lead, company.as_uuid(), protected.id, Some(boundary))
+        .await
+        .unwrap();
+    assert_eq!(older.entries.len(), 3);
+    assert_eq!(
+        older.entries.last().unwrap().id,
+        protected.current_revision_id
+    );
+    assert!(!older.entries.last().unwrap().readable);
+    assert!(older.entries.iter().all(|entry| entry.number < boundary));
 }
 
 #[tokio::test]
@@ -310,7 +497,14 @@ async fn skill_revision_agent_pins_revision_until_republished_and_where_used_sco
     let root = root_dept(pool, company).await;
     let dept_a = insert_child_dept(pool, company, root, "Alpha", "alpha").await;
     let dept_b = insert_child_dept(pool, company, root, "Beta", "beta").await;
-    let mgr_a = create_dept_manager(f.s.p(), company, owner, dept_a, "alpha").await;
+    let mgr_a = create_dept_manager(
+        f.s.p(),
+        company,
+        crate::entities::access_level::AccessLevel::MAX,
+        dept_a,
+        "alpha",
+    )
+    .await;
     let uc = skill_uc(f.s.p());
 
     // Create skill in root, attach to Dept B (which mgr_a does NOT manage), then move to Dept A.
@@ -406,6 +600,39 @@ async fn skill_revision_agent_pins_revision_until_republished_and_where_used_sco
         "Pinned v1 instructions.\n"
     );
 
+    let claim = f.next().await;
+    let (_, desk) = run_meta(pool, company, claim.fence.scope.run).await;
+    let desk_target = LayerSkillTarget::Desk {
+        channel_id: desk.expect("history workflow runs on a desk"),
+    };
+    let attached = uc
+        .attach_layer_skill(owner, company.as_uuid(), desk_target.clone(), v1.id)
+        .await
+        .unwrap();
+    let policy = LeasePolicy::new(std::time::Duration::from_secs(60)).unwrap();
+    let AgentPreparationResult::Ready(launch) =
+        f.s.p().prepare_agent(&claim, policy).await.unwrap()
+    else {
+        panic!("expected prepared agent");
+    };
+    let prepared = launch
+        .prepared
+        .skills()
+        .items
+        .iter()
+        .find(|skill| skill.skill_id == v1.id)
+        .expect("pinned skill");
+    assert_eq!(prepared.revision_id, v1.current_revision_id);
+    assert_eq!(prepared.layer, SkillLayer::Agent);
+    uc.detach_layer_skill(
+        owner,
+        company.as_uuid(),
+        desk_target,
+        attached.attachment.id,
+    )
+    .await
+    .unwrap();
+
     // Republish agent -> now pins Rev #2.
     let authoring2 = f.s.p().authoring_state(scope).await.unwrap();
     let pub2 =
@@ -425,7 +652,7 @@ async fn skill_revision_agent_pins_revision_until_republished_and_where_used_sco
     assert_eq!(pub2.definition.skills[0].skill.revision_number, 2);
 
     // Move skill to Dept A, then check "Where used" for owner vs mgr_a (`FBL-P04-G1-F6`):
-    // Owner sees Dept B attachment + both agent revisions; mgr_a sees 0 named uses and hidden_count == 3!
+    // The owner sees the active pin and Dept B attachment, with the older pin counted separately.
     uc.move_company(owner, company.as_uuid(), v1.id, dept_a.as_uuid())
         .await
         .unwrap();
@@ -435,8 +662,15 @@ async fn skill_revision_agent_pins_revision_until_republished_and_where_used_sco
         .unwrap();
     assert_eq!(owner_used.layers.len(), 1);
     assert_eq!(owner_used.layers[0].target_label, "Beta");
-    assert_eq!(owner_used.agent_revisions.len(), 2);
-    assert_eq!(owner_used.hidden_count, 0);
+    assert_eq!(owner_used.agent_revisions.len(), 1);
+    assert_eq!(
+        owner_used.agent_revisions[0].agent_revision_id,
+        pub2.id.as_uuid()
+    );
+    assert_eq!(owner_used.hidden_count, 1);
+    let usage = skill_usage_html(company, &v2, &owner_used);
+    assert!(usage.contains("uses its pinned revision"));
+    assert!(usage.contains("historical pins") && !usage.contains("units you do not manage"));
 
     let mgr_a_used = uc
         .where_used(mgr_a, company.as_uuid(), v1.id)
@@ -451,6 +685,35 @@ async fn skill_revision_agent_pins_revision_until_republished_and_where_used_sco
         "Root agent name must not leak to Dept A manager"
     );
     assert_eq!(mgr_a_used.hidden_count, 3);
+    let usage = skill_usage_html(company, &v2, &mgr_a_used);
+    assert!(usage.contains("No visible active pins."));
+    assert!(!usage.contains("Beta"));
+}
+
+fn skill_usage_html(
+    company: CompanyId,
+    skill: &crate::entities::skill::Skill,
+    usage: &crate::entities::skill::SkillWhereUsed,
+) -> String {
+    use crate::adapters::http::pages::{
+        SkillDetailPanels, SkillDraft, SkillSection, company_skills_section,
+    };
+    company_skills_section(&SkillSection {
+        company_id: Some(company.as_uuid()),
+        skills: &[],
+        next_url: None,
+        previous_url: None,
+        draft: Some(&SkillDraft::stored(skill)),
+        error: None,
+        notice: None,
+        editable: true,
+        units: &[],
+        default_unit: None,
+        detail: SkillDetailPanels {
+            where_used: Some(usage),
+            ..Default::default()
+        },
+    })
 }
 
 #[tokio::test]
@@ -462,7 +725,14 @@ async fn layer_skill_required_tools_refused_visibility_and_position_compaction()
     let root = root_dept(pool, company).await;
     let dept_a = insert_child_dept(pool, company, root, "Dept A", "dept-a").await;
     let dept_b = insert_child_dept(pool, company, root, "Dept B", "dept-b").await;
-    let mgr_a = create_dept_manager(f.s.p(), company, owner, dept_a, "depta").await;
+    let mgr_a = create_dept_manager(
+        f.s.p(),
+        company,
+        crate::entities::access_level::AccessLevel::MAX,
+        dept_a,
+        "depta",
+    )
+    .await;
     let uc = skill_uc(f.s.p());
 
     // 1. Skill with required_tools refused on layer attach (`skill.tools_on_layer`).
@@ -981,7 +1251,7 @@ async fn layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay
         "on-demand preamble must not inline full instructions"
     );
 
-    // Verify frozen_preparation carries version 11 and passed SQL `agent_history_preparation_valid`.
+    // Verify frozen_preparation carries the current version and passed SQL `agent_history_preparation_valid`.
     let frozen_version: i64 = sqlx::query_scalar(
         "SELECT (frozen_preparation->>'version')::bigint FROM agent_history_exchanges \
           WHERE company_id = $1 AND run_id = $2 AND execution_id = $3",
@@ -1026,14 +1296,19 @@ async fn layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay
     .unwrap();
 
     let mut llm1 = scripted_llm(vec![
-        LlmTurn::tool_call("read_skill", json!({"name": "overflow-1b"})),
+        LlmTurn::tool_call(
+            "read_skill",
+            json!({"revision_id": skill_b.current_revision_id}),
+        ),
         LlmTurn::text("\"read-frozen\""),
     ])
     .await;
     register_scripted_agent_base_url(f.agent, &llm1.base_url);
     let runtime1 = runtime(&f);
     let outcome1 = Box::pin(runtime1.execute(&WorkflowStepKind("agent.run".into()), &claim1)).await;
-    assert_eq!(outcome1.completed_result().unwrap(), json!("read-frozen"));
+    let output1 = outcome1.completed_result().unwrap();
+    assert_eq!(output1, json!("read-frozen"));
+    complete_skill_run(&f, &claim1, output1, policy).await;
     let requests = llm1.observed();
     assert_eq!(requests.len(), 2);
     // Second LLM request carries the `read_skill` tool result with frozen Rev #1 ("Z"), NOT "LIVE-EDITED-V2"!
@@ -1081,8 +1356,11 @@ async fn layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay
     register_scripted_agent_base_url(f.agent, &llm2.base_url);
     let runtime2 = runtime(&f);
     let outcome2 = Box::pin(runtime2.execute(&WorkflowStepKind("agent.run".into()), &claim2)).await;
-    assert_eq!(outcome2.completed_result().unwrap(), json!("ok-v2"));
+    let output2 = outcome2.completed_result().unwrap();
+    assert_eq!(output2, json!("ok-v2"));
+    complete_skill_run(&f, &claim2, output2, policy).await;
     assert_eq!(llm2.finish().await.unwrap(), 1);
+    Box::pin(verify_duplicate_slug_skill_reads(&f, desk_id, &skill_b_v2)).await;
 
     // 3. Exact 8192-byte (`INLINE_SKILL_BYTES`) boundary on a fresh thread -> Inline mode,
     // no `read_skill` tool, single deduplicated `skill_a` on `Step`, full instructions in preamble!
@@ -1163,4 +1441,142 @@ async fn layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay
             .preamble()
             .contains("Skill exact-8k (step):")
     );
+}
+
+async fn complete_skill_run(
+    f: &HistoryThread,
+    claim: &ClaimedWorkflow,
+    output: Value,
+    policy: LeasePolicy,
+) {
+    f.s.p()
+        .complete_io(FencedWorkflowResult {
+            fence: claim.fence,
+            output,
+            policy,
+        })
+        .await
+        .unwrap()
+        .expect("completed skill step recorded");
+}
+
+async fn verify_duplicate_slug_skill_reads(
+    f: &HistoryThread,
+    desk: Uuid,
+    pinned_skill: &crate::entities::skill::Skill,
+) {
+    use crate::use_cases::agent::{AgentPersistence, AgentWrite};
+    let company = f.s.fixture.target.company;
+    let pool = f.s.pool();
+    let owner = owner_of(pool, company).await;
+    let root = root_dept(pool, company).await;
+    let uc = skill_uc(f.s.p());
+    let agent = AgentPersistence::get_by_id(f.s.p(), f.agent)
+        .await
+        .unwrap()
+        .unwrap();
+    AgentPersistence::update(
+        f.s.p(),
+        agent.id,
+        AgentWrite {
+            name: agent.name,
+            slug: agent.slug,
+            provider: agent.provider,
+            model: agent.model,
+            system_prompt: agent.system_prompt,
+            skill_ids: vec![pinned_skill.id],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    f.s.fixture.publish_agent(agent.id).await;
+    uc.update_company(
+        owner,
+        company.as_uuid(),
+        pinned_skill.id,
+        pinned_skill.current_revision_id,
+        plain_skill("renamed-overflow", "Renamed guide", "Later pin source."),
+    )
+    .await
+    .unwrap();
+
+    let replacement = uc
+        .create_company(
+            owner,
+            company.as_uuid(),
+            Some(root.as_uuid()),
+            plain_skill("overflow-1b", "Replacement", "Separate frozen replacement."),
+        )
+        .await
+        .unwrap();
+    uc.attach_layer_skill(
+        owner,
+        company.as_uuid(),
+        LayerSkillTarget::Desk { channel_id: desk },
+        replacement.id,
+    )
+    .await
+    .unwrap();
+    let claim = f.next().await;
+    let policy = LeasePolicy::new(std::time::Duration::from_secs(60)).unwrap();
+    let AgentPreparationResult::Ready(launch) =
+        f.s.p().prepare_agent(&claim, policy).await.unwrap()
+    else {
+        panic!("expected prepared agent")
+    };
+    assert_eq!(launch.prepared.skills().mode, SkillRenderMode::OnDemand);
+    let overlapping = launch
+        .prepared
+        .skills()
+        .items
+        .iter()
+        .filter(|skill| skill.slug == "overflow-1b")
+        .map(|skill| skill.revision_id)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        overlapping,
+        BTreeSet::from([
+            pinned_skill.current_revision_id,
+            replacement.current_revision_id
+        ])
+    );
+    uc.update_company(
+        owner,
+        company.as_uuid(),
+        replacement.id,
+        replacement.current_revision_id,
+        plain_skill(
+            "overflow-1b",
+            "Replacement",
+            "Live replacement after freeze.",
+        ),
+    )
+    .await
+    .unwrap();
+    let mut llm = scripted_llm(vec![
+        LlmTurn::tool_call(
+            "read_skill",
+            json!({"revision_id": pinned_skill.current_revision_id}),
+        ),
+        LlmTurn::tool_call(
+            "read_skill",
+            json!({"revision_id": replacement.current_revision_id}),
+        ),
+        LlmTurn::text("\"two-frozen-revisions\""),
+    ])
+    .await;
+    register_scripted_agent_base_url(f.agent, &llm.base_url);
+    let runtime = runtime(f);
+    let outcome = Box::pin(runtime.execute(&WorkflowStepKind("agent.run".into()), &claim)).await;
+    let output = outcome.completed_result().unwrap();
+    assert_eq!(output, json!("two-frozen-revisions"));
+    complete_skill_run(f, &claim, output, policy).await;
+    let requests = llm.observed();
+    assert_eq!(requests.len(), 3);
+    let read = requests[2].to_string();
+    assert!(read.contains("LIVE-EDITED-V2"));
+    assert!(read.contains("Separate frozen replacement."));
+    assert!(!read.contains("Live replacement after freeze."));
+    assert_eq!(llm.finish().await.unwrap(), 3);
 }

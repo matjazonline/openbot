@@ -122,6 +122,7 @@ fn autonomous_agent_contract_skills_require_local_aliases_without_granting_tools
     value.skills.push(ResolvedAgentSkill {
         assignment_id: AgentSkillAssignmentId::new(Uuid::new_v4()),
         skill: SkillSnapshot {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: uuid::Uuid::nil(),
             description: "Skill instructions".into(),
             files: Vec::new(),

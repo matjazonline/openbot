@@ -600,6 +600,7 @@ pub(super) async fn supersede_manual(
     let new_level = input.access_level.unwrap_or(existing.access_level);
     require_clearance(level, existing.access_level, "edit")?;
     require_clearance(level, new_level, "edit")?;
+    let text = crate::application::learning::normalize_practice_text(existing.kind, &input.text)?;
     let label = crate::application::learning::normalize_label(
         existing.kind,
         &existing.scope,
@@ -620,7 +621,7 @@ pub(super) async fn supersede_manual(
         NewLearningRow {
             scope: &existing.scope,
             kind: existing.kind,
-            text: &input.text,
+            text: &text,
             label: label.as_deref(),
             access_level: new_level,
             replaces_id: Some(existing.id),

@@ -99,6 +99,20 @@ pub fn workflow_decision_section(
         view.state == "waiting" && view.submission.is_none() && view.deadline > chrono::Utc::now();
     let learning_view = learning_review.filter(|_| shows_learning_review(view));
     let artifact_section = if let Some(lr) = learning_view {
+        let signal_review = |heading: &str, values: &[String]| {
+            if values.is_empty() {
+                return String::new();
+            }
+            let entries = values
+                .iter()
+                .map(|value| format!("<li>{}</li>", escape_html_text(value)))
+                .collect::<String>();
+            format!(
+                r#"<h3 class="text-sm font-semibold">{heading}</h3><ul class="list-disc pl-5">{entries}</ul>"#
+            )
+        };
+        let dismissals = signal_review("Feedback proposed for dismissal", &lr.dismissals);
+        let refusals = signal_review("Changes the pass could not apply", &lr.refusals);
         let notes_html = if lr.notes.is_empty() {
             String::new()
         } else {
@@ -148,7 +162,7 @@ pub fn workflow_decision_section(
             r#"<section id="learning-review-header" class="space-y-2">
                 <h2 class="font-semibold">Proposed learning updates · {dept}</h2>
                 <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
-                {notes_html}
+                {dismissals}{refusals}{notes_html}
                 {readonly_items}
             </section>"#,
             dept = escape_html_text(&lr.department_name),
@@ -209,7 +223,7 @@ fn learning_review_summary(lr: &LearningReviewView) -> String {
         .iter()
         .map(|item| {
             let outsider = if item.external {
-                r#" <span class="badge badge-warning badge-xs">Outsider source</span>"#
+                r#" <span class="badge badge-warning badge-xs">Outsider-influenced pass</span>"#
             } else {
                 ""
             };
