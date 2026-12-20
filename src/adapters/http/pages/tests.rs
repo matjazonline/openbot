@@ -1527,6 +1527,7 @@ fn channel_edit_pane_prefills_the_stored_channel_and_offers_delete() {
     };
 
     let html = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         departments: &[],
         company: &company,
         app_domain_name: "example.com",
@@ -1570,6 +1571,7 @@ fn channel_edit_pane_reflects_the_stored_third_party_setting() {
     let company = mailbox_company();
 
     let open = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         departments: &[],
         company: &company,
         app_domain_name: "example.com",
@@ -1589,6 +1591,7 @@ fn channel_edit_pane_reflects_the_stored_third_party_setting() {
         ..mailbox_channel(company.id)
     };
     let closed = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         departments: &[],
         company: &company,
         app_domain_name: "example.com",
@@ -1617,6 +1620,7 @@ fn channel_edit_pane_keeps_a_rejected_save_in_the_form() {
     };
 
     let html = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         departments: &[],
         company: &company,
         app_domain_name: "example.com",
@@ -1655,6 +1659,7 @@ fn spam_confirmation_is_inert_until_the_channel_is_public() {
             ..ChannelDraft::default()
         };
         channel_edit_pane(&ChannelEditPane {
+            withheld_layer_attachments: 0,
             departments: &[],
             company: &company,
             app_domain_name: "example.com",
@@ -1695,6 +1700,7 @@ fn cancelling_a_channel_form_dismisses_the_pane() {
     );
 
     let edit = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         departments: &[],
         company: &company,
         app_domain_name: "example.com",

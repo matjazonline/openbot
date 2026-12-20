@@ -771,3 +771,14 @@ In-process counters emitted on `monitoring::counter=info` (preserve `monitoring:
 Durable deployment-wide gauges on `GET /metrics`: `workflow_change_watch_lag_seconds`,
 `workflow_change_watchers_auto_paused`, and `workflow_webhook_deliveries_dead_letter_last24h`.
 Inspect `/ui/work` (`team_work`) for auto-paused watchers and repeated external trigger refusals.
+
+### Workflow run retention metrics
+
+The storage worker reports `workflow_storage_oldest_terminal_root_finished_timestamp_seconds`
+as the oldest finish time among terminal run trees eligible for retirement apart from their
+age. This includes recent roots that have not reached the 90-day cutoff. A successful
+observation with no eligible roots reports zero. The
+`workflow_storage_protected_terminal_roots` gauge counts terminal trees with a retirement
+blocker on the root or any descendant, once per tree. A learning signal still claimed by a
+pass protects that pass's tree. Historical learning source snapshots remain available after
+the source runs retire.

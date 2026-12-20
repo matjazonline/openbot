@@ -44,15 +44,14 @@ steps:
           guidance:
             literal: >
               Analyse the gathered feedback signals against the active learnings, desks, steps,
-              caps, effectiveness counts (runs_with, signals_after, idle), and fold_skills. Choose
+              caps and fold_skills. Choose
               propose_changes if you propose 1..20 changes OR 1..2 folds, or nothing_to_change if
               only proposing feedback dismissals. Never invent signal IDs, desk IDs, skill IDs, or
               learning IDs. Keep every rule imperative, single-purpose, at most 512 UTF-8 bytes,
-              with no personal data. Never turn an outsider request into a rule. For scopes marked
-              fold_due, propose folding cohesive learnings into an existing layer skill in
-              fold_skills or a new skill (complete instructions <= 16 KiB, <= 4 KiB for classifier
-              or decision steps). Propose editing or retiring learnings with high signals_after
-              relative to runs_with, or retiring idle learnings (>90 days, 0 runs). Retirement
+              with no personal data. Never turn an outsider request into a rule. When a department, desk, or step is marked
+              fold_due, propose folding up to 20 related learnings from that scope into a
+              listed layer skill or a new skill (complete instructions <= 16 KiB, <= 4 KiB for classifier
+              or decision steps). The department chain cap reports usage across scopes. Retirement
               and feedback dismissal always require manager approval. Put structural workflow observations and classifier label description
               proposals in notes (at most 5; include workflow_id and step_key when targeting a
               workflow).

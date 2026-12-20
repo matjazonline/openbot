@@ -6,7 +6,7 @@
 //! - Pending-cap accounting (`<= 500` per department) serializes on a 64-bit
 //!   `pg_advisory_xact_lock(hashtextextended('learning_signals:' || company || ':' || department, 0))`
 //!   before counting pending rows and either inserting or incrementing
-//!   `departments.learning_signals_dropped`.
+//!   `departments.learning_cap_signals_dropped`.
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -278,7 +278,7 @@ pub(super) async fn reserve_pending_on(
         return Ok(true);
     }
     sqlx::query(
-        "UPDATE departments SET learning_signals_dropped = learning_signals_dropped + 1 \
+        "UPDATE departments SET learning_cap_signals_dropped = learning_cap_signals_dropped + 1 \
           WHERE company_id = $1 AND id = $2",
     )
     .bind(company.as_uuid())

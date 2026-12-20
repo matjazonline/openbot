@@ -558,15 +558,35 @@ impl ChannelUseCases {
         &self.channel_persistence
     }
 
-    #[instrument(skip_all)]
     pub async fn update_channel(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        channel_id: Uuid,
+        write: ChannelWrite,
+        confirm_spam_disabled: bool,
+    ) -> AppResult<Channel> {
+        Ok(self
+            .update_channel_with_effects(
+                user_id,
+                company_id,
+                channel_id,
+                write,
+                confirm_spam_disabled,
+            )
+            .await?
+            .channel)
+    }
+
+    #[instrument(skip_all)]
+    pub async fn update_channel_with_effects(
         &self,
         user_id: Uuid,
         company_id: Uuid,
         channel_id: Uuid,
         mut write: ChannelWrite,
         confirm_spam_disabled: bool,
-    ) -> AppResult<Channel> {
+    ) -> AppResult<crate::application::ports::channel::UpdatedChannel> {
         let channel = self
             .channel_persistence
             .get_by_id(channel_id)
@@ -594,7 +614,7 @@ impl ChannelUseCases {
         info!(%channel_id, %company_id, enabled = write.enabled, "Updating channel");
 
         self.channel_persistence
-            .update(ChannelUpdate {
+            .update_with_effects(ChannelUpdate {
                 actor: crate::application::workflow::WorkflowActor::authenticated(user_id)?,
                 company_id,
                 channel_id,

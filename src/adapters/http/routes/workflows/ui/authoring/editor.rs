@@ -1,7 +1,31 @@
 //! The editor's writes — save, validate, publish, archive — and the editor tab it renders.
 use super::*;
 
+const PRACTICES_UNAVAILABLE: &str =
+    "Could not check step learnings and skills. Validate again before publishing.";
+
 impl Ui {
+    async fn active_step_practices(
+        &self,
+        company: Uuid,
+        workflow: WorkflowId,
+    ) -> AppResult<(
+        Vec<crate::entities::learning::LearningView>,
+        Vec<crate::entities::skill::LayerSkillAttachment>,
+    )> {
+        let learnings = self.learning.as_ref().ok_or_else(|| {
+            AppError::ServiceUnavailable("Workflow learnings are unavailable.".into())
+        })?;
+        let skills = self.skills.as_ref().ok_or_else(|| {
+            AppError::ServiceUnavailable("Workflow step skills are unavailable.".into())
+        })?;
+        let (overview, skills) = tokio::try_join!(
+            learnings.workflow_overview(self.user, super::company(company), workflow),
+            skills.list_workflow_layer_skills(self.user, company, workflow.as_uuid()),
+        )?;
+        Ok((overview.active, skills))
+    }
+
     pub(super) async fn editor_body(
         &self,
         company: Uuid,
@@ -43,6 +67,7 @@ impl Ui {
             (None, Ok(needs)) => default_selections(needs, &options),
             (None, Err(_)) => pages::WorkflowSelections::default(),
         };
+        let mut practices_unavailable = false;
         let preview_html = match &state.preview {
             None => None,
             Some((revision, bundle)) => {
@@ -53,41 +78,34 @@ impl Ui {
                     .into_iter()
                     .map(|agent| (agent.id, agent.name))
                     .collect();
-                let active_learnings = match &self.learning {
-                    Some(uc) => uc
-                        .workflow_overview(
-                            self.user,
-                            super::company(company),
-                            detail.summary.workflow,
-                        )
-                        .await
-                        .map(|ov| ov.active)
-                        .unwrap_or_default(),
-                    None => Vec::new(),
-                };
-                let active_skills = match &self.skills {
-                    Some(uc) => uc
-                        .list_workflow_layer_skills(self.user, company, workflow)
-                        .await
-                        .unwrap_or_default(),
-                    None => Vec::new(),
-                };
-                let disappearing =
-                    crate::application::workflow::authoring::analyze_disappearing_practices(
-                        bundle.compiled().source(),
-                        &active_learnings,
-                        &active_skills,
-                    );
-                Some(pages::workflow_preview(&pages::PreviewView {
-                    company_id: company,
-                    workflow,
-                    revision: *revision,
-                    bundle,
-                    selections: &selections,
-                    agent_names: &agent_names,
-                    options: &options,
-                    disappearing: &disappearing,
-                }))
+                match self
+                    .active_step_practices(company, detail.summary.workflow)
+                    .await
+                {
+                    Ok((learnings, skills)) => {
+                        let disappearing =
+                            crate::application::workflow::authoring::analyze_disappearing_practices(
+                                bundle.compiled().source(),
+                                &learnings,
+                                &skills,
+                            );
+                        Some(pages::workflow_preview(&pages::PreviewView {
+                            company_id: company,
+                            workflow,
+                            revision: *revision,
+                            bundle,
+                            selections: &selections,
+                            agent_names: &agent_names,
+                            options: &options,
+                            disappearing: &disappearing,
+                        }))
+                    }
+                    Err(error) => {
+                        tracing::warn!(company = %company, workflow = %workflow, %error, "Could not read workflow practices for preview");
+                        practices_unavailable = true;
+                        None
+                    }
+                }
             }
         };
         let banner = state.banner.as_ref().map(|banner| match banner {
@@ -107,6 +125,11 @@ impl Ui {
             },
             Banner::Refused(message) => pages::EditorBanner::Refused(message),
         });
+        let banner = if practices_unavailable {
+            Some(pages::EditorBanner::Refused(PRACTICES_UNAVAILABLE))
+        } else {
+            banner
+        };
         Ok(pages::workflow_editor(&pages::EditorView {
             company_id: company,
             workflow,
@@ -343,7 +366,15 @@ pub(super) async fn publish(
             );
         }
     }
-    let published = publish_draft(
+    let check = async {
+        ui.active_step_practices(company, WorkflowId::new(workflow)).await
+            .map(|_| ())
+            .map_err(|error| {
+                tracing::warn!(company = %company, workflow = %workflow, %error, "Could not read workflow practices for publication");
+                AppError::Conflict(PRACTICES_UNAVAILABLE.into())
+            })
+    };
+    let published = crate::adapters::http::routes::workflows::definitions::publish_draft_checked(
         &ui.engine,
         company,
         ui.actor()?,
@@ -355,6 +386,7 @@ pub(super) async fn publish(
             mcp: &mcp,
             practice_moves: &practice_moves,
         },
+        check,
     )
     .await;
     match published {

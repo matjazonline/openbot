@@ -1,0 +1,37 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/review-code)
+warning: type `WorkflowSources` is more private than the item `apply_fold_on`
+   --> src/adapters/persistence/learning/fold.rs:95:1
+    |
+ 95 | / pub(crate) async fn apply_fold_on(
+ 96 | |     tx: &mut Transaction<'_, Postgres>,
+ 97 | |     company: CompanyId,
+ 98 | |     actor_user_id: Uuid,
+...   |
+105 | |     sources: &crate::adapters::persistence::workflow::source_metadata::WorkflowSources,
+106 | | ) -> AppResult<FoldResult> {
+    | |__________________________^ function `apply_fold_on` is reachable at visibility `pub(crate)`
+    |
+note: but type `WorkflowSources` is only usable at visibility `pub(in crate::adapters::persistence)`
+   --> src/adapters/persistence/workflow/source_metadata.rs:14:1
+    |
+ 14 | pub(in crate::adapters::persistence) struct WorkflowSources(BTreeMap<Uuid, SourceMetadata>);
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized] target(s) in 9m 24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 6 tests
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_retention_preserves_source_snapshot_and_cascades_live_signal ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_pressure_does_not_call_the_analyst ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_large_gather_fits_managed_pass_context ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_effectiveness_counts_idle_and_review_view ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_declined_fold_stays_quiet_and_refuses_a_later_reproposal ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 6210 filtered out; finished in 15.91s

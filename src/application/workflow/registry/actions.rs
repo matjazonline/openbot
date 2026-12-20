@@ -176,7 +176,18 @@ impl Registration<'_> {
         let mut properties = json!({"tool":{"const":name},"arguments":arguments});
         if let Some(connection) = connection {
             properties["connection"] = json!({"const":connection});
-            // Plan mcp-idempotency-key D5: optional business key, 1–128 visible ASCII.
+            if self.parsed.definition.steps[self.id]
+                .inputs
+                .get("idempotency_key")
+                .is_some_and(|key| key.references().is_empty())
+            {
+                return Err(self.error(
+                    "registry.mcp_idempotency_key_constant",
+                    "An MCP idempotency key must reference the context for the intended business write",
+                    "idempotency_key",
+                ));
+            }
+            // Optional business key, 1–128 visible ASCII.
             properties["idempotency_key"] =
                 json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[!-~]+$"});
             let output = mcp::tool_result(&tool.output_schema);

@@ -32,6 +32,8 @@ pub enum LearningStepError {
     KnowledgeRelease,
     /// Worker execution lease expired or run/ancestor was cancelled before commit.
     LeaseLost,
+    /// A workflow source changed between prefetch and the company fence.
+    MetadataChanged,
     /// Transient persistence or infrastructure failure.
     Storage(AppError),
 }
@@ -78,6 +80,9 @@ fn failure(error: &LearningStepError) -> WorkflowFailure {
             (FailureClass::Terminal, "knowledge.release_refused")
         }
         LearningStepError::LeaseLost => (FailureClass::Retryable, "learning.lease_lost"),
+        LearningStepError::MetadataChanged => {
+            (FailureClass::Retryable, "learning.metadata_changed")
+        }
         LearningStepError::Storage(_) => (FailureClass::Retryable, "learning.unavailable"),
     };
     WorkflowFailure {
@@ -150,11 +155,10 @@ pub struct LearningReviewItem {
     pub content_exact: bool,
     pub rationale: String,
     pub reason: Option<String>,
-    pub source_ids: Vec<String>,
     pub sources: Vec<LearningReviewSource>,
-    /// Live effectiveness counts for `edit` and `retire` proposals (`05` Batch C #3).
+    /// Viewer-authorized use in the 30 days preceding the pass. Samples below five are withheld.
     pub runs_with: Option<i64>,
-    pub signals_after: Option<i64>,
+    pub runs_with_feedback: Option<i64>,
     pub idle: bool,
 }
 

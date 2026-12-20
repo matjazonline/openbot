@@ -1000,7 +1000,7 @@ async fn layer_skill_unit_unavailable_withheld_step_warning_and_room_isolation()
         attached
             .warnings
             .iter()
-            .any(|w| w.code == UNIT_UNAVAILABLE_CODE && w.channel_id == desk_id),
+            .any(|w| w.code == UNIT_UNAVAILABLE_CODE && w.channel_id == Some(desk_id)),
         "expected unit_unavailable warning for desk in Dept B, got {:?}",
         attached.warnings
     );

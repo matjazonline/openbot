@@ -1,0 +1,17 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit' (127608542) panicked at src/adapters/persistence/workflow/room_budget_history_e2e_tests.rs:172:5:
+assertion `left == right` failed: the rounds that kept their whole history carry no note
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::budget::history::room_budget_history_with_little_left_carries_only_the_newest_exchanges_that_fit
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6221 filtered out; finished in 11.78s

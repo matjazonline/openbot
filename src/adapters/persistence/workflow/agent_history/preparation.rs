@@ -418,13 +418,16 @@ pub(super) async fn candidate_on(
     )
     .await?;
     prepared = prepared.with_practices(practices)?;
-    let skills = crate::adapters::persistence::skill::layer_skills::load_prepared_skills_on(
+    use crate::adapters::persistence::skill::layer_skills::{SkillStep, load_prepared_skills_on};
+    let skills = load_prepared_skills_on(
         tx,
         claim.fence.scope.company,
-        facts.kind,
-        facts.channel_id,
-        facts.workflow_id,
-        facts.step.as_str(),
+        SkillStep {
+            kind: facts.kind,
+            channel_id: facts.channel_id,
+            workflow_id: facts.workflow_id,
+            key: facts.step.as_str(),
+        },
         prepared.selection().skills(),
         read_ceiling,
     )

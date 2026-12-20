@@ -10,7 +10,7 @@ use crate::{
     adapters::{
         persistence::{
             PostgresPersistence,
-            agent_publication::publish_initial_on,
+            agent_publication::{has_publication_history_on, publish_initial_on},
             company_agent::{
                 AgentCreationPlacement, CompanyAgentCreation, create_company_agent_on,
                 model_in_reach_on, refusal_error,
@@ -32,7 +32,7 @@ use crate::{
         learning::{ConfigureLearningPass, INTERVAL_UNSUPPORTED_CODE, limits},
         ports::administration::ManagementTarget,
         use_cases::{
-            agent::{AgentPlacement, AgentWrite},
+            agent::AgentWrite,
             builtin_agent_library::{LEARNING_ANALYST_SLUG, learning_analyst_definition},
         },
         workflow::{
@@ -558,6 +558,9 @@ async fn validate_selected_analyst_on(
             "Selected analyst agent was not found in this company.".into(),
         ));
     };
+    if slug == LEARNING_ANALYST_SLUG {
+        check_shared_analyst_home_on(tx, company, agent_id).await?;
+    }
     let (Some(provider), Some(model)) = (provider, model) else {
         return Err(AppError::BadRequest(
             "Selected analyst agent must have a provider and model with a keyed connection.".into(),
@@ -585,6 +588,33 @@ async fn validate_selected_analyst_on(
         ));
     }
     Ok(slug)
+}
+
+async fn check_shared_analyst_home_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    agent: Uuid,
+) -> AppResult<()> {
+    let at_root: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM principals AS principal
+            JOIN department_members AS member
+              ON member.company_id = principal.company_id AND member.principal_id = principal.id
+            JOIN departments AS unit
+              ON unit.company_id = member.company_id AND unit.id = member.department_id
+            WHERE principal.company_id = $1 AND principal.agent_id = $2 AND unit.is_root
+         )",
+    )
+    .bind(company.as_uuid())
+    .bind(agent)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !at_root {
+        return Err(AppError::Conflict(
+            "The shared learning-analyst agent must belong to the company root.".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn resolve_analyst_agent_on(
@@ -630,8 +660,7 @@ async fn resolve_analyst_agent_on(
     write.normalize()?;
 
     let agent_id = Uuid::new_v4();
-    // Place the shared company learning-analyst at the department (so unit_default_model resolves
-    // in reach of D).
+    // The company-wide analyst uses the root default and is placed under root management.
     Box::pin(create_company_agent_on(
         tx,
         templates,
@@ -643,10 +672,7 @@ async fn resolve_analyst_agent_on(
                 slug: LEARNING_ANALYST_SLUG.into(),
                 ..write
             },
-            placement: AgentCreationPlacement::Complete(AgentPlacement {
-                department,
-                role: None,
-            }),
+            placement: AgentCreationPlacement::Unplaced,
         },
     ))
     .await?;
@@ -665,15 +691,19 @@ async fn ensure_learning_workflow_version_on(
     analyst_id: Uuid,
     analyst_slug: &str,
 ) -> AppResult<(WorkflowId, VersionId)> {
-    publish_initial_on(
-        tx,
-        AgentPublicationScope {
-            company,
-            actor,
-            agent: AgentId::new(analyst_id),
-        },
-    )
-    .await?;
+    let agent = AgentId::new(analyst_id);
+    // Managing the pass does not require publishing an analyst that already has revisions.
+    if !has_publication_history_on(tx, company, agent).await? {
+        publish_initial_on(
+            tx,
+            AgentPublicationScope {
+                company,
+                actor,
+                agent,
+            },
+        )
+        .await?;
+    }
     let decoder = WorkflowSourceDecoder;
     let workflow_id = existing_workflow.unwrap_or_else(|| WorkflowId::new(Uuid::new_v4()));
     let rebased =

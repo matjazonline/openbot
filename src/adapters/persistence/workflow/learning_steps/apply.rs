@@ -20,6 +20,7 @@ use super::{
 };
 use crate::adapters::persistence::workflow::{
     authority, knowledge, memory_steps, persistence_bound::WriteBound,
+    source_metadata::WorkflowSources,
 };
 use crate::adapters::persistence::{
     administration,
@@ -38,7 +39,7 @@ use crate::application::workflow::{
     learning_steps::{
         APPLY_KIND, LearningStepError, canonical_change_digest, canonical_fold_digest,
     },
-    lease::ClaimedWorkflow,
+    lease::{ClaimedWorkflow, WorkflowFence},
     polling::WorkflowStepKind,
 };
 use crate::domain::{
@@ -52,7 +53,7 @@ use crate::domain::{
         skill::{LayerSkillTarget, MAX_LAYER_SKILLS_PER_TARGET},
         value_objects::SkillSlug,
     },
-    workflow::{CompanyId, WorkflowId},
+    workflow::{CompanyId, RunId, WorkflowId},
 };
 use sqlx::Acquire;
 
@@ -77,6 +78,7 @@ pub(super) async fn apply_on(
     bound: &WriteBound,
 ) -> Result<Value, LearningStepError> {
     let scope = claim.fence.scope;
+    let sources = prefetch_sources_on(tx, claim.fence).await?;
     let facts = lock_fenced_facts(tx, claim, bound).await?;
     let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
 
@@ -131,9 +133,17 @@ pub(super) async fn apply_on(
         None
     };
 
+    // Revalidate the prefetched draft and version identities after locking the company fence.
+    let referenced_workflows = collect_referenced_workflows(&changes, &folds);
+    let workflows: Vec<_> = referenced_workflows
+        .iter()
+        .map(|workflow| workflow.as_uuid())
+        .collect();
+    if !sources.is_current_on(tx, scope.company, &workflows).await? {
+        return Err(LearningStepError::MetadataChanged);
+    }
     // Acquire scope locks in strict global order, retrying once via SAVEPOINT if a concurrent
     // reparent or new active workflow binding changed the lock set before locks were held.
-    let referenced_workflows = collect_referenced_workflows(&changes, &folds);
     let has_move_up = changes
         .iter()
         .any(|c| c.get("op").and_then(Value::as_str) == Some("move_up"));
@@ -427,6 +437,23 @@ pub(super) async fn apply_on(
             continue;
         }
 
+        if matches!(parsed.op.as_str(), "add" | "edit")
+            && let LearningScope::Step {
+                workflow_id,
+                step_key,
+            } = &parsed.scope
+            && let Err(error) =
+                sources.validate_learning(workflow_id.as_uuid(), step_key, parsed.label.as_deref())
+        {
+            push_refused(
+                &mut refused,
+                index,
+                "learning.invalid_step",
+                &error.to_string(),
+            );
+            continue;
+        }
+
         // Check cap (for `add` only — `edit` replaces in place, `retire` removes, `move_up` writes parent signal).
         let cap_err = if parsed.op == "add" {
             check_add_cap_on(tx, scope.company, &parsed.scope, parsed.kind).await?
@@ -519,7 +546,14 @@ pub(super) async fn apply_on(
                     None,
                 )
                 .await?;
-                insert_learning_sources_on(tx, scope.company, learning_id, &parsed.sources).await?;
+                insert_learning_sources_on(
+                    tx,
+                    scope.company,
+                    scope.run,
+                    learning_id,
+                    &parsed.sources,
+                )
+                .await?;
                 applied_source_ids.extend(&parsed.sources);
                 applied.push(json!({
                     "op": "add",
@@ -565,7 +599,14 @@ pub(super) async fn apply_on(
                     Some(target_id),
                 )
                 .await?;
-                insert_learning_sources_on(tx, scope.company, learning_id, &parsed.sources).await?;
+                insert_learning_sources_on(
+                    tx,
+                    scope.company,
+                    scope.run,
+                    learning_id,
+                    &parsed.sources,
+                )
+                .await?;
                 applied_source_ids.extend(&parsed.sources);
                 applied.push(json!({
                     "op": "edit",
@@ -699,6 +740,26 @@ pub(super) async fn apply_on(
             continue;
         }
 
+        if approved.is_none()
+            && super::declines::fold_declined_on(
+                tx,
+                scope.company,
+                dept_id,
+                &parsed_fold.scope,
+                read_ceiling,
+                parsed_fold.absorbs.iter().map(|id| id.as_uuid()),
+            )
+            .await?
+        {
+            push_refused(
+                &mut refused_folds,
+                fold_idx,
+                "learning.fold_declined",
+                "A reviewer already declined this fold for the current set of learnings.",
+            );
+            continue;
+        }
+
         if let Some(ref approval) = approved {
             let Some(proposed_level) = fold_identity(raw_fold)
                 .and_then(|identity| approval.proposed_fold_levels.get(&identity))
@@ -744,6 +805,7 @@ pub(super) async fn apply_on(
                 &parsed_fold.target,
                 &parsed_fold.instructions,
                 &parsed_fold.absorbs,
+                &sources,
             )
             .await
             {
@@ -1532,7 +1594,39 @@ async fn load_approved_decision_on(
     })
 }
 
-fn fold_identity(fold: &Value) -> Option<String> {
+async fn prefetch_sources_on(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: WorkflowFence,
+) -> Result<WorkflowSources, LearningStepError> {
+    let scope = fence.scope;
+    let input: Option<Value> = sqlx::query_scalar(
+        "SELECT execution.frozen_inputs
+           FROM workflow_executions AS execution
+          WHERE execution.company_id = $1 AND execution.run_id = $2 AND execution.id = $3
+            AND NOT EXISTS (SELECT 1 FROM learning_step_receipts AS receipt
+             WHERE receipt.company_id = execution.company_id AND receipt.run_id = execution.run_id
+               AND receipt.execution_id = execution.id)",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+    let items = |key| {
+        input
+            .as_ref()
+            .and_then(|input| input[key].as_array())
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let workflows: Vec<_> = collect_referenced_workflows(items("changes"), items("folds"))
+        .into_iter()
+        .map(WorkflowId::as_uuid)
+        .collect();
+    Ok(WorkflowSources::load_on(tx, scope.company, &workflows).await?)
+}
+
+pub(super) fn fold_identity(fold: &Value) -> Option<String> {
     let mut identity = fold.as_object()?.clone();
     identity.insert("instructions".to_owned(), json!("-"));
     canonical_fold_digest(&Value::Object(identity))
@@ -2330,20 +2424,32 @@ async fn retire_active_learning_on(
 async fn insert_learning_sources_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    pass: RunId,
     learning_id: Uuid,
     sources: &[Uuid],
 ) -> Result<(), LearningStepError> {
-    for signal_id in sources {
-        sqlx::query(
-            "INSERT INTO learning_sources (company_id, learning_id, signal_id) \
-             VALUES ($1, $2, $3) \
-             ON CONFLICT (company_id, learning_id, signal_id) DO NOTHING",
-        )
-        .bind(company.as_uuid())
-        .bind(learning_id)
-        .bind(signal_id)
-        .execute(&mut **tx)
-        .await?;
+    if sources.is_empty() {
+        return Ok(());
+    }
+    let expected: BTreeSet<_> = sources.iter().copied().collect();
+    let inserted: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO learning_sources \
+             (company_id, learning_id, signal_id, channel_id, kind, external, access_level, author, captured_at) \
+         SELECT signal.company_id, $2, signal.id, signal.channel_id, signal.kind, \
+                signal.external, signal.access_level, signal.author, signal.created_at \
+           FROM learning_signals AS signal \
+          WHERE signal.company_id = $1 AND signal.id = ANY($3) \
+            AND signal.pass_run_id = $4 AND signal.state = 'claimed' \
+         RETURNING signal_id",
+    )
+    .bind(company.as_uuid())
+    .bind(learning_id)
+    .bind(sources)
+    .bind(pass.as_uuid())
+    .fetch_all(&mut **tx)
+    .await?;
+    if inserted.into_iter().collect::<BTreeSet<_>>() != expected {
+        return Err(LearningStepError::InvalidInput);
     }
     Ok(())
 }
@@ -2400,7 +2506,7 @@ async fn insert_parent_suggestion_on(
     Ok(Some(id))
 }
 
-fn scope_to_json(scope: &LearningScope) -> Value {
+pub(super) fn scope_to_json(scope: &LearningScope) -> Value {
     match scope {
         LearningScope::Department { department_id } => json!({
             "kind": "department",

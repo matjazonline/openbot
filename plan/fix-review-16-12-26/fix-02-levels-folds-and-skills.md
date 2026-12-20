@@ -394,6 +394,131 @@ scope cannot undo a decline.
 ## Results
 
 Batch 1 (2.1–2.3, 2.7–2.9 and 2.12) passed [R3](phases/p02/docs/REVIEW.md).
-[TASK](phases/p02/docs/TASK.md) records commands, focused checks, corrections and evidence
-gaps. Batch 2 (2.4–2.6, 2.10 and 2.11) has a design decision only. The [baseline run](phases/p02/docs/logs/p02-b2-baseline-cases.txt)
-stops during its first test. Neither reproduction has a recorded result.
+[TASK](phases/p02/docs/TASK.md) records its checks, corrections and evidence gaps.
+Commit `1665c97a` contains that implementation.
+
+### Batch 2 baseline
+
+The p01 detached checkout retained both reproductions. Its previously compiled test binary
+was run with `TEST_DATABASE_URL` pointing to `openbot_fr16_p02_author_baseline_replay`.
+Each replay used an independent filter with `--nocapture --test-threads=1` and exited 0.
+
+- `p02_b2_baseline_inherited_pressure` made three analyst calls on three quiet passes containing
+  six owned rules and twelve inherited rules. [Replay](phases/p02/docs/logs/p02-b2-baseline-inherited_pressure-replay.txt)
+- `p02_b2_baseline_gather_exceeds` returned a 677,222-byte gather containing 40 fold skills.
+  The registered pass then failed before model entry. The completion validator checks the output
+  against the 524,288-byte context limit before routing. The replay did not print the persisted
+  failure code or JSON node count. [Replay](phases/p02/docs/logs/p02-b2-baseline-gather_exceeds-replay.txt)
+
+### Batch 2 implementation and evidence
+
+- Gather reserves claimed signal identities, clips encoded excerpts, admits whole scopes with
+  their cap rows and step metadata, and loads complete instructions for eligible fold targets.
+  Scheduled analysis uses owned pressure and selected access levels. The department-chain cap
+  still applies to writes. The gather envelope has a 96 KiB ceiling within the workflow context
+  budget. Selection varies with the run ID and same-run replay reads the saved receipt.
+- Accepted human decisions can persist declines tied to the complete visible active set in the
+  trusted gather receipt. The unreviewed apply path checks the same set and absorbed subset.
+- Effectiveness is read only for human review, anchored at pass creation with source-channel and
+  run permissions checked for each viewer. The five-run sample, matching-scope deduplication
+  and late feedback exclusion are covered together.
+- Applying a change snapshots its validated source metadata. Run and decision retention keeps
+  historical UUIDs and removes live receipts and payloads. Management source projections apply
+  current channel visibility and the captured source level. Browser review submissions restore
+  source IDs from the frozen proposal by item position.
+- Run practice freezes use a set-based insert and compare the same exact deduplicated keys on
+  checkpoint replay. The model-only source reads for gather, reviewed and manual folds,
+  attachment, skill edit and restore, and ordinary publication and orphan moves use source
+  identities checked after the company fence. Blueprint skill edits and provisioning
+  publications that enter with an existing transaction use their fenced source reads.
+
+The first focused run passed six database cases, after correcting a fixture call to the
+scripted-model API. That run covers the inherited-pressure and oversized-gather reproductions,
+decline suppression and a later reproposal, scoped effectiveness, surviving automatic
+provenance and mixed practice rows. It preceded the final source and publication changes.
+[Focused run](phases/p02/docs/logs/p02-b2-focused-initial.txt)
+
+The updated init migration applied on a fresh UTF-8 PostgreSQL instance owned by this task.
+Formatting, patch whitespace, transport, workflow sample and integration boundary checks
+passed. The final focused and combined verification gates are tracked below as they finish.
+
+The broader invocation was `CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline --lib --
+learning_ layer_skill skill_ agent_history run_retention --test-threads=4` against
+`openbot_fr16_p02_author_verify`. It passed 350 cases, ignored four, and found one
+outdated phrase assertion in the built-in analyst prompt test. The assertion now checks
+the rule that folding requires a marked local scope.
+[Broader run](phases/p02/docs/logs/p02-b2-focused-broad.txt)
+
+The broader run exercised the managed pass while a competing draft writer held the company lock.
+It confirmed rollback of the stale claim, a fresh gather after the writer committed, and the same
+saved result on replay. A separate 104-step workflow exercised the 100-step list limit, matched
+every included step to its cap record, and kept the ID of an escaped multibyte signal after
+clipping. The statement trigger observed one INSERT per nonempty practice freeze. Both
+model-only ambiguous COMMIT cases passed. The PostgreSQL work recorder measured maximum
+post-lock work of 264 ms for gather and 106 ms for apply against a 2,000 ms attempt bound in
+this run. This measurement is for the changed code. The baseline replays did not collect
+lock timings. [Measurements](phases/p02/docs/logs/p02-b2-lease-measurements.txt)
+
+The managed retention cases covered automatic changes, a reviewed edit lowered by a cleared
+reviewer, a reviewed retirement and a reviewed fold. A subsequent pass resolved the original
+pass's still-claimed feedback before the reviewed retirement test deleted the old tree. The
+automatic case separately proved that an outstanding claim still prevents retirement. Source
+evidence remained restricted to the low-clearance viewer after the original signal was swept.
+
+The learning and workflow-decision Chromium protocols passed four cases using the generated
+router fixtures. The decision browser confirmed the review form posts no hidden source-ID field.
+The source-module inventory passed eight cases against the working-tree sources.
+[Browser run](phases/p02/docs/logs/p02-b2-browser.txt)
+
+The final focused rerun passed ten cases after correcting the prompt assertion and bounding
+optional workflow metadata before the company fence. It included the competing draft writer,
+the 104-step fixture, the two original defects, public and saturated fold feasibility, the
+human decline and replay, reviewed retirement, and the practice INSERT probe.
+[Final focused run](phases/p02/docs/logs/p02-b2-focused-final.txt)
+
+The partial approval replay passed separately. It applied amended instructions for the kept fold,
+recorded only the unchecked desk fold, skipped the analyst on the next quiet pass, and admitted
+analysis when a manual addition changed the visible source set.
+[Partial approval](phases/p02/docs/logs/p02-b2-partial-approval.txt)
+
+SQLx preparation passed against the migrated schema and produced no cache changes.
+The first combined invocation used the machine's Node 26 and stalled during plugin tests.
+The TLS cases and the plugin and frontend gates passed when rerun with the pinned Node 24.21.0
+and npm 11.19.0 plus Homebrew OpenSSL. The pinned invocation is the combined gate of record.
+
+The pinned combined run passed offline compilation, fresh migration and the SQLx metadata check.
+Its initial Clippy stage reported four lints. The correction introduced a typed step descriptor
+for skill preparation, moved the existing submission lint exemption back to its submit function,
+and applied the two local expression fixes. The full Clippy command passed on the corrected
+sources. The combined runner continued from the migration and test gates after the corrections.
+[Clippy rerun](phases/p02/docs/logs/p02-b2-clippy-recheck.txt)
+
+The original combined test database was initialized with UTF-8 encoding and the C locale.
+Two authentication tests requiring Unicode case folding failed there. Both passed in an
+isolated rerun on a task-owned database initialized with `en_US.UTF-8`, using the same
+source revision and network guard. PostgreSQL returned `Ü` for `lower('Ü')` in the
+original locale and `ü` in the rerun.
+
+The combined database stage reported 6,177 passed, four failed and 41 ignored in 3,082 s.
+The two authentication cases passed the locale rerun above. The managed-pass registration
+case timed out while the run was still running. In an isolated network-guarded invocation
+of the same binary against the owned UTF-8 test instance it passed in 9.67 s.
+[Managed-pass replay](phases/p02/docs/logs/p02-b2-combined-managed-pass-recheck.txt)
+
+The room-history case expected one omitted-history notice and found two. The combined
+binary reproduced it on UTF-8, and a retained test binary from 16 December reproduced the
+same assertion. The room-history assertion remains failing. The remaining combined gates
+continued after the database stage.
+[Room replay](phases/p02/docs/logs/p02-b2-combined-room-history-recheck.txt) ·
+[Older binary replay](phases/p02/docs/logs/p02-b2-combined-room-history-older-binary.txt)
+
+All 13 browser fixture producers passed. Chromium reported 55 passes and one failure.
+The HTML-injection fixture flagged the desk editor's ordinary lazy chat-mirror GET as an
+unexpected request. The Phase 03 candidate recognizes exact lazy routes from the exported
+desk markup. The same fixture passed after that correction in 10 s.
+[Browser replay](phases/p02/docs/logs/p02-b2-combined-browser-recheck.txt)
+
+Inspection of the older room-history binary's fixture confirmed that turn five omitted
+one exchange under the normal 128,000-token limit. The final turn omitted four under its
+65,000-token limit. The Phase 03 candidate checks each timeline entry against the
+persisted omissions and retains the final turn's budget assertions.

@@ -317,4 +317,76 @@ the new mounted-route and publish tests, `scripts/transport-boundary-check.sh` a
 
 ## Results
 
-Not started.
+The production department detail handler generated the pre-fix full Learning page and its
+workspace fragments on a separate test database. Chromium verified that the mode POST
+arrived, while the returned fragment failed
+to replace the section. A real workspace refresh set the hidden revision to 2 while a
+focused pristine control still displayed Review. The dirty form likewise posted revision 2
+with its Review draft and reason instead of sending revision 1. The pre-fix navigation test
+lost the POST response when the user switched tabs. A separate delayed-poll replay also
+could not see the successful add response.
+
+The workspace now handles requests to its own root and lets htmx handle nested section
+responses. Section exchanges and polls use separate synchronization. Forms carry dirty
+values and the revision they were edited against, and workspace refreshes preserve the
+add key. A temporary Chromium run using the real pre-fix fixture responses with the
+corrected controller and synchronization attributes passed all five department cases.
+This isolates the controller signal. Fresh fixtures from the final Rust build are required
+before counting it as end-to-end verification.
+
+Manual adds reserve durable receipts under the company and scope locks. The matching
+receipt is checked after authority and before caps. Workflow writers and reviewer teaching
+share model-step and label validation, and orphan operations use a published source. The
+workflow editor shows a refusal when it cannot read the practices it needs for preview and
+checks the same dependencies before a UI publish. The review deferral count now uses
+unsubmitted expired or cancelled managed reviews, and history uses authority-filtered
+keyset pages. Layer attachment warnings omit restricted desk identifiers.
+
+The initial offline `cargo check --locked --offline --tests` passed before the final
+channel move integration. The updated init migration applied to the owned UTF-8 test
+database `openbot_fr16_p03_author_verify`. The current Rust test build, fresh Chromium
+fixtures, targeted database cases and repository checks are pending.
+
+The next test build ran seven focused cases. Six passed, including real simultaneous add
+requests for the last slot, the existing review submission/expiry race and expiry followed
+by cancellation on the managed workflow. The new history case exposed a negative remaining
+count on the last page. The count now subtracts the number of items actually returned.
+
+The broader snapshot check had 242 passes, eight failures and five ignored cases. One
+failure was the history count. The other seven were fixtures that wrote rules to missing
+or non-model steps, or examples with labels the workflow had never declared. Those test
+inputs now describe real model steps and labels, or seed historical rows explicitly when
+the case exercises old rows. The model-only example case checks both rejection of a new
+invalid write and isolation of a historical row. The worktree is still under verification.
+
+Four fixture producers ran on the compiled candidate. The combined Chromium request
+protocols reported 38 passes and one failure. The only failure was the same history count
+on the write response. The pristine and dirty revision checks passed, as did each delayed
+response test and the wider department workspace and building cases. The final rerun also
+covers settings, edit, recent use, inline refusal and switching fold steps.
+
+The corrected focused invocation passed ten cases in 32 s on
+`openbot_fr16_p03_author_verify` under the network guard. It included both history pages
+at equal timestamps, the single-slot command replay, real-session layer mutations,
+competing skill restores, publication with each preview dependency missing, and publication
+replay during dependency failure. The failed-pass and two genuine managed-review deferral
+cases passed. The room timeline case passed when checked against the persisted omission
+status of every message. The expanded fixture and broad replays are still running.
+
+The broad replay finished with 252 passes, one failure and five ignored tests. The
+remaining authority fixture still used a step and label absent from its definition.
+It now uses the declared `route` step and `billing` label. The expanded Chromium
+replay reported 40 passes and one failure. The fold fixture exported its Alpha
+page before adding Beta and Gamma, so the selector could not send the interleaved
+requests. The fixture producer now populates all three steps before exporting
+any page. Both corrections are queued for replay.
+
+The revised authority fixture passed in the Phase 04 focused binary. Four
+fresh fixture producers passed. Chromium reported 39 passes and two failures:
+the fold test used a fieldset assertion that reported enabled despite the
+native `disabled` attribute, and a live Building SSE test timed out. The
+fold test now asserts the native attribute, advances to Gamma while Beta is
+held, and submits only Gamma's operands. Its one-test Chromium replay passed.
+The Building SSE test also passed on isolated replay against the same fixtures.
+
+The final Learning Chromium file passed all nine tests with no skips.

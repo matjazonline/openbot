@@ -614,3 +614,26 @@ mod doop_binary;
 
 #[path = "doop_binary_mcp_child_tests.rs"]
 mod doop_binary_mcp;
+
+#[tokio::test]
+async fn workflow_tool_same_arguments_send_distinct_mcp_write_keys() {
+    use super::super::mcp_tests::support::{Call, mcp_server};
+
+    let server = mcp_server(Call::Json).await;
+    let mut fixture = Box::pin(Fixture::new()).await;
+    let workflow = WorkflowId::new(Uuid::from_u128(CHILD));
+    let (version, writer) = Box::pin(mcp_writer_child(&mut fixture, &server, workflow)).await;
+    let reviewer = fixture.target.actor.user_id();
+    let setup = Box::pin(ToolSetup::bind_child(fixture, reviewer, version)).await;
+    let claim = setup.claim("workflow-tool-mcp-positions").await;
+    Box::pin(assert_mcp_child_writes(
+        &setup,
+        claim,
+        writer,
+        &server,
+        DECLARED,
+        json!({"question":"Same question"}),
+        "workflow_tool",
+    ))
+    .await;
+}

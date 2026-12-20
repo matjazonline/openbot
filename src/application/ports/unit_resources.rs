@@ -50,6 +50,7 @@ pub struct MovedResource {
     pub to: DepartmentId,
     pub uses: Vec<ResourceUse>,
     pub more_uses: u64,
+    pub withheld_layer_attachments: i64,
 }
 
 /// One period's spend cap of a unit and its counted spend for the current UTC period (Plan07 02B,

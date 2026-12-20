@@ -492,16 +492,28 @@ impl ChannelPersistence for PostgresPersistence {
     }
 
     async fn update(&self, request: ChannelUpdate) -> AppResult<Channel> {
+        Ok(self.update_with_effects(request).await?.channel)
+    }
+
+    async fn update_with_effects(
+        &self,
+        request: ChannelUpdate,
+    ) -> AppResult<crate::application::ports::channel::UpdatedChannel> {
         let channel_id = request.channel_id;
-        crate::adapters::persistence::channel_edit::update_channel_within(
-            &self.pool,
-            request,
-            crate::adapters::persistence::channel_edit::EditBudget::DEFAULT,
-        )
-        .await?;
-        load_channel(self, channel_id)
+        let withheld_layer_attachments =
+            crate::adapters::persistence::channel_edit::update_channel_within(
+                &self.pool,
+                request,
+                crate::adapters::persistence::channel_edit::EditBudget::DEFAULT,
+            )
+            .await?;
+        let channel = load_channel(self, channel_id)
             .await?
-            .ok_or_else(|| AppError::Internal("Updated channel was not found".into()))
+            .ok_or_else(|| AppError::Internal("Updated channel was not found".into()))?;
+        Ok(crate::application::ports::channel::UpdatedChannel {
+            channel,
+            withheld_layer_attachments,
+        })
     }
 
     async fn delete(
@@ -787,8 +799,7 @@ pub(super) async fn write_channel_settings_on(
             && db_err.constraint() == Some("channels_public_learning_mode_check")
         {
             return AppError::BadRequest(
-                "Public desks cannot use automatic learning mode; change the desk's learning mode first."
-                    .into(),
+                crate::application::learning::PUBLIC_DESK_AUTO_MESSAGE.into(),
             );
         }
         AppError::from(error)

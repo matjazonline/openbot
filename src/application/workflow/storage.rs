@@ -88,7 +88,13 @@ pub trait WorkflowStorageMaintenance: Send + Sync {
     async fn retire_tree(&self, root: RetentionRoot) -> AppResult<Option<RetiredTree>>;
     async fn sweep_unused_bundles(&self, limit: u16) -> AppResult<u64>;
     async fn sweep_learning_signals(&self, limit: u16) -> AppResult<u64>;
-    async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>>;
+    async fn observe_retention(&self) -> AppResult<RetentionObservation>;
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct RetentionObservation {
+    pub oldest_eligible_finished_at: Option<DateTime<Utc>>,
+    pub protected_roots: i64,
 }
 
 async fn bounded<T>(
@@ -168,10 +174,17 @@ async fn sweep(
             &[],
         );
     }
-    if let Ok(oldest) = bounded(port.oldest_terminal_root(), monitoring).await {
+    if let Ok(observation) = bounded(port.observe_retention(), monitoring).await {
         monitoring.record_gauge(
             "workflow_storage_oldest_terminal_root_finished_timestamp_seconds",
-            oldest.map_or(0.0, |time| time.timestamp() as f64),
+            observation
+                .oldest_eligible_finished_at
+                .map_or(0.0, |time| time.timestamp() as f64),
+            &[],
+        );
+        monitoring.record_gauge(
+            "workflow_storage_protected_terminal_roots",
+            observation.protected_roots as f64,
             &[],
         );
         monitoring.record_gauge(

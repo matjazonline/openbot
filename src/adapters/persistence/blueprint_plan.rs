@@ -5,7 +5,7 @@
 //! size of the target's subtree does not bound a plan.
 //!
 //! [`BlueprintReads::plan_inputs`]: crate::application::ports::blueprint::BlueprintReads::plan_inputs
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -72,6 +72,7 @@ pub(super) async fn read(
     let skills = named_skills(db, company, names).await?;
     let channel_ids = channel_ids(&addresses, &units);
     let channels = named_channels(db, company, &channel_ids).await?;
+    let desk_learning_modes = desk_learning_modes(db, company, &channel_ids).await?;
     check_rosters(&channels)?;
     let principals =
         super::blueprint::addresses(db, company, &listed_principals(&units, &channels)).await?;
@@ -158,6 +159,8 @@ pub(super) async fn read(
         agents,
         skills,
         channels,
+        desk_learning_modes,
+        managed_learning_procedures: workflows.managed_learning_procedures,
         principals,
         mcp_connections,
         http_connections,
@@ -186,6 +189,7 @@ pub(super) async fn read(
 /// The desk workflow reads (plan 10 p04): bindings of the named desks, holders and run-as
 /// management along every read chain, the named procedures, and the actor's principal.
 struct Workflows {
+    managed_learning_procedures: BTreeSet<Uuid>,
     holders: Vec<crate::application::ports::blueprint::UnitHolder>,
     bindings: Vec<crate::application::ports::blueprint::PlanBinding>,
     procedures: Vec<crate::application::ports::blueprint::PlanProcedure>,
@@ -220,6 +224,31 @@ async fn named_skills(
     .into_iter()
     .map(|(id, record)| PlanSkill { id, record })
     .collect())
+}
+
+async fn desk_learning_modes(
+    db: &mut PgConnection,
+    company: Uuid,
+    ids: &[Uuid],
+) -> AppResult<BTreeMap<Uuid, crate::entities::learning::LearningMode>> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, learning_mode FROM channels
+         WHERE company_id = $1 AND id = ANY($2) AND kind = 'desk' AND learning_mode IS NOT NULL",
+    )
+    .bind(company)
+    .bind(ids)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|(id, mode)| {
+        crate::entities::learning::LearningMode::parse(&mode)
+            .map(|mode| (id, mode))
+            .ok_or_else(|| malformed("a desk learning mode"))
+    })
+    .collect()
 }
 
 /// The desks and rooms the document's addresses and units name.
@@ -272,15 +301,31 @@ async fn workflows(
     let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *db)
         .await?;
+    let managed_learning_procedures = managed_procedure_ids(db, company, &names.procedures).await?;
+    let procedures: Vec<_> = names
+        .procedures
+        .iter()
+        .copied()
+        .filter(|id| !managed_learning_procedures.contains(id))
+        .collect();
     let carried = if scope.agent_origin && !allow_agent_procedures {
         Vec::new()
     } else {
-        carried_procedures(db, company, names, plan_units, scope).await?
+        carried_procedures(
+            db,
+            company,
+            names,
+            plan_units,
+            scope,
+            &managed_learning_procedures,
+        )
+        .await?
     };
     Ok(Workflows {
+        managed_learning_procedures,
         holders: bindings::holders(db, company, &units).await?,
         bindings: bindings::desk_bindings(db, company, &desks, scope.catalogue).await?,
-        procedures: bindings::procedures(db, company, &names.procedures).await?,
+        procedures: bindings::procedures(db, company, &procedures).await?,
         managers: bindings::managers(db, company, &names.run_as, &units).await?,
         actor: actor.map(crate::entities::transport::PrincipalId::new),
         carried,
@@ -295,6 +340,26 @@ async fn workflows(
     })
 }
 
+async fn managed_procedure_ids(
+    db: &mut PgConnection,
+    company: Uuid,
+    ids: &[Uuid],
+) -> AppResult<BTreeSet<Uuid>> {
+    if ids.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT learning_pass_workflow_id FROM departments
+         WHERE company_id = $1 AND learning_pass_workflow_id = ANY($2)",
+    )
+    .bind(company)
+    .bind(ids)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// Each carried procedure compiled as the editor's publication compiles it (B2), assuming the
 /// agents the document creates (B2-F2), and checking HTTP/MCP operation reach against the
 /// existing definition's managing department or the nearest existing ancestor in `unit_chain`.
@@ -304,6 +369,7 @@ async fn carried_procedures(
     names: &PlanNames,
     plan_units: &[PlanUnit],
     scope: &Scope<'_>,
+    managed: &BTreeSet<Uuid>,
 ) -> AppResult<Vec<crate::application::ports::blueprint::CarriedProcedure>> {
     let assumed: std::collections::BTreeSet<_> = names
         .agents
@@ -331,7 +397,11 @@ async fn carried_procedures(
         .map(|unit| (unit.department.slug.as_str(), unit.department.id))
         .collect();
     let mut carried = Vec::with_capacity(names.carried.len());
-    for source in &names.carried {
+    for source in names
+        .carried
+        .iter()
+        .filter(|source| !managed.contains(&source.id))
+    {
         let managing_unit = existing_managing
             .get(&source.id)
             .copied()

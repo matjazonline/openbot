@@ -22,6 +22,12 @@ pub const MAX_MODEL_ONLY_STEP_SKILL_BYTES: usize = 4_096;
 
 pub const TOOLS_ON_LAYER_CODE: &str = "skill.tools_on_layer";
 pub const TOO_LARGE_FOR_STEP_CODE: &str = "skill.too_large_for_step";
+
+pub(crate) fn model_only_step_skill_limit(step: &str, total: usize) -> Option<String> {
+    (total > MAX_MODEL_ONLY_STEP_SKILL_BYTES).then(|| format!(
+        "step '{step}' is a model-only step and its attached step skills total {total} bytes (limit {MAX_MODEL_ONLY_STEP_SKILL_BYTES} bytes)."
+    ))
+}
 pub const UNIT_UNAVAILABLE_CODE: &str = "skill.unit_unavailable";
 
 /// One skill as it is stored and edited (projected with its current revision).
@@ -221,9 +227,11 @@ pub struct LayerSkillAttachment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayerSkillWarning {
     pub code: String,
-    pub channel_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<Uuid>,
     pub channel_name: String,
-    pub department_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub department_id: Option<Uuid>,
     pub department_name: String,
     pub message: String,
 }

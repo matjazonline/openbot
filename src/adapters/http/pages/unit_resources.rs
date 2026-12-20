@@ -103,8 +103,16 @@ pub fn moved_notice(moved: &MovedResource) -> String {
     if moved.from == moved.to {
         return "Already in that unit.".to_string();
     }
+    let impact = if moved.withheld_layer_attachments > 0 {
+        format!(
+            " Runs at {} attachment(s) will withhold the skill where they cannot reach its new unit.",
+            moved.withheld_layer_attachments,
+        )
+    } else {
+        String::new()
+    };
     if moved.uses.is_empty() {
-        return "Moved.".to_string();
+        return format!("Moved.{impact}");
     }
     let names = moved
         .uses
@@ -122,6 +130,6 @@ pub fn moved_notice(moved: &MovedResource) -> String {
     };
     format!(
         "Moved. Still used by {names}{more}; where the new unit is out of their reach, republish \
-         them or move their desks."
+         them or move their desks.{impact}"
     )
 }

@@ -1,0 +1,20 @@
+=== M1: require_agent_manager_on call removed from write_placement_on (expect agent_home_takeover failure)
+test application::blueprint::plan::tests::agent_home_blueprint_one_home_moves_and_refusals ... ok
+test adapters::persistence::department::tests::delegated_administration::manages_unit_agent_home_decides_and_the_root_home_is_the_roots ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_takeover_is_refused_as_not_found ... FAILED
+test adapters::persistence::department::tests::agent_home::agent_home_picker_offers_managed_agents_only ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_one_membership_from_creation_and_moves ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_management_reach_and_run_unit_follow_the_home ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_competing_moves_and_publish_agree ... ok
+thread 'adapters::persistence::department::tests::agent_home::agent_home_takeover_is_refused_as_not_found' (81129720) panicked at src/adapters/persistence/department_agent_home_tests.rs:357:14:
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 5604 filtered out; finished in 2.07s
+=== M2: agent removal refusal removed from remove_department_member_on (expect agent_home_one_membership failure)
+test application::blueprint::plan::tests::agent_home_blueprint_one_home_moves_and_refusals ... ok
+test adapters::persistence::department::tests::delegated_administration::manages_unit_agent_home_decides_and_the_root_home_is_the_roots ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_takeover_is_refused_as_not_found ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_picker_offers_managed_agents_only ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_one_membership_from_creation_and_moves ... FAILED
+test adapters::persistence::department::tests::agent_home::agent_home_management_reach_and_run_unit_follow_the_home ... ok
+test adapters::persistence::department::tests::agent_home::agent_home_competing_moves_and_publish_agree ... ok
+thread 'adapters::persistence::department::tests::agent_home::agent_home_one_membership_from_creation_and_moves' (81134645) panicked at src/adapters/persistence/department_agent_home_tests.rs:227:10:
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 5604 filtered out; finished in 2.81s

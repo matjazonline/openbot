@@ -275,4 +275,69 @@ Keep adapter-registered integrations and a new agent key template outside this c
 
 ## Results
 
-Not started.
+The pre-fix test published and bound a two-round `flow.repeat`, drove its
+parent and both children through the worker, and recorded the actual MCP
+requests. The provider received the same key twice and applied one effect.
+The managed Blueprint export and apply recheck passed in the same build.
+See [repeat replay](phases/p05/docs/logs/repeat-wire-baseline.txt).
+
+The historical workflow-tool and desk-call replays used the production source
+at `1665c97a` with the scripted provider fixtures. In each replay two child
+workers sent identical keys, and the provider applied one effect. Both
+characterization cases passed in 6.62 seconds on
+`openbot_fr16_p05_tool_baseline`.
+[Child wire replays](phases/p05/docs/logs/child-wire-baseline.txt)
+
+Tool children now get a position per call kind while the parent fence holds.
+The child path requires one committed wait coordinate for each ancestor. The default
+key uses that path and keeps the existing empty-path derivation for top-level
+writes. The dispatch stores the exact company HTTP MCP write key before network
+entry, and replay checks compare it to the prepared invocation. The run page and
+action response expose the recorded key. Missing or foreign lineage references
+fail at insert time. Literal-only keys fail compilation and keyed reads fail
+policy-aware publication validation.
+The rerun banner tells operators that matching company HTTP MCP writes reuse their
+keys.
+
+Reruns can overlap the original. The tests exercise an atomic provider and its
+recorded success, a definitive key-in-use tool error, an unknown effect with a
+visible key, and a distinct worker reclaiming the rerun before dispatch. The
+workflow tool and channel-call fixtures each launch two children with the same
+arguments and drive each child's actual MCP write. Each pair gets positions
+one and two, distinct wire keys, and two provider effects.
+
+The init migration applied on the owned UTF-8 database
+`openbot_fr16_p05_author_verify`. The network-guarded detached focused run
+passed 124 of 127 tests in 187 seconds. The repeat, workflow-tool, desk-call,
+overlap, exact-key, lease takeover, and lineage checks passed. The direct agent
+test reached both page reruns, but left the original and first rerun processing.
+The second rerun then could not claim capacity. The fixture now commits the
+agent output through fenced completion after checking each result. The other
+two failures were the Phase 04 local-lead handoff fixtures. The primary replay
+includes all three corrections and the nested repeat.
+
+The primary checkout passed all 128 focused cases in 207 seconds on
+`openbot_fr16_p05_author_verify`. The two-round nested repeat produced four wire
+keys and four effects. Its page rerun sent the same four keys and applied zero
+additional effects. The direct agent reruns verified key reuse for unchanged
+arguments and a new key after changing the argument.
+
+Eight representative database cases also passed in 29 seconds through the
+network guard with `RUST_MIN_STACK=2097152`. This included the nested repeat,
+both other child write paths, both dispatch races, direct agent reruns and both
+Learning authority cases.
+
+The broader suite also exercised a previously existing composite foreign-key
+fixture. The new immediate lineage guard rejected its foreign parent first.
+The FK-specific fixture disables that trigger in its transaction and rolls
+back after checking that the composite FK rejects the same row. The focused
+replay passed six tests at stock stack size, including both composite FK
+cases and the separate insert-time lineage guard.
+
+```sh
+scripts/test-network-isolation.sh cargo test --locked --offline --lib -- \
+  workflow_mcp mcp_tests::agent_tests provider_key workflow_registry_mcp_idempotency_key \
+  workflow_publication_mcp_key workflow_lineage_requires same_arguments_send_distinct_mcp_write_keys \
+  relay_level workflow_action_dispatch_ workflow_action_receipt_ learning_pass_authority_revocations \
+  learning_pass_level_ceiling learning_pass_competing_first_enables --nocapture --test-threads=2
+```

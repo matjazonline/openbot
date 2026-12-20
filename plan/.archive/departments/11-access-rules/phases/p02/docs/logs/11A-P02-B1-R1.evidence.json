@@ -36,7 +36,7 @@
       "status": "PASS",
       "files": [
         {
-          "path": "logs/11A-P02-mutation.txt",
+          "path": "logs/11A-P02-B1-R1-mutation.txt",
           "sha256": "fb47d7d151cdf3ec95ec83030c59fc5925b3a2a782347dba977c4b37494155b1"
         }
       ]

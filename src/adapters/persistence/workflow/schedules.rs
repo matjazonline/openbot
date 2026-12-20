@@ -70,10 +70,10 @@ impl ScheduleRow {
 
 fn refuse_learning_pass_schedule_mutation(schedule: &ChannelSchedule) -> AppResult<()> {
     if schedule.learning_department_id.is_some() {
-        return Err(AppError::BadRequest(
-            "learning.schedule_managed_by_department: Change this learning pass schedule from the department's Learning section."
-                .into(),
-        ));
+        use crate::application::learning::{MANAGED_PASS_CODE, MANAGED_PASS_MESSAGE};
+        return Err(AppError::BadRequest(format!(
+            "{MANAGED_PASS_CODE}: {MANAGED_PASS_MESSAGE}"
+        )));
     }
     Ok(())
 }

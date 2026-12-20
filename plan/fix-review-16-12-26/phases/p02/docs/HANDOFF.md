@@ -1,6 +1,119 @@
-# Resume at Phase 02, batch 2
+# Phases 02–05 implementation and verification
 
 > **No backward compatibility.** Reset the database when a schema or payload change requires it.
+
+## State on 20 December 2026
+
+Commit `1665c97a` contains Phase 01 and Phase 02 batch 1. The follow-up
+implementation includes the rest of Phase 02, Phases 03–05, their fixtures
+and evidence, and the Trail learnings.
+The [Phase 02](../../../fix-02-levels-folds-and-skills.md#results),
+[Phase 03](../../../fix-03-learning-ui-and-copy.md#results),
+[Phase 04](../../../fix-04-blueprint-and-retention-seams.md#results), and
+[Phase 05](../../../fix-05-mcp-idempotency-key.md#results) results record the production
+replays, focused tests and evidence gaps. The original snapshots and review assignments
+remain historical.
+
+## Combined verification
+
+The Phase 02 gate reported 6,177 passes, four failures and 41 ignored in the database
+suite, then 6,178 passes, three failures and 41 ignored at stock stack size. The
+stock-stack run reported no overflow. The two failed authentication cases passed on
+`en_US.UTF-8`. The managed-pass timeout passed in isolation. Phase 03 corrected the
+room-history and lazy desk-request assertions. Lease and Blueprint hold budgets passed.
+
+The final invocation is `cargo fmt --all --check` followed by `./scripts/check.sh`
+from this checkout. It uses a task-owned UTF-8 PostgreSQL instance, pinned Node 24,
+Python 3.13, Chrome, and Buildx. The clean Doop child process needs access to a Docker
+daemon and a Docker-shared temporary directory. The final environment uses a scoped
+Docker launcher and temporary directory under the shared home mount. The pinned
+Garage fixture started and stopped in that environment.
+
+The primary focused log is `/tmp/openbot-fr16-primary-focused.log`. The final gate
+log is `/tmp/openbot-fr16-final-gate.log`. The combined runner exited 1. The
+focused corrections and environment rechecks below record which failures cleared.
+
+The primary focused run passed 128 cases. Eight of those passed again at the
+stock 2 MiB stack size. The complete gate passed offline compilation, fresh
+migration, the SQLx metadata check and the all-target test build. Its first
+Clippy invocation flagged a redundant Blueprint borrow and misplaced doc
+comments. After correction, `cargo fmt --all --check`, `git diff HEAD --check`
+and `cargo clippy --locked --all-targets -- -D warnings` passed. The isolated
+Clippy log is `/tmp/openbot-fr16-final-clippy-recheck.log`.
+
+The first database sweep reported 6,197 passes, four failures and 41 ignored in
+3,245 seconds. All four failed fixtures passed after correction at the stock
+2 MiB stack size. The retention fixture now calls the storage service. The
+foreign-parent fixture verifies the composite foreign key in isolation. The
+Learning fixtures use a department-local skill consumer and a pre-provisioned
+shared analyst. The full stock-stack sweep then passed on the corrected sources
+with 6,201 passes, zero failures and 41 ignored in 3,803 seconds.
+
+All 13 browser fixture producers and all 62 Chromium cases passed. The separate
+`cargo test --locked --offline --test source_modules` run passed eight tests.
+The lease budget passed 139 tests and the Blueprint hold budget passed five.
+The final `cargo test --locked --offline --bin open_bots` replay passed all six
+binary tests under the network guard. Clippy passed again on the final sources
+with `cargo clippy --locked --all-targets -- -D warnings`. Its final log is
+`/tmp/openbot-fr16-final-clippy-current.log`.
+
+The extracted Memory service passed 178 tests with two ignored. Backup and
+restore passed, and the standalone journey completed 13 steps using the
+stand-in provider. The live OpenBot–Memory integration passed all seven tests.
+The Memory image also passed its non-root, offline startup and RSS checks.
+The first Knowledge image build exhausted the 8 GiB Docker VM during release
+compilation. The same image check passed on a task-owned 16 GiB build VM
+using the original Dockerfile and probe. The image ran as `mailagents` and
+used approximately 1,453 MiB RSS against the 1,536 MiB budget inside the
+2,048 MiB container. Both invalid-model startup probes passed.
+The retry log is `/tmp/openbot-fr16-final-knowledge-recheck.log`.
+
+The first extracted Attribution run reached the contract checks with 225
+Rust tests passed and four ignored. The contract check needed the verification
+dependencies from CI. The complete isolated rerun passed with the hash-pinned
+Python requirements and the pinned Playwright package. It included 21
+contract tests and all four standalone Chromium journeys. The Attribution
+image smoke test passed. The OpenBot SSO browser test still failed its
+independent secure-cookie assertion, which reproduced on an older binary with
+Python 3.13 and the UTF-8 database. The recheck log is
+`/tmp/openbot-fr16-final-attribution-recheck-v2.log`. The pinned Playwright
+install pruned three cached browser artifacts used by the root package. The
+root package's Chromium, headless shell and FFmpeg artifacts were restored.
+
+The managed Doop service passed 2,711 tests with 17 skipped, including its
+private media and PDF suites. Its image built and acceptance reached the
+live disk workflow case. That case failed when the editor reached a terminal
+state before a pending write approval. The same assertion reproduced on the
+final binary and the `1665c97a` baseline against the same Doop image, using
+separately migrated databases. The acceptance runner stopped before the
+live bucket workflow case.
+
+The original retained-evidence check failed because R1 and R2 referenced
+the same mutation log. The R1 bytes were recovered from the section before
+R2's appended results. R1 now points to its own file with its original
+checksum. R2 retains its original file and checksum. Both mutation-log
+checksums were verified.
+
+The focused validation of the three archived Phase 11 batch 1 manifests then
+failed on `logs/11A-P02-clippy.txt`. A digest comparison confirmed that the
+retained Clippy log matches R3. R1 and R2 both reference that path with
+different recorded checksums. Look for each round's original output and
+verify its recorded checksum before relocating its manifest reference. The
+Clippy log and its manifest references are preserved. The aggregate command
+`python3 scripts/check-workflow-evidence.py --available-manifests` was stopped
+at the user's request. The archive gate remains open.
+
+The user excluded further Attribution, Doop and Linux-only checks from
+the follow-up. Implementation of all five phases is complete. The verification
+above is the record of checks run before this archive-only follow-up.
+
+Trail's check stopped at its 400 KB diff cap. It reported three wording overlaps
+in the rig documentation, the init migration and the child writer. The rig
+copy describes stable rerun keys, the wait index is unrelated to direct run
+thread rules, and child coordinate allocation keeps the existing authorization.
+
+Both task-owned PostgreSQL instances and the 16 GiB retry VM were stopped
+after their dependent checks.
 
 ## State on 17 December 2026
 
@@ -23,7 +136,7 @@ Before the plan edits the tree matched the [B1 snapshot](logs/FR16-P02-B1-R3.sna
 `plan/fix-review-16-12-26/phases/p02/docs`. The plan files themselves contribute to that
 digest. Use it as a historical checkpoint.
 
-## First session back
+## Historical restart instructions (17 December 2026)
 
 1. Recover the two pre-fix cases. The [original run](logs/p02-b2-baseline-cases.txt) compiled,
    then stopped reporting during the large gather test. Neither test has a recorded verdict.

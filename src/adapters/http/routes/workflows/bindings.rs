@@ -634,6 +634,7 @@ fn run_detail_json(detail: &crate::application::workflow::reads::RunDetail) -> V
                 "execution_id": action.execution,
                 "invocation_id": action.invocation,
                 "argument_digest": action.argument_digest,
+                "provider_key": action.provider_key,
                 "effect_kind": action.effect_kind,
                 "attempt_number": action.attempt,
                 "created_at": action.created_at,

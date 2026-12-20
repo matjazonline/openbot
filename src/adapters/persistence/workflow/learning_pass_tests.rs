@@ -946,10 +946,9 @@ async fn learning_pass_busy_returns_busy_without_overwriting_active_pass() {
     assert_eq!(sig_pass, Some(run1.as_uuid()));
 }
 
-/// 3. Deferral & drop: abandoned signals return to `pending` (`deferrals = 1`), and on the second
-/// expiry (`deferrals + 1 >= 2`) become `dropped` and count in `learning_last_signals_dropped`.
+/// A pass that fails before opening a review returns its claims without charging a deferral.
 #[tokio::test]
-async fn learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dropped() {
+async fn learning_pass_failed_before_review_keeps_signal_for_the_next_pass() {
     let f = Box::pin(PassFixture::new()).await;
     let dept = f.create_dept("Ops", "ops", None).await;
     f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
@@ -1003,7 +1002,7 @@ async fn learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dro
     let claim2 = f.first_claim(run2).await;
     let out2 = f.persistence.gather(&claim2).await.unwrap();
     assert_eq!(out2["state"], "ready");
-    assert_eq!(out2["signals"][0]["deferrals"], 1);
+    assert_eq!(out2["signals"][0]["deferrals"], 0);
     f.release_claim(&claim2).await;
     {
         let mut tx = f.pool().begin().await.unwrap();
@@ -1028,7 +1027,8 @@ async fn learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dro
     let run3 = f.admit_pass(f.owner, dept.id, "pass-defer-3").await;
     let claim3 = f.first_claim(run3).await;
     let out3 = f.persistence.gather(&claim3).await.unwrap();
-    assert_eq!(out3["state"], "empty");
+    assert_eq!(out3["state"], "ready");
+    assert_eq!(out3["signals"][0]["deferrals"], 0);
     f.release_claim(&claim3).await;
 
     let (state, deferrals, handled_set): (String, i16, bool) = sqlx::query_as(
@@ -1040,12 +1040,12 @@ async fn learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dro
     .fetch_one(f.pool())
     .await
     .unwrap();
-    assert_eq!(state, "dropped");
-    assert_eq!(deferrals, 2);
-    assert!(handled_set);
+    assert_eq!(state, "claimed");
+    assert_eq!(deferrals, 0);
+    assert!(!handled_set);
 
     let (dropped_now, dropped_last): (i64, i64) = sqlx::query_as(
-        "SELECT learning_signals_dropped, learning_last_signals_dropped \
+        "SELECT learning_cap_signals_dropped, learning_review_signals_dropped \
            FROM departments WHERE company_id = $1 AND id = $2",
     )
     .bind(f.company.as_uuid())
@@ -1054,7 +1054,131 @@ async fn learning_pass_deferral_returns_pending_then_drops_at_two_and_counts_dro
     .await
     .unwrap();
     assert_eq!(dropped_now, 0);
-    assert_eq!(dropped_last, 1);
+    assert_eq!(dropped_last, 0);
+}
+
+/// A genuine review expiry and a cancelled review each charge once. A later quiet
+/// pass leaves both cumulative counters intact.
+#[tokio::test]
+async fn learning_pass_review_expiry_and_cancellation_drop_after_two() {
+    use crate::application::workflow::{CancelCommand, WorkflowInspection, WorkflowRunTransitions};
+    let f = Box::pin(PassFixture::new()).await;
+    let dept = f
+        .create_dept("Review deferrals", "review-deferrals", None)
+        .await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let (_, analyst, _) = f.pass_binding_and_analyst(dept.id).await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, source_run) = f
+        .create_source_run(dept.id, desk, "review-deferrals-source")
+        .await;
+    let signal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source_run,
+            None,
+            None,
+            "A reviewable signal",
+            false,
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+            0,
+        )
+        .await;
+    let proposal = json!({
+        "choice": "propose_changes",
+        "data": {
+            "changes": [{
+                "op": "add",
+                "scope": {"kind": "department", "department_id": dept.id.as_uuid()},
+                "kind": "rule", "text": "Draft guidance", "level": 0,
+                "sources": [signal], "rationale": "Review the proposed rule"
+            }],
+            "folds": [], "handled": [], "notes": []
+        }
+    })
+    .to_string();
+    let llm = scripted_llm(vec![
+        LlmTurn::text(proposal.clone()),
+        LlmTurn::text(proposal),
+    ])
+    .await;
+    register_scripted_agent_base_url(analyst, &llm.base_url);
+
+    let expired = f.admit_pass(f.owner, dept.id, "review-expiry").await;
+    f.drive_run_until(expired, &["waiting"]).await;
+    sqlx::query(
+        "UPDATE workflow_waits SET created_at=clock_timestamp()-interval '2 hours',
+         deadline=clock_timestamp()-interval '1 hour'
+         WHERE company_id=$1 AND run_id=$2 AND state='waiting' AND reason='decision'",
+    )
+    .bind(f.company.as_uuid())
+    .bind(expired.as_uuid())
+    .execute(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(f.persistence.sweep_waits(16).await.unwrap(), 1);
+    f.drive_run_until(expired, &["failed"]).await;
+
+    let cancelled = f.admit_pass(f.owner, dept.id, "review-cancellation").await;
+    f.drive_run_until(cancelled, &["waiting"]).await;
+    let before: i16 = sqlx::query_scalar("SELECT deferrals FROM learning_signals WHERE id=$1")
+        .bind(signal)
+        .fetch_one(f.pool())
+        .await
+        .unwrap();
+    assert_eq!(before, 1);
+    let head = f
+        .persistence
+        .head(f.company, cancelled)
+        .await
+        .unwrap()
+        .unwrap();
+    f.persistence
+        .cancel(CancelCommand {
+            company_id: f.company,
+            run_id: cancelled,
+            actor: f.actor(f.owner),
+            command_key: IdempotencyKey::parse("cancel-managed-review").unwrap(),
+            expected_revision: head.revision,
+        })
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "UPDATE departments SET learning_cap_signals_dropped=3 WHERE company_id=$1 AND id=$2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(dept.id.as_uuid())
+    .execute(f.pool())
+    .await
+    .unwrap();
+    for key in ["settle-reviewed-signal", "quiet-after-settlement"] {
+        let run = f.admit_pass(f.owner, dept.id, key).await;
+        f.drive_run_until(run, &["succeeded"]).await;
+        let stats = f
+            .learning
+            .department_overview(f.owner, f.company, dept.id)
+            .await
+            .unwrap()
+            .settings;
+        assert_eq!(
+            (stats.cap_signals_dropped, stats.review_signals_dropped),
+            (3, 1)
+        );
+    }
+    let final_signal: (String, i16, bool) = sqlx::query_as(
+        "SELECT state, deferrals, handled_at IS NOT NULL FROM learning_signals WHERE id=$1",
+    )
+    .bind(signal)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(final_signal, ("dropped".into(), 2, true));
+    assert_eq!(llm.finish().await.unwrap(), 2);
 }
 
 /// 4. Level ceiling: `gather` skips signals & learnings above `read_ceiling`, records
@@ -1078,6 +1202,8 @@ async fn learning_pass_level_ceiling_skips_above_level_and_guards_target_above_c
         )
         .await
         .unwrap();
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
     f.set_dept_mode(mgr_user, dept.id, LearningMode::Auto).await;
     let desk = f.pass_desk(dept.id).await;
 
@@ -1214,23 +1340,7 @@ async fn learning_pass_auto_rules_per_scope_including_step_across_two_desks_diff
         .await;
     let desk_d2 = f.pass_desk(d2.id).await;
 
-    let step_wf = json!({
-        "format_version": 1,
-        "workflow_id": Uuid::nil().to_string(),
-        "input_schema": {"type": "object"},
-        "parameter_schema": {"type": "object"},
-        "output_schema": {"type": "object"},
-        "resources": [],
-        "entry": "triage",
-        "steps": {
-            "triage": {
-                "type": "data.map",
-                "with": {"value": {"literal": "ok"}, "output_schema": {"literal": {"type": "string"}}},
-                "routes": {"success": "$end"}
-            }
-        },
-        "limits": {"max_steps": 10, "max_context_bytes": 65536}
-    });
+    let step_wf = model_step_source("triage");
     let (wf_only_auto, _, _) = f
         .publish_and_bind(f.owner, d1.id, desk_auto, step_wf.clone(), f.owner)
         .await;
@@ -2325,7 +2435,7 @@ async fn learning_pass_excludes_own_failures_from_signal_capture() {
 
 /// 11. Retention guards (`FBL-P03-R1` #3) & source-run cascade deletion (`FBL-N003`).
 #[tokio::test]
-async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cascade() {
+async fn learning_pass_retention_preserves_source_snapshot_and_cascades_live_signal() {
     let f = Box::pin(PassFixture::new()).await;
     let dept = f.create_dept("Retention", "retention", None).await;
     f.set_dept_mode(f.owner, dept.id, LearningMode::Auto).await;
@@ -2399,6 +2509,31 @@ async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cas
         .unwrap();
     tx.commit().await.unwrap();
 
+    let claimed = f
+        .insert_signal(
+            dept.id,
+            desk,
+            src_run,
+            None,
+            None,
+            "A still-claimed signal",
+            false,
+            AccessLevel::PUBLIC,
+            "claimed",
+            Some(pass_run),
+            0,
+        )
+        .await;
+    let observed = f.persistence.observe_retention().await.unwrap();
+    assert_eq!(observed.protected_roots, 1, "{observed:?}");
+    assert_eq!(
+        observed
+            .oldest_eligible_finished_at
+            .unwrap()
+            .timestamp_micros(),
+        old.timestamp_micros()
+    );
+
     let protected = f
         .persistence
         .retire_tree(RetentionRoot {
@@ -2408,9 +2543,30 @@ async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cas
         })
         .await
         .unwrap();
+    assert!(protected.is_none(), "a live claim still protects the pass");
+    sqlx::query(
+        "UPDATE learning_signals SET state = 'pending', pass_run_id = NULL WHERE company_id = $1 AND id = $2",
+    ).bind(f.company.as_uuid()).bind(claimed).execute(f.pool()).await.unwrap();
+    sqlx::query("UPDATE learning_signals SET handled_at = $3 WHERE company_id = $1 AND id = $2")
+        .bind(f.company.as_uuid())
+        .bind(sig)
+        .bind(old)
+        .execute(f.pool())
+        .await
+        .unwrap();
+    assert!(f.persistence.sweep_learning_signals(100).await.unwrap() >= 1);
+    let retired_pass = f
+        .persistence
+        .retire_tree(RetentionRoot {
+            finished_at: old,
+            company: f.company,
+            run: pass_run,
+        })
+        .await
+        .unwrap();
     assert!(
-        protected.is_none(),
-        "retire_tree must skip a pass run referenced by learnings.pass_run_id"
+        retired_pass.is_some(),
+        "historical learning provenance must permit pass retirement"
     );
 
     let retired_src = f
@@ -2423,17 +2579,20 @@ async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cas
         .await
         .unwrap();
     assert!(retired_src.is_some(), "source run should retire cleanly");
+    let observed = f.persistence.observe_retention().await.unwrap();
+    assert_eq!(observed.protected_roots, 0, "{observed:?}");
+    assert_eq!(observed.oldest_eligible_finished_at, None);
 
-    let sig_exists: bool = sqlx::query_scalar(
+    let claim_exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM learning_signals WHERE company_id = $1 AND id = $2)",
     )
     .bind(f.company.as_uuid())
-    .bind(sig)
+    .bind(claimed)
     .fetch_one(f.pool())
     .await
     .unwrap();
     assert!(
-        !sig_exists,
+        !claim_exists,
         "deleting source run must cascade-delete its learning_signals"
     );
 
@@ -2444,6 +2603,20 @@ async fn learning_pass_retention_protects_runs_with_learnings_and_source_run_cas
     .fetch_one(f.pool())
     .await
     .unwrap();
+    let view = f
+        .learning
+        .department_overview(f.owner, f.company, dept.id)
+        .await
+        .unwrap();
+    let learning = view
+        .active
+        .iter()
+        .find(|row| row.text.as_deref() == Some("Retained automatic rule"))
+        .unwrap();
+    assert!(matches!(learning.sources.as_slice(), [
+        crate::entities::learning::LearningSourceView::Visible { signal_id, channel_id, .. }
+    ] if *signal_id == sig && *channel_id == desk));
+
     assert!(learning_still_active);
 }
 
@@ -2716,9 +2889,31 @@ async fn learning_pass_idempotent_replay_of_gather_and_apply() {
     assert_eq!(count, 1);
 }
 
-/// 14. Worst-case `learning.gather` budget: 25 × 3 KiB signals (truncated to 2048 UTF-8 bytes) +
-/// capped learnings stays well inside `learning-review.yaml`'s 524,288-byte `max_context_bytes`
-/// and `MAX_WORK_NODES`.
+fn model_step_source(step: &str) -> Value {
+    json!({
+        "format_version": 1,
+        "workflow_id": Uuid::nil(),
+        "input_schema": {"type": "object"},
+        "parameter_schema": {"type": "object"},
+        "output_schema": true,
+        "resources": [],
+        "entry": step,
+        "steps": {
+            (step): {
+                "type": "ai.classify",
+                "with": {
+                    "agent": {"literal": LEARNING_ANALYST_SLUG},
+                    "context": {"ref": "/input"},
+                    "output_schema": {"literal": {"type": "string", "enum": ["billing"]}}
+                },
+                "routes": {"success": "$end"}
+            }
+        },
+        "limits": {"max_steps": 10, "max_context_bytes": 65536}
+    })
+}
+
+/// Large signals and capped learning layers must fit the review workflow's byte and node limits.
 #[tokio::test]
 async fn learning_pass_gather_worst_case_budget_stays_within_workflow_context_limits() {
     let f = Box::pin(PassFixture::new()).await;
@@ -2726,7 +2921,15 @@ async fn learning_pass_gather_worst_case_budget_stays_within_workflow_context_li
     f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
         .await;
     let desk = f.pass_desk(dept.id).await;
-    let (src_wf, src_run) = f.create_source_run(dept.id, desk, "budget-src").await;
+    let (src_wf, _, src_binding) = f
+        .publish_and_bind(
+            f.owner,
+            dept.id,
+            desk,
+            model_step_source("classify"),
+            f.owner,
+        )
+        .await;
 
     let max_rule_text = "A".repeat(limits::MAX_LEARNING_TEXT_BYTES);
     for i in 0..limits::MAX_DEPARTMENT_RULES {
@@ -2803,15 +3006,6 @@ async fn learning_pass_gather_worst_case_budget_stays_within_workflow_context_li
     }
     let big_signal = "é".repeat(1500);
     let sys_author = serde_json::to_value(LearningSignalAuthor::system()).unwrap();
-    let src_binding_id: Uuid = sqlx::query_scalar(
-        "SELECT binding_id FROM workflow_runs WHERE company_id = $1 AND id = $2",
-    )
-    .bind(f.company.as_uuid())
-    .bind(src_run.as_uuid())
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
-    let src_binding = WorkflowBindingId::new(src_binding_id);
     for idx in 0..limits::MAX_GATHER_SIGNALS {
         let r = f
             .admit_binding(
@@ -2898,6 +3092,8 @@ async fn learning_pass_authority_revocations_run_as_and_reviewer() {
         )
         .await
         .unwrap();
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
     f.set_dept_mode(mgr, dept.id, LearningMode::Auto).await;
     let desk = f.pass_desk(dept.id).await;
     let (_, src_run) = f.create_source_run(dept.id, desk, "revoke-src").await;
@@ -3890,7 +4086,7 @@ async fn parent_queue_capacity(free: i64) {
     .await
     .unwrap();
     let dropped: i64 = sqlx::query_scalar(
-        "SELECT learning_signals_dropped FROM departments WHERE company_id = $1 AND id = $2",
+        "SELECT learning_cap_signals_dropped FROM departments WHERE company_id = $1 AND id = $2",
     )
     .bind(f.company.as_uuid())
     .bind(parent.id.as_uuid())
@@ -4115,4 +4311,182 @@ async fn learning_pass_refused_batch_returns_behind_new_feedback() {
     .await
     .unwrap();
     assert_eq!(remaining as usize, limits::MAX_GATHER_SIGNALS);
+}
+
+#[tokio::test]
+async fn learning_pass_competing_first_enables_share_the_root_analyst() {
+    use crate::application::ports::administration::AdministrationPersistence;
+
+    let f = Box::pin(PassFixture::new()).await;
+    let a = f.create_dept("Support A", "support-a", None).await;
+    let b = f.create_dept("Support B", "support-b", None).await;
+    let (lead, principal) = f.add_member("member", AccessLevel::MAX).await;
+    f.departments
+        .assign_role(
+            f.owner,
+            f.company.as_uuid(),
+            a.id,
+            DepartmentRoleAssignment {
+                principal,
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    let enable = |unit| {
+        let f = &f;
+        async move {
+            let overview = f
+                .learning
+                .department_overview(f.owner, f.company, unit)
+                .await?;
+            f.learning
+                .set_department_mode(
+                    f.owner,
+                    f.company,
+                    unit,
+                    SetDepartmentMode {
+                        mode: LearningMode::Review,
+                        expected_revision: overview.settings.revision,
+                        reason: "Enable learning".into(),
+                    },
+                )
+                .await
+        }
+    };
+    let (a_result, b_result) = tokio::join!(Box::pin(enable(a.id)), Box::pin(enable(b.id)));
+    assert!(
+        a_result.is_ok() || b_result.is_ok(),
+        "{a_result:?} {b_result:?}"
+    );
+    for (unit, result) in [(a.id, a_result), (b.id, b_result)] {
+        match result {
+            Ok(_) => {}
+            Err(AppError::DatabaseTimeout(_)) => {
+                // A contending enable can reach the normal lock deadline during first provision.
+                // Retry after the successful command has released the company lock.
+                enable(unit).await.unwrap();
+            }
+            Err(error) => panic!("enable learning failed: {error}"),
+        }
+    }
+    let (_, analyst, _) = f.pass_binding_and_analyst(a.id).await;
+    assert_eq!(f.pass_binding_and_analyst(b.id).await.1, analyst);
+    let home: Uuid = sqlx::query_scalar(
+        "SELECT member.department_id FROM department_members AS member
+         JOIN principals AS principal ON principal.company_id = member.company_id AND principal.id = member.principal_id
+         WHERE member.company_id = $1 AND principal.agent_id = $2",
+    )
+    .bind(f.company.as_uuid()).bind(analyst).fetch_one(f.pool()).await.unwrap();
+    assert_eq!(home, f.root.as_uuid());
+    let target = crate::application::ports::administration::ManagementTarget::Agent(
+        crate::entities::agent_capability::AgentId::new(analyst),
+    );
+    assert!(
+        f.persistence
+            .management_role(lead, f.company, target)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        f.persistence
+            .management_role(f.owner, f.company, target)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    for (dept, key) in [(a.id, "root-pass-a"), (b.id, "root-pass-b")] {
+        let run = f.admit_pass(f.owner, dept, key).await;
+        assert_eq!(f.drive_run_until(run, &["succeeded"]).await, "succeeded");
+    }
+}
+
+#[tokio::test]
+async fn learning_pass_root_default_failure_rolls_back_and_explicit_child_analyst_works() {
+    use crate::use_cases::agent::{AgentPlacement, AgentWrite};
+
+    let f = Box::pin(PassFixture::new()).await;
+    let unit = f.create_dept("Child model", "child-model", None).await;
+    sqlx::query(
+        "UPDATE company_model_connections SET unit_id = $2 WHERE company_id = $1 AND unit_id = $3",
+    )
+    .bind(f.company.as_uuid())
+    .bind(unit.id.as_uuid())
+    .bind(f.root.as_uuid())
+    .execute(f.pool())
+    .await
+    .unwrap();
+    let before = f
+        .learning
+        .department_overview(f.owner, f.company, unit.id)
+        .await
+        .unwrap();
+    let command = SetDepartmentMode {
+        mode: LearningMode::Review,
+        expected_revision: before.settings.revision,
+        reason: "Enable learning".into(),
+    };
+    let error = f
+        .learning
+        .set_department_mode(f.owner, f.company, unit.id, command.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, AppError::BadRequest(_)), "{error:?}");
+    let empty: bool = sqlx::query_scalar(
+        "SELECT unit.learning_pass_binding_id IS NULL AND unit.learning_pass_schedule_id IS NULL
+            AND unit.learning_analyst_agent_id IS NULL AND NOT EXISTS (
+                 SELECT 1 FROM agents AS agent WHERE agent.company_id = unit.company_id AND agent.slug = $3
+            )
+         FROM departments AS unit WHERE unit.company_id = $1 AND unit.id = $2",
+    )
+    .bind(f.company.as_uuid()).bind(unit.id.as_uuid()).bind(LEARNING_ANALYST_SLUG)
+    .fetch_one(f.pool()).await.unwrap();
+    assert!(empty);
+
+    let custom = crate::adapters::persistence::test_support::company_agents(&f.persistence)
+        .create(
+            f.actor(f.owner),
+            f.company,
+            AgentWrite {
+                name: "Custom analyst".into(),
+                slug: "custom-analyst".into(),
+                ..Default::default()
+            },
+            Some(AgentPlacement {
+                department: unit.id,
+                role: None,
+            }),
+        )
+        .await
+        .unwrap();
+    let selected = f
+        .learning
+        .configure_pass(
+            f.owner,
+            f.company,
+            unit.id,
+            ConfigureLearningPass {
+                interval_seconds: None,
+                analyst_agent_id: Some(custom.agent.id),
+            },
+        )
+        .await
+        .unwrap();
+    f.learning
+        .set_department_mode(
+            f.owner,
+            f.company,
+            unit.id,
+            SetDepartmentMode {
+                expected_revision: selected.revision,
+                ..command
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.pass_binding_and_analyst(unit.id).await.1, custom.agent.id);
 }

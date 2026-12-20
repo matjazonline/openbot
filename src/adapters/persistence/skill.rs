@@ -367,6 +367,7 @@ pub(crate) async fn update_company_skill_on(
     expected_revision_id: Uuid,
     write: &SkillWrite,
     decision_id: Option<Uuid>,
+    sources: Option<&revisions::SkillStepSources>,
 ) -> AppResult<Skill> {
     let mut validated = write.clone();
     validated.normalize()?;
@@ -433,6 +434,7 @@ pub(crate) async fn update_company_skill_on(
         skill_id,
         &merged_tools,
         validated.instructions.len(),
+        sources,
     )
     .await?;
 
@@ -492,6 +494,7 @@ async fn restore_company_skill_on(
     skill_id: Uuid,
     expected_revision_id: Uuid,
     source_revision_id: Uuid,
+    sources: &revisions::SkillStepSources,
 ) -> AppResult<Skill> {
     #[derive(sqlx::FromRow)]
     struct LockedSkill {
@@ -565,6 +568,7 @@ async fn restore_company_skill_on(
         skill_id,
         &restored.required_tools,
         restored.instructions.len(),
+        Some(sources),
     )
     .await?;
 
@@ -914,6 +918,12 @@ impl SkillManagementPersistence for PostgresPersistence {
         let company = CompanyId::new(company_id);
         let actor = WorkflowActor::authenticated(actor)
             .map_err(|_| AppError::NotFound("Skill not found in this company.".into()))?;
+        let sources = revisions::SkillStepSources::prefetch_on(
+            &mut *self.pool.acquire().await?,
+            company,
+            skill_id,
+        )
+        .await?;
         let mut tx = management::begin(self, company, actor).await?;
         super::workflow::authority::authorize_person_with_locks(
             &mut tx,
@@ -931,6 +941,7 @@ impl SkillManagementPersistence for PostgresPersistence {
             expected_revision_id,
             &write,
             None,
+            Some(&sources),
         )
         .await?;
         tx.commit().await.map_err(AppError::from)?;
@@ -948,6 +959,12 @@ impl SkillManagementPersistence for PostgresPersistence {
         let company = CompanyId::new(company_id);
         let actor = WorkflowActor::authenticated(actor)
             .map_err(|_| AppError::NotFound("Skill not found in this company.".into()))?;
+        let sources = revisions::SkillStepSources::prefetch_on(
+            &mut *self.pool.acquire().await?,
+            company,
+            skill_id,
+        )
+        .await?;
         let mut tx = management::begin(self, company, actor).await?;
         super::workflow::authority::authorize_person_with_locks(
             &mut tx,
@@ -963,6 +980,7 @@ impl SkillManagementPersistence for PostgresPersistence {
             skill_id,
             expected_revision_id,
             source_revision_id,
+            &sources,
         )
         .await?;
         tx.commit().await.map_err(AppError::from)?;

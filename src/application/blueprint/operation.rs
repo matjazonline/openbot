@@ -913,6 +913,10 @@ pub enum RefusalCode {
     ProcedureDraft,
     #[serde(rename = "blueprint.procedure_source")]
     ProcedureSource,
+    #[serde(rename = "learning.schedule_managed_by_department")]
+    ManagedLearningPass,
+    #[serde(rename = "skill.too_large_for_step")]
+    ModelOnlyStepSkillsTooLarge,
     /// An agent's plan targets a unit outside its run's unit (p05 D1.3).
     #[serde(rename = "blueprint.outside_run_unit")]
     OutsideRunUnit,

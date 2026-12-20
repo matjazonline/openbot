@@ -23,8 +23,10 @@ pub(crate) use dispatch::{
 };
 pub use effect::*;
 pub use failure::*;
-pub(crate) use provider_key::provider_key;
-pub use provider_key::{ProviderIdempotencyKey, ProviderKeyScope};
+pub use provider_key::ProviderIdempotencyKey;
+pub(crate) use provider_key::{
+    ProviderChildKind, ProviderChildPosition, ProviderKeyScope, provider_key,
+};
 pub use reconciliation::*;
 pub use replay::{ProviderInvocation, ProviderReplayContract, ProviderReplayMode};
 pub(crate) use replay::{prepare_provider, replay_subject};

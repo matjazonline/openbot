@@ -213,6 +213,8 @@ pub struct ActionSummary {
     pub execution: Uuid,
     pub invocation: Uuid,
     pub argument_digest: String,
+    /// Exact key carried by a company MCP write, if present.
+    pub provider_key: Option<String>,
     /// `remote` or `message`.
     pub effect_kind: String,
     pub attempt: i32,

@@ -406,7 +406,8 @@ fn controls(view: &RunPaneView<'_>) -> String {
     }
     if run_ended(&summary.state) {
         buttons.push(form("rerun", "", "Rerun", "btn-outline", None));
-        notes.push("Rerun starts a new run with this run's input, on the same binding. Repeating this action after a lost answer opens the same rerun.".to_owned());
+        notes.push("Rerun starts a new run with this run's input and binding. Repeating this action after a lost answer opens the same rerun.".to_owned());
+        notes.push("The original and rerun can overlap. Matching MCP writes send the same provider key and depend on the provider to deduplicate them.".to_owned());
         if !run.reruns.is_empty() {
             buttons.push(format!(
                 r#"<a class="btn btn-ghost btn-sm" {}>Prepare another rerun</a>"#,
@@ -673,8 +674,11 @@ fn actions(view: &RunPaneView<'_>) -> String {
             } else {
                 String::new()
             };
+            let provider_key = action.provider_key.as_deref().map_or_else(String::new, |key| {
+                format!(r#"<p class="text-xs">MCP provider key <code class="break-all">{}</code></p>"#, escape_html_text(key))
+            });
             format!(
-                r#"<li class="py-2 text-sm"><span class="font-semibold">{kind}</span> action · attempt {attempt} · {status} · {at}{form}<ul class="ml-4 text-xs">{destinations}</ul></li>"#,
+                r#"<li class="py-2 text-sm"><span class="font-semibold">{kind}</span> action · attempt {attempt} · {status} · {at}{provider_key}{form}<ul class="ml-4 text-xs">{destinations}</ul></li>"#,
                 kind = escape_html_text(&action.effect_kind),
                 attempt = action.attempt,
                 at = format_date_time(action.created_at),

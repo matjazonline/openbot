@@ -213,7 +213,7 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
         kind: &str,
         policy: Value,
     ) -> AppResult<()> {
-        Self::insert_subject(tx, request, marker, kind, policy, None).await
+        Self::insert_subject(tx, request, marker, kind, policy, None, None).await
     }
 
     pub(super) async fn insert_subject(
@@ -223,14 +223,15 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
         kind: &str,
         policy: Value,
         subject: Option<Vec<u8>>,
+        provider_key: Option<&ProviderIdempotencyKey>,
     ) -> AppResult<()> {
-        sqlx::query("INSERT INTO workflow_action_dispatches (company_id,run_id,execution_id,invocation_id,argument_digest,id,job_id,attempt_number,execution_generation,worker_id,effect_kind,current_policy,replay_subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
+        sqlx::query("INSERT INTO workflow_action_dispatches (company_id,run_id,execution_id,invocation_id,argument_digest,id,job_id,attempt_number,execution_generation,worker_id,effect_kind,current_policy,replay_subject,provider_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
             .bind(request.scope().company.as_uuid()).bind(request.scope().run.as_uuid())
             .bind(request.scope().execution.as_uuid()).bind(request.subject.invocation.as_uuid())
             .bind(request.subject.argument_digest.as_str()).bind(marker)
             .bind(request.fence.scope.job.0).bind(request.fence.attempt.0)
             .bind(request.fence.generation.0).bind(request.fence.worker.0)
-            .bind(kind).bind(policy).bind(subject).execute(&mut **tx).await?;
+            .bind(kind).bind(policy).bind(subject).bind(provider_key.map(ProviderIdempotencyKey::as_str)).execute(&mut **tx).await?;
         Ok(())
     }
 }

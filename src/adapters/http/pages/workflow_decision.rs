@@ -227,19 +227,7 @@ fn learning_review_summary(lr: &LearningReviewView) -> String {
             } else {
                 ""
             };
-            let effectiveness = match (item.runs_with, item.signals_after) {
-                (Some(r), Some(s)) => {
-                    let idle = if item.idle {
-                        r#" <span class="badge badge-warning badge-xs">Idle (&gt;90d)</span>"#
-                    } else {
-                        ""
-                    };
-                    format!(
-                        r#"<p class="text-xs opacity-70">Effectiveness: followed in {r} runs (30d) · {s} signals after{idle}</p>"#
-                    )
-                }
-                _ => String::new(),
-            };
+            let effectiveness = render_learning_effectiveness(item);
             let sources: String = item
                 .sources
                 .iter()
@@ -588,3 +576,20 @@ pub fn workflow_source_message_page(
 
 #[cfg(test)]
 mod tests;
+
+fn render_learning_effectiveness(
+    item: &crate::application::workflow::learning_steps::LearningReviewItem,
+) -> String {
+    let count = match (item.runs_with, item.runs_with_feedback) {
+        (Some(runs), Some(with_feedback)) => format!(
+            r#"<p class="text-xs opacity-70" data-lr-effectiveness="1">{with_feedback} of {runs} runs had matching feedback in the 30 days before the pass.</p>"#
+        ),
+        _ => String::new(),
+    };
+    let idle = if item.idle {
+        r#"<p class="text-xs opacity-70">Idle (&gt;90d)</p>"#
+    } else {
+        ""
+    };
+    format!("{count}{idle}")
+}

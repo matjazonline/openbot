@@ -1,6 +1,8 @@
 (() => {
     let dw = null;
     const requests = new WeakMap();
+    const sectionRequests = new WeakMap();
+    const dirtyForms = new WeakSet();
     const current = () => document.getElementById('department-workspace');
     const stopBuilding = () => {
         if (!dw) return;
@@ -45,16 +47,41 @@
         }).catch(() => { /* request events own the visible error and retry */ });
     };
     const key = node => node.nodeType === 1 ? (node.id || node.dataset.dwKey || '') : '';
+    const isEditable = field => field.matches('input:not([type=hidden]),select,textarea') && !field.disabled;
+    const canKeepValue = (field, next) => next && !next.disabled && field.type === next.type &&
+        (field.tagName !== 'SELECT' || [...next.options].some(option => option.value === field.value && !option.disabled));
+    const preserveDraft = (form, nextForm) => {
+        if (!dirtyForms.has(form)) return false;
+        const matchingFields = [...form.elements].filter(isEditable)
+            .every(field => canKeepValue(field, nextForm.elements.namedItem(field.name)));
+        if (!matchingFields) dirtyForms.delete(form);
+        return matchingFields;
+    };
+    const markDirty = event => {
+        const field = event.target;
+        if (field.form?.matches('[data-dw-draft]') && isEditable(field)) dirtyForms.add(field.form);
+    };
+    document.addEventListener('input', markDirty);
+    document.addEventListener('change', markDirty);
     // Keep editable state and DOM identity, while every successful reading replaces
     // protected resource data, including the contents of focused links and open menus.
-    const morph = (oldNode, nextNode, poll) => {
-        if (oldNode.isEqualNode(nextNode)) return oldNode;
+    const morph = (oldNode, nextNode, poll, draft = null) => {
+        if (oldNode.isEqualNode(nextNode) && !oldNode.closest?.('[data-dw-draft]')) return oldNode;
         if (oldNode.nodeType !== nextNode.nodeType || oldNode.nodeName !== nextNode.nodeName) {
             const replacement = nextNode.cloneNode(true); oldNode.replaceWith(replacement); return replacement;
         }
         if (oldNode.nodeType !== 1) { oldNode.textContent = nextNode.textContent; return oldNode; }
         const control = oldNode.matches('input,select,textarea') && oldNode.id === nextNode.id && oldNode.name === nextNode.name && oldNode.type === nextNode.type;
-        const preserveValue = control && oldNode.type !== 'hidden' && (poll || oldNode === document.activeElement);
+        if (oldNode.matches('form[data-dw-draft]') && nextNode.matches('form[data-dw-draft]')) {
+            const sameForm = poll && oldNode.getAttribute('action') === nextNode.getAttribute('action');
+            draft = {keep: sameForm && preserveDraft(oldNode, nextNode), sameForm};
+            if (!sameForm) dirtyForms.delete(oldNode);
+        }
+        // A dirty form submits against the same revision the user saw when editing began.
+        const preserveValue = control && (draft
+            ? (draft.keep && (isEditable(oldNode) || oldNode.name === 'expected_revision')) ||
+              (draft.sameForm && oldNode.name === 'command_key')
+            : oldNode.type !== 'hidden' && (poll || oldNode === document.activeElement));
         const value = preserveValue ? oldNode.value : null;
         const selection = preserveValue && typeof oldNode.selectionStart === 'number'
             ? [oldNode.selectionStart, oldNode.selectionEnd, oldNode.selectionDirection] : null;
@@ -78,7 +105,7 @@
             let match = childKey ? [...oldNode.childNodes].find(node => key(node) === childKey) : cursor;
             if (match && !childKey && key(match)) match = null;
             if (!match) { match = child.cloneNode(true); oldNode.insertBefore(match, cursor); }
-            else { if (match !== cursor) oldNode.insertBefore(match, cursor); match = morph(match, child, poll); }
+            else { if (match !== cursor) oldNode.insertBefore(match, cursor); match = morph(match, child, poll, draft); }
             cursor = match.nextSibling;
         }
         while (cursor) { const next = cursor.nextSibling; cursor.remove(); cursor = next; }
@@ -159,13 +186,22 @@
         stop();
         if (!root?.dataset.dwCurrent) return;
         const updated = root.querySelector('[data-dw-status] time')?.textContent || null;
-        dw = {root, generation: 0, buildingToken: 0, building: null, buildingHost: null, zoom: 1, busy: false, stopped: false, nextKind: null, searchPending: false, updated};
+        dw = {root, generation: 0, buildingToken: 0, building: null, buildingHost: null, zoom: 1, sectionGeneration: 0, pendingSections: 0, busy: false, stopped: false, nextKind: null, searchPending: false, updated};
         observe(); schedule();
     };
     document.addEventListener('htmx:beforeRequest', event => {
         mount();
         if (!dw || !dw.root.contains(event.detail.elt)) return;
-        const source = event.detail.elt;
+        const {elt: source, requestConfig, target, xhr} = event.detail;
+        if (target !== dw.root) {
+            const section = target?.closest('[data-dw-section]');
+            if (section && (target === section || requestConfig.verb !== 'get')) {
+                sectionRequests.set(xhr, dw);
+                dw.sectionGeneration++;
+                dw.pendingSections++;
+            }
+            return;
+        }
         const form = source.closest('form[data-dw-form]');
         let url = source.dataset.dwUrl;
         if (form) {
@@ -175,7 +211,7 @@
         }
         const kind = url ? 'navigate' : (dw.nextKind || 'refresh');
         url ||= dw.nextUrl || dw.root.dataset.dwCurrent;
-        requests.set(event.detail.xhr, {owner: dw, generation: ++dw.generation, url, kind});
+        requests.set(xhr, {owner: dw, generation: ++dw.generation, sectionGeneration: dw.sectionGeneration, url, kind});
         dw.nextKind = null; dw.nextUrl = null; dw.busy = true;
         clearTimeout(dw.timer);
         if (kind === 'navigate') {clearTimeout(dw.search); dw.searchPending = false;}
@@ -216,6 +252,12 @@
             location.assign(destination.href);return;
         }
         const preserveControls = info.kind === 'poll' || info.kind === 'refresh';
+        // A section response owns its target. A background read that overlaps it
+        // could contain the previous section or remove the form before its response.
+        if (preserveControls && (dw.pendingSections || info.sectionGeneration !== dw.sectionGeneration)) {
+            status(dw.updated ? `Updated ${dw.updated}` : '');
+            return;
+        }
         const previousFocus = document.activeElement;
         const ownedFocus = dw.root.contains(previousFocus);
         morph(dw.root, next, preserveControls);
@@ -229,6 +271,11 @@
         observe();
     });
     document.addEventListener('htmx:afterRequest', event => {
+        const sectionOwner = sectionRequests.get(event.detail.xhr);
+        if (sectionOwner) {
+            sectionOwner.pendingSections--;
+            sectionRequests.delete(event.detail.xhr);
+        }
         const info = requests.get(event.detail.xhr);
         if (!dw || !info || info.owner !== dw || info.generation !== dw.generation) return;
         dw.busy = false; dw.root.removeAttribute('aria-busy');

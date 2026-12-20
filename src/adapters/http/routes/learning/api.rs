@@ -1,7 +1,7 @@
 //! JSON API handlers for feedback learnings and learning modes.
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
 };
@@ -31,6 +31,7 @@ use crate::{
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddRulePayload {
+    pub command_key: String,
     pub text: String,
     #[serde(default)]
     pub access_level: Option<AccessLevel>,
@@ -39,6 +40,7 @@ pub struct AddRulePayload {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddStepLearningPayload {
+    pub command_key: String,
     pub step_key: String,
     pub kind: LearningKind,
     pub text: String,
@@ -87,7 +89,7 @@ pub struct LearningPassPayload {
 pub(super) struct DepartmentLearningResponse {
     settings: DepartmentLearningSettings,
     active: Vec<LearningView>,
-    retired: Vec<LearningView>,
+    retired: crate::application::learning::LearningHistoryPage,
     desks: Vec<DeskLearningSummary>,
     analyst_options: Vec<AnalystAgentOption>,
 }
@@ -108,7 +110,7 @@ impl From<DepartmentLearningOverview> for DepartmentLearningResponse {
 pub(super) struct DeskLearningResponse {
     settings: DeskLearningSettings,
     active: Vec<LearningView>,
-    retired: Vec<LearningView>,
+    retired: crate::application::learning::LearningHistoryPage,
 }
 
 impl From<DeskLearningOverview> for DeskLearningResponse {
@@ -125,7 +127,7 @@ impl From<DeskLearningOverview> for DeskLearningResponse {
 pub(super) struct WorkflowLearningResponse {
     workflow_id: WorkflowId,
     active: Vec<LearningView>,
-    retired: Vec<LearningView>,
+    retired: crate::application::learning::LearningHistoryPage,
 }
 
 impl From<WorkflowLearningOverview> for WorkflowLearningResponse {
@@ -136,6 +138,24 @@ impl From<WorkflowLearningOverview> for WorkflowLearningResponse {
             retired: value.retired,
         }
     }
+}
+
+pub(super) async fn retired_history_json(
+    auth: AuthenticatedUser,
+    State(state): State<LearningRouteState>,
+    Path(company_id): Path<Uuid>,
+    Query(query): Query<super::HistoryQuery>,
+) -> AppResult<Json<crate::application::learning::LearningHistoryPage>> {
+    Ok(Json(
+        learning_uc(&state)
+            .retired_history(
+                auth.id,
+                CompanyId::new(company_id),
+                query.scope(),
+                query.cursor()?,
+            )
+            .await?,
+    ))
 }
 
 pub(super) async fn list_department_learnings_json(
@@ -160,7 +180,7 @@ pub(super) async fn add_department_learning_json(
     Json(payload): Json<AddRulePayload>,
 ) -> AppResult<impl IntoResponse> {
     let created = learning_uc(&state)
-        .add_manual(
+        .add_manual_keyed(
             auth.id,
             CompanyId::new(company_id),
             AddLearning {
@@ -172,6 +192,7 @@ pub(super) async fn add_department_learning_json(
                 label: None,
                 access_level: payload.access_level.unwrap_or(AccessLevel::PUBLIC),
             },
+            &payload.command_key,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(created)))
@@ -236,7 +257,7 @@ pub(super) async fn add_desk_learning_json(
     Json(payload): Json<AddRulePayload>,
 ) -> AppResult<impl IntoResponse> {
     let created = learning_uc(&state)
-        .add_manual(
+        .add_manual_keyed(
             auth.id,
             CompanyId::new(company_id),
             AddLearning {
@@ -246,6 +267,7 @@ pub(super) async fn add_desk_learning_json(
                 label: None,
                 access_level: payload.access_level.unwrap_or(AccessLevel::PUBLIC),
             },
+            &payload.command_key,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(created)))
@@ -294,7 +316,7 @@ pub(super) async fn add_workflow_learning_json(
     Json(payload): Json<AddStepLearningPayload>,
 ) -> AppResult<impl IntoResponse> {
     let created = learning_uc(&state)
-        .add_manual(
+        .add_manual_keyed(
             auth.id,
             CompanyId::new(company_id),
             AddLearning {
@@ -307,6 +329,7 @@ pub(super) async fn add_workflow_learning_json(
                 label: payload.label,
                 access_level: payload.access_level.unwrap_or(AccessLevel::PUBLIC),
             },
+            &payload.command_key,
         )
         .await?;
     Ok((StatusCode::CREATED, Json(created)))

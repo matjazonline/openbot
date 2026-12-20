@@ -239,6 +239,8 @@ async fn channel_reply_delivery_multipart_cancellation_preserves_accepted_piece(
 
 #[tokio::test]
 async fn channel_reply_delivery_resolved_owner_can_be_retained_without_losing_message() {
+    use crate::application::workflow::storage::{RetentionRoot, WorkflowStorageMaintenance};
+
     let f = FinalFixture::new("data.map", false).await;
     f.advance().await;
     let ReplyPublicationOutcome::Published(receipt) =
@@ -246,20 +248,21 @@ async fn channel_reply_delivery_resolved_owner_can_be_retained_without_losing_me
     else {
         panic!("published")
     };
-    let eligible = |f: &FinalFixture| {
-        let pool = f.p.pool().clone();
-        let company = f.scope.company;
-        let run = f.scope.run;
-        async move {
-            sqlx::query_scalar::<_, bool>(include_str!("storage_retention_eligible.sql"))
-                .bind(company.as_uuid())
-                .bind(run.as_uuid())
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-        }
+    let finished_at = sqlx::query_scalar(
+        "UPDATE workflow_runs SET finished_at = clock_timestamp() - interval '91 days'
+         WHERE company_id=$1 AND id=$2 RETURNING finished_at",
+    )
+    .bind(f.scope.company.as_uuid())
+    .bind(f.scope.run.as_uuid())
+    .fetch_one(f.p.pool())
+    .await
+    .unwrap();
+    let root = RetentionRoot {
+        company: f.scope.company,
+        run: f.scope.run,
+        finished_at,
     };
-    assert!(!eligible(&f).await);
+    assert!(Box::pin(f.p.retire_tree(root)).await.unwrap().is_none());
     let current = super::delivery::claim_delivery(&f, receipt).await;
     f.p.begin_part(&current.lease, current.parts[0].id)
         .await
@@ -271,8 +274,20 @@ async fn channel_reply_delivery_resolved_owner_can_be_retained_without_losing_me
     })
     .await
     .unwrap();
-    assert!(eligible(&f).await);
-    super::super::intent_schema_tests::retain_closed_run(&f).await;
+    let retired = Box::pin(f.p.retire_tree(root))
+        .await
+        .unwrap()
+        .expect("settled delivery releases the run");
+    assert_eq!(retired.runs, 1);
+    let decisions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM channel_reply_decisions WHERE company_id=$1 AND run_id=$2",
+    )
+    .bind(root.company.as_uuid())
+    .bind(root.run.as_uuid())
+    .fetch_one(f.p.pool())
+    .await
+    .unwrap();
+    assert_eq!(decisions, 0);
     let retained: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE company_id=$1 AND id=$2)")
             .bind(f.scope.company.as_uuid())

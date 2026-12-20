@@ -210,6 +210,7 @@ fn teach_fieldset(view: &DecisionView, inputs: Option<&DecisionInputs>) -> Strin
             <input id="teach-enabled-{decision}" type="checkbox" name="teach_enabled" value="1" class="checkbox checkbox-sm"{checked}>
             <span>Turn this feedback into a teaching signal</span>
         </label>
+        <p class="text-xs opacity-70">The teaching signal keeps up to 4,096 UTF-8 bytes of its text. The analyst receives up to 2,048 bytes, subject to the available context. A teaching note goes before any feedback in that text.</p>
         <label class="fieldset" for="teach-scope-{decision}">
             <span class="fieldset-legend">Apply to</span>
             <select id="teach-scope-{decision}" name="teach_scope" class="select w-full">{scope_options}</select>
@@ -264,19 +265,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
         } else {
             ""
         };
-        let effectiveness_block = match (item.runs_with, item.signals_after) {
-            (Some(r), Some(s)) => {
-                let idle_badge = if item.idle {
-                    r#" <span class="badge badge-warning badge-xs">Idle (&gt;90d)</span>"#
-                } else {
-                    ""
-                };
-                format!(
-                    r#"<p class="text-xs opacity-80" data-lr-effectiveness="1"><span class="font-semibold">Effectiveness:</span> followed in {r} runs (30d) · {s} signals after{idle_badge}</p>"#
-                )
-            }
-            _ => String::new(),
-        };
+        let effectiveness_block = super::render_learning_effectiveness(item);
         let current_block = item
             .current_text
             .as_deref()
@@ -386,7 +375,6 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                 <input type="hidden" name="lr:{i}:kind" value="{kind}">
                 <input type="hidden" name="lr:{i}:target" value="{target}">
                 <input type="hidden" name="lr:{i}:rationale" value="{rationale_attr}">
-                <input type="hidden" name="lr:{i}:sources" value="{sources_csv}">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <span class="badge badge-outline badge-xs">{op}</span>
@@ -417,7 +405,6 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
             kind = escape_html_attr(&item.kind),
             target = escape_html_attr(item.target.as_deref().unwrap_or("")),
             rationale_attr = escape_html_attr(&item.rationale),
-            sources_csv = escape_html_attr(&item.source_ids.join(",")),
             scope_label = escape_html_text(&item.scope_label),
             checked = if kept { " checked" } else { "" },
             max_src = item.max_source_level,

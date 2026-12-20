@@ -829,7 +829,18 @@ pub(crate) const CHANNEL_ACTIVITY_SQL: &str = "SELECT event.run_id, event.sequen
  ORDER BY event.created_at DESC, event.run_id DESC, event.sequence DESC \
  LIMIT $6";
 
-type ActionRow = (Uuid, Uuid, Uuid, String, String, i32, DateTime<Utc>, bool);
+#[derive(sqlx::FromRow)]
+struct ActionRow {
+    id: Uuid,
+    execution_id: Uuid,
+    invocation_id: Uuid,
+    argument_digest: String,
+    provider_key: Option<String>,
+    effect_kind: String,
+    attempt_number: i32,
+    created_at: DateTime<Utc>,
+    has_receipt: bool,
+}
 
 impl PostgresPersistence {
     /// The run's newest remote and message dispatches (P08-D3 §D3.4): the evidence-conflict
@@ -842,10 +853,10 @@ impl PostgresPersistence {
         let rows: Vec<ActionRow> = sqlx::query_as(
             "SELECT dispatch.id, dispatch.execution_id, dispatch.invocation_id, \
                     dispatch.argument_digest, dispatch.effect_kind, dispatch.attempt_number, \
-                    dispatch.created_at, \
+                    dispatch.created_at, dispatch.provider_key, \
                     EXISTS(SELECT 1 FROM workflow_action_receipts AS receipt \
                            WHERE receipt.company_id = dispatch.company_id \
-                             AND receipt.invocation_id = dispatch.invocation_id) \
+                             AND receipt.invocation_id = dispatch.invocation_id) AS has_receipt \
                FROM workflow_action_dispatches AS dispatch \
               WHERE dispatch.company_id = $1 AND dispatch.run_id = $2 \
                 AND dispatch.effect_kind IN ('remote', 'message') \
@@ -859,7 +870,7 @@ impl PostgresPersistence {
         let (rows, truncated) = bounded(rows);
         let executions = rows
             .iter()
-            .map(|row| row.1)
+            .map(|row| row.execution_id)
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
@@ -875,8 +886,8 @@ impl PostgresPersistence {
         .collect();
         let messages = rows
             .iter()
-            .filter(|row| row.4 == "message")
-            .map(|row| row.2)
+            .filter(|row| row.effect_kind == "message")
+            .map(|row| row.invocation_id)
             .collect::<Vec<_>>();
         let mut destinations: std::collections::HashMap<Uuid, Vec<DestinationSummary>> =
             std::collections::HashMap::new();
@@ -911,26 +922,19 @@ impl PostgresPersistence {
         }
         let actions = rows
             .into_iter()
-            .map(
-                |(marker, execution, invocation, digest, kind, attempt, created, receipt)| {
-                    ActionSummary {
-                        marker,
-                        execution,
-                        invocation,
-                        argument_digest: digest,
-                        destinations: if kind == "message" {
-                            destinations.get(&invocation).cloned().unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        },
-                        effect_kind: kind,
-                        attempt,
-                        created_at: created,
-                        has_receipt: receipt,
-                        evidence_conflict: conflicted.get(&execution).copied().unwrap_or(false),
-                    }
-                },
-            )
+            .map(|row| ActionSummary {
+                marker: row.id,
+                execution: row.execution_id,
+                invocation: row.invocation_id,
+                argument_digest: row.argument_digest,
+                provider_key: row.provider_key,
+                destinations: destinations.remove(&row.invocation_id).unwrap_or_default(),
+                effect_kind: row.effect_kind,
+                attempt: row.attempt_number,
+                created_at: row.created_at,
+                has_receipt: row.has_receipt,
+                evidence_conflict: conflicted.get(&row.execution_id).copied().unwrap_or(false),
+            })
             .collect();
         Ok((actions, truncated))
     }

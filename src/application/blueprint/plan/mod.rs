@@ -229,6 +229,7 @@ pub fn plan(
         ..
     } = planner;
     let steps: Vec<Step> = phases.into_iter().flatten().collect();
+    procedures::check_step_skill_bytes(&steps, inputs, &mut refusals);
     match origin {
         Origin::Agent {
             own_unit,

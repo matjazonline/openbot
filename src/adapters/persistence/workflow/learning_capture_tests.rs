@@ -978,7 +978,7 @@ async fn learning_capture_outsider_predicate_and_access_level() {
     );
 }
 
-/// AC6: 500 pending cap drops 501st and increments `departments.learning_signals_dropped` (shown
+/// AC6: 500 pending cap drops 501st and increments `departments.learning_cap_signals_dropped` (shown
 /// on Learning page); 90-day retention sweeps only aged `handled`/`dropped`; `retire_tree` skips
 /// pass runs with `claimed` signals and sets `pass_run_id = NULL` once `handled`; deleting source
 /// run cascades its signals.
@@ -1044,11 +1044,11 @@ async fn learning_capture_pending_cap_dropped_counter_and_retention() {
         .department_overview(f.owner_id(), company, dept)
         .await
         .unwrap();
-    assert_eq!(overview.settings.signals_dropped, 1);
-    let html = department_learning_section(company.as_uuid(), dept, &overview, None, None);
+    assert_eq!(overview.settings.cap_signals_dropped, 1);
+    let html = department_learning_section(company.as_uuid(), dept, &overview, Default::default());
     assert!(
         html.contains(
-            "1 feedback signal dropped because the queue was full or feedback was deferred too many times."
+            "Feedback dropped over time. Queue limits 1 · Review expired or cancelled twice 0."
         ),
         "Learning page must surface dropped-signal counter: {html}"
     );

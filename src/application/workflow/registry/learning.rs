@@ -145,20 +145,8 @@ pub(super) fn gather_contract() -> Contract {
             "text": text(limits::MAX_LEARNING_TEXT_BYTES),
             "label": {"anyOf": [text(limits::MAX_EXAMPLE_LABEL_BYTES), {"type": "null"}]},
             "access_level": {"type": "integer", "minimum": 0, "maximum": 9},
-            "runs_with": {"type": "integer", "minimum": 0},
-            "signals_after": {"type": "integer", "minimum": 0},
-            "idle": {"type": "boolean"}
         }),
-        &[
-            "id",
-            "scope",
-            "kind",
-            "text",
-            "access_level",
-            "runs_with",
-            "signals_after",
-            "idle",
-        ],
+        &["id", "scope", "kind", "text", "access_level"],
     );
     let desk_item = object(
         json!({
@@ -175,7 +163,7 @@ pub(super) fn gather_contract() -> Contract {
             "workflow_id": uuid(),
             "step_key": text(limits::MAX_STEP_KEY_BYTES),
             "step_type": text(64),
-            "labels": array(text(limits::MAX_EXAMPLE_LABEL_BYTES), 0, 128)
+            "labels": array(text(limits::MAX_EXAMPLE_LABEL_BYTES), 0, limits::MAX_GATHER_STEP_LABELS)
         }),
         &["workflow_id", "step_key", "step_type", "labels"],
     );
@@ -242,8 +230,8 @@ pub(super) fn gather_contract() -> Contract {
         json!({
             "department_rules": cap_usage.clone(),
             "department_chain": cap_usage,
-            "desks": array(desk_cap, 0, 200),
-            "steps": array(step_cap, 0, 100)
+            "desks": array(desk_cap, 0, limits::MAX_GATHER_DESKS),
+            "steps": array(step_cap, 0, limits::MAX_GATHER_STEPS)
         }),
         &["department_rules", "department_chain", "desks", "steps"],
     );
@@ -271,12 +259,14 @@ pub(super) fn gather_contract() -> Contract {
                 "parent_department": parent_dept,
                 "review_deadline": {"type": "string", "format": "date-time", "maxLength": MAX_DEADLINE},
                 "signals": array(signal_item, 0, limits::MAX_GATHER_SIGNALS),
-                "learnings": array(learning_item, 0, 512),
-                "desks": array(desk_item, 0, 200),
-                "steps": array(step_item, 0, 100),
-                "fold_skills": array(fold_skill_item, 0, 128),
+                "learnings": array(learning_item, 0, limits::MAX_GATHER_LEARNINGS),
+                "desks": array(desk_item, 0, limits::MAX_GATHER_DESKS),
+                "steps": array(step_item, 0, limits::MAX_GATHER_STEPS),
+                "fold_skills": array(fold_skill_item, 0, limits::MAX_GATHER_FOLD_SKILLS),
                 "caps": caps,
-                "skipped_above_level": {"type": "integer", "minimum": 0}
+                "skipped_above_level": {"type": "integer", "minimum": 0},
+                "omitted_scopes": {"type": "integer", "minimum": 0},
+                "clipped_signal_fields": {"type": "integer", "minimum": 0}
             }),
             &[
                 "state",

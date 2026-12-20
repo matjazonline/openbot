@@ -156,6 +156,8 @@ pub struct CarriedBundle {
     /// Structured audit facts extracted directly from the compiled workflow graph and its
     /// transitive children (never regex over raw YAML).
     pub audit: ProcedureAuditSummary,
+    /// Current instruction sizes of the skills attached to candidate model-only steps.
+    pub step_skill_bytes: BTreeMap<String, BTreeMap<Uuid, usize>>,
 }
 
 /// Structured audit summary of a compiled procedure (and its transitive children) used by agent
@@ -335,6 +337,10 @@ pub struct PlanInputs {
     pub skills: Vec<PlanSkill>,
     /// The named desks and rooms that exist, with a room's roster.
     pub channels: Vec<ChannelRecord>,
+    /// Stored desk overrides. An absent override inherits the department setting.
+    pub desk_learning_modes: BTreeMap<Uuid, crate::entities::learning::LearningMode>,
+    /// Reserved workflow IDs among the procedures named by the document.
+    pub managed_learning_procedures: BTreeSet<Uuid>,
     /// The address of every principal a read list names.
     pub principals: Vec<PrincipalRecord>,
     /// The named MCP connections an agent may bind: enabled, not deleted.

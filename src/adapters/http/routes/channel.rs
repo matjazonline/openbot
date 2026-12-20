@@ -245,6 +245,8 @@ where
 pub struct ChannelResponse {
     pub success: bool,
     pub channel: Channel,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withheld_layer_attachments: Option<i64>,
 }
 
 const DEFAULT_THREAD_PAGE_SIZE: usize = 50;
@@ -633,7 +635,7 @@ async fn update_channel_handler(
     };
 
     let updated = match channel_use_cases
-        .update_channel(
+        .update_channel_with_effects(
             user.id,
             company_id,
             channel_id,
@@ -655,12 +657,14 @@ async fn update_channel_handler(
             crate::entities::department::ArchivedUnits::Include,
         )
         .await?;
-    Ok(Html(pages::channel_row_fragment(
+    let row = pages::channel_row_fragment(
         &company,
         &config.app_domain_name,
-        &updated,
-        pages::department_name(&departments, &updated).as_deref(),
-    )))
+        &updated.channel,
+        pages::department_name(&departments, &updated.channel).as_deref(),
+    );
+    let notice = pages::desk_skill_move_notice(updated.withheld_layer_attachments);
+    Ok(Html(format!("{row}{notice}")))
 }
 
 /// DELETE /companies/{company_id}/channels/{id} - HTMX delete channel (Protected).
@@ -862,6 +866,7 @@ async fn create_channel_json(
         StatusCode::CREATED,
         Json(ChannelResponse {
             success: true,
+            withheld_layer_attachments: None,
             channel,
         }),
     ))
@@ -917,7 +922,7 @@ pub(super) async fn update_channel_json(
     };
 
     let channel = channel_use_cases
-        .update_channel(
+        .update_channel_with_effects(
             user.id,
             company_id,
             channel_id,
@@ -930,7 +935,9 @@ pub(super) async fn update_channel_json(
         StatusCode::OK,
         Json(ChannelResponse {
             success: true,
-            channel,
+            withheld_layer_attachments: (channel.withheld_layer_attachments > 0)
+                .then_some(channel.withheld_layer_attachments),
+            channel: channel.channel,
         }),
     ))
 }

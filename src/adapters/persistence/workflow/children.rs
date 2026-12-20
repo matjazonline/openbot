@@ -214,6 +214,10 @@ pub(super) struct ChildStart<'a> {
     pub deadline: DateTime<Utc>,
 }
 
+/// Maximum live ancestry followed for channel-call and provider-position checks.
+/// Upper bound for ancestry walks in channel calls and provider key derivation.
+pub(super) const MAX_RUN_ANCESTRY: i32 = 1000;
+
 /// Whose child it is. An ordinary child runs as its parent, in the parent's association and
 /// dependency scope. A channel-call child runs the destination as configured (agent-workflow-call
 /// AWC-P02-D1 D4): its own actor, desk, levels, dependency scope and unit scopes.
@@ -402,7 +406,7 @@ async fn write_on(
         scope.company,
         TriggerId::new(Uuid::new_v4()),
         TriggerSource::Child {
-            parent: coordinates.cause,
+            parent: coordinates.cause.clone(),
         },
     )
     .map_err(|_| invalid())?;
@@ -442,10 +446,16 @@ async fn write_on(
     admission_write::insert_admitted(db, scope.company, child, actor).await?;
     let wait = Uuid::new_v4();
     // The stored deadline answers every replay, as for the other waits.
-    let deadline: DateTime<Utc> = sqlx::query_scalar("INSERT INTO workflow_waits(company_id,run_id,execution_id,id,reason,deadline,created_at,child_run_id,child_ordinal,child_tool_call_id,parked_attempt_number) VALUES($1,$2,$3,$4,'child_run',$5,clock_timestamp(),$6,$7,$8,$9) RETURNING deadline")
-        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(wait)
-        .bind(start.deadline).bind(child.as_uuid()).bind(coordinates.ordinal).bind(coordinates.call).bind(coordinates.attempt)
-        .fetch_one(&mut *db).await?;
+    let deadline = insert_child_wait_on(
+        db,
+        scope,
+        start.deadline,
+        child,
+        wait,
+        &coordinates,
+        identity,
+    )
+    .await?;
     Ok((
         child,
         ParkedWorkflow {
@@ -453,6 +463,47 @@ async fn write_on(
             deadline,
         },
     ))
+}
+
+async fn insert_child_wait_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    deadline: DateTime<Utc>,
+    child: RunId,
+    wait: Uuid,
+    coordinates: &ChildCoordinates,
+    identity: ChildIdentity<'_>,
+) -> AppResult<DateTime<Utc>> {
+    use crate::application::workflow::actions::ProviderChildKind;
+    let tool_kind = coordinates.call.map(|_| match identity {
+        ChildIdentity::Inherited => ProviderChildKind::WorkflowTool,
+        ChildIdentity::ChannelCall { .. } => ProviderChildKind::ChannelCall,
+    });
+    // The parent fence serializes launches. A replay returns its existing wait before reaching
+    // this write. Include completed waits so each committed call consumes exactly one position.
+    sqlx::query_scalar(
+        "INSERT INTO workflow_waits
+           (company_id,run_id,execution_id,id,reason,deadline,created_at,child_run_id,child_ordinal,
+            child_tool_call_id,parked_attempt_number,child_tool_kind,child_tool_position)
+         VALUES($1,$2,$3,$4,'child_run',$5,clock_timestamp(),$6,$7,$8,$9,$10,
+            (SELECT CASE WHEN $10 IS NOT NULL THEN COALESCE(max(wait.child_tool_position), 0) + 1 END
+               FROM workflow_waits AS wait
+              WHERE wait.company_id=$1 AND wait.run_id=$2 AND wait.execution_id=$3 AND wait.child_tool_kind=$10))
+         RETURNING deadline",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(wait)
+    .bind(deadline)
+    .bind(child.as_uuid())
+    .bind(coordinates.ordinal)
+    .bind(coordinates.call)
+    .bind(coordinates.attempt)
+    .bind(tool_kind.map(ProviderChildKind::as_str))
+    .fetch_one(db)
+    .await
+    .map_err(Into::into)
 }
 
 struct ChildCoordinates {

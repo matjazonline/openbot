@@ -179,7 +179,6 @@ fn learning_review_fixture() -> (
     };
     let dept_id = Uuid::new_v4();
     let desk_id = Uuid::new_v4();
-    let sig_id = Uuid::new_v4();
     let mut v = view();
     v.choices = vec!["approve".into(), "reject".into()];
     v.feedback_required = vec![];
@@ -232,10 +231,9 @@ fn learning_review_fixture() -> (
             external: true,
             reason: None,
             rationale: "Repeated customer ticket corrections.".into(),
-            source_ids: vec![sig_id.to_string()],
             sources: vec![LearningReviewSource::Restricted],
             runs_with: None,
-            signals_after: None,
+            runs_with_feedback: None,
             idle: false,
         }],
         folds: Vec::new(),
@@ -723,6 +721,8 @@ mod blueprint_plan {
             }],
             units: Vec::new(),
             addresses: Vec::new(),
+            desk_learning_modes: Default::default(),
+            managed_learning_procedures: Default::default(),
             principals: Vec::new(),
             agents: Vec::new(),
             skills: Vec::new(),
@@ -812,6 +812,7 @@ mod blueprint_plan {
                 id: proc_id,
                 source: v2_source.into(),
                 compiled: Ok(CarriedBundle {
+                    step_skill_bytes: Default::default(),
                     requirements: Vec::new(),
                     resource_requirements: Vec::new(),
                     audit: audit.clone(),

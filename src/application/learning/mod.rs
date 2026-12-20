@@ -1,6 +1,12 @@
 //! Application use cases and persistence port for feedback learnings.
 pub mod limits;
 
+pub(crate) const MANAGED_PASS_CODE: &str = "learning.schedule_managed_by_department";
+pub(crate) const MANAGED_PASS_MESSAGE: &str =
+    "Change this learning pass from the department's Learning section.";
+pub(crate) const PUBLIC_DESK_AUTO_MESSAGE: &str =
+    "Public desks cannot use automatic learning mode; change the desk's learning mode first.";
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -135,7 +141,7 @@ pub struct ConfigureLearningPass {
 pub struct DepartmentLearningOverview {
     pub settings: DepartmentLearningSettings,
     pub active: Vec<LearningView>,
-    pub retired: Vec<LearningView>,
+    pub retired: LearningHistoryPage,
     pub desks: Vec<DeskLearningSummary>,
     pub analyst_options: Vec<AnalystAgentOption>,
 }
@@ -145,7 +151,7 @@ pub struct DepartmentLearningOverview {
 pub struct DeskLearningOverview {
     pub settings: DeskLearningSettings,
     pub active: Vec<LearningView>,
-    pub retired: Vec<LearningView>,
+    pub retired: LearningHistoryPage,
 }
 
 /// Full management snapshot of a workflow definition's step learnings.
@@ -153,7 +159,20 @@ pub struct DeskLearningOverview {
 pub struct WorkflowLearningOverview {
     pub workflow_id: WorkflowId,
     pub active: Vec<LearningView>,
-    pub retired: Vec<LearningView>,
+    pub retired: LearningHistoryPage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct LearningHistoryCursor {
+    pub retired_at: chrono::DateTime<chrono::Utc>,
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct LearningHistoryPage {
+    pub items: Vec<LearningView>,
+    pub remaining: i64,
+    pub next: Option<LearningHistoryCursor>,
 }
 
 pub fn normalize_text(raw: &str) -> AppResult<String> {
@@ -261,6 +280,14 @@ pub trait LearningPersistence: Send + Sync {
         workflow: WorkflowId,
     ) -> AppResult<WorkflowLearningOverview>;
 
+    async fn retired_history(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        scope: LearningOwnerScope,
+        before: Option<LearningHistoryCursor>,
+    ) -> AppResult<LearningHistoryPage>;
+
     async fn effective_desk_mode(
         &self,
         company: CompanyId,
@@ -272,6 +299,7 @@ pub trait LearningPersistence: Send + Sync {
         actor: Uuid,
         company: CompanyId,
         input: AddLearning,
+        command_key: crate::application::workflow::IdempotencyKey,
     ) -> AppResult<LearningView>;
 
     async fn supersede_manual(
@@ -400,6 +428,18 @@ impl LearningUseCases {
             .await
     }
 
+    pub async fn retired_history(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        scope: LearningOwnerScope,
+        before: Option<LearningHistoryCursor>,
+    ) -> AppResult<LearningHistoryPage> {
+        self.persistence
+            .retired_history(actor, company, scope, before)
+            .await
+    }
+
     pub async fn effective_desk_mode(
         &self,
         company: CompanyId,
@@ -410,14 +450,30 @@ impl LearningUseCases {
             .await
     }
 
-    pub async fn add_manual(
+    pub async fn add_manual_keyed(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        input: AddLearning,
+        command_key: &str,
+    ) -> AppResult<LearningView> {
+        let key = crate::application::workflow::IdempotencyKey::parse(command_key)
+            .map_err(|_| AppError::BadRequest("Invalid learning command key.".into()))?;
+        let validated = input.validate()?;
+        self.persistence
+            .add_manual(actor, company, validated, key)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn add_manual(
         &self,
         actor: Uuid,
         company: CompanyId,
         input: AddLearning,
     ) -> AppResult<LearningView> {
-        let validated = input.validate()?;
-        self.persistence.add_manual(actor, company, validated).await
+        self.add_manual_keyed(actor, company, input, &Uuid::new_v4().to_string())
+            .await
     }
 
     pub async fn supersede_manual(

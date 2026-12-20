@@ -7,25 +7,28 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    ensure_live, extract_step_metadata, frozen_inputs_on, load_receipt_on, lock_fenced_facts,
+    ensure_live, frozen_inputs_on, gather_sources, load_receipt_on, lock_fenced_facts,
     resolve_run_desk_on, save_receipt_on,
 };
 use crate::adapters::persistence::workflow::{
-    knowledge, learning_signals, memory_steps, persistence_bound::WriteBound,
+    knowledge, memory_steps, persistence_bound::WriteBound, source_metadata::WorkflowSources,
 };
-use crate::app_error::AppResult;
 use crate::application::learning::limits;
 use crate::application::workflow::{
+    activation::input_dependencies,
+    authoring::extract_model_step_labels_from_str,
     learning_steps::{GATHER_KIND, LearningStepError},
     lease::ClaimedWorkflow,
     polling::WorkflowStepKind,
+    publication::PublishedBundle,
+    registry::ModelStep,
 };
 use crate::domain::{
     entities::{
         access_level::AccessLevel,
         department::{DepartmentId, MAX_DEPARTMENT_DEPTH},
     },
-    workflow::CompanyId,
+    workflow::{CompanyId, RunId, StepId},
 };
 
 pub(super) async fn gather_on(
@@ -34,9 +37,21 @@ pub(super) async fn gather_on(
     bound: &WriteBound,
 ) -> Result<Value, LearningStepError> {
     let scope = claim.fence.scope;
-    // Bulk reads come before the company fence (persistence AGENTS.md): run counts grow with
-    // traffic, and every lease claim in the company waits while the fence is held.
-    let prefetched = prefetch_effectiveness_on(tx, scope.company, scope.run).await?;
+    let has_receipt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM learning_step_receipts
+          WHERE company_id = $1 AND run_id = $2 AND execution_id = $3)",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .fetch_one(&mut **tx)
+    .await?;
+    let sources = if has_receipt {
+        WorkflowSources::default()
+    } else {
+        let desk = resolve_run_desk_on(tx, scope.company, scope.run).await?;
+        gather_sources::prefetch_on(tx, scope.company, scope.run, desk.department_id).await?
+    };
     let facts = lock_fenced_facts(tx, claim, bound).await?;
     let desk_scope = resolve_run_desk_on(&mut *tx, scope.company, scope.run).await?;
 
@@ -67,13 +82,11 @@ pub(super) async fn gather_on(
     struct DeptLock {
         archived: bool,
         learning_pass_run_id: Option<Uuid>,
-        learning_signals_dropped: i64,
         parent_id: Option<Uuid>,
     }
     let Some(dept) = sqlx::query_as::<_, DeptLock>(
         "SELECT (archived_at IS NOT NULL) AS archived, \
                 learning_pass_run_id, \
-                learning_signals_dropped, \
                 parent_id \
            FROM departments \
           WHERE company_id = $1 AND id = $2 \
@@ -144,13 +157,25 @@ pub(super) async fn gather_on(
     .execute(&mut **tx)
     .await?;
 
-    // 2. Return deferred signals still claimed by a finished (or deleted) pass.
-    let deferred: Vec<(Uuid, i16, bool)> = sqlx::query_as(
+    // 2. Return signals claimed by a finished pass. Only an uncompleted managed review
+    // counts as a deferral.
+    let deferred: Vec<(Uuid, i16, bool, bool)> = sqlx::query_as(
         "SELECT signal.id, signal.deferrals, EXISTS ( \
                 SELECT 1 FROM learning_step_receipts AS receipt \
                  WHERE receipt.company_id = signal.company_id AND receipt.run_id = signal.pass_run_id \
                    AND receipt.step_kind = 'learning.apply' \
-                   AND receipt.output->'refused_signal_ids' ? signal.id::text) AS refused \
+                   AND receipt.output->'refused_signal_ids' ? signal.id::text) AS refused, \
+                EXISTS (SELECT 1 FROM workflow_follow_decisions AS review \
+                  JOIN workflow_decisions AS decision ON decision.company_id = review.company_id \
+                   AND decision.run_id = review.run_id AND decision.execution_id = review.execution_id \
+                   AND decision.id = review.decision_id \
+                  JOIN workflow_waits AS wait ON wait.company_id = decision.company_id \
+                   AND wait.run_id = decision.run_id AND wait.execution_id = decision.execution_id \
+                   AND wait.id = decision.wait_id \
+                 WHERE review.company_id = signal.company_id AND review.run_id = signal.pass_run_id \
+                   AND review.context_department_id = signal.department_id \
+                   AND review.selection->>'learning_managers' = 'true' \
+                   AND decision.submitted_at IS NULL AND wait.state IN ('expired', 'cancelled')) AS deferred \
            FROM learning_signals AS signal \
            LEFT JOIN workflow_runs AS pass_run \
              ON pass_run.company_id = signal.company_id \
@@ -170,11 +195,11 @@ pub(super) async fn gather_on(
     .await?;
 
     let mut deferral_dropped: i64 = 0;
-    for (sig_id, current_deferrals, refused) in deferred {
+    for (sig_id, current_deferrals, refused, review_ended) in deferred {
         let next_deferrals = if refused {
             0
         } else {
-            current_deferrals.saturating_add(1)
+            current_deferrals.saturating_add(i16::from(review_ended))
         };
         if next_deferrals >= limits::MAX_SIGNAL_DEFERRALS {
             deferral_dropped += 1;
@@ -225,20 +250,16 @@ pub(super) async fn gather_on(
     .fetch_one(&mut **tx)
     .await?;
 
-    let snapshot_dropped = dept
-        .learning_signals_dropped
-        .saturating_add(deferral_dropped);
     sqlx::query(
         "UPDATE departments \
             SET learning_last_skipped_above_level = $3, \
-                learning_last_signals_dropped = $4, \
-                learning_signals_dropped = 0 \
+                learning_review_signals_dropped = learning_review_signals_dropped + $4 \
           WHERE company_id = $1 AND id = $2",
     )
     .bind(scope.company.as_uuid())
     .bind(dept_id.as_uuid())
     .bind(i32::try_from(skipped_above_level).unwrap_or(i32::MAX))
-    .bind(snapshot_dropped)
+    .bind(deferral_dropped)
     .execute(&mut **tx)
     .await?;
 
@@ -301,10 +322,8 @@ pub(super) async fn gather_on(
 
     let mut max_level = AccessLevel::PUBLIC;
     let mut signal_steps: BTreeSet<(Uuid, String)> = BTreeSet::new();
-    let mut claimed_signal_ids: Vec<Uuid> = Vec::with_capacity(claimed.len());
     let mut signals_json = Vec::with_capacity(claimed.len());
     for row in &claimed {
-        claimed_signal_ids.push(row.id);
         let level =
             AccessLevel::try_from(row.access_level).map_err(|_| LearningStepError::InvalidInput)?;
         if level > max_level {
@@ -313,12 +332,10 @@ pub(super) async fn gather_on(
         if let (Some(wf_id), Some(step_key)) = (row.workflow_id, row.step_key.as_deref()) {
             signal_steps.insert((wf_id, step_key.to_owned()));
         }
-        let truncated_text =
-            learning_signals::truncate_utf8_bytes(&row.text, limits::MAX_GATHER_SIGNAL_TEXT_BYTES);
         signals_json.push(json!({
             "id": row.id.to_string(),
             "kind": row.kind,
-            "text": truncated_text,
+            "text": row.text,
             "reason": row.reason,
             "scope_hint": row.scope_hint,
             "expected_label": row.expected_label,
@@ -342,13 +359,14 @@ pub(super) async fn gather_on(
         name: String,
         effective_mode: String,
         access_mode: String,
+        total: i64,
     }
     let desk_rows: Vec<DeskRow> = sqlx::query_as(
         "SELECT channel.id, \
                 COALESCE(addr.slug::text, channel.id::text) AS slug, \
                 channel.name, \
                 public.learning_mode_effective(channel.company_id, channel.id) AS effective_mode, \
-                channel.access_mode \
+                channel.access_mode, count(*) OVER () AS total \
            FROM channels AS channel \
            LEFT JOIN addresses AS addr \
              ON addr.company_id = channel.company_id \
@@ -357,46 +375,25 @@ pub(super) async fn gather_on(
           WHERE channel.company_id = $1 \
             AND channel.department_id = $2 \
             AND channel.kind = 'desk' \
-          ORDER BY lower(channel.name) ASC, channel.id ASC",
+          ORDER BY (channel.id = ANY($3)) DESC, md5($4::uuid::text || channel.id::text), channel.id \
+          LIMIT $5",
     )
     .bind(scope.company.as_uuid())
     .bind(dept_id.as_uuid())
+    .bind(claimed.iter().map(|signal| signal.channel_id).collect::<Vec<_>>())
+    .bind(scope.run.as_uuid())
+    .bind(limits::MAX_GATHER_DESKS as i64)
     .fetch_all(&mut **tx)
     .await?;
 
     let desk_ids: Vec<Uuid> = desk_rows.iter().map(|d| d.id).collect();
-    if !desk_ids.is_empty() {
-        let bound_steps: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT DISTINCT l.workflow_id, l.step_key \
-               FROM learnings AS l \
-               JOIN workflow_bindings AS b \
-                 ON b.company_id = l.company_id \
-                AND b.active = true \
-                AND b.channel_id = ANY($2) \
-               JOIN workflow_binding_revisions AS brev \
-                 ON brev.company_id = b.company_id \
-                AND brev.binding_id = b.id \
-                AND brev.revision = b.configuration_revision \
-               JOIN workflow_versions AS wv \
-                 ON wv.company_id = brev.company_id \
-                AND wv.id = brev.version_id \
-                AND wv.workflow_id = l.workflow_id \
-              WHERE l.company_id = $1 \
-                AND l.scope = 'step' \
-                AND l.state = 'active' \
-                AND l.workflow_id IS NOT NULL \
-                AND l.step_key IS NOT NULL",
-        )
-        .bind(scope.company.as_uuid())
-        .bind(&desk_ids)
-        .fetch_all(&mut **tx)
-        .await?;
-        for (wf_id, step_key) in bound_steps {
-            signal_steps.insert((wf_id, step_key));
-        }
-    }
+    let omitted_desks = desk_rows
+        .first()
+        .map_or(0, |row| row.total - desk_ids.len() as i64);
+    let omitted_steps =
+        select_steps_on(tx, scope.company, scope.run, dept_id, &mut signal_steps).await?;
 
-    let caps_info = load_caps_on(
+    let mut caps = load_caps_on(
         tx,
         scope.company,
         dept_id,
@@ -405,30 +402,6 @@ pub(super) async fn gather_on(
         &signal_steps,
     )
     .await?;
-
-    // Empty pass ONLY when zero signals were claimed AND no scope in D is `fold_due` (`05` B1).
-    if claimed.is_empty() && !caps_info.any_fold_due {
-        let output = minimal_output(
-            "empty",
-            dept_id,
-            &desk_scope.department_name,
-            parent_json,
-            &review_deadline_str,
-            skipped_above_level,
-        );
-        save_receipt_on(
-            &mut *tx,
-            scope.company,
-            scope.run,
-            scope.execution,
-            GATHER_KIND,
-            &output,
-            AccessLevel::PUBLIC,
-        )
-        .await?;
-        ensure_live(&mut *tx, claim, bound).await?;
-        return Ok(output);
-    }
 
     let desks_json: Vec<Value> = desk_rows
         .iter()
@@ -456,13 +429,12 @@ pub(super) async fn gather_on(
         text: String,
         label: Option<String>,
         access_level: i16,
-        older_than_90d: bool,
     }
 
-    let mut learnings_rows: Vec<LearningRow> = sqlx::query_as(
+    let (step_workflows, step_keys): (Vec<_>, Vec<_>) = signal_steps.iter().cloned().unzip();
+    let learnings_rows: Vec<LearningRow> = sqlx::query_as(
         "SELECT id, scope, department_id, channel_id, workflow_id, step_key, kind, text, label, \
-                access_level::smallint AS access_level, \
-                (created_at < clock_timestamp() - make_interval(days => $5)) AS older_than_90d \
+                access_level::smallint AS access_level \
            FROM learnings \
           WHERE company_id = $1 \
             AND state = 'active' \
@@ -470,6 +442,9 @@ pub(super) async fn gather_on(
             AND ( \
                 (scope = 'department' AND department_id = $3) \
                 OR (scope = 'desk' AND channel_id = ANY($4)) \
+                OR (scope = 'step' AND (workflow_id, step_key) IN ( \
+                    SELECT requested.workflow_id, requested.step_key \
+                      FROM unnest($5::uuid[], $6::text[]) AS requested(workflow_id, step_key))) \
             ) \
           ORDER BY scope ASC, created_at ASC, id ASC",
     )
@@ -477,80 +452,13 @@ pub(super) async fn gather_on(
     .bind(read_ceiling.as_i16())
     .bind(dept_id.as_uuid())
     .bind(&desk_ids)
-    .bind(i32::try_from(limits::IDLE_LEARNING_DAYS).unwrap_or(90))
+    .bind(&step_workflows)
+    .bind(&step_keys)
     .fetch_all(&mut **tx)
     .await?;
 
-    for (wf_id, step_key) in &signal_steps {
-        let mut step_learnings: Vec<LearningRow> = sqlx::query_as(
-            "SELECT id, scope, department_id, channel_id, workflow_id, step_key, kind, text, label, \
-                    access_level::smallint AS access_level, \
-                    (created_at < clock_timestamp() - make_interval(days => $5)) AS older_than_90d \
-               FROM learnings \
-              WHERE company_id = $1 \
-                AND state = 'active' \
-                AND scope = 'step' \
-                AND workflow_id = $2 \
-                AND step_key = $3 \
-                AND access_level <= $4::smallint \
-              ORDER BY created_at ASC, id ASC",
-        )
-        .bind(scope.company.as_uuid())
-        .bind(wf_id)
-        .bind(step_key)
-        .bind(read_ceiling.as_i16())
-        .bind(i32::try_from(limits::IDLE_LEARNING_DAYS).unwrap_or(90))
-        .fetch_all(&mut **tx)
-        .await?;
-        learnings_rows.append(&mut step_learnings);
-    }
-
-    // Batch-compute effectiveness metrics (`runs_with` 30d, `signals_after`, `idle` > 90d & 0 runs)
-    // directly from `run_practices`, `learning_signals`, and `workflow_runs` (`05` Batch C #1–2).
-    let learning_ids: Vec<Uuid> = learnings_rows.iter().map(|l| l.id).collect();
-    // Only learnings created between the prefetch and the fence are read under it.
-    let late: Vec<Uuid> = learning_ids
-        .iter()
-        .copied()
-        .filter(|id| !prefetched.covered.contains(id))
-        .collect();
-    let mut effectiveness = prefetched;
-    effectiveness.absorb(effectiveness_on(tx, scope.company, &late).await?);
-    let runs_with_map = &effectiveness.runs_with;
-
-    let signals_after_map: BTreeMap<Uuid, i64> =
-        if learning_ids.is_empty() || claimed_signal_ids.is_empty() {
-            BTreeMap::new()
-        } else {
-            sqlx::query_as::<_, (Uuid, i64)>(
-                "SELECT rp.learning_id, COUNT(DISTINCT sig.id)::bigint \
-                   FROM learning_signals AS sig \
-                   JOIN run_practices AS rp \
-                     ON rp.company_id = sig.company_id \
-                    AND rp.run_id = sig.run_id \
-                  WHERE sig.company_id = $1 \
-                    AND sig.id = ANY($2) \
-                    AND rp.learning_id = ANY($3) \
-                  GROUP BY rp.learning_id",
-            )
-            .bind(scope.company.as_uuid())
-            .bind(&claimed_signal_ids)
-            .bind(&learning_ids)
-            .fetch_all(&mut **tx)
-            .await?
-            .into_iter()
-            .collect()
-        };
-
-    let scopes_with_runs = &effectiveness.scopes_with_runs;
-
     let mut learnings_json = Vec::with_capacity(learnings_rows.len());
     for l in &learnings_rows {
-        let level =
-            AccessLevel::try_from(l.access_level).map_err(|_| LearningStepError::InvalidInput)?;
-        if level > max_level {
-            max_level = level;
-        }
         let scope_json = match l.scope.as_str() {
             "department" => json!({
                 "kind": "department",
@@ -567,9 +475,6 @@ pub(super) async fn gather_on(
             }),
             _ => continue,
         };
-        let runs_with = runs_with_map.get(&l.id).copied().unwrap_or(0);
-        let signals_after = signals_after_map.get(&l.id).copied().unwrap_or(0);
-        let idle = is_idle(l.older_than_90d, scopes_with_runs.contains(&l.id));
         learnings_json.push(json!({
             "id": l.id.to_string(),
             "scope": scope_json,
@@ -577,77 +482,68 @@ pub(super) async fn gather_on(
             "text": l.text,
             "label": l.label,
             "access_level": l.access_level,
-            "runs_with": runs_with,
-            "signals_after": signals_after,
-            "idle": idle,
         }));
     }
 
-    // Load step kinds & valid labels for referenced steps from latest published version (or draft).
-    let mut workflow_sources: BTreeMap<Uuid, String> = BTreeMap::new();
-    let mut steps_json = Vec::new();
-    for (wf_id, step_key) in &signal_steps {
-        let source = match workflow_sources.get(wf_id) {
-            Some(s) => s.clone(),
-            None => {
-                let latest: Option<String> = sqlx::query_scalar(
-                    "SELECT source FROM workflow_versions \
-                      WHERE company_id = $1 AND workflow_id = $2 \
-                      ORDER BY draft_revision DESC, created_at DESC, id DESC LIMIT 1",
-                )
-                .bind(scope.company.as_uuid())
-                .bind(wf_id)
-                .fetch_optional(&mut **tx)
-                .await?;
-                let resolved = match latest {
-                    Some(s) => s,
-                    None => sqlx::query_scalar::<_, String>(
-                        "SELECT source FROM workflow_definitions \
-                          WHERE company_id = $1 AND id = $2",
-                    )
-                    .bind(scope.company.as_uuid())
-                    .bind(wf_id)
-                    .fetch_optional(&mut **tx)
-                    .await?
-                    .unwrap_or_default(),
-                };
-                workflow_sources.insert(*wf_id, resolved.clone());
-                resolved
-            }
-        };
-        if let Some((step_type, labels)) = extract_step_metadata(&source, step_key) {
-            steps_json.push(json!({
-                "workflow_id": wf_id.to_string(),
-                "step_key": step_key,
-                "step_type": step_type,
-                "labels": labels,
-            }));
-        }
+    let workflows: BTreeSet<_> = signal_steps.iter().map(|(workflow, _)| *workflow).collect();
+    if !sources
+        .is_current_on(
+            tx,
+            scope.company,
+            &workflows.into_iter().collect::<Vec<_>>(),
+        )
+        .await?
+    {
+        return Err(LearningStepError::MetadataChanged);
     }
-
-    let (fold_skills_json, skill_level) =
-        load_fold_skills_on(tx, scope.company, dept_id, &caps_info, read_ceiling).await?;
-    max_level = max_level.max(skill_level);
-
-    // 5. Raise the run's content level to the highest claimed signal / loaded learning level.
+    let steps_json = gather_sources::project(&sources, &signal_steps);
+    let limits = facts.compiled().graph().context_limits();
+    let mut output = minimal_output(
+        "ready",
+        dept_id,
+        &desk_scope.department_name,
+        parent_json,
+        &review_deadline_str,
+        skipped_above_level,
+    );
+    output["omitted_scopes"] = json!(omitted_desks + omitted_steps);
+    output["signals"] = json!(signals_json);
+    output["learnings"] = json!(learnings_json);
+    output["desks"] = json!(desks_json);
+    output["steps"] = json!(steps_json);
+    output["caps"] = std::mem::take(&mut caps);
+    let mut floor = gather_input_floor_on(tx, scope.company, scope.run, read_ceiling).await?;
+    if max_level.max(floor) == AccessLevel::PUBLIC && read_ceiling > AccessLevel::PUBLIC {
+        floor = floor.max(
+            analyst_floor_on(
+                tx,
+                scope.company,
+                desk_scope.channel_id,
+                &facts,
+                &claim.activation.step,
+                read_ceiling,
+            )
+            .await?,
+        );
+    }
+    let projection = super::gather_projection::project_on(
+        tx,
+        scope.company,
+        scope.run,
+        dept_id,
+        output,
+        limits,
+        read_ceiling,
+        floor,
+        max_level,
+        &sources,
+    )
+    .await?;
+    let output = projection.output;
+    let max_level = projection.level;
     if max_level > AccessLevel::PUBLIC {
         knowledge::raise_content_level_on(tx, scope.company, scope.run, max_level).await?;
     }
-
-    let output = json!({
-        "state": "ready",
-        "department_id": dept_id.as_uuid().to_string(),
-        "department_name": desk_scope.department_name,
-        "parent_department": parent_json,
-        "review_deadline": review_deadline_str,
-        "signals": signals_json,
-        "learnings": learnings_json,
-        "desks": desks_json,
-        "steps": steps_json,
-        "fold_skills": fold_skills_json,
-        "caps": caps_info.caps_json,
-        "skipped_above_level": skipped_above_level,
-    });
 
     save_receipt_on(
         &mut *tx,
@@ -658,6 +554,16 @@ pub(super) async fn gather_on(
         &output,
         max_level,
     )
+    .await?;
+    sqlx::query(
+        "UPDATE learning_step_receipts SET gather_read_ceiling = $4
+          WHERE company_id = $1 AND run_id = $2 AND execution_id = $3",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(read_ceiling.as_i16())
+    .execute(&mut **tx)
     .await?;
     ensure_live(&mut *tx, claim, bound).await?;
     Ok(output)
@@ -689,6 +595,8 @@ fn minimal_output(
             "steps": []
         },
         "skipped_above_level": skipped_above_level,
+        "omitted_scopes": 0,
+        "clipped_signal_fields": 0,
     })
 }
 
@@ -716,12 +624,52 @@ async fn load_parent_department_on(
     }))
 }
 
-struct CapsInfo {
-    caps_json: Value,
-    any_fold_due: bool,
-    dept_fold_due: bool,
-    fold_due_desks: Vec<Uuid>,
-    fold_due_steps: Vec<(Uuid, String)>,
+#[derive(sqlx::FromRow)]
+struct SelectedStep {
+    workflow_id: Uuid,
+    step_key: String,
+    total: i64,
+}
+
+pub(super) async fn select_steps_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    run: RunId,
+    department: DepartmentId,
+    steps: &mut BTreeSet<(Uuid, String)>,
+) -> Result<i64, LearningStepError> {
+    let (signal_workflows, signal_steps): (Vec<_>, Vec<_>) = steps.iter().cloned().unzip();
+    let rows: Vec<SelectedStep> = sqlx::query_as(
+        "WITH requested AS MATERIALIZED (
+            SELECT workflow_id, step_key FROM unnest($3::uuid[], $4::text[]) AS requested(workflow_id, step_key)
+         ), candidates AS (
+            SELECT workflow_id, step_key FROM requested
+            UNION
+            SELECT learning.workflow_id, learning.step_key
+              FROM channels AS desk
+              JOIN workflow_bindings AS binding ON binding.company_id = desk.company_id
+               AND binding.channel_id = desk.id AND binding.active
+              JOIN workflow_binding_revisions AS config ON config.company_id = binding.company_id
+               AND config.binding_id = binding.id AND config.revision = binding.configuration_revision
+              JOIN workflow_versions AS version ON version.company_id = config.company_id AND version.id = config.version_id
+              JOIN learnings AS learning ON learning.company_id = version.company_id
+               AND learning.workflow_id = version.workflow_id AND learning.scope = 'step' AND learning.state = 'active'
+             WHERE desk.company_id = $1 AND desk.department_id = $2 AND desk.kind = 'desk'
+         )
+         SELECT candidate.workflow_id, candidate.step_key, count(*) OVER () AS total
+           FROM candidates AS candidate
+           LEFT JOIN requested ON requested.workflow_id = candidate.workflow_id AND requested.step_key = candidate.step_key
+          ORDER BY (requested.workflow_id IS NOT NULL) DESC,
+                   md5($5::uuid::text || candidate.workflow_id::text || candidate.step_key), candidate.workflow_id, candidate.step_key
+          LIMIT $6",
+    ).bind(company.as_uuid()).bind(department.as_uuid()).bind(signal_workflows).bind(signal_steps)
+        .bind(run.as_uuid()).bind(limits::MAX_GATHER_STEPS as i64).fetch_all(&mut **tx).await?;
+    let omitted = rows.first().map_or(0, |row| row.total - rows.len() as i64);
+    *steps = rows
+        .into_iter()
+        .map(|row| (row.workflow_id, row.step_key))
+        .collect();
+    Ok(omitted)
 }
 
 async fn load_caps_on(
@@ -731,7 +679,7 @@ async fn load_caps_on(
     parent_id: Option<Uuid>,
     desk_ids: &[Uuid],
     signal_steps: &BTreeSet<(Uuid, String)>,
-) -> Result<CapsInfo, LearningStepError> {
+) -> Result<Value, LearningStepError> {
     let dept_used: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM learnings \
           WHERE company_id = $1 AND scope = 'department' \
@@ -804,7 +752,6 @@ async fn load_caps_on(
         usize::try_from(chain_used).unwrap_or(0),
         limits::MAX_DEPARTMENT_CHAIN_RULES,
     );
-    let dept_fold_due = dept_rules_due || dept_chain_due;
 
     let desk_counts: Vec<(Uuid, i64)> = sqlx::query_as(
         "SELECT channel_id, COUNT(*)::bigint \
@@ -818,16 +765,12 @@ async fn load_caps_on(
     .fetch_all(&mut **tx)
     .await?;
     let desk_count_map: BTreeMap<Uuid, i64> = desk_counts.into_iter().collect();
-    let mut fold_due_desks = Vec::new();
     let desks_caps: Vec<Value> = desk_ids
         .iter()
         .map(|cid| {
             let used = desk_count_map.get(cid).copied().unwrap_or(0);
             let due =
                 limits::is_fold_due(usize::try_from(used).unwrap_or(0), limits::MAX_DESK_RULES);
-            if due {
-                fold_due_desks.push(*cid);
-            }
             json!({
                 "channel_id": cid.to_string(),
                 "used": used,
@@ -837,21 +780,33 @@ async fn load_caps_on(
         })
         .collect();
 
-    let mut fold_due_steps = Vec::new();
-    let mut steps_caps = Vec::with_capacity(signal_steps.len());
-    for (wf_id, step_key) in signal_steps {
-        let (rules_used, examples_used): (i64, i64) = sqlx::query_as(
-            "SELECT COUNT(*) FILTER (WHERE kind = 'rule')::bigint, \
-                    COUNT(*) FILTER (WHERE kind = 'example')::bigint \
-               FROM learnings \
-              WHERE company_id = $1 AND scope = 'step' \
-                AND workflow_id = $2 AND step_key = $3 AND state = 'active'",
-        )
-        .bind(company.as_uuid())
-        .bind(wf_id)
-        .bind(step_key)
-        .fetch_one(&mut **tx)
-        .await?;
+    #[derive(sqlx::FromRow)]
+    struct StepCount {
+        workflow_id: Uuid,
+        step_key: String,
+        rules: i64,
+        examples: i64,
+    }
+    let (workflows, steps): (Vec<_>, Vec<_>) = signal_steps.iter().cloned().unzip();
+    let counts: Vec<StepCount> = sqlx::query_as(
+        "SELECT requested.workflow_id, requested.step_key,
+                count(learning.id) FILTER (WHERE learning.kind = 'rule') AS rules,
+                count(learning.id) FILTER (WHERE learning.kind = 'example') AS examples
+           FROM unnest($2::uuid[], $3::text[]) AS requested(workflow_id, step_key)
+           LEFT JOIN learnings AS learning ON learning.company_id = $1 AND learning.scope = 'step'
+             AND learning.workflow_id = requested.workflow_id AND learning.step_key = requested.step_key
+             AND learning.state = 'active'
+          GROUP BY requested.workflow_id, requested.step_key
+          ORDER BY requested.workflow_id, requested.step_key",
+    ).bind(company.as_uuid()).bind(workflows).bind(steps).fetch_all(&mut **tx).await?;
+    let mut steps_caps = Vec::with_capacity(counts.len());
+    for StepCount {
+        workflow_id: wf_id,
+        step_key,
+        rules: rules_used,
+        examples: examples_used,
+    } in counts
+    {
         let due = limits::is_fold_due(
             usize::try_from(rules_used).unwrap_or(0),
             limits::MAX_STEP_RULES,
@@ -859,9 +814,6 @@ async fn load_caps_on(
             usize::try_from(examples_used).unwrap_or(0),
             limits::MAX_STEP_EXAMPLES,
         );
-        if due {
-            fold_due_steps.push((*wf_id, step_key.clone()));
-        }
         steps_caps.push(json!({
             "workflow_id": wf_id.to_string(),
             "step_key": step_key,
@@ -873,8 +825,7 @@ async fn load_caps_on(
         }));
     }
 
-    let any_fold_due = dept_fold_due || !fold_due_desks.is_empty() || !fold_due_steps.is_empty();
-    let caps_json = json!({
+    Ok(json!({
         "department_rules": {
             "used": dept_used,
             "cap": limits::MAX_DEPARTMENT_RULES,
@@ -887,321 +838,88 @@ async fn load_caps_on(
         },
         "desks": desks_caps,
         "steps": steps_caps,
-    });
-
-    Ok(CapsInfo {
-        caps_json,
-        any_fold_due,
-        dept_fold_due,
-        fold_due_desks,
-        fold_due_steps,
-    })
+    }))
 }
 
-/// Loads attached layer skills for `fold_due` scopes (`05` Batch B #1, `FBL-P05-G1-N2`).
-/// Includes only reachable skills owned by department D (or within D's subtree via `unit_reaches`)
-/// so the analyst never targets an uneditable ancestor/root skill.
-async fn load_fold_skills_on(
+async fn gather_input_floor_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    dept_id: DepartmentId,
-    caps: &CapsInfo,
+    run: RunId,
     read_ceiling: AccessLevel,
-) -> Result<(Vec<Value>, AccessLevel), LearningStepError> {
-    if !caps.any_fold_due {
-        return Ok((Vec::new(), AccessLevel::PUBLIC));
-    }
-    #[derive(sqlx::FromRow)]
-    struct SkillRow {
-        skill_id: Uuid,
-        slug: String,
-        name: String,
-        description: String,
-        revision_id: Uuid,
-        revision_number: i32,
-        instructions: String,
-        access_level: i16,
-    }
-    let mut out = Vec::new();
-    let mut max_level = AccessLevel::PUBLIC;
-    let mut push_rows = |out: &mut Vec<Value>,
-                         scope_json: Value,
-                         rows: Vec<SkillRow>|
-     -> Result<(), LearningStepError> {
-        for r in rows {
-            if out.len() >= 128 {
-                break;
-            }
-            let level = AccessLevel::try_from(r.access_level)
-                .map_err(|_| LearningStepError::InvalidInput)?;
-            max_level = max_level.max(level);
-            out.push(json!({
-                "scope": scope_json,
-                "skill_id": r.skill_id.to_string(),
-                "slug": r.slug,
-                "name": r.name,
-                "description": r.description,
-                "revision_id": r.revision_id.to_string(),
-                "revision_number": r.revision_number,
-                "instructions": r.instructions,
-            }));
-        }
-        Ok(())
-    };
-
-    if caps.dept_fold_due {
-        let rows: Vec<SkillRow> = sqlx::query_as(
-            "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
-               FROM layer_skills AS ls \
-               JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
-               JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
-              WHERE ls.company_id = $1 AND ls.layer = 'department' AND ls.department_id = $2 \
-                AND cardinality(rev.required_tools) = 0 \
-                AND public.unit_reaches($1, $2, s.unit_id) \
-                AND s.unit_id = $2 AND rev.access_level <= $3::smallint \
-              ORDER BY ls.position ASC, ls.id ASC",
-        )
-        .bind(company.as_uuid())
-        .bind(dept_id.as_uuid())
-        .bind(read_ceiling.as_i16())
-        .fetch_all(&mut **tx)
-        .await?;
-        push_rows(
-            &mut out,
-            json!({"kind": "department", "department_id": dept_id.as_uuid().to_string()}),
-            rows,
-        )?;
-    }
-
-    for &desk_id in &caps.fold_due_desks {
-        let rows: Vec<SkillRow> = sqlx::query_as(
-            "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
-               FROM layer_skills AS ls \
-               JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
-               JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
-              WHERE ls.company_id = $1 AND ls.layer = 'desk' AND ls.channel_id = $2 \
-                AND cardinality(rev.required_tools) = 0 \
-                AND public.unit_reaches($1, $3, s.unit_id) \
-                AND s.unit_id = $3 AND rev.access_level <= $4::smallint \
-              ORDER BY ls.position ASC, ls.id ASC",
-        )
-        .bind(company.as_uuid())
-        .bind(desk_id)
-        .bind(dept_id.as_uuid())
-        .bind(read_ceiling.as_i16())
-        .fetch_all(&mut **tx)
-        .await?;
-        push_rows(
-            &mut out,
-            json!({"kind": "desk", "channel_id": desk_id.to_string()}),
-            rows,
-        )?;
-    }
-
-    for (wf_id, step_key) in &caps.fold_due_steps {
-        let rows: Vec<SkillRow> = sqlx::query_as(
-            "SELECT s.id AS skill_id, s.slug::text AS slug, rev.name, rev.description, \
-                    rev.id AS revision_id, rev.number AS revision_number, rev.instructions, rev.access_level::smallint AS access_level \
-               FROM layer_skills AS ls \
-               JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
-               JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
-              WHERE ls.company_id = $1 AND ls.layer = 'step' \
-                AND ls.workflow_id = $2 AND ls.step_key = $3 \
-                AND cardinality(rev.required_tools) = 0 \
-                AND public.unit_reaches($1, $4, s.unit_id) \
-                AND s.unit_id = $4 AND rev.access_level <= $5::smallint \
-              ORDER BY ls.position ASC, ls.id ASC",
-        )
-        .bind(company.as_uuid())
-        .bind(wf_id)
-        .bind(step_key)
-        .bind(dept_id.as_uuid())
-        .bind(read_ceiling.as_i16())
-        .fetch_all(&mut **tx)
-        .await?;
-        push_rows(
-            &mut out,
-            json!({"kind": "step", "workflow_id": wf_id.to_string(), "step_key": step_key}),
-            rows,
-        )?;
-    }
-
-    Ok((out, max_level))
-}
-
-/// Effectiveness facts (`05` Batch C #1–2) for the learnings in `covered`: runs that rendered each
-/// in the window, and whether its scope had any run.
-#[derive(Default)]
-struct Effectiveness {
-    covered: BTreeSet<Uuid>,
-    runs_with: BTreeMap<Uuid, i64>,
-    scopes_with_runs: BTreeSet<Uuid>,
-}
-
-impl Effectiveness {
-    fn absorb(&mut self, other: Effectiveness) {
-        self.covered.extend(other.covered);
-        self.runs_with.extend(other.runs_with);
-        self.scopes_with_runs.extend(other.scopes_with_runs);
-    }
-}
-
-async fn effectiveness_on(
-    tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
-    ids: &[Uuid],
-) -> Result<Effectiveness, LearningStepError> {
-    if ids.is_empty() {
-        return Ok(Effectiveness::default());
-    }
-    let runs_with = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT learning_id, COUNT(DISTINCT run_id)::bigint \
-           FROM run_practices \
-          WHERE company_id = $1 \
-            AND learning_id = ANY($2) \
-            AND created_at >= clock_timestamp() - make_interval(days => $3) \
-          GROUP BY learning_id",
+) -> Result<AccessLevel, LearningStepError> {
+    let (level, external): (i16, bool) = sqlx::query_as(
+        "SELECT content_level::smallint, learning_external_input
+           FROM workflow_runs WHERE company_id = $1 AND id = $2",
     )
     .bind(company.as_uuid())
-    .bind(ids)
-    .bind(i32::try_from(limits::EFFECTIVENESS_WINDOW_DAYS).unwrap_or(30))
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .collect();
-    let scopes_with_runs = learnings_with_scope_runs_on(tx, company, ids).await?;
-    Ok(Effectiveness {
-        covered: ids.iter().copied().collect(),
-        runs_with,
-        scopes_with_runs,
+    .bind(run.as_uuid())
+    .fetch_one(&mut **tx)
+    .await?;
+    let level = AccessLevel::try_from(level).map_err(|_| LearningStepError::InvalidInput)?;
+    Ok(if external {
+        level.max(read_ceiling)
+    } else {
+        level
     })
 }
 
-/// Reads, before the company fence, the effectiveness of every active learning the pass could
-/// report: a superset of what gather selects under the fence (any level; step learnings of any
-/// pending signal's step or of a workflow bound on one of the department's desks). A run without a
-/// desk prefetches nothing and fails under the fence as before.
-async fn prefetch_effectiveness_on(
+/// Model-only preparation follows the managed analyst step's own practices and
+/// step skills in addition to the gathered context. Both contribute to a fold's floor.
+async fn analyst_floor_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    run: crate::domain::workflow::RunId,
-) -> Result<Effectiveness, LearningStepError> {
-    let department = match resolve_run_desk_on(&mut *tx, company, run).await {
-        Ok(desk) => desk.department_id,
-        Err(LearningStepError::Storage(error)) => return Err(LearningStepError::Storage(error)),
-        Err(_) => return Ok(Effectiveness::default()),
+    desk: Uuid,
+    bundle: &PublishedBundle,
+    gather_step: &StepId,
+    ceiling: AccessLevel,
+) -> Result<AccessLevel, LearningStepError> {
+    use crate::adapters::persistence::{
+        learning::{PracticeStep, load_practices_on},
+        skill::layer_skills::{SkillStep, load_prepared_skills_on},
     };
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT learning.id \
-           FROM learnings AS learning \
-          WHERE learning.company_id = $1 \
-            AND learning.state = 'active' \
-            AND CASE learning.scope \
-                  WHEN 'department' THEN learning.department_id = $2 \
-                  WHEN 'desk' THEN EXISTS ( \
-                      SELECT 1 FROM channels AS channel \
-                       WHERE channel.company_id = learning.company_id \
-                         AND channel.id = learning.channel_id \
-                         AND channel.department_id = $2 \
-                         AND channel.kind = 'desk') \
-                  WHEN 'step' THEN EXISTS ( \
-                      SELECT 1 FROM learning_signals AS signal \
-                       WHERE signal.company_id = learning.company_id \
-                         AND signal.department_id = $2 \
-                         AND signal.state = 'pending' \
-                         AND signal.workflow_id = learning.workflow_id \
-                         AND signal.step_key = learning.step_key) \
-                    OR EXISTS ( \
-                      SELECT 1 FROM workflow_bindings AS binding \
-                        JOIN channels AS channel \
-                          ON channel.company_id = binding.company_id \
-                         AND channel.id = binding.channel_id \
-                         AND channel.department_id = $2 \
-                         AND channel.kind = 'desk' \
-                        JOIN workflow_binding_revisions AS brev \
-                          ON brev.company_id = binding.company_id \
-                         AND brev.binding_id = binding.id \
-                         AND brev.revision = binding.configuration_revision \
-                        JOIN workflow_versions AS version \
-                          ON version.company_id = brev.company_id \
-                         AND version.id = brev.version_id \
-                       WHERE binding.company_id = learning.company_id \
-                         AND binding.active \
-                         AND version.workflow_id = learning.workflow_id) \
-                  ELSE false \
-                END",
-    )
-    .bind(company.as_uuid())
-    .bind(department.as_uuid())
-    .fetch_all(&mut **tx)
-    .await?;
-    effectiveness_on(tx, company, &ids).await
-}
 
-/// The learnings whose effectiveness gather would read before the fence for `run`'s pass.
-#[cfg(test)]
-pub(crate) async fn prefetched_learning_ids(
-    pool: &sqlx::PgPool,
-    company: CompanyId,
-    run: crate::domain::workflow::RunId,
-) -> BTreeSet<Uuid> {
-    let mut tx = pool.begin().await.unwrap();
-    let covered = prefetch_effectiveness_on(&mut tx, company, run)
-        .await
-        .unwrap_or_else(|_| panic!("prefetch failed"))
-        .covered;
-    tx.rollback().await.unwrap();
-    covered
-}
-
-/// `idle` (`05` Batch C #2): older than `IDLE_LEARNING_DAYS` and its scope had no runs. Gather
-/// and the review view both decide it here so the reviewer sees what the analyst was told.
-pub(super) fn is_idle(older_than_idle_days: bool, scope_had_runs: bool) -> bool {
-    older_than_idle_days && !scope_had_runs
-}
-
-/// The learnings among `ids` whose scope had any non-pass run: a department's desks, the desk, or
-/// an execution of the step.
-pub(super) async fn learnings_with_scope_runs_on(
-    tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
-    ids: &[Uuid],
-) -> AppResult<BTreeSet<Uuid>> {
-    if ids.is_empty() {
-        return Ok(BTreeSet::new());
+    let compiled = bundle.compiled();
+    let definition = compiled.graph().definition();
+    let mut floor = AccessLevel::PUBLIC;
+    let labels = extract_model_step_labels_from_str(compiled.source());
+    for (step, definition_step) in &definition.steps {
+        let Some(kind @ (ModelStep::Classify | ModelStep::Decide)) =
+            ModelStep::of(definition_step.step_type.as_str())
+        else {
+            continue;
+        };
+        if !input_dependencies(bundle, step)?.contains(gather_step) {
+            continue;
+        }
+        let practices = load_practices_on(
+            tx,
+            company,
+            PracticeStep {
+                kind,
+                channel_id: Some(desk),
+                workflow_id: definition.workflow_id,
+                step_key: step.as_str(),
+                allowed_labels: labels.get(step.as_str()).map(|step| &step.labels),
+            },
+            ceiling,
+        )
+        .await?;
+        let skills = load_prepared_skills_on(
+            tx,
+            company,
+            SkillStep {
+                kind,
+                channel_id: Some(desk),
+                workflow_id: definition.workflow_id,
+                key: step.as_str(),
+            },
+            &[],
+            ceiling,
+        )
+        .await?;
+        floor = floor
+            .max(practices.max_access_level().unwrap_or(AccessLevel::PUBLIC))
+            .max(skills.max_access_level().unwrap_or(AccessLevel::PUBLIC));
     }
-    let rows: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT learning.id FROM learnings AS learning \
-          WHERE learning.company_id = $1 AND learning.id = ANY($2) \
-            AND CASE learning.scope \
-                  WHEN 'department' THEN EXISTS ( \
-                      SELECT 1 FROM workflow_runs AS run \
-                        JOIN channels AS channel \
-                          ON channel.company_id = run.company_id AND channel.id = run.channel_id \
-                       WHERE run.company_id = learning.company_id \
-                         AND channel.department_id = learning.department_id \
-                         AND NOT run.is_learning_pass) \
-                  WHEN 'desk' THEN EXISTS ( \
-                      SELECT 1 FROM workflow_runs AS run \
-                       WHERE run.company_id = learning.company_id \
-                         AND run.channel_id = learning.channel_id \
-                         AND NOT run.is_learning_pass) \
-                  WHEN 'step' THEN EXISTS ( \
-                      SELECT 1 FROM workflow_executions AS execution \
-                        JOIN workflow_runs AS run \
-                          ON run.company_id = execution.company_id AND run.id = execution.run_id \
-                       WHERE execution.company_id = learning.company_id \
-                         AND run.workflow_id = learning.workflow_id \
-                         AND execution.step_id = learning.step_key \
-                         AND NOT run.is_learning_pass) \
-                  ELSE false \
-                END",
-    )
-    .bind(company.as_uuid())
-    .bind(ids)
-    .fetch_all(&mut **tx)
-    .await?;
-    Ok(rows.into_iter().collect())
+    Ok(floor)
 }

@@ -181,6 +181,13 @@ impl<'a> Planner<'a> {
     /// An entry equal to its live publication is unchanged before its compile is consulted
     /// (B2-F1): what the company already runs needs no compile the plan read cannot make.
     fn disposition(&self, spec: &ProcedureSpec) -> Disposition<'a> {
+        if self.inputs.managed_learning_procedures.contains(&spec.id) {
+            return refused(
+                RefusalCode::ManagedLearningPass,
+                ".id",
+                crate::application::learning::MANAGED_PASS_MESSAGE,
+            );
+        }
         if self.agent_origin && !self.inputs.allow_agent_procedures {
             return refused(
                 RefusalCode::ProcedureSource,
@@ -299,5 +306,55 @@ impl<'a> Planner<'a> {
     /// What a `procedure` binding of `id` binds when the document carries it.
     pub(super) fn carried_procedure(&self, id: Uuid) -> Option<&Carried> {
         self.carried.get(&id)
+    }
+}
+
+/// Match publication after earlier skill operations have been applied. Read facts hold only
+/// instruction sizes, including skills the planner may use without being able to display.
+pub(super) fn check_step_skill_bytes(
+    steps: &[super::Step],
+    inputs: &super::PlanInputs,
+    refusals: &mut super::Refusals,
+) {
+    use crate::entities::skill::model_only_step_skill_limit;
+    let changes: std::collections::HashMap<_, _> = steps
+        .iter()
+        .filter_map(|step| {
+            let Operation::UpdateSkill { skill, changes } = &step.operation else {
+                return None;
+            };
+            changes
+                .instructions
+                .as_ref()
+                .map(|change| (*skill, change.to.len()))
+        })
+        .collect();
+    for step in steps {
+        let id = match &step.operation {
+            Operation::CreateProcedure { id, .. } => id,
+            Operation::UpdateProcedure { procedure, .. } => procedure,
+            _ => continue,
+        };
+        let Some(bundle) = inputs
+            .carried
+            .iter()
+            .find(|carried| carried.id == *id)
+            .and_then(|carried| carried.compiled.as_ref().ok())
+        else {
+            continue;
+        };
+        for (step_key, skills) in &bundle.step_skill_bytes {
+            let bytes = skills
+                .iter()
+                .map(|(id, size)| changes.get(id).unwrap_or(size))
+                .sum();
+            if let Some(message) = model_only_step_skill_limit(step_key, bytes) {
+                refusals.push(
+                    RefusalCode::ModelOnlyStepSkillsTooLarge,
+                    format!("unit.procedures[{id}].source.steps.{step_key}"),
+                    message,
+                );
+            }
+        }
     }
 }

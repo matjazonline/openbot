@@ -1,7 +1,7 @@
 //! Immutable skill revision helpers, layer constraint checks, revision listing, and
 //! access-scoped "Where used" queries (`plan/.archive/feedback-learning` 04 Batches A, B & D).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -87,31 +87,60 @@ pub(crate) async fn step_is_model_only_in_any_source_on(
         .any(|source| step_is_model_only_in_source(source, step_key)))
 }
 
-pub(crate) async fn step_is_bound_model_only_on(
+#[derive(Clone, PartialEq, Eq, sqlx::FromRow)]
+struct StepAttachment {
+    workflow_id: Uuid,
+    step_key: String,
+}
+
+async fn step_attachments_on(
     db: &mut sqlx::PgConnection,
     company: CompanyId,
-    workflow: Uuid,
-    step: &str,
-) -> AppResult<bool> {
-    let sources: Vec<String> = sqlx::query_scalar(
-        "SELECT version.source
-           FROM workflow_versions AS version
-          WHERE version.company_id = $1 AND version.workflow_id = $2
-            AND EXISTS (
-              SELECT 1 FROM workflow_bindings AS binding
-              JOIN workflow_binding_revisions AS config ON config.company_id = binding.company_id
-               AND config.binding_id = binding.id AND config.revision = binding.configuration_revision
-              WHERE binding.company_id = version.company_id AND binding.active
-                AND config.version_id = version.id
-            )",
+    skill_id: Uuid,
+) -> AppResult<Vec<StepAttachment>> {
+    Ok(sqlx::query_as(
+        "SELECT DISTINCT workflow_id, step_key FROM layer_skills
+          WHERE company_id = $1 AND layer = 'step' AND skill_id = $2
+          ORDER BY workflow_id, step_key",
     )
     .bind(company.as_uuid())
-    .bind(workflow)
+    .bind(skill_id)
     .fetch_all(db)
-    .await?;
-    Ok(sources
-        .iter()
-        .any(|source| step_is_model_only_in_source(source, step)))
+    .await?)
+}
+
+pub(crate) struct SkillStepSources {
+    attachments: Vec<StepAttachment>,
+    sources: crate::adapters::persistence::workflow::source_metadata::WorkflowSources,
+}
+
+impl SkillStepSources {
+    pub(crate) async fn prefetch_on(
+        db: &mut sqlx::PgConnection,
+        company: CompanyId,
+        skill_id: Uuid,
+    ) -> AppResult<Self> {
+        let attachments = step_attachments_on(db, company, skill_id).await?;
+        let workflows = Self::workflows(&attachments);
+        let sources =
+            crate::adapters::persistence::workflow::source_metadata::WorkflowSources::load_on(
+                db, company, &workflows,
+            )
+            .await?;
+        Ok(Self {
+            attachments,
+            sources,
+        })
+    }
+
+    fn workflows(attachments: &[StepAttachment]) -> Vec<Uuid> {
+        attachments
+            .iter()
+            .map(|target| target.workflow_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
 }
 
 /// Shared constraint check run by `update_company`, `restore_company`, AND
@@ -128,6 +157,7 @@ pub(crate) async fn check_revision_layer_constraints_on(
     skill_id: Uuid,
     required_tools: &[String],
     new_instructions_bytes: usize,
+    prefetched: Option<&SkillStepSources>,
 ) -> AppResult<()> {
     if !required_tools.is_empty() {
         let on_layer: bool = sqlx::query_scalar(
@@ -144,18 +174,31 @@ pub(crate) async fn check_revision_layer_constraints_on(
         }
     }
 
-    let step_attachments: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT DISTINCT workflow_id, step_key \
-           FROM layer_skills \
-          WHERE company_id = $1 AND layer = 'step' AND skill_id = $2",
-    )
-    .bind(company.as_uuid())
-    .bind(skill_id)
-    .fetch_all(&mut **tx)
-    .await?;
-
-    for (workflow_id, step_key) in step_attachments {
-        if !step_is_model_only_in_any_source_on(tx, company, workflow_id, &step_key).await? {
+    let attachments = step_attachments_on(tx, company, skill_id).await?;
+    if let Some(snapshot) = prefetched
+        && (attachments != snapshot.attachments
+            || !snapshot
+                .sources
+                .is_current_on(tx, company, &SkillStepSources::workflows(&attachments))
+                .await?)
+    {
+        return Err(AppError::Conflict(
+            "A workflow or step attachment changed while preparing the skill revision.".into(),
+        ));
+    }
+    for StepAttachment {
+        workflow_id,
+        step_key,
+    } in attachments
+    {
+        let model_only = match prefetched {
+            Some(snapshot) => snapshot.sources.is_model_only(workflow_id, &step_key),
+            // Blueprint apply already owns its company transaction.
+            None => {
+                step_is_model_only_in_any_source_on(tx, company, workflow_id, &step_key).await?
+            }
+        };
+        if !model_only {
             continue;
         }
         let other_bytes: i64 = sqlx::query_scalar(
@@ -192,34 +235,62 @@ pub(crate) async fn check_workflow_publish_step_skills_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     workflow_id: Uuid,
-    source: &str,
+    steps: &BTreeMap<String, crate::application::workflow::authoring::ModelStepDescriptor>,
 ) -> AppResult<()> {
-    let model_only_steps = model_only_step_keys_in_source(source);
-    if model_only_steps.is_empty() {
-        return Ok(());
-    }
-    for step_key in model_only_steps {
-        let total_bytes: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(octet_length(rev.instructions)), 0)::bigint \
-               FROM layer_skills AS ls \
-               JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
-               JOIN skill_revisions AS rev ON rev.skill_id = s.id AND rev.id = s.current_revision_id \
-              WHERE ls.company_id = $1 AND ls.layer = 'step' \
-                AND ls.workflow_id = $2 AND ls.step_key = $3",
-        )
-        .bind(company.as_uuid())
-        .bind(workflow_id)
-        .bind(&step_key)
-        .fetch_one(&mut **tx)
-        .await?;
-        let total = usize::try_from(total_bytes.max(0)).unwrap_or(usize::MAX);
-        if total > MAX_MODEL_ONLY_STEP_SKILL_BYTES {
+    use crate::entities::skill::model_only_step_skill_limit;
+    let model_only: Vec<_> = steps
+        .iter()
+        .filter(|(_, step)| step.step_type != ModelStep::AgentRun)
+        .map(|(key, _)| key.clone())
+        .collect();
+    for (step, skills) in step_skill_bytes_on(tx, company, workflow_id, &model_only).await? {
+        let total = skills.values().sum();
+        if let Some(message) = model_only_step_skill_limit(&step, total) {
             return Err(AppError::BadRequest(format!(
-                "{TOO_LARGE_FOR_STEP_CODE}: step '{step_key}' is a model-only step and its attached step skills total {total} bytes (limit {MAX_MODEL_ONLY_STEP_SKILL_BYTES} bytes)."
+                "{TOO_LARGE_FOR_STEP_CODE}: {message}"
             )));
         }
     }
     Ok(())
+}
+
+pub(in crate::adapters::persistence) async fn step_skill_bytes_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    workflow: Uuid,
+    steps: &[String],
+) -> AppResult<BTreeMap<String, BTreeMap<Uuid, usize>>> {
+    #[derive(sqlx::FromRow)]
+    struct Attachment {
+        step_key: String,
+        skill_id: Uuid,
+        instruction_bytes: i32,
+    }
+
+    if steps.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<Attachment> = sqlx::query_as(
+        "SELECT attachment.step_key, skill.id AS skill_id, octet_length(revision.instructions) AS instruction_bytes
+         FROM layer_skills AS attachment
+         JOIN skills AS skill ON skill.company_id = attachment.company_id AND skill.id = attachment.skill_id
+         JOIN skill_revisions AS revision ON revision.skill_id = skill.id AND revision.id = skill.current_revision_id
+         WHERE attachment.company_id = $1 AND attachment.layer = 'step'
+           AND attachment.workflow_id = $2 AND attachment.step_key = ANY($3)",
+    )
+    .bind(company.as_uuid())
+    .bind(workflow)
+    .bind(steps)
+    .fetch_all(db)
+    .await?;
+    let mut by_step = BTreeMap::<_, BTreeMap<_, _>>::new();
+    for row in rows {
+        by_step
+            .entry(row.step_key)
+            .or_default()
+            .insert(row.skill_id, row.instruction_bytes as usize);
+    }
+    Ok(by_step)
 }
 
 #[derive(sqlx::FromRow)]
@@ -361,7 +432,7 @@ pub(crate) async fn list_revisions_on(
                 .map_err(|error| AppError::Internal(error.into()))?;
             let source = row
                 .readable
-                .then(|| match (row.restored_from_id, row.decision_id) {
+                .then_some(match (row.restored_from_id, row.decision_id) {
                     (Some(_), _) => SkillRevisionSource::Restore,
                     (_, Some(_)) => SkillRevisionSource::ReviewedFold,
                     _ => SkillRevisionSource::Manual,

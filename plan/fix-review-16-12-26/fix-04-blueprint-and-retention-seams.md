@@ -203,4 +203,56 @@ Run the test that builds that fixture.
 
 ## Results
 
-Not started.
+The pre-fix Blueprint replay ran two mounted preview-handler cases on
+`openbot_fr16_p03_author_verify`. Both failed their intended assertions. The
+export carried the managed pass as a procedure binding with its schedule.
+After disabling Learning, preview offered to enable the schedule. The other
+preview proposed both desk access changes, including the desk with its stored
+Auto override. The initial replay reached preview only.
+
+The retention baseline used 100,000 signal rows in a separate database. The
+two foreign-key probes each scanned past 24,999 nonmatching rows. Plain
+company-and-ID indexes made both point lookups. The rollback-scoped delete
+showed trigger times of 5.757 and 7.585 ms before, and 0.046 and 0.332 ms
+with the indexes. See [baseline plans](phases/p04/docs/logs/learning-signal-fk-baseline.txt)
+and [index plans](phases/p04/docs/logs/learning-signal-fk-index-probe.txt).
+
+The candidate filters managed references before export and plan matching. It
+rejects the reserved template and managed procedure ID, checks the stored desk
+override, and counts candidate step skill bytes after earlier planned skill
+edits. Retirement and observation share the same tree eligibility predicate.
+The Analyst copy uses the existing root model and placement path. A reused
+default must still belong to the root. The init migration applied on
+`openbot_fr16_p04_author_verify`; focused tests are running.
+
+The focused database run passed nine of ten tests, including the public desk
+preview and stale apply, the 4,096/4,097-byte publication boundary, storage
+observation and deletion, both root analyst cases, and the onboarding fixture.
+The managed export test applied successfully, but its rename affected both the
+unit and its own desk. The fixture now replaces only the first matching name.
+The broader Blueprint, run retention, storage and Learning pass run finished
+with 294 passes, four failures and five ignored tests. Two older authority
+fixtures needed initial root provisioning before transferring pass operation
+to their local leads. In the first-enable race, the contending request hit
+the existing company lock deadline, so the test retries that response after
+its peer commits and still checks that both use the same analyst. The
+reviewed apply timeout passed in a one-test rerun. The authority fixtures,
+race and managed export are queued for recheck.
+
+The managed export and apply recheck passed, as did the competing first enables.
+The next authority and clearance replays still failed when a local lead switched
+the pass to Auto after root provisioning. Pass setup requested initial publication
+of the root analyst even when its publication already existed. Pass setup now
+checks publication history before requesting an initial publication. Publishing
+still requires the agent's management authority. Both regression cases and the
+competing first enables passed in the primary focused test run.
+
+The full database sweep identified three fixtures that still used the old
+placement or eligibility setup. The clearance case now provisions the shared
+analyst under the root before handing off operation. The fold case keeps its
+skill consumer in the desk's department so the consumer can publish the pin.
+The delivery retention case now drives `retire_tree` before and after the
+provider confirms delivery. It checks refusal while delivery is pending, then
+successful retirement and preservation of the delivered message. Both Learning
+cases and the retention case passed their focused reruns at the stock 2 MiB
+stack size.

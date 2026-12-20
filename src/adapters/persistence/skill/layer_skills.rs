@@ -14,10 +14,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{
-    PostgresPersistence, SKILL_JOIN, SKILL_SUMMARY_COLUMNS, SkillSummaryDb,
-    revisions::step_is_model_only_in_any_source_on,
-};
+use super::{PostgresPersistence, SKILL_JOIN, SKILL_SUMMARY_COLUMNS, SkillSummaryDb};
 use crate::{
     adapters::persistence::workflow::management,
     app_error::{AppError, AppResult},
@@ -552,6 +549,18 @@ pub(crate) async fn attach_layer_skill(
         },
         other => other,
     };
+    use crate::adapters::persistence::workflow::source_metadata::WorkflowSources;
+    let sources = match &target {
+        LayerSkillTarget::Step { workflow_id, .. } => {
+            WorkflowSources::load_on(
+                &mut *persistence.pool().acquire().await?,
+                company,
+                &[*workflow_id],
+            )
+            .await?
+        }
+        _ => WorkflowSources::default(),
+    };
     let mut tx = management::begin(persistence, company, actor).await?;
     let target_scope_dept =
         authorize_and_lock_target_on(&mut tx, company, actor, &target, true).await?;
@@ -605,12 +614,47 @@ pub(crate) async fn attach_layer_skill(
     }
 
     let mut warnings = Vec::new();
+    let reaches: bool = sqlx::query_scalar("SELECT public.unit_reaches($1, $2, $3)")
+        .bind(company_id)
+        .bind(target_scope_dept)
+        .bind(skill.unit_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !reaches {
+        let message = match &target {
+            LayerSkillTarget::Department { .. } => {
+                "Desks in this department or its descendants will withhold this skill when they cannot reach its unit."
+            }
+            LayerSkillTarget::Desk { .. } => {
+                "This desk cannot reach the skill's unit and will withhold the skill."
+            }
+            LayerSkillTarget::Step { .. } => {
+                "Runs using the workflow's managing department cannot reach the skill's unit and will withhold the skill."
+            }
+        };
+        warnings.push(LayerSkillWarning {
+            code: UNIT_UNAVAILABLE_CODE.to_owned(),
+            channel_id: None,
+            channel_name: String::new(),
+            department_id: Some(target_scope_dept),
+            department_name: String::new(),
+            message: message.to_owned(),
+        });
+    }
     if let LayerSkillTarget::Step {
         workflow_id,
         ref step_key,
     } = target
     {
-        if step_is_model_only_in_any_source_on(&mut tx, company, workflow_id, step_key).await? {
+        if !sources
+            .is_current_on(&mut tx, company, &[workflow_id])
+            .await?
+        {
+            return Err(AppError::Conflict(
+                "The workflow changed while preparing the attachment.".into(),
+            ));
+        }
+        if sources.is_model_only(workflow_id, step_key) {
             let existing_bytes: usize = existing.iter().map(|row| row.instructions_bytes).sum();
             let candidate_bytes = usize::try_from(skill.instructions_bytes.max(0)).unwrap_or(0);
             let total = existing_bytes.saturating_add(candidate_bytes);
@@ -670,9 +714,9 @@ pub(crate) async fn attach_layer_skill(
             };
             warnings.push(LayerSkillWarning {
                 code: UNIT_UNAVAILABLE_CODE.to_owned(),
-                channel_id: desk.channel_id,
+                channel_id: desk.visible.then_some(desk.channel_id),
                 channel_name,
-                department_id: desk.department_id,
+                department_id: desk.visible.then_some(desk.department_id),
                 department_name,
                 message,
             });
@@ -835,6 +879,13 @@ pub(crate) async fn detach_layer_skill(
     Ok(())
 }
 
+pub(crate) struct SkillStep<'a> {
+    pub kind: ModelStep,
+    pub channel_id: Option<Uuid>,
+    pub workflow_id: WorkflowId,
+    pub key: &'a str,
+}
+
 /// Loads and freezes all eligible + withheld skills for a model step during preparation
 /// (`plan/.archive/feedback-learning` 04 Batches B & C, `FBL-P04-G1-F2`, `FBL-P04-G1-F3`).
 ///
@@ -845,13 +896,16 @@ pub(crate) async fn detach_layer_skill(
 pub(crate) async fn load_prepared_skills_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    step_kind: ModelStep,
-    channel_id: Option<Uuid>,
-    workflow_id: WorkflowId,
-    step_key: &str,
+    step: SkillStep<'_>,
     agent_skills: &[ResolvedAgentSkill],
     read_ceiling: AccessLevel,
 ) -> AppResult<PreparedSkills> {
+    let SkillStep {
+        kind: step_kind,
+        channel_id,
+        workflow_id,
+        key: step_key,
+    } = step;
     #[derive(sqlx::FromRow)]
     struct ChannelMeta {
         kind: String,

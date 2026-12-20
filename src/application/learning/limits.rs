@@ -72,6 +72,13 @@ pub const MAX_GATHER_SIGNALS: usize = 25;
 /// Maximum UTF-8 bytes per signal text returned in `learning.gather` output.
 pub const MAX_GATHER_SIGNAL_TEXT_BYTES: usize = 2048;
 
+/// Independent list ceilings for the serialized gather contract.
+pub const MAX_GATHER_DESKS: usize = 200;
+pub const MAX_GATHER_STEPS: usize = 100;
+pub const MAX_GATHER_LEARNINGS: usize = 512;
+pub const MAX_GATHER_FOLD_SKILLS: usize = 128;
+pub const MAX_GATHER_STEP_LABELS: usize = 128;
+
 /// Maximum changes proposed in one `learning.apply` call or `propose` output.
 pub const MAX_PROPOSED_CHANGES: usize = 20;
 

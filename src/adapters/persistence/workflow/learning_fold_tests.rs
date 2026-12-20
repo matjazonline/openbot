@@ -1538,7 +1538,14 @@ async fn learning_fold_manual_fold_and_cap_link() {
         .desk_overview(f.owner, f.company, desk)
         .await
         .unwrap();
-    let html = pages::desk_learning_card(f.company.as_uuid(), &overview, None, Some(&err_msg));
+    let html = pages::desk_learning_card(
+        f.company.as_uuid(),
+        &overview,
+        pages::LearningPanelFeedback {
+            error: Some(&err_msg),
+            ..Default::default()
+        },
+    );
     assert!(html.contains("Fold learnings into a skill"));
     assert!(html.contains(&format!("/ui/channels/{desk}/learnings/fold")));
 
@@ -1786,6 +1793,17 @@ async fn learning_fold_run_practices_matches_prepared_and_recent_use_scoping() {
     .await;
     register_scripted_agent_base_url(analyst_id, &llm.base_url);
 
+    sqlx::raw_sql(
+        "CREATE TABLE practice_insert_probe (execution_id uuid NOT NULL);
+         CREATE FUNCTION count_practice_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             INSERT INTO practice_insert_probe SELECT DISTINCT execution_id FROM inserted;
+             RETURN NULL;
+         END $$;
+         CREATE TRIGGER count_practice_insert AFTER INSERT ON run_practices
+           REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT EXECUTE FUNCTION count_practice_insert();",
+    ).execute(f.pool()).await.unwrap();
+
     let pub_run = f
         .admit_binding(f.owner, pub_binding, public_desk, json!({}), "rp-pub")
         .await;
@@ -1795,6 +1813,25 @@ async fn learning_fold_run_practices_matches_prepared_and_recent_use_scoping() {
         .await;
     f.drive_run_until(priv_run, &["succeeded"]).await;
     assert_eq!(llm.finish().await.unwrap(), 4);
+    let probe: Vec<Uuid> =
+        sqlx::query_scalar("SELECT execution_id FROM practice_insert_probe ORDER BY execution_id")
+            .fetch_all(f.pool())
+            .await
+            .unwrap();
+    let executions: Vec<Uuid> =
+        sqlx::query_scalar("SELECT DISTINCT execution_id FROM run_practices ORDER BY execution_id")
+            .fetch_all(f.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        executions.len(),
+        3,
+        "the private classifier has no attached practices"
+    );
+    assert_eq!(
+        probe, executions,
+        "each nonempty freeze executes one INSERT statement"
+    );
 
     // Verify run_practices recorded a learning and a skill revision on BOTH classify_step
     // (ModelOnly, step scope only) AND handle_step (Tools, department chain).
@@ -2084,38 +2121,28 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
 
     // Backdate a step learning >90d on a workflow step that has 0 runs -> idle = true.
     let (src_wf, src_run) = f.create_source_run(dept.id, desk, "eff-src").await;
-    let idle_step_learning = f
-        .learning
-        .add_manual(
-            f.owner,
-            f.company,
-            AddLearning {
-                scope: LearningScope::Step {
-                    workflow_id: src_wf,
-                    step_key: "unused_step".into(),
-                },
-                kind: LearningKind::Rule,
-                text: "Old unused step rule.".into(),
-                label: None,
-                access_level: AccessLevel::PUBLIC,
-            },
-        )
-        .await
-        .unwrap();
+    let idle_step_learning = Uuid::new_v4();
     let mut tx = f.pool().begin().await.unwrap();
+    // Model steps removed by later versions can retain a historical active learning.
+    sqlx::query(
+        "INSERT INTO learnings (id, company_id, workflow_id, scope, step_key, kind,
+                               text, origin, created_by, created_at)
+         VALUES ($1,$2,$3,'step','unused_step','rule','Old unused step rule.',
+                 'manual',$4,clock_timestamp()-interval '100 days')",
+    )
+    .bind(idle_step_learning)
+    .bind(f.company.as_uuid())
+    .bind(src_wf.as_uuid())
+    .bind(
+        serde_json::to_value(crate::entities::creation::CreationProvenance::user(f.owner)).unwrap(),
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query(
-        "UPDATE learnings SET created_at = clock_timestamp() - interval '100 days' \
-          WHERE company_id = $1 AND id = $2",
-    )
-    .bind(f.company.as_uuid())
-    .bind(idle_step_learning.id.as_uuid())
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     // An old department rule no run followed, in a department that had runs: not idle (the
     // scope ran), whatever its own `run_practices` say (`FBL-P05-B1-F7`).
     sqlx::query(
@@ -2132,31 +2159,16 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
     // 0-signal pass with fold_due == true must return state="ready" and ONLY dept_skill_id in fold_skills!
     let pass0 = f.admit_pass(f.owner, dept.id, "eff-pass-0sig").await;
     let claim0 = f.first_claim(pass0).await;
-    let prefetched0 =
-        crate::adapters::persistence::workflow::learning_steps::prefetched_learning_ids(
-            f.pool(),
-            f.company,
-            pass0,
-        )
-        .await;
     let gather0 = f.persistence.gather(&claim0).await.unwrap();
-    // Every learning gather reports had its effectiveness read before the company fence.
-    let reported0: BTreeSet<String> = gather0["learnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l["id"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(
-        reported0.len(),
-        10,
-        "9 department rules and the bound step's rule"
-    );
-    let prefetched0: BTreeSet<String> = prefetched0.iter().map(Uuid::to_string).collect();
-    assert!(
-        reported0.is_subset(&prefetched0),
-        "{reported0:?} ⊄ {prefetched0:?}"
-    );
+    for field in ["runs_with", "signals_after", "idle"] {
+        assert!(
+            gather0["learnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row.get(field).is_none())
+        );
+    }
     assert_eq!(
         gather0["state"], "ready",
         "fold_due must proceed with 0 signals"
@@ -2171,23 +2183,6 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
             .any(|s| s["skill_id"] == root_skill_id.to_string()),
         "ancestor-owned skill must not appear in fold_skills"
     );
-    let idle_entry = gather0["learnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["id"] == idle_step_learning.id.as_uuid().to_string())
-        .expect("step learning discovered from bound workflow");
-    assert_eq!(idle_entry["idle"], true);
-    assert_eq!(idle_entry["runs_with"], 0);
-    let old_rule_entry = gather0["learnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["id"] == rule_ids[1].as_uuid().to_string())
-        .unwrap();
-    assert_eq!(old_rule_entry["idle"], false);
-    assert_eq!(old_rule_entry["runs_with"], 0);
-
     // Clear active pass lock so next pass can run.
     sqlx::query(
         "UPDATE departments SET learning_pass_run_id = NULL WHERE company_id = $1 AND id = $2",
@@ -2198,26 +2193,27 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
     .await
     .unwrap();
 
-    // Record run_practices on src_run for rule_ids[0] + insert a signal on src_run -> runs_with=1, signals_after=1.
-    let src_exec: Uuid = sqlx::query_scalar(
-        "SELECT id FROM workflow_executions WHERE company_id = $1 AND run_id = $2 LIMIT 1",
-    )
-    .bind(f.company.as_uuid())
-    .bind(src_run.as_uuid())
-    .fetch_one(f.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO run_practices (company_id, run_id, execution_id, learning_id, layer) \
-         VALUES ($1, $2, $3, $4, 'department')",
-    )
-    .bind(f.company.as_uuid())
-    .bind(src_run.as_uuid())
-    .bind(src_exec)
-    .bind(rule_ids[0].as_uuid())
-    .execute(f.pool())
-    .await
-    .unwrap();
+    let mut used_runs = vec![src_run];
+    for index in 1..5 {
+        let (_, run) = f
+            .create_source_run(dept.id, desk, &format!("eff-run-{index}"))
+            .await;
+        used_runs.push(run);
+    }
+    for run in &used_runs {
+        sqlx::query(
+            "INSERT INTO run_practices (company_id, run_id, execution_id, learning_id, layer)
+             SELECT company_id, run_id, id, $3, 'department'
+               FROM workflow_executions WHERE company_id = $1 AND run_id = $2
+              ORDER BY activation LIMIT 1",
+        )
+        .bind(f.company.as_uuid())
+        .bind(run.as_uuid())
+        .bind(rule_ids[0].as_uuid())
+        .execute(f.pool())
+        .await
+        .unwrap();
+    }
     let sig = f
         .insert_signal(
             dept.id,
@@ -2231,9 +2227,46 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
             None,
         )
         .await;
+    let duplicate = f
+        .insert_signal(
+            dept.id,
+            desk,
+            src_run,
+            Some(src_wf),
+            Some("step1"),
+            "Rule 0 also missed the other case",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    // Explicit department feedback wins over the populated step identity.
+    sqlx::query("UPDATE learning_signals SET scope_hint = 'department' WHERE id = ANY($1)")
+        .bind([sig, duplicate].as_slice())
+        .execute(f.pool())
+        .await
+        .unwrap();
+    let other_scope = f
+        .insert_signal(
+            dept.id,
+            desk,
+            used_runs[1],
+            None,
+            None,
+            "Desk-only feedback",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    sqlx::query("UPDATE learning_signals SET scope_hint = 'desk' WHERE id = $1")
+        .bind(other_scope)
+        .execute(f.pool())
+        .await
+        .unwrap();
 
     // Run full learning-review pass proposing:
-    // - edit on rule_ids[0] (has runs_with=1, signals_after=1),
+    // - edit on rule_ids[0] (one matching run out of five),
     // - retire with EMPTY sources: [] on idle_step_learning (allowed per F7!),
     // - structured note pointing to src_wf.
     let (_, analyst_id) = f.pass_binding_and_analyst(dept.id).await;
@@ -2253,7 +2286,7 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
                 },
                 {
                     "op": "retire",
-                    "target": idle_step_learning.id.as_uuid().to_string(),
+                    "target": idle_step_learning.to_string(),
                     "scope": {"kind": "step", "workflow_id": src_wf.as_uuid().to_string(), "step_key": "unused_step"},
                     "kind": "rule",
                     "sources": [],
@@ -2294,6 +2327,25 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
     .await
     .unwrap();
 
+    let late = f
+        .insert_signal(
+            dept.id,
+            desk,
+            used_runs[2],
+            None,
+            None,
+            "Feedback captured after the pass",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    sqlx::query("UPDATE learning_signals SET scope_hint = 'department' WHERE id = $1")
+        .bind(late)
+        .execute(f.pool())
+        .await
+        .unwrap();
+
     // Owner (manages src_wf): sees live effectiveness counts AND Open draft href on structured note!
     let owner_lr = f
         .engine
@@ -2304,16 +2356,17 @@ async fn learning_fold_effectiveness_counts_idle_and_review_view() {
         .expect("owner review view");
     assert_eq!(owner_lr.items.len(), 3);
     let edit_item = owner_lr.items.iter().find(|i| i.op == "edit").unwrap();
-    assert_eq!(edit_item.runs_with, Some(1));
-    assert_eq!(edit_item.signals_after, Some(1));
+    assert_eq!(edit_item.runs_with, Some(5));
+    assert_eq!(edit_item.runs_with_feedback, Some(1));
     assert!(!edit_item.idle);
     let retire_item = owner_lr
         .items
         .iter()
-        .find(|i| i.target.as_deref() == Some(&idle_step_learning.id.as_uuid().to_string()))
+        .find(|i| i.target.as_deref() == Some(&idle_step_learning.to_string()))
         .unwrap();
     assert!(retire_item.idle);
-    // The reviewer sees the same `idle` the analyst was told.
+    assert_eq!(retire_item.runs_with, None);
+    assert_eq!(retire_item.runs_with_feedback, None);
     let old_rule_item = owner_lr
         .items
         .iter()

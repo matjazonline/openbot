@@ -169,11 +169,35 @@ async fn room_budget_history_with_little_left_carries_only_the_newest_exchanges_
         chips.contains("Earlier conversation history was left out to fit the agent's limit."),
         "{chips}"
     );
-    assert_eq!(
-        pane.matches("data-history-omitted").count(),
-        1,
-        "the rounds that kept their whole history carry no note"
-    );
+    // A prior turn can hit the normal agent ceiling as the thread grows.
+    // Verify the exact turn-level projection instead of assuming only the
+    // reduced room budget can trim history.
+    let visible_messages: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT turn.message_id, count(*) FILTER (WHERE preparation.omitted > 0)
+           FROM room_turns AS turn
+           LEFT JOIN LATERAL (
+               SELECT (frozen_preparation #>> '{history,omitted_eligible}')::bigint AS omitted
+                 FROM agent_history_exchanges
+                WHERE company_id=turn.company_id AND run_id=turn.run_id
+                ORDER BY position DESC LIMIT 1
+           ) AS preparation ON true
+          WHERE turn.company_id=$1 AND turn.thread_id=$2
+          GROUP BY turn.message_id",
+    )
+    .bind(d.fixture.target.company.as_uuid())
+    .bind(thread)
+    .fetch_all(d.p().pool())
+    .await
+    .unwrap();
+    assert!(visible_messages.iter().any(|(_, omitted)| *omitted == 0));
+    for (message, omitted) in visible_messages {
+        let chips = super::super::http::turns_of(&pane, message);
+        assert_eq!(
+            chips.matches("data-history-omitted").count(),
+            omitted as usize,
+            "{chips}"
+        );
+    }
 }
 
 /// The band case (09R-P04-D1-R4-S1): a turn leaves 21,500 tokens, less than the second agent's

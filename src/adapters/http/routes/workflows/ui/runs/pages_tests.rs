@@ -11,6 +11,7 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
     use crate::application::workflow::run_views::{ModelCall, Receipt, StepView};
     let now = chrono::Utc::now();
     let action = ActionSummary {
+        provider_key: None,
         marker: Uuid::new_v4(),
         execution: Uuid::new_v4(),
         invocation: Uuid::new_v4(),

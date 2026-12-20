@@ -11,9 +11,10 @@
 //! 4. `channels` (`ORDER BY id ASC FOR UPDATE`)
 //! 5. `workflow_definitions` (`ORDER BY id ASC FOR UPDATE`)
 mod apply;
+pub(super) mod declines;
 mod gather;
-#[cfg(test)]
-pub(crate) use gather::prefetched_learning_ids;
+mod gather_projection;
+mod gather_sources;
 pub(crate) mod review_view;
 
 use std::collections::BTreeSet;
@@ -301,9 +302,7 @@ pub(super) async fn resolve_run_desk_on(
 }
 
 /// Extracts `(step_type, labels)` for a named model step from a workflow YAML/JSON source.
-pub(super) fn extract_step_metadata(source: &str, step_key: &str) -> Option<(String, Vec<String>)> {
-    let doc: Value = serde_yaml::from_str(source).ok()?;
-    let step = doc.get("steps")?.as_object()?.get(step_key)?;
+pub(super) fn extract_step_metadata(step: &Value) -> Option<(String, Vec<String>)> {
     let step_type = step.get("type")?.as_str()?.to_owned();
     let mut labels = BTreeSet::new();
     match ModelStep::of(&step_type) {

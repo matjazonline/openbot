@@ -1353,6 +1353,37 @@ async fn capture_decision_signal_on(
     super::learning_signals::capture_signal_on(tx, input).await
 }
 
+fn restore_learning_sources(proposal: &Value, data: &mut Value) -> AppResult<()> {
+    for item in data
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(row) = item.as_object_mut() else {
+            continue;
+        };
+        let Some(index) = row.remove("proposal_index") else {
+            continue;
+        };
+        let original = index
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| proposal["items"].get(index))
+            .ok_or_else(|| AppError::BadRequest("Learning proposal item is unavailable.".into()))?;
+        for field in ["op", "kind", "target"] {
+            if row.get(field).unwrap_or(&Value::Null) != &original[field] {
+                return Err(AppError::BadRequest(
+                    "Learning proposal item changed.".into(),
+                ));
+            }
+        }
+        let sources = original["sources"].as_array().cloned().unwrap_or_default();
+        row.insert("sources".to_owned(), Value::Array(sources));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn submit_business_on(
     tx: &mut Transaction<'_, Postgres>,
@@ -1376,7 +1407,6 @@ async fn submit_business_on(
         .ok_or_else(invalid)?;
     // Invalid choice, data or feedback: `BadRequest`, the transaction rolls back and the
     // decision stays open (R5).
-    let completion = prepare_submission(binding.bundle(), &activation, command)?;
     let learning_review: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM workflow_follow_decisions
           WHERE company_id=$1 AND decision_id=$2 AND selection->>'learning_managers'='true')",
@@ -1385,6 +1415,15 @@ async fn submit_business_on(
     .bind(command.decision.0)
     .fetch_one(&mut **tx)
     .await?;
+    let mut resolved;
+    let command = if learning_review {
+        resolved = command.clone();
+        restore_learning_sources(&activation.inputs["proposal"], &mut resolved.data)?;
+        &resolved
+    } else {
+        command
+    };
+    let completion = prepare_submission(binding.bundle(), &activation, command)?;
     if learning_review {
         let eligible: bool = sqlx::query_scalar(
             "SELECT $4 = ANY(workflow_learning_review_managers($1, $2, $3))
@@ -1441,6 +1480,10 @@ async fn submit_business_on(
         notices,
     ))
     .await?;
+    if learning_review && matches!(successor, batch_commit::CompletionProgress::Advanced(_)) {
+        learning_steps::declines::record_on(tx, scope, command, activation.inputs.get("proposal"))
+            .await?;
+    }
     let successor = match successor {
         batch_commit::CompletionProgress::Advanced(next) => next,
         batch_commit::CompletionProgress::Parked => None,

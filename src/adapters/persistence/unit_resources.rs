@@ -133,11 +133,39 @@ pub(crate) async fn move_resource_on(
         }
     }
     let (uses, more_uses) = uses_on(db, actor, company, kind, id).await?;
+    let withheld_layer_attachments = if kind == UnitResourceKind::Skill && current != target {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM layer_skills AS layer
+              LEFT JOIN channels AS desk ON desk.company_id=layer.company_id AND desk.id=layer.channel_id
+              LEFT JOIN workflow_definitions AS workflow ON workflow.company_id=layer.company_id AND workflow.id=layer.workflow_id
+              WHERE layer.company_id=$1 AND layer.skill_id=$2
+                AND (NOT public.unit_reaches($1,
+                       COALESCE(layer.department_id, desk.department_id, workflow.managing_department_id,
+                         (SELECT id FROM departments WHERE company_id=$1 AND is_root)), $3)
+                     OR EXISTS (
+                       SELECT 1 FROM workflow_bindings AS binding
+                       JOIN workflow_binding_revisions AS config ON config.company_id=binding.company_id
+                         AND config.binding_id=binding.id AND config.revision=binding.configuration_revision
+                       JOIN workflow_versions AS version ON version.company_id=config.company_id AND version.id=config.version_id
+                       JOIN channels AS bound ON bound.company_id=binding.company_id AND bound.id=binding.channel_id
+                       WHERE binding.company_id=$1 AND binding.active
+                         AND version.workflow_id=layer.workflow_id
+                         AND NOT public.unit_reaches($1, bound.department_id, $3)))",
+        )
+        .bind(company.as_uuid())
+        .bind(id)
+        .bind(target.as_uuid())
+        .fetch_one(&mut *db)
+        .await?
+    } else {
+        0
+    };
     Ok(MovedResource {
         from: current,
         to: target,
         uses,
         more_uses,
+        withheld_layer_attachments,
     })
 }
 

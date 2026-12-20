@@ -422,20 +422,6 @@ fn parse_learning_review_form(inputs: &DecisionInputs, choice: &str) -> AppResul
             .ok_or_else(|| {
                 AppError::BadRequest(format!("Item {} access level must be 0–9", i + 1))
             })?;
-        let sources: Vec<Value> = inputs
-            .get(&format!("lr:{i}:sources"))
-            .unwrap_or("")
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| json!(s))
-            .collect();
-        if op != "retire" && sources.is_empty() {
-            return Err(AppError::BadRequest(format!(
-                "Item {} is missing source signals",
-                i + 1
-            )));
-        }
         let rationale = inputs
             .get(&format!("lr:{i}:rationale"))
             .unwrap_or("")
@@ -450,7 +436,7 @@ fn parse_learning_review_form(inputs: &DecisionInputs, choice: &str) -> AppResul
             "text": text_val,
             "label": label_val,
             "level": level,
-            "sources": sources,
+            "proposal_index": i,
             "rationale": rationale,
         }));
     }
@@ -711,8 +697,6 @@ mod teach_form_tests {
     fn learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject() {
         let dept = Uuid::new_v4().to_string();
         let desk = Uuid::new_v4().to_string();
-        let sig1 = Uuid::new_v4().to_string();
-        let sig2 = Uuid::new_v4().to_string();
 
         // Reject succeeds with empty items even when item text is empty/invalid.
         let rejected = parse_learning_review_form(
@@ -724,7 +708,6 @@ mod teach_form_tests {
                 ("lr:0:scope", &format!("dept:{dept}")),
                 ("lr:0:text", ""),
                 ("lr:0:level", "0"),
-                ("lr:0:sources", &sig1),
                 ("lr:0:rationale", "reason"),
             ]),
             "reject",
@@ -742,7 +725,6 @@ mod teach_form_tests {
                 ("lr:0:scope", &format!("dept:{dept}")),
                 ("lr:0:text", ""),
                 ("lr:0:level", "0"),
-                ("lr:0:sources", &sig1),
                 ("lr:0:rationale", "dropped"),
                 ("lr:1:keep", "1"),
                 ("lr:1:op", "add"),
@@ -750,7 +732,6 @@ mod teach_form_tests {
                 ("lr:1:scope", &format!("desk:{desk}")),
                 ("lr:1:text", "Verify invoice number first."),
                 ("lr:1:level", "2"),
-                ("lr:1:sources", &sig2),
                 ("lr:1:rationale", "Repeated feedback."),
             ]),
             "approve",
@@ -759,6 +740,7 @@ mod teach_form_tests {
         let items = approved["items"].as_array().unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["text"], "Verify invoice number first.");
+        assert_eq!(items[0]["proposal_index"], 1);
         assert_eq!(items[0]["level"], 2);
         assert_eq!(items[0]["scope"]["kind"], "desk");
         assert_eq!(items[0]["scope"]["channel_id"], desk);
@@ -774,7 +756,6 @@ mod teach_form_tests {
                 ("lr:0:scope", &format!("dept:{dept}")),
                 ("lr:0:text", &too_long),
                 ("lr:0:level", "0"),
-                ("lr:0:sources", &sig1),
                 ("lr:0:rationale", "reason"),
             ]),
             "approve",

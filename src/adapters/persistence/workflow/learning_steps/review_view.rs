@@ -1,6 +1,6 @@
 //! Viewer-gated projection of a `learning_review` human decision (`plan/.archive/feedback-learning/03`
 //! Batch B #4).
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
@@ -14,7 +14,7 @@ use crate::application::{
     ports::administration::ManagementTarget,
     workflow::{
         RelatedAssociation, RelatedChannelId, WorkflowActor,
-        decisions::DecisionId,
+        decisions::{DecisionId, DecisionView},
         learning_steps::{
             LearningReviewFold, LearningReviewItem, LearningReviewNote, LearningReviewSource,
             LearningReviewView, LearningScopeChoice,
@@ -151,6 +151,9 @@ async fn load_learning_review_on(
         .cloned()
         .unwrap_or_default();
 
+    let targets: Vec<_> = raw_items.iter().filter_map(effectiveness_target).collect();
+    let effectiveness = load_effectiveness_on(tx, company, viewer, pass_run_id, &targets).await?;
+
     let mut items = Vec::with_capacity(raw_items.len());
     for (index, item) in raw_items.iter().enumerate() {
         let op = item
@@ -262,14 +265,7 @@ async fn load_learning_review_on(
             sources.push(resolved);
         }
 
-        // Live effectiveness evidence for `edit` and `retire` proposals (`05` Batch C #3).
-        let (runs_with, signals_after, idle) = if matches!(op.as_str(), "edit" | "retire")
-            && let Some(tid) = target.as_deref().and_then(|s| Uuid::parse_str(s).ok())
-        {
-            load_item_effectiveness_on(tx, company, pass_run_id, tid).await?
-        } else {
-            (None, None, false)
-        };
+        let evidence = effectiveness_target(item).and_then(|id| effectiveness.get(&id));
 
         items.push(LearningReviewItem {
             index,
@@ -291,11 +287,10 @@ async fn load_learning_review_on(
                 .unwrap_or(true),
             rationale,
             reason,
-            source_ids,
             sources,
-            runs_with,
-            signals_after,
-            idle,
+            runs_with: evidence.and_then(|sample| sample.runs_with),
+            runs_with_feedback: evidence.and_then(|sample| sample.runs_with_feedback),
+            idle: evidence.is_some_and(|sample| sample.idle),
         });
     }
 
@@ -553,60 +548,104 @@ async fn load_learning_review_on(
     }))
 }
 
-async fn load_item_effectiveness_on(
+fn effectiveness_target(item: &Value) -> Option<Uuid> {
+    match item.get("op")?.as_str()? {
+        "edit" | "retire" => Uuid::parse_str(item.get("target")?.as_str()?).ok(),
+        _ => None,
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Effectiveness {
+    id: Uuid,
+    runs_with: Option<i64>,
+    runs_with_feedback: Option<i64>,
+    idle: bool,
+}
+
+async fn load_effectiveness_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    viewer: WorkflowActor,
     pass_run_id: Uuid,
-    learning_id: Uuid,
-) -> AppResult<(Option<i64>, Option<i64>, bool)> {
-    let runs_with: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT run_id)::bigint \
-           FROM run_practices \
-          WHERE company_id = $1 \
-            AND learning_id = $2 \
-            AND created_at >= clock_timestamp() - make_interval(days => $3)",
+    targets: &[Uuid],
+) -> AppResult<BTreeMap<Uuid, Effectiveness>> {
+    if targets.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<Effectiveness> = sqlx::query_as(include_str!("review_effectiveness.sql"))
+        .bind(company.as_uuid())
+        .bind(pass_run_id)
+        .bind(viewer.user_id())
+        .bind(targets)
+        .bind(limits::EFFECTIVENESS_WINDOW_DAYS as i32)
+        .bind(limits::IDLE_LEARNING_DAYS as i32)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row)).collect())
+}
+
+fn source_arrays(document: &mut Value) -> impl Iterator<Item = &mut Value> {
+    let (mut dismissals, mut items) = (None, None);
+    if let Some(fields) = document.as_object_mut() {
+        for (key, value) in fields {
+            match key.as_str() {
+                "dismissals" => dismissals = Some(value),
+                "items" => items = value.as_array_mut(),
+                _ => {}
+            }
+        }
+    }
+    dismissals.into_iter().chain(
+        items
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get_mut("sources")),
+    )
+}
+
+pub(in crate::adapters::persistence::workflow) async fn mask_source_ids_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    view: &mut DecisionView,
+) -> AppResult<()> {
+    let mut arrays: Vec<_> = source_arrays(&mut view.proposal).collect();
+    if let Some(submission) = &mut view.submission {
+        arrays.extend(source_arrays(&mut submission.data));
+    }
+    let ids: BTreeSet<Uuid> = arrays
+        .iter()
+        .filter_map(|array| array.as_array())
+        .flatten()
+        .filter_map(|id| id.as_str()?.parse().ok())
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let visible: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT signal.id FROM learning_signals AS signal
+           JOIN principals AS person ON person.company_id = signal.company_id
+              AND person.kind = 'person' AND person.user_id = $3
+           JOIN LATERAL public.membership_of($3, signal.company_id) AS member ON true
+          WHERE signal.company_id = $1 AND signal.id = ANY($2)
+            AND (member.role = 'owner' OR member.access_level >= signal.access_level)
+            AND public.notification_principal_can_view($1, signal.channel_id, person.id)",
     )
     .bind(company.as_uuid())
-    .bind(learning_id)
-    .bind(i32::try_from(limits::EFFECTIVENESS_WINDOW_DAYS).unwrap_or(30))
-    .fetch_one(&mut **tx)
+    .bind(ids.into_iter().collect::<Vec<_>>())
+    .bind(viewer.user_id())
+    .fetch_all(&mut **tx)
     .await?;
-
-    let signals_after: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT sig.id)::bigint \
-           FROM learning_signals AS sig \
-           JOIN run_practices AS rp \
-             ON rp.company_id = sig.company_id \
-            AND rp.run_id = sig.run_id \
-          WHERE sig.company_id = $1 \
-            AND sig.pass_run_id = $2 \
-            AND rp.learning_id = $3",
-    )
-    .bind(company.as_uuid())
-    .bind(pass_run_id)
-    .bind(learning_id)
-    .fetch_one(&mut **tx)
-    .await?;
-
-    let older_than_90d: Option<bool> = sqlx::query_scalar(
-        "SELECT (created_at < clock_timestamp() - make_interval(days => $3)) \
-           FROM learnings \
-          WHERE company_id = $1 AND id = $2",
-    )
-    .bind(company.as_uuid())
-    .bind(learning_id)
-    .bind(i32::try_from(limits::IDLE_LEARNING_DAYS).unwrap_or(90))
-    .fetch_optional(&mut **tx)
-    .await?;
-    let scope_had_runs = super::gather::learnings_with_scope_runs_on(tx, company, &[learning_id])
-        .await?
-        .contains(&learning_id);
-
-    Ok((
-        Some(runs_with),
-        Some(signals_after),
-        super::gather::is_idle(older_than_90d == Some(true), scope_had_runs),
-    ))
+    let visible: BTreeSet<_> = visible.into_iter().collect();
+    for array in arrays.into_iter().filter_map(Value::as_array_mut) {
+        array.retain(|id| {
+            id.as_str()
+                .and_then(|id| id.parse::<Uuid>().ok())
+                .is_some_and(|id| visible.contains(&id))
+        });
+    }
+    Ok(())
 }
 
 async fn resolve_source_visibility_on(
@@ -657,6 +696,26 @@ async fn resolve_source_visibility_on(
             return Ok(LearningReviewSource::Restricted);
         }
         Err(error) => return Err(error),
+    }
+
+    let run_visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM workflow_runs AS run
+            JOIN principals AS person ON person.company_id = run.company_id
+              AND person.kind = 'person' AND person.user_id = $3
+            JOIN LATERAL public.membership_of($3, run.company_id) AS member ON true
+            WHERE run.company_id = $1 AND run.id = $2
+              AND (member.role = 'owner' OR member.access_level >= run.content_level)
+              AND public.workflow_run_person_can_view($1, run.id, person.id)
+        )",
+    )
+    .bind(company.as_uuid())
+    .bind(sig.run_id)
+    .bind(viewer.user_id())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !run_visible {
+        return Ok(LearningReviewSource::Restricted);
     }
 
     if let Some(did) = sig.decision_id {

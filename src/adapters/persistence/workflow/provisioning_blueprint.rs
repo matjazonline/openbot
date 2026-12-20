@@ -225,6 +225,12 @@ pub(in crate::adapters::persistence) async fn publish_template_copy_on(
     templates: &ProvisioningDeployment,
     copy: TemplateCopy<'_>,
 ) -> AppResult<Provisioned<VersionId>> {
+    if copy.template == crate::application::workflow::templates::LEARNING_REVIEW {
+        use crate::application::learning::{MANAGED_PASS_CODE, MANAGED_PASS_MESSAGE};
+        return Ok(Err(ProvisioningRefusal::Invalid(format!(
+            "{MANAGED_PASS_CODE}: {MANAGED_PASS_MESSAGE}"
+        ))));
+    }
     let workflow = WorkflowId::new(Uuid::new_v4());
     // The copy is the desk unit's (r2.1), so it is that unit's manager who may make it; the
     // product's creating-department rule names one unit per actor (R1-F2).
@@ -420,8 +426,32 @@ pub(in crate::adapters::persistence) async fn carried_procedure_on(
     .await?
     {
         Ok((bundle, selections)) => {
+            use crate::application::workflow::registry::ModelStep;
+            let model_only = bundle
+                .compiled()
+                .graph()
+                .definition()
+                .steps
+                .iter()
+                .filter(|(_, step)| {
+                    matches!(
+                        ModelStep::of(step.step_type.as_str()),
+                        Some(ModelStep::Classify | ModelStep::Decide)
+                    )
+                })
+                .map(|(id, _)| id.as_str().to_owned())
+                .collect::<Vec<_>>();
+            let step_skill_bytes =
+                crate::adapters::persistence::skill::revisions::step_skill_bytes_on(
+                    db,
+                    company,
+                    carried.id,
+                    &model_only,
+                )
+                .await?;
             let audit = extract_procedure_audit_on(db, company, &bundle, &selections).await?;
             Ok(CarriedBundle {
+                step_skill_bytes,
                 requirements: crate::application::workflow::roles::bundle_role_requirements(
                     &bundle,
                 ),

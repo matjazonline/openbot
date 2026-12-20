@@ -306,6 +306,25 @@ pub(in crate::adapters::http::routes) async fn publish_draft(
     workflow: Uuid,
     request: PublishRequest<'_>,
 ) -> WorkflowResult<(VersionId, Arc<PublishedBundle>)> {
+    publish_draft_checked(
+        engine,
+        company_id,
+        actor,
+        workflow,
+        request,
+        std::future::ready(Ok(())),
+    )
+    .await
+}
+
+pub(in crate::adapters::http::routes) async fn publish_draft_checked(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    actor: WorkflowActor,
+    workflow: Uuid,
+    request: PublishRequest<'_>,
+    check: impl Future<Output = AppResult<()>>,
+) -> WorkflowResult<(VersionId, Arc<PublishedBundle>)> {
     let (http, mcp) = selections(request.http, request.mcp)?;
     let company = company(company_id);
     let key = IdempotencyKey::parse(request.command_key)?;
@@ -330,13 +349,16 @@ pub(in crate::adapters::http::routes) async fn publish_draft(
     ));
     let bundle = engine
         .definitions(http, mcp)
-        .publish(PublishDraft {
-            target: target(company_id, actor, workflow),
-            expected: revision(request.expected_revision, DraftRevision::new)?,
-            version,
-            key,
-            practice_moves: canonical_moves,
-        })
+        .publish_checked(
+            PublishDraft {
+                target: target(company_id, actor, workflow),
+                expected: revision(request.expected_revision, DraftRevision::new)?,
+                version,
+                key,
+                practice_moves: canonical_moves,
+            },
+            check,
+        )
         .await?;
     Ok((version, bundle))
 }

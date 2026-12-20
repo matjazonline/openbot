@@ -12,6 +12,94 @@ pub(super) enum RemoteMarkerState {
     Refused,
 }
 
+#[derive(sqlx::FromRow)]
+struct ProviderRun {
+    remaining_micros: i64,
+    lineage_root_run_id: Uuid,
+    workflow_id: Uuid,
+    step_id: String,
+    parent_run_id: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ChildCoordinateRow {
+    depth: i32,
+    parent_run_id: Option<Uuid>,
+    parent_workflow: Option<Uuid>,
+    parent_step: Option<String>,
+    kind: Option<String>,
+    position: Option<i32>,
+}
+
+async fn child_path_on(
+    db: &mut PgConnection,
+    scope: ActionScope,
+    lineage_root: Uuid,
+) -> AppResult<Vec<ProviderChildPosition>> {
+    let rows: Vec<ChildCoordinateRow> = sqlx::query_as(
+        "WITH RECURSIVE ancestry AS (
+            SELECT run.id, run.parent_run_id, run.parent_execution_id, 0 AS depth
+              FROM workflow_runs AS run
+             WHERE run.company_id=$1 AND run.id=$2 AND run.lineage_root_run_id=$3
+            UNION ALL
+            SELECT parent.id, parent.parent_run_id, parent.parent_execution_id, child.depth+1
+              FROM ancestry AS child
+              JOIN workflow_runs AS parent ON parent.company_id=$1 AND parent.id=child.parent_run_id
+             WHERE child.depth<$4 AND parent.lineage_root_run_id=$3
+         )
+         SELECT child.depth, child.parent_run_id, parent.workflow_id AS parent_workflow, execution.step_id AS parent_step,
+                CASE WHEN wait.child_ordinal IS NOT NULL THEN 'round' ELSE wait.child_tool_kind END AS kind,
+                COALESCE(wait.child_ordinal,wait.child_tool_position) AS position
+           FROM ancestry AS child
+           LEFT JOIN workflow_runs AS parent ON parent.company_id=$1 AND parent.id=child.parent_run_id
+           LEFT JOIN workflow_executions AS execution
+             ON execution.company_id=$1 AND execution.run_id=parent.id AND execution.id=child.parent_execution_id
+           LEFT JOIN workflow_waits AS wait
+             ON wait.company_id=$1 AND wait.run_id=parent.id AND wait.execution_id=execution.id
+            AND wait.child_run_id=child.id AND wait.reason='child_run'
+          ORDER BY child.depth DESC",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(lineage_root)
+    .bind(super::children::MAX_RUN_ANCESTRY)
+    .fetch_all(db)
+    .await?;
+    let Some((root, edges)) = rows.split_first() else {
+        return Err(conflict());
+    };
+    // The ancestry has one row per depth before joining waits. Extra rows mean
+    // a child has more than one candidate coordinate.
+    if root.parent_run_id.is_some()
+        || edges.is_empty()
+        || usize::try_from(root.depth).ok() != Some(edges.len())
+    {
+        return Err(conflict());
+    }
+    edges
+        .iter()
+        .map(|edge| {
+            let kind = edge
+                .kind
+                .as_deref()
+                .and_then(ProviderChildKind::parse)
+                .ok_or_else(conflict)?;
+            let position = edge
+                .position
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(conflict)?;
+            Ok(ProviderChildPosition {
+                parent_workflow: WorkflowId::new(edge.parent_workflow.ok_or_else(conflict)?),
+                parent_step: StepId::parse(edge.parent_step.as_deref().ok_or_else(conflict)?)
+                    .map_err(|_| conflict())?,
+                kind,
+                position,
+            })
+        })
+        .collect()
+}
+
 impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
     pub(super) async fn receipt_on(
         &self,
@@ -49,11 +137,11 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
     ) -> AppResult<ProviderInvocation> {
         // Read AFTER locking the run. LeaseWindow deliberately underestimates time
         // after lock waits; provider retention must cover the actual run horizon.
-        let (micros, lineage_root, workflow, step): (i64, Uuid, Uuid, String) = sqlx::query_as(
-            "SELECT ceil(extract(epoch FROM (run.deadline-clock_timestamp()))*1000000)::bigint, \
-             run.lineage_root_run_id, run.workflow_id, execution.step_id \
-             FROM workflow_runs AS run JOIN workflow_executions AS execution \
-             ON execution.company_id=run.company_id AND execution.run_id=run.id AND execution.id=$3 \
+        let run: ProviderRun = sqlx::query_as(
+            "SELECT ceil(extract(epoch FROM (run.deadline-clock_timestamp()))*1000000)::bigint AS remaining_micros,
+                    run.lineage_root_run_id, run.workflow_id, execution.step_id, run.parent_run_id
+             FROM workflow_runs AS run JOIN workflow_executions AS execution
+             ON execution.company_id=run.company_id AND execution.run_id=run.id AND execution.id=$3
              WHERE run.company_id=$1 AND run.id=$2",
         )
         .bind(request.scope().company.as_uuid())
@@ -61,18 +149,33 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
         .bind(request.scope().execution.as_uuid())
         .fetch_one(&mut **tx)
         .await?;
-        let micros = u64::try_from(micros).map_err(|_| conflict())?;
+        let micros = u64::try_from(run.remaining_micros).map_err(|_| conflict())?;
         if micros == 0 {
             return Err(conflict());
         }
-        let key = provider_key(
-            &ProviderKeyScope {
-                lineage_root: crate::domain::workflow::RunId::new(lineage_root),
-                workflow: crate::domain::workflow::WorkflowId::new(workflow),
-                step,
-            },
-            action,
-        )?;
+        let call = action.request();
+        let key = if matches!(
+            call.contract.policy.effect,
+            crate::application::agent::ActionEffect::Write
+        ) && super::mcp::mcp_target(&call.target).is_ok()
+        {
+            let child_path = if run.parent_run_id.is_some() && call.idempotency.is_none() {
+                child_path_on(tx, request.scope(), run.lineage_root_run_id).await?
+            } else {
+                Vec::new()
+            };
+            provider_key(
+                &ProviderKeyScope {
+                    lineage_root: RunId::new(run.lineage_root_run_id),
+                    workflow: WorkflowId::new(run.workflow_id),
+                    step: run.step_id,
+                    child_path,
+                },
+                action,
+            )?
+        } else {
+            None
+        };
         Ok(
             prepare_provider(action, contract, Duration::from_micros(micros))?
                 .with_provider_key(key),
@@ -91,7 +194,7 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
              COALESCE(workflow_action_replay_supported(company_id,invocation_id),false)) OR \
              workflow_action_not_applied_available(company_id,invocation_id) IS NOT NULL)) \
              FROM workflow_action_dispatches WHERE company_id=$1 AND invocation_id=$2 \
-             AND effect_kind='remote' AND replay_subject=$4",
+             AND effect_kind='remote' AND replay_subject=$4 AND provider_key IS NOT DISTINCT FROM $5",
         )
         .bind(request.scope().company.as_uuid())
         .bind(request.subject.invocation.as_uuid())
@@ -100,6 +203,7 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
             &action.request().contract,
             &action.request().target,
         )?)
+        .bind(provider.provider_key().map(ProviderIdempotencyKey::as_str))
         .fetch_optional(&mut **tx)
         .await?;
         if let Some((marker, attempt, safe)) = previous {
@@ -139,6 +243,7 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
                 &action.request().contract,
                 &action.request().target,
             )?),
+            provider.provider_key(),
         )
         .await?;
         Ok(Some(marker))
@@ -191,14 +296,15 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
              AND entry.argument_digest=$5 AND entry.dispatch_id=$6 AND entry.id=$7 AND entry.job_id=$8 \
              AND entry.attempt_number=$9 AND entry.execution_generation=$10 AND entry.worker_id=$11 \
              AND marker.effect_kind='remote' AND (marker.current_policy->'provider_replay'=$12 OR EXISTS(SELECT 1 FROM workflow_action_evidence_consumptions AS consumption WHERE consumption.company_id=entry.company_id AND consumption.remote_entry_id=entry.id)) \
-             AND marker.replay_subject=$13 AND intent.operation=$14)",
+             AND marker.replay_subject=$13 AND intent.operation=$14 AND marker.provider_key IS NOT DISTINCT FROM $15)",
         ).bind(request.scope().company.as_uuid()).bind(request.scope().run.as_uuid())
             .bind(request.scope().execution.as_uuid()).bind(request.subject.invocation.as_uuid())
             .bind(request.subject.argument_digest.as_str()).bind(marker).bind(entry)
             .bind(request.fence.scope.job.0).bind(request.fence.attempt.0)
             .bind(request.fence.generation.0).bind(request.fence.worker.0).bind(provider.proof()?)
             .bind(replay_subject(&action.request().contract,&action.request().target)?)
-            .bind(action.saved_operation()).fetch_one(&mut **tx).await?;
+            .bind(action.saved_operation()).bind(provider.provider_key().map(ProviderIdempotencyKey::as_str))
+            .fetch_one(&mut **tx).await?;
         if !exact {
             return Err(conflict());
         }

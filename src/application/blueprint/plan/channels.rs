@@ -143,17 +143,7 @@ impl<'a> Planner<'a> {
             Some(record.channel.id),
             &at,
         );
-        let changes = desk_changes(desk, record);
-        if !changes.is_empty() {
-            self.push(
-                Phase::Channel,
-                Operation::UpdateDesk {
-                    desk: record.channel.id,
-                    changes,
-                },
-                Authority::Unit(unit.clone()),
-            );
-        }
+        self.update_desk(desk, record, unit, &at);
         let own = Desk {
             reference: ChannelRef::Existing(record.channel.id),
             live: Some(record.channel.id),
@@ -197,19 +187,7 @@ impl<'a> Planner<'a> {
             unit,
         };
         match existing {
-            Some(record) => {
-                let changes = desk_changes(spec, record);
-                if !changes.is_empty() {
-                    self.push(
-                        Phase::Channel,
-                        Operation::UpdateDesk {
-                            desk: record.channel.id,
-                            changes,
-                        },
-                        Authority::Unit(unit.clone()),
-                    );
-                }
-            }
+            Some(record) => self.update_desk(spec, record, unit, path),
             None if spec.name.as_deref().is_none_or(str::is_empty) => self.refuse(
                 RefusalCode::Invalid,
                 format!("{path}.name"),
@@ -226,6 +204,36 @@ impl<'a> Planner<'a> {
             ),
         }
         self.bindings(spec, desk, path);
+    }
+
+    fn update_desk(&mut self, spec: &DeskSpec, record: &ChannelRecord, unit: &UnitRef, path: &str) {
+        use crate::application::blueprint::document::DeskAccess;
+        use crate::entities::learning::LearningMode;
+
+        let changes = desk_changes(spec, record);
+        if changes
+            .access
+            .as_ref()
+            .is_some_and(|change| change.to == DeskAccess::Public)
+            && self.inputs.desk_learning_modes.get(&record.channel.id) == Some(&LearningMode::Auto)
+        {
+            self.refuse(
+                RefusalCode::Invalid,
+                format!("{path}.access"),
+                crate::application::learning::PUBLIC_DESK_AUTO_MESSAGE,
+            );
+            return;
+        }
+        if !changes.is_empty() {
+            self.push(
+                Phase::Channel,
+                Operation::UpdateDesk {
+                    desk: record.channel.id,
+                    changes,
+                },
+                Authority::Unit(unit.clone()),
+            );
+        }
     }
 
     pub(super) fn room(&mut self, spec: &RoomSpec, unit: &UnitRef, path: &str) {

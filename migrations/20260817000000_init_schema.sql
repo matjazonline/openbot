@@ -1522,9 +1522,11 @@ BEGIN
         SELECT original.lineage_root_run_id INTO inherited FROM workflow_runs AS original
             WHERE original.company_id=NEW.company_id AND original.id=NEW.rerun_of_run_id;
     END IF;
-    -- A missing or foreign parent or original is refused by the immediate foreign keys
-    -- workflow_parent_execution_fk and workflow_rerun_original_fk; keeping the row's own id lets
-    -- that refusal report it, and no committed row can keep this fallback.
+    -- The parent execution FK is deferred, but the lineage is fixed at insert time.
+    IF (NEW.parent_run_id IS NOT NULL OR NEW.rerun_of_run_id IS NOT NULL) AND inherited IS NULL THEN
+        RAISE EXCEPTION 'Workflow lineage requires an existing parent or original in this company'
+            USING ERRCODE='23503', CONSTRAINT='workflow_lineage_source';
+    END IF;
     NEW.lineage_root_run_id := COALESCE(inherited, NEW.id);
     RETURN NEW;
 END $$;
@@ -4921,6 +4923,10 @@ CREATE TABLE public.workflow_action_dispatches (
     current_policy jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     replay_subject bytea,
+    provider_key text,
+    CONSTRAINT workflow_action_dispatches_provider_key_format CHECK (
+        provider_key IS NULL OR (effect_kind = 'remote' AND provider_key ~ '^openbot-write:v1:[0-9a-f]{64}$')
+    ),
     CONSTRAINT workflow_action_dispatches_attempt_number_check CHECK ((attempt_number > 0)),
     CONSTRAINT workflow_action_dispatches_current_policy_check CHECK (((jsonb_typeof(current_policy) = 'object'::text) AND (octet_length((current_policy)::text) <= 524288))),
     CONSTRAINT workflow_action_dispatches_effect_kind_check CHECK ((effect_kind = ANY (ARRAY['local'::text, 'remote'::text, 'message'::text, 'local_agent'::text]))),
@@ -6361,7 +6367,15 @@ CREATE TABLE public.workflow_waits (
     child_run_id uuid,
     child_ordinal integer,
     child_tool_call_id uuid,
+    child_tool_kind text,
+    child_tool_position integer,
     parked_attempt_number integer,
+    CONSTRAINT workflow_wait_child_tool_position_shape CHECK (
+        (child_tool_call_id IS NULL AND child_tool_kind IS NULL AND child_tool_position IS NULL)
+        OR (child_tool_call_id IS NOT NULL AND child_tool_kind IS NOT NULL
+            AND child_tool_kind IN ('workflow_tool', 'channel_call')
+            AND child_tool_position IS NOT NULL AND child_tool_position > 0)
+    ),
     agent_exchange_id uuid,
     CONSTRAINT workflow_wait_child CHECK ((((reason = 'child_run'::text) = (child_run_id IS NOT NULL)) AND ((reason = 'child_run'::text) = ((child_ordinal IS NOT NULL) <> (child_tool_call_id IS NOT NULL))) AND ((reason = 'child_run'::text) OR ((child_ordinal IS NULL) AND (child_tool_call_id IS NULL))) AND ((child_ordinal IS NULL) OR ((child_ordinal >= 1) AND (child_ordinal <= 1000))) AND ((parked_attempt_number IS NOT NULL) = ((child_tool_call_id IS NOT NULL) OR (reason='agent_turn'))) AND ((parked_attempt_number IS NULL) OR (parked_attempt_number >= 1)))),
     CONSTRAINT workflow_wait_correlation CHECK (((correlation IS NULL) OR ((octet_length(correlation) >= 1) AND (octet_length(correlation) <= 256)))),
@@ -8162,6 +8176,10 @@ CREATE UNIQUE INDEX workflow_wait_child_ordinal ON public.workflow_waits(company
 -- One child per saved model tool call of an agent execution (07-D2 §D2.3).
 CREATE UNIQUE INDEX workflow_wait_child_tool_call ON public.workflow_waits(company_id,run_id,execution_id,child_tool_call_id) WHERE child_tool_call_id IS NOT NULL;
 
+CREATE UNIQUE INDEX workflow_wait_child_tool_position
+    ON public.workflow_waits(company_id,run_id,execution_id,child_tool_kind,child_tool_position)
+    WHERE child_tool_kind IS NOT NULL;
+
 CREATE UNIQUE INDEX workflow_wait_one_active ON public.workflow_waits(company_id,run_id,execution_id) WHERE state='waiting';
 
 
@@ -9524,6 +9542,20 @@ CREATE TRIGGER workflow_message_destination_in_app BEFORE INSERT ON public.workf
 --
 -- Name: workflow_waits workflow_effect_wait_guard; Type: TRIGGER; Schema: public; Owner: -
 --
+
+CREATE FUNCTION public.preserve_workflow_child_tool_position() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'Workflow child launch position is immutable'
+        USING ERRCODE='23514', CONSTRAINT='workflow_wait_child_tool_position';
+END $$;
+
+CREATE TRIGGER workflow_wait_child_tool_position_immutable
+    BEFORE UPDATE OF child_tool_kind, child_tool_position ON public.workflow_waits
+    FOR EACH ROW WHEN (OLD.child_tool_kind IS DISTINCT FROM NEW.child_tool_kind
+        OR OLD.child_tool_position IS DISTINCT FROM NEW.child_tool_position)
+    EXECUTE FUNCTION public.preserve_workflow_child_tool_position();
 
 CREATE CONSTRAINT TRIGGER workflow_tool_child_wait_continuation AFTER UPDATE ON public.workflow_waits DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.state = 'waiting'::text) AND (new.state = 'completed'::text) AND (new.reason = 'child_run'::text) AND (new.child_tool_call_id IS NOT NULL))) EXECUTE FUNCTION public.workflow_tool_child_wait_continuation_guard();
 
@@ -16358,7 +16390,7 @@ CREATE TABLE public.departments (
     learning_mode_changed_by uuid,
     learning_mode_changed_at timestamp with time zone,
     learning_mode_change_reason text,
-    learning_signals_dropped bigint NOT NULL DEFAULT 0,
+    learning_cap_signals_dropped bigint NOT NULL DEFAULT 0,
     learning_pass_run_id uuid,
     learning_pass_workflow_id uuid,
     learning_pass_version_id uuid,
@@ -16366,7 +16398,7 @@ CREATE TABLE public.departments (
     learning_pass_schedule_id uuid,
     learning_analyst_agent_id uuid,
     learning_last_skipped_above_level integer NOT NULL DEFAULT 0,
-    learning_last_signals_dropped bigint NOT NULL DEFAULT 0,
+    learning_review_signals_dropped bigint NOT NULL DEFAULT 0,
     CONSTRAINT departments_pkey PRIMARY KEY (id),
     CONSTRAINT departments_company_id_id_key UNIQUE (company_id, id),
     CONSTRAINT departments_company_slug_key UNIQUE (company_id, slug),
@@ -16391,9 +16423,9 @@ CREATE TABLE public.departments (
     CONSTRAINT departments_root_standing CHECK (NOT (is_root AND kind = 'goal')),
     CONSTRAINT departments_learning_mode_check CHECK (learning_mode IN ('off', 'review', 'auto')),
     CONSTRAINT departments_learning_revision_check CHECK (learning_revision >= 0),
-    CONSTRAINT departments_learning_signals_dropped_check CHECK (learning_signals_dropped >= 0),
+    CONSTRAINT departments_learning_cap_signals_dropped_check CHECK (learning_cap_signals_dropped >= 0),
     CONSTRAINT departments_learning_last_skipped_check CHECK (learning_last_skipped_above_level >= 0),
-    CONSTRAINT departments_learning_last_dropped_check CHECK (learning_last_signals_dropped >= 0),
+    CONSTRAINT departments_learning_review_dropped_check CHECK (learning_review_signals_dropped >= 0),
     CONSTRAINT departments_learning_mode_audit_check CHECK (((learning_revision = 0) AND (learning_mode_changed_by IS NULL) AND (learning_mode_changed_at IS NULL) AND (learning_mode_change_reason IS NULL)) OR ((learning_revision > 0) AND (learning_mode_changed_by IS NOT NULL) AND (learning_mode_changed_at IS NOT NULL) AND (learning_mode_change_reason IS NOT NULL) AND (char_length(btrim(learning_mode_change_reason)) BETWEEN 1 AND 500)))
 );
 CREATE UNIQUE INDEX departments_one_root ON public.departments(company_id) WHERE is_root;
@@ -24086,12 +24118,6 @@ CREATE TABLE public.learnings (
         REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
     CONSTRAINT learnings_workflow_fk FOREIGN KEY (company_id, workflow_id)
         REFERENCES public.workflow_definitions(company_id, id) ON DELETE CASCADE,
-    CONSTRAINT learnings_decision_fk FOREIGN KEY (company_id, decision_id)
-        REFERENCES public.workflow_decisions(company_id, id),
-    CONSTRAINT learnings_pass_run_fk FOREIGN KEY (company_id, pass_run_id)
-        REFERENCES public.workflow_runs(company_id, id),
-    CONSTRAINT learnings_retired_pass_run_fk FOREIGN KEY (company_id, retired_pass_run_id)
-        REFERENCES public.workflow_runs(company_id, id),
     CONSTRAINT learnings_retired_pass_run_check CHECK (
         (retired_reason IS NOT DISTINCT FROM 'pass_reviewed') = (retired_pass_run_id IS NOT NULL)
     ),
@@ -24125,6 +24151,18 @@ CREATE TABLE public.learnings (
     CONSTRAINT learnings_not_self_replace CHECK (replaces_id IS NULL OR replaces_id <> id)
 );
 
+CREATE TABLE public.learning_add_commands (
+    company_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    command_key text NOT NULL CHECK (command_key ~ '^[A-Za-z0-9_.:-]{1,128}$'),
+    fingerprint bytea NOT NULL CHECK (octet_length(fingerprint) = 32),
+    learning_id uuid NOT NULL,
+    PRIMARY KEY (company_id, actor_id, command_key),
+    UNIQUE (company_id, learning_id),
+    FOREIGN KEY (company_id, learning_id)
+        REFERENCES public.learnings(company_id, id) ON DELETE CASCADE
+);
+
 CREATE UNIQUE INDEX learnings_one_active_replacement
     ON public.learnings (company_id, replaces_id)
     WHERE state = 'active'::text AND replaces_id IS NOT NULL;
@@ -24140,6 +24178,18 @@ CREATE INDEX learnings_active_desk_idx
 CREATE INDEX learnings_active_step_idx
     ON public.learnings (company_id, workflow_id, step_key, kind, created_at, id)
     WHERE state = 'active'::text AND scope = 'step'::text;
+
+CREATE INDEX learnings_retired_department_idx
+    ON public.learnings (company_id, department_id, retired_at DESC, id DESC)
+    WHERE state = 'retired' AND scope = 'department';
+
+CREATE INDEX learnings_retired_desk_idx
+    ON public.learnings (company_id, channel_id, retired_at DESC, id DESC)
+    WHERE state = 'retired' AND scope = 'desk';
+
+CREATE INDEX learnings_retired_step_idx
+    ON public.learnings (company_id, workflow_id, retired_at DESC, id DESC)
+    WHERE state = 'retired' AND scope = 'step';
 
 CREATE FUNCTION public.guard_learning_insert() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -24333,6 +24383,13 @@ CREATE UNIQUE INDEX learning_signals_one_failure_per_run_idx
     ON public.learning_signals (company_id, run_id)
     WHERE kind = 'run_failure'::text;
 
+-- Run retirement probes these foreign keys across every signal kind and state.
+CREATE INDEX learning_signals_run_fk_idx
+    ON public.learning_signals (company_id, run_id);
+
+CREATE INDEX learning_signals_pass_run_fk_idx
+    ON public.learning_signals (company_id, pass_run_id);
+
 CREATE INDEX learning_signals_pending_dept_idx
     ON public.learning_signals (company_id, department_id, queued_at, id)
     WHERE state = 'pending'::text;
@@ -24482,21 +24539,22 @@ CREATE UNIQUE INDEX departments_learning_pass_schedule_unique
     ON public.departments (company_id, learning_pass_schedule_id)
     WHERE learning_pass_schedule_id IS NOT NULL;
 
-CREATE INDEX learnings_retired_pass_run_idx ON public.learnings (company_id, retired_pass_run_id)
-    WHERE retired_pass_run_id IS NOT NULL;
-
 CREATE TABLE public.learning_sources (
     company_id uuid NOT NULL,
     learning_id uuid NOT NULL,
     signal_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('decision_feedback', 'teach', 'suggestion', 'run_failure')),
+    external boolean NOT NULL,
+    access_level public.access_level NOT NULL,
+    author jsonb NOT NULL CHECK (public.valid_learning_signal_author(author)),
+    captured_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT learning_sources_pkey PRIMARY KEY (company_id, learning_id, signal_id),
     CONSTRAINT learning_sources_company_fk FOREIGN KEY (company_id)
         REFERENCES public.companies(id) ON DELETE CASCADE,
     CONSTRAINT learning_sources_learning_fk FOREIGN KEY (company_id, learning_id)
-        REFERENCES public.learnings(company_id, id) ON DELETE CASCADE,
-    CONSTRAINT learning_sources_signal_fk FOREIGN KEY (company_id, signal_id)
-        REFERENCES public.learning_signals(company_id, id) ON DELETE CASCADE
+        REFERENCES public.learnings(company_id, id) ON DELETE CASCADE
 );
 
 CREATE INDEX learning_sources_signal_idx
@@ -24519,6 +24577,7 @@ CREATE TABLE public.learning_step_receipts (
     step_kind text NOT NULL,
     output jsonb NOT NULL,
     raised_content_level public.access_level DEFAULT 0 NOT NULL,
+    gather_read_ceiling public.access_level CHECK (gather_read_ceiling IS NULL OR step_kind = 'learning.gather'),
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT learning_step_receipts_pkey PRIMARY KEY (company_id, run_id, execution_id),
     CONSTRAINT learning_step_receipts_company_fk FOREIGN KEY (company_id)
@@ -24528,6 +24587,19 @@ CREATE TABLE public.learning_step_receipts (
     CONSTRAINT learning_step_receipts_execution_fk FOREIGN KEY (company_id, run_id, execution_id)
         REFERENCES public.workflow_executions(company_id, run_id, id) ON DELETE CASCADE,
     CONSTRAINT learning_step_receipts_kind_check CHECK (step_kind IN ('learning.gather', 'learning.apply'))
+);
+
+-- The visible active set and absorbed subset belong to the managed department
+-- and typed fold scope. Declines persist independently of workflow history.
+CREATE TABLE public.learning_fold_declines (
+    company_id uuid NOT NULL,
+    department_id uuid NOT NULL,
+    scope jsonb NOT NULL,
+    active_digest bytea NOT NULL CHECK (octet_length(active_digest) = 32),
+    absorbed_digest bytea NOT NULL CHECK (octet_length(absorbed_digest) = 32),
+    PRIMARY KEY (company_id, department_id, scope, active_digest, absorbed_digest),
+    FOREIGN KEY (company_id, department_id)
+        REFERENCES public.departments(company_id, id) ON DELETE CASCADE
 );
 
 -- Feedback learning (plan/feedback-learning 04): immutable skill revisions and layer-attached skills.
@@ -24569,8 +24641,6 @@ CREATE TABLE public.skill_revisions (
         REFERENCES public.skills(id) ON DELETE CASCADE,
     CONSTRAINT skill_revisions_company_skill_fk FOREIGN KEY (company_id, skill_id)
         REFERENCES public.skills(company_id, id) ON DELETE CASCADE,
-    CONSTRAINT skill_revisions_decision_fk FOREIGN KEY (company_id, decision_id)
-        REFERENCES public.workflow_decisions(company_id, id),
     CONSTRAINT skill_revisions_restored_from_fk FOREIGN KEY (skill_id, restored_from_id)
         REFERENCES public.skill_revisions(skill_id, id)
 );

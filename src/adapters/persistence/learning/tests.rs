@@ -257,9 +257,20 @@ impl LearningFixture {
 
     async fn create_workflow(&self, managing_dept: DepartmentId) -> WorkflowId {
         let id = Uuid::new_v4();
-        let source = format!(
-            "format_version: 1\nworkflow_id: {id}\ninput_schema: {{type: object}}\nparameter_schema: {{type: object, additionalProperties: false}}\noutput_schema: true\nresources: []\nentry: start\nsteps:\n  start:\n    type: data.map\n    with:\n      value: {{ref: /input}}\n      output_schema: {{literal: true}}\n    routes: {{success: $end}}\nlimits: {{max_steps: 10, max_context_bytes: 65536}}\n"
-        );
+        let source = serde_json::json!({
+            "format_version": 1, "workflow_id": id, "entry": "route",
+            "input_schema": {"type": "object"}, "parameter_schema": {"type": "object"},
+            "output_schema": true, "resources": [],
+            "steps": {
+                "route": {"type":"ai.classify", "with": {
+                    "agent": {"literal": "assistant"}, "context": {"ref": "/input"},
+                    "output_schema": {"literal": {"type": "string", "enum": ["billing"]}}
+                }, "routes": {"success": "draft"}},
+                "draft": {"type": "agent.run", "with": {"agent": {"literal": "assistant"}},
+                          "routes": {"success": "$end"}}
+            }
+        })
+        .to_string();
         sqlx::query(
             "INSERT INTO workflow_definitions (company_id, id, managing_department_id, revision, title, description, source) \
              VALUES ($1, $2, $3, 1, 'Test Workflow', 'desc', $4)",
@@ -745,11 +756,11 @@ async fn learning_authority_and_level_redaction() {
             AddLearning {
                 scope: LearningScope::Step {
                     workflow_id: workflow,
-                    step_key: "classify".into(),
+                    step_key: "route".into(),
                 },
                 kind: LearningKind::Example,
                 text: "Duplicate charge".into(),
-                label: Some("refund".into()),
+                label: Some("billing".into()),
                 access_level: AccessLevel::L1,
             },
         )
@@ -898,7 +909,7 @@ async fn learning_authority_and_level_redaction() {
         "INSERT INTO workflow_versions \
              (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
               description, source, bundle, content_hash, agent_ids, max_context_bytes) \
-         VALUES ($1, $2, $3, 1, 'bound-wf', $4, 'Bound WF', '', 'name: bound', '\\x00'::bytea, \
+         VALUES ($1, $2, $3, 1, 'bound-wf', $4, 'Bound WF', '', 'steps: {triage: {type: agent.run}}', '\\x00'::bytea, \
                  $5, ARRAY[]::uuid[], 1024)",
     )
     .bind(f.company.as_uuid())

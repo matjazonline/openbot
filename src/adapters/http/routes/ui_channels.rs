@@ -281,7 +281,7 @@ async fn channels_page(
     let creating = matches!(query.new.as_deref(), Some("1") | Some("true"));
     let pane_html = match (creating, selected) {
         (true, _) => view.create_pane(&pages::ChannelDraft::default(), None),
-        (false, Some(channel)) => view.edit_pane(channel, &selected_automation, None, None),
+        (false, Some(channel)) => view.edit_pane(channel, &selected_automation, None, None, 0),
         (false, None) => {
             pages::channel_settings_empty_pane(NO_SELECTION, pages::FragmentSwap::Inline)
         }
@@ -338,7 +338,7 @@ async fn edit_pane(
     let channel = view.channel(channel_id).await?;
     let automation = view.automation(channel.id).await?;
 
-    Ok(Html(view.edit_pane(&channel, &automation, None, None)))
+    Ok(Html(view.edit_pane(&channel, &automation, None, None, 0)))
 }
 
 /// POST /ui/channels - Create a channel from the pane's Simple or Advanced form (Protected).
@@ -372,7 +372,7 @@ async fn create_channel(
     };
 
     match created {
-        Ok(channel) => view.saved_response(&channel).await,
+        Ok(channel) => view.saved_response(&channel, 0).await,
         Err(err) => rejected(format!("Failed to create desk: {err}")),
     }
 }
@@ -397,6 +397,7 @@ async fn update_channel(
             &automation,
             Some(&submitted.draft()),
             Some(&message),
+            0,
         ))
         .into_response())
     };
@@ -405,7 +406,7 @@ async fn update_channel(
         Ok(write) => {
             workspace
                 .channel_use_cases
-                .update_channel(
+                .update_channel_with_effects(
                     workspace.user_id,
                     company.id,
                     channel_id,
@@ -418,7 +419,10 @@ async fn update_channel(
     };
 
     match saved {
-        Ok(channel) => view.saved_response(&channel).await,
+        Ok(saved) => {
+            view.saved_response(&saved.channel, saved.withheld_layer_attachments)
+                .await
+        }
         Err(err) => rejected(format!("Failed to save desk: {err}")),
     }
 }
@@ -544,6 +548,7 @@ impl ChannelSettingsView<'_> {
         automation: &ChannelAutomation,
         draft: Option<&pages::ChannelDraft<'_>>,
         error: Option<&str>,
+        withheld_layer_attachments: i64,
     ) -> String {
         pages::channel_edit_pane(&pages::ChannelEditPane {
             company: self.company,
@@ -554,6 +559,7 @@ impl ChannelSettingsView<'_> {
             spam_scan_enabled: self.config.is_spam_scan_enabled(),
             draft,
             error,
+            withheld_layer_attachments,
             departments: &self.departments,
         })
     }
@@ -571,9 +577,13 @@ impl ChannelSettingsView<'_> {
 
     /// What every successful write returns: the saved channel's pane, with the sidebar list
     /// refreshed beside it so a create, rename or slug change shows up immediately.
-    async fn saved_response(&self, channel: &Channel) -> AppResult<Response> {
+    async fn saved_response(
+        &self,
+        channel: &Channel,
+        withheld_layer_attachments: i64,
+    ) -> AppResult<Response> {
         let automation = self.automation(channel.id).await?;
-        let pane = self.edit_pane(channel, &automation, None, None);
+        let pane = self.edit_pane(channel, &automation, None, None, withheld_layer_attachments);
         let desks = self.channels().await?;
         let list = pages::channel_settings_list(
             &self.list(&desks, Some(channel.id)),

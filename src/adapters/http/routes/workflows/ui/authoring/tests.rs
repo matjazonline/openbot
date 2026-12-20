@@ -68,9 +68,13 @@ impl Fixture {
             departments: reads.0,
             attention: reads.1,
             learning: Some(Arc::new(
-                crate::application::learning::LearningUseCases::new(shared),
+                crate::application::learning::LearningUseCases::new(shared.clone()),
             )),
-            skills: None,
+            skills: Some(Arc::new(crate::use_cases::skill::SkillUseCases::new(
+                shared.clone(),
+                shared.clone(),
+                shared,
+            ))),
             config: crate::adapters::http::routes::ui::stream_tests::test_config(),
             user,
         }
@@ -723,20 +727,17 @@ async fn learning_workflow_tab_renders_learnings_and_orphans() {
     )
     .await
     .unwrap();
-    luc.add_manual(
-        f.owner,
-        CompanyId::new(f.company),
-        crate::application::learning::AddLearning {
-            scope: crate::entities::learning::LearningScope::Step {
-                workflow_id: WorkflowId::new(workflow),
-                step_key: "removed_step".into(),
-            },
-            kind: crate::entities::learning::LearningKind::Rule,
-            text: "Legacy step note".into(),
-            label: None,
-            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
-        },
+    // A previous version had this step. Seed the historical active row directly
+    // because new adds now validate the current target.
+    sqlx::query(
+        "INSERT INTO learnings (id, company_id, workflow_id, scope, step_key, kind, text, origin, created_by)
+         VALUES ($1, $2, $3, 'step', 'removed_step', 'rule', 'Legacy step note', 'manual', $4)",
     )
+    .bind(Uuid::new_v4())
+    .bind(f.company)
+    .bind(workflow)
+    .bind(serde_json::to_value(crate::entities::creation::CreationProvenance::user(f.owner)).unwrap())
+    .execute(f.persistence.pool())
     .await
     .unwrap();
 
@@ -757,6 +758,96 @@ async fn learning_workflow_tab_renders_learnings_and_orphans() {
     assert!(page.contains("Use concise bullet points"), "{page}");
     assert!(page.contains("Orphaned step learnings"), "{page}");
     assert!(page.contains("removed_step"), "{page}");
+}
+
+#[tokio::test]
+async fn learning_preview_dependency_failure_blocks_a_new_publish_and_keeps_replay() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let agent = f.agent("Assistant", "assistant").await;
+    f.publish_agent(agent).await;
+    let workflow = Uuid::new_v4();
+    let source = example("agent.run", workflow).to_string();
+    f.draft(workflow, "Dependency check", &source).await;
+    let publish_form = || {
+        form(&[
+            ("expected_revision", "1"),
+            ("command_key", "practice-reads"),
+        ])
+    };
+    let versions = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM workflow_versions WHERE company_id=$1 AND workflow_id=$2",
+        )
+        .bind(f.company)
+        .bind(workflow)
+        .fetch_one(f.persistence.pool())
+    };
+    for learning_missing in [true, false] {
+        let without_dependency = || {
+            let mut ui = f.ui(f.owner);
+            if learning_missing {
+                ui.learning = None;
+            } else {
+                ui.skills = None;
+            }
+            ui
+        };
+        let ui = without_dependency();
+        let state = validated(
+            &ui,
+            f.company,
+            workflow,
+            1,
+            Typed {
+                expected_revision: 1,
+                title: "Dependency check".into(),
+                description: String::new(),
+                source: source.clone(),
+            },
+            pages::WorkflowSelections::default(),
+        )
+        .await
+        .unwrap();
+        let preview = ui
+            .pane_html(f.company, workflow, pages::WorkflowTab::Editor, state)
+            .await
+            .unwrap();
+        assert!(
+            preview.contains("Could not check step learnings and skills"),
+            "{preview}"
+        );
+        assert!(!preview.contains("id=\"workflow-preview\""), "{preview}");
+        let response = publish(
+            without_dependency(),
+            Path(workflow),
+            f.query(),
+            publish_form(),
+        )
+        .await
+        .unwrap();
+        let fragment = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&fragment)
+                .contains("Could not check step learnings and skills")
+        );
+        assert_eq!(versions().await.unwrap(), 0);
+    }
+    let published = publish(f.ui(f.owner), Path(workflow), f.query(), publish_form())
+        .await
+        .unwrap();
+    assert!(published.headers().contains_key("HX-Push-Url"));
+    let mut retry = f.ui(f.owner);
+    retry.learning = None;
+    retry.skills = None;
+    let replay = publish(retry, Path(workflow), f.query(), publish_form())
+        .await
+        .unwrap();
+    assert!(replay.headers().contains_key("HX-Push-Url"));
+    assert_eq!(versions().await.unwrap(), 1);
 }
 
 /// Browser fixture for `scripts/tests/learning-browser.mjs` (`plan/.archive/feedback-learning` 06): the

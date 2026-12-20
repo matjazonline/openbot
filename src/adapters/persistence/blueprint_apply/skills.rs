@@ -71,6 +71,7 @@ pub(super) async fn update(
         record.current_revision_id,
         &write,
         None,
+        None,
     )
     .await?;
     Ok(())

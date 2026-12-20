@@ -511,6 +511,7 @@ fn access_mode_ui_desk_form_requires_owner_defaults_root_and_offers_public() {
         ..mailbox_channel(tree.company.id)
     };
     let html = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         company: &tree.company,
         app_domain_name: "example.com",
         channel: &owned,
@@ -873,6 +874,7 @@ pub(super) fn desk_access_browser_fixtures() -> [(&'static str, String); 4] {
         error: None,
     });
     let modern_edit = channel_edit_pane(&ChannelEditPane {
+        withheld_layer_attachments: 0,
         company: &company,
         app_domain_name: "example.test",
         channel: &channel,

@@ -42,6 +42,56 @@ impl FromRef<AppState> for LearningRouteState {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum HistoryScope {
+    Department,
+    Desk,
+    Workflow,
+}
+
+#[derive(serde::Deserialize)]
+struct HistoryQuery {
+    company_id: Option<uuid::Uuid>,
+    scope: HistoryScope,
+    owner_id: uuid::Uuid,
+    before: Option<chrono::DateTime<chrono::Utc>>,
+    before_id: Option<uuid::Uuid>,
+}
+
+impl HistoryQuery {
+    fn scope(&self) -> crate::application::learning::LearningOwnerScope {
+        use crate::application::learning::LearningOwnerScope;
+        match self.scope {
+            HistoryScope::Department => LearningOwnerScope::Department(
+                crate::entities::department::DepartmentId::new(self.owner_id),
+            ),
+            HistoryScope::Desk => LearningOwnerScope::Desk(self.owner_id),
+            HistoryScope::Workflow => LearningOwnerScope::Workflow(
+                crate::domain::workflow::WorkflowId::new(self.owner_id),
+            ),
+        }
+    }
+
+    fn cursor(
+        &self,
+    ) -> crate::app_error::AppResult<Option<crate::application::learning::LearningHistoryCursor>>
+    {
+        match (self.before, self.before_id) {
+            (None, None) => Ok(None),
+            (Some(retired_at), Some(id)) => {
+                Ok(Some(crate::application::learning::LearningHistoryCursor {
+                    retired_at,
+                    id,
+                }))
+            }
+            _ => Err(crate::app_error::AppError::BadRequest(
+                "Incomplete retired learning history cursor.".into(),
+            )),
+        }
+    }
+}
+
 pub(crate) const UI_WRITE_ROUTES: [&str; 17] = [
     "/ui/departments/{department_id}/learning-mode",
     "/ui/departments/{department_id}/learning-pass",
@@ -117,6 +167,11 @@ where
             "/api/companies/{company_id}/skills/{skill_id}/revisions/{revision_id}/usage",
             get(api::skill_revision_usage_json),
         )
+        .route(
+            "/api/companies/{company_id}/learnings/history",
+            get(api::retired_history_json),
+        )
+        .route("/ui/learnings/history", get(ui::ui_retired_history))
         // UI HTMX endpoints (department workspace, desk settings, workflow page)
         .route(
             "/ui/learnings/{learning_id}/usage",

@@ -418,6 +418,7 @@ async fn render_department_skills(
     department_id: Uuid,
     status: Option<&str>,
     error: Option<&str>,
+    warnings: &[LayerSkillWarning],
 ) -> AppResult<Html<String>> {
     let target = LayerSkillTarget::Department { department_id };
     let attachments = state
@@ -435,6 +436,7 @@ async fn render_department_skills(
         &attachable,
         status,
         error,
+        warnings,
     )))
 }
 
@@ -444,7 +446,16 @@ async fn ui_department_skills(
     Path(department_id): Path<Uuid>,
     Query(query): Query<CompanyQuery>,
 ) -> AppResult<Html<String>> {
-    render_department_skills(&state, user.id, query.company_id, department_id, None, None).await
+    render_department_skills(
+        &state,
+        user.id,
+        query.company_id,
+        department_id,
+        None,
+        None,
+        &[],
+    )
+    .await
 }
 
 async fn ui_attach_department_skill(
@@ -454,7 +465,7 @@ async fn ui_attach_department_skill(
     Query(query): Query<CompanyQuery>,
     Form(form): Form<AttachPayload>,
 ) -> AppResult<Html<String>> {
-    let (status, error) = match state
+    let (status, error, warnings) = match state
         .skill_use_cases
         .attach_layer_skill(
             user.id,
@@ -464,8 +475,8 @@ async fn ui_attach_department_skill(
         )
         .await
     {
-        Ok(_) => (Some("Department skill attached."), None),
-        Err(AppError::BadRequest(msg) | AppError::Conflict(msg)) => (None, Some(msg)),
+        Ok(result) => (Some("Department skill attached."), None, result.warnings),
+        Err(AppError::BadRequest(msg) | AppError::Conflict(msg)) => (None, Some(msg), Vec::new()),
         Err(err) => return Err(err),
     };
     render_department_skills(
@@ -475,6 +486,7 @@ async fn ui_attach_department_skill(
         department_id,
         status,
         error.as_deref(),
+        &warnings,
     )
     .await
 }
@@ -511,6 +523,7 @@ async fn ui_move_department_skill(
         department_id,
         status,
         error.as_deref(),
+        &[],
     )
     .await
 }
@@ -537,6 +550,7 @@ async fn ui_detach_department_skill(
         department_id,
         Some("Department skill detached."),
         None,
+        &[],
     )
     .await
 }
@@ -548,6 +562,7 @@ async fn render_desk_skills(
     channel_id: Uuid,
     status: Option<&str>,
     error: Option<&str>,
+    warnings: &[LayerSkillWarning],
 ) -> AppResult<Html<String>> {
     let target = LayerSkillTarget::Desk { channel_id };
     let attachments = state
@@ -565,6 +580,7 @@ async fn render_desk_skills(
         &attachable,
         status,
         error,
+        warnings,
     )))
 }
 
@@ -574,7 +590,16 @@ async fn ui_desk_skills(
     Path(channel_id): Path<Uuid>,
     Query(query): Query<CompanyQuery>,
 ) -> AppResult<Html<String>> {
-    render_desk_skills(&state, user.id, query.company_id, channel_id, None, None).await
+    render_desk_skills(
+        &state,
+        user.id,
+        query.company_id,
+        channel_id,
+        None,
+        None,
+        &[],
+    )
+    .await
 }
 
 async fn ui_attach_desk_skill(
@@ -584,7 +609,7 @@ async fn ui_attach_desk_skill(
     Query(query): Query<CompanyQuery>,
     Form(form): Form<AttachPayload>,
 ) -> AppResult<Html<String>> {
-    let (status, error) = match state
+    let (status, error, warnings) = match state
         .skill_use_cases
         .attach_layer_skill(
             user.id,
@@ -594,8 +619,8 @@ async fn ui_attach_desk_skill(
         )
         .await
     {
-        Ok(_) => (Some("Desk skill attached."), None),
-        Err(AppError::BadRequest(msg) | AppError::Conflict(msg)) => (None, Some(msg)),
+        Ok(result) => (Some("Desk skill attached."), None, result.warnings),
+        Err(AppError::BadRequest(msg) | AppError::Conflict(msg)) => (None, Some(msg), Vec::new()),
         Err(err) => return Err(err),
     };
     render_desk_skills(
@@ -605,6 +630,7 @@ async fn ui_attach_desk_skill(
         channel_id,
         status,
         error.as_deref(),
+        &warnings,
     )
     .await
 }
@@ -641,6 +667,7 @@ async fn ui_move_desk_skill(
         channel_id,
         status,
         error.as_deref(),
+        &[],
     )
     .await
 }
@@ -667,6 +694,7 @@ async fn ui_detach_desk_skill(
         channel_id,
         Some("Desk skill detached."),
         None,
+        &[],
     )
     .await
 }

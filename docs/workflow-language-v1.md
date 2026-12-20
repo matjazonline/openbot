@@ -366,15 +366,25 @@ does not take the missing-value fallback. The MCP handler fails the step on a re
 a call whose outcome is unknown is kept for reconciliation, not sent again. These fixtures perform
 no network or delivery work.
 
-A call to a tool reviewed as a write carries an idempotency key in `tools/call`
-`params._meta["openbot/idempotency-key"]`; reads carry none. By default the key identifies the
-step, workflow, tool, target and arguments within a run's lineage: a rerun, and a rerun of that
-rerun, share their original's lineage, and so do child runs with their parent. A rerun that sends
-the same arguments therefore sends the same key, while a new start, schedule fire or message sends
-a new one. With `idempotency_key`, the key is derived from that value, the company, the target and
-the tool alone, so separate runs with the same value send the same key; the value itself is never
-sent. Servers may ignore the key, and openbot never resends a call whose outcome is unknown.
+A company HTTP MCP call reviewed as a write carries a provider key in
+`tools/call` under `params._meta["openbot/idempotency-key"]`. Reads omit the key.
+The default key identifies the company, run lineage, workflow step, child position,
+caller, tool, target and frozen arguments. Every repeat round and child launch has
+a distinct position. A rerun with the same positions and arguments sends the
+same keys, including on a rerun of a rerun. A new start, schedule fire or message
+starts a new lineage. Identical direct calls by the same agent in one step share
+a key. A regenerated call with different arguments gets a different key.
 
+A reviewed write in `mcp.call` can set `idempotency_key` to a context-dependent
+binding producing 1–128 visible ASCII characters. OpenBot derives the wire key
+from that value, the company, target and tool. Separate runs can use the same
+business key. The literal business value stays in OpenBot.
+
+The original and a rerun can call the provider concurrently. A server that
+deduplicates keys atomically can apply a matching write once. A definitive MCP
+tool error is recorded as a tool error. A lost response after entry can leave
+an unknown effect for reconciliation. The run's Actions section shows the
+exact provider key for the dispatched write.
 
 ## Jev typed questions and images
 
@@ -561,8 +571,9 @@ whose skills exceed the inline budget receives it automatically, and it only rea
 already frozen in the step's preparation.
 
 
-Step-catalogue revision `workflow-catalogue-v1.14` extends `learning.gather` and `learning.apply` for effectiveness tracking and skill folding:
+Learning passes combine bounded feedback gathering with skill folding.
 
-- `learning.gather` outputs per-learning effectiveness fields (`runs_with` over the last 30 days from `run_practices`, `signals_after` within the pass's claimed signals, and `idle` when older than 90 days with zero scope runs), `fold_due` flags on every cap entry (`used * 4 >= cap * 3`), and `fold_skills` listing attached layer skills owned by the department when `fold_due` is true. A pass enters `state: "ready"` even with zero pending signals when any scope in the department has `fold_due: true`.
-- `learning.apply` accepts optional `folds` (at most 2 per pass; each folds 1–20 active learnings in one scope into a new or existing attached layer skill revision of at most 16 KiB and retires the absorbed learnings with `retired_reason = 'folded'` and `folded_into`). Folds never auto-apply: without `approval_step` every valid fold routes to `needs_review_folds` (subject to the run's read ceiling), and cap-reached auto-mode `add` proposals route to `needs_review` with `reason = "fold_needed"`. Idle `retire` proposals may omit `sources`.
+- `learning.gather` preserves the identifiers and trust fields of all claimed signals. It limits excerpts and the desk, step, learning and fold-skill lists, and reports `omitted_scopes` and `clipped_signal_fields`. Skill instructions offered as a fold target are complete. Caps report usage. Local `fold_due` flags reflect the visible learnings and feasible fold destinations included in the output.
+- A quiet pass exits before model entry when it has no actionable fold. Reviewers see effectiveness only for eligible runs and matching feedback in the 30 days preceding the pass. Counts require at least five eligible runs. Idle status is shown independently.
+- `learning.apply` accepts optional `folds` (at most 2 per pass; each folds 1–20 active learnings in one scope into a new or existing attached layer skill revision of at most 16 KiB and retires the absorbed learnings with `retired_reason = 'folded'` and `folded_into`). Folds never auto-apply: without `approval_step` eligible folds route to `needs_review_folds` (subject to the run's read ceiling and prior declines), and cap-reached auto-mode `add` proposals route to `needs_review` with `reason = "fold_needed"`. Idle `retire` proposals may omit `sources`.
 - Publishing a new workflow version accepts optional canonical `practice_moves` (persisted on `workflow_versions.practice_moves`). Each entry moves a removed model step's active learnings and step skills to a target model step (rejecting `learning.label_missing` when an `ai.classify` or `decision.agent` example's label is absent on the destination) or retires them (retiring only removed-label examples when the step still exists). Unmoved step learnings and skills remain active as orphans and resume applying automatically if a later published version restores that step key or label.

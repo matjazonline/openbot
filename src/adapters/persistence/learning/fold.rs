@@ -2,6 +2,7 @@
 //! step-practice migrations (`05` Batch D).
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::adapters::persistence::workflow::source_metadata::{BoundModelSteps, WorkflowSources};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -17,7 +18,7 @@ use crate::application::{
     ports::administration::ManagementTarget,
     workflow::{
         WorkflowActor,
-        authoring::{ModelStepDescriptor, extract_model_step_labels_from_str},
+        authoring::ModelStepDescriptor,
         lifecycle::{PracticeMove, PracticeMoveAction},
         registry::ModelStep,
     },
@@ -40,7 +41,7 @@ fn learning_changed(msg: &str) -> AppError {
     AppError::Conflict(format!("{LEARNING_CHANGED_CODE}: {msg}"))
 }
 
-fn scope_to_layer_target(scope: &LearningScope) -> LayerSkillTarget {
+pub(crate) fn scope_to_layer_target(scope: &LearningScope) -> LayerSkillTarget {
     match scope {
         LearningScope::Department { department_id } => LayerSkillTarget::Department {
             department_id: department_id.as_uuid(),
@@ -92,7 +93,7 @@ pub(crate) struct ReviewedFold {
 /// 2. `layer_skills` check / insert & compaction.
 /// 3. `learnings ORDER BY id ASC FOR UPDATE`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn apply_fold_on(
+pub(in crate::adapters::persistence) async fn apply_fold_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     actor_user_id: Uuid,
@@ -102,6 +103,7 @@ pub(crate) async fn apply_fold_on(
     target: &FoldTarget,
     instructions: &str,
     absorbs: &[LearningId],
+    sources: &crate::adapters::persistence::workflow::source_metadata::WorkflowSources,
 ) -> AppResult<FoldResult> {
     let instructions = instructions.trim();
     if instructions.is_empty() || instructions.len() > limits::MAX_FOLD_INSTRUCTIONS_BYTES {
@@ -447,6 +449,7 @@ pub(crate) async fn apply_fold_on(
         workflow_id,
         step_key,
     } = scope
+        && sources.is_model_only(workflow_id.as_uuid(), step_key)
     {
         let replaced_skill = match target {
             FoldTarget::Existing { skill_id, .. } => Some(*skill_id),
@@ -640,7 +643,7 @@ pub(crate) async fn apply_fold_on(
     })
 }
 
-async fn fold_target_unit_on(
+pub(crate) async fn fold_target_unit_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     scope: &LearningScope,
@@ -671,7 +674,7 @@ async fn fold_target_unit_on(
     })
 }
 
-async fn fold_scope_is_public_on(
+pub(crate) async fn fold_scope_is_public_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     scope: &LearningScope,
@@ -715,23 +718,6 @@ async fn check_fold_step_skill_cap_on(
     replaced_skill: Option<Uuid>,
     new_bytes: usize,
 ) -> AppResult<()> {
-    let sources: Vec<String> = sqlx::query_scalar(
-        "SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2 \
-         UNION ALL \
-         SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    let is_model_only = sources.iter().any(|src| {
-        extract_model_step_labels_from_str(src)
-            .get(step_key)
-            .is_some_and(|d| matches!(d.step_type, ModelStep::Classify | ModelStep::Decide))
-    });
-    if !is_model_only {
-        return Ok(());
-    }
     let existing_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(octet_length(rev.instructions)), 0)::bigint \
            FROM layer_skills AS ls \
@@ -765,6 +751,20 @@ pub(super) async fn fold_manual(
     company: CompanyId,
     input: FoldLearningsInput,
 ) -> AppResult<FoldResult> {
+    let workflows: Vec<_> = match &input.scope {
+        LearningScope::Step { workflow_id, .. } => vec![workflow_id.as_uuid()],
+        _ => Vec::new(),
+    };
+    let sources = if workflows.is_empty() {
+        WorkflowSources::default()
+    } else {
+        WorkflowSources::load_on(
+            &mut *persistence.pool().acquire().await?,
+            company,
+            &workflows,
+        )
+        .await?
+    };
     let mut tx = management::begin(persistence, company, actor).await?;
     let actor_level = match &input.scope {
         LearningScope::Department { department_id } => {
@@ -858,6 +858,11 @@ pub(super) async fn fold_manual(
         }
     };
 
+    if !sources.is_current_on(&mut tx, company, &workflows).await? {
+        return Err(learning_changed(
+            "The workflow changed while preparing the fold.",
+        ));
+    }
     let result = apply_fold_on(
         &mut tx,
         company,
@@ -868,6 +873,7 @@ pub(super) async fn fold_manual(
         &input.target,
         &input.instructions,
         &input.absorbs,
+        &sources,
     )
     .await?;
     tx.commit().await?;
@@ -878,12 +884,13 @@ pub(super) async fn fold_manual(
 /// `FBL-P05-G1-F5`, `FBL-P05-G1-F6`).
 ///
 /// Caller holds `companies FOR NO KEY UPDATE`. Locks `workflow_definitions FOR UPDATE` first.
-pub(crate) async fn apply_publish_practice_moves_on(
+pub(in crate::adapters::persistence) async fn apply_publish_practice_moves_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     workflow_id: WorkflowId,
     actor: WorkflowActor,
-    draft_source: &str,
+    new_steps: &BTreeMap<String, ModelStepDescriptor>,
+    bound_steps: &BoundModelSteps,
     moves: &[PracticeMove],
 ) -> AppResult<()> {
     if moves.is_empty() {
@@ -901,9 +908,10 @@ pub(crate) async fn apply_publish_practice_moves_on(
         return Err(AppError::NotFound("Workflow definition not found.".into()));
     }
 
-    let new_steps = extract_model_step_labels_from_str(draft_source);
-
     // 1. Validate directive graph (no duplicates, no overlap between `from_step` and `to_step`).
+    bound_steps
+        .ensure_current_on(tx, company, workflow_id.as_uuid())
+        .await?;
     let mut from_set: BTreeSet<String> = BTreeSet::new();
     let mut to_set: BTreeSet<String> = BTreeSet::new();
     let mut normalized_moves: Vec<(String, Option<String>)> = Vec::with_capacity(moves.len());
@@ -928,16 +936,7 @@ pub(crate) async fn apply_publish_practice_moves_on(
                         "Invalid to_step in practice_moves.".into(),
                     ));
                 }
-                if new_steps.contains_key(&from) {
-                    return Err(AppError::BadRequest(format!(
-                        "Cannot move step '{from}' because it still exists in the new version."
-                    )));
-                }
-                if !new_steps.contains_key(&to) {
-                    return Err(AppError::BadRequest(format!(
-                        "Target step '{to}' is not a model step in the new version."
-                    )));
-                }
+                practice_move_target(new_steps, &from, &to)?;
                 to_set.insert(to.clone());
                 normalized_moves.push((from, Some(to)));
             }
@@ -1040,6 +1039,7 @@ pub(crate) async fn apply_publish_practice_moves_on(
                     &mut to_rules_count,
                     &mut to_examples_count,
                     &provenance_json,
+                    bound_steps,
                 )
                 .await?;
             }
@@ -1115,19 +1115,21 @@ async fn move_step_learnings_and_skills_on(
     to_rules_count: &mut BTreeMap<String, usize>,
     to_examples_count: &mut BTreeMap<String, usize>,
     provenance_json: &serde_json::Value,
+    bound_steps: &BoundModelSteps,
 ) -> AppResult<usize> {
     // 1. Validate every example's label exists on `to_step` BEFORE mutating anything.
     let mut add_rules = 0usize;
     let mut add_examples = 0usize;
     for l in from_learnings {
         if l.kind == "example" {
-            let label_ok = matches!(
-                target_desc.step_type,
-                ModelStep::Classify | ModelStep::Decide
-            ) && l
-                .label
-                .as_deref()
-                .is_some_and(|lbl| target_desc.labels.contains(lbl));
+            let label_ok = l.label.as_deref().is_some_and(|label| {
+                crate::application::workflow::authoring::validate_step_learning(
+                    to_step,
+                    Some(&target_desc.labels),
+                    Some(label),
+                )
+                .is_ok()
+            });
             if !label_ok {
                 return Err(AppError::BadRequest(format!(
                     "{LEARNING_LABEL_MISSING_CODE}: target step '{to_step}' does not define label '{}'.",
@@ -1234,14 +1236,7 @@ async fn move_step_learnings_and_skills_on(
         )));
     }
     if !to_move_ids.is_empty()
-        && (target_desc.step_type != ModelStep::AgentRun
-            || crate::adapters::persistence::skill::revisions::step_is_bound_model_only_on(
-                tx,
-                company,
-                workflow_id.as_uuid(),
-                to_step,
-            )
-            .await?)
+        && (target_desc.step_type != ModelStep::AgentRun || bound_steps.is_model_only(to_step))
     {
         let bytes: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(octet_length(revision.instructions)), 0)::bigint
@@ -1333,6 +1328,23 @@ fn is_missing_label_example(learning: &StepLearningRowProxy, kept: &ModelStepDes
             .is_some_and(|label| kept.labels.contains(label))
 }
 
+fn practice_move_target<'a>(
+    steps: &'a BTreeMap<String, ModelStepDescriptor>,
+    from_step: &str,
+    to_step: &str,
+) -> AppResult<&'a ModelStepDescriptor> {
+    if steps.contains_key(from_step) {
+        return Err(AppError::Conflict(format!(
+            "Cannot move step '{from_step}' because it still exists as a model step."
+        )));
+    }
+    steps.get(to_step).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "Target step '{to_step}' is not an active model step."
+        ))
+    })
+}
+
 /// Manual orphan move from the workflow Learnings page (`05` Batch D #3).
 pub(super) async fn move_orphan_step_practices(
     persistence: &PostgresPersistence,
@@ -1342,6 +1354,11 @@ pub(super) async fn move_orphan_step_practices(
     from_step: &str,
     to_step: &str,
 ) -> AppResult<usize> {
+    let mut conn = persistence.pool().acquire().await?;
+    let metadata = WorkflowSources::load_on(&mut conn, company, &[workflow.as_uuid()]).await?;
+    let bound_steps = BoundModelSteps::load_on(&mut conn, company, workflow.as_uuid()).await?;
+    drop(conn);
+
     let mut tx = management::begin(persistence, company, actor).await?;
     let level = management::authorize_target_on(
         &mut tx,
@@ -1351,26 +1368,11 @@ pub(super) async fn move_orphan_step_practices(
     )
     .await?;
 
-    let latest_source: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1), \
-             (SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2) \
-         )",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow.as_uuid())
-    .fetch_optional(&mut *tx)
-    .await?
-    .flatten();
-    let Some(source) = latest_source else {
-        return Err(AppError::NotFound("Workflow not found.".into()));
-    };
-    let steps = extract_model_step_labels_from_str(&source);
-    let Some(target_desc) = steps.get(to_step) else {
-        return Err(AppError::BadRequest(format!(
-            "Target step '{to_step}' is not an active model step."
-        )));
-    };
+    let steps = current_model_steps_on(&mut tx, company, workflow, &metadata).await?;
+    bound_steps
+        .ensure_current_on(&mut tx, company, workflow.as_uuid())
+        .await?;
+    let target_desc = practice_move_target(&steps, from_step, to_step)?;
 
     let keys = vec![from_step.to_owned(), to_step.to_owned()];
     let _locked_skills: Vec<Uuid> = sqlx::query_scalar(
@@ -1425,6 +1427,7 @@ pub(super) async fn move_orphan_step_practices(
         &mut to_rules,
         &mut to_examples,
         &prov,
+        &bound_steps,
     )
     .await?;
 
@@ -1433,7 +1436,7 @@ pub(super) async fn move_orphan_step_practices(
         &mut tx,
         company,
         workflow.as_uuid(),
-        &source,
+        &steps,
     )
     .await?;
 
@@ -1449,6 +1452,12 @@ pub(super) async fn retire_orphan_step_practices(
     workflow: WorkflowId,
     from_step: &str,
 ) -> AppResult<usize> {
+    let metadata = WorkflowSources::load_on(
+        &mut *persistence.pool().acquire().await?,
+        company,
+        &[workflow.as_uuid()],
+    )
+    .await?;
     let mut tx = management::begin(persistence, company, actor).await?;
     let level = management::authorize_target_on(
         &mut tx,
@@ -1458,21 +1467,7 @@ pub(super) async fn retire_orphan_step_practices(
     )
     .await?;
 
-    let latest_source: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1), \
-             (SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2) \
-         )",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow.as_uuid())
-    .fetch_optional(&mut *tx)
-    .await?
-    .flatten();
-    let steps = latest_source
-        .as_deref()
-        .map(extract_model_step_labels_from_str)
-        .unwrap_or_default();
+    let steps = current_model_steps_on(&mut tx, company, workflow, &metadata).await?;
     // A step the current version still has loses only its missing-label examples; a removed step
     // loses every learning and its step skills.
     let kept = steps.get(from_step);
@@ -1541,4 +1536,34 @@ pub(super) async fn retire_orphan_step_practices(
 
     tx.commit().await?;
     Ok(retired)
+}
+
+async fn current_model_steps_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    workflow: WorkflowId,
+    sources: &WorkflowSources,
+) -> AppResult<BTreeMap<String, ModelStepDescriptor>> {
+    let archived: Option<bool> = sqlx::query_scalar(
+        "SELECT archived FROM workflow_definitions WHERE company_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(company.as_uuid())
+    .bind(workflow.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if archived != Some(false)
+        || !sources
+            .is_current_on(tx, company, &[workflow.as_uuid()])
+            .await?
+    {
+        return Err(learning_changed(
+            "The workflow changed or was archived while preparing the practice change.",
+        ));
+    }
+    sources
+        .latest_published_model_steps(workflow.as_uuid())
+        .cloned()
+        .ok_or_else(|| {
+            AppError::Conflict("Publish the workflow before changing orphaned practices.".into())
+        })
 }

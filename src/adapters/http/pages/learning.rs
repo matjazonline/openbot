@@ -39,7 +39,7 @@ fn status_alert(
     if let Some(error) = error {
         let fold_cta = match fold_action {
             Some((href, hx_target)) if is_cap_error(error) => format!(
-                r##" <a class="btn btn-outline btn-xs ml-2" href="{href}" hx-get="{href}" hx-target="{target}" hx-swap="outerHTML">Fold learnings into a skill</a>"##,
+                r##" <a class="btn btn-outline btn-xs ml-2" href="{href}" hx-get="{href}" hx-target="{target}" hx-sync="{target}:drop" hx-swap="outerHTML">Fold learnings into a skill</a>"##,
                 href = escape_html_attr(href),
                 target = escape_html_attr(hx_target),
             ),
@@ -145,6 +145,42 @@ fn origin_badge(view: &LearningView) -> String {
     )
 }
 
+fn render_sources(view: &LearningView) -> String {
+    use crate::entities::learning::LearningSourceView;
+    if view.sources.is_empty() {
+        return String::new();
+    }
+    let rows: String = view
+        .sources
+        .iter()
+        .map(|source| match source {
+            LearningSourceView::Visible {
+                kind,
+                external,
+                author,
+                captured_at,
+                ..
+            } => {
+                let outsider = if *external {
+                    " · Outsider feedback"
+                } else {
+                    ""
+                };
+                format!(
+                    r#"<li>{kind} · {author} · {captured_at}{outsider}</li>"#,
+                    kind = escape_html_text(&kind.as_str().replace('_', " ")),
+                    author = escape_html_text(&author.actor_name),
+                    captured_at = escape_html_text(&format_date_time(*captured_at)),
+                )
+            }
+            LearningSourceView::Restricted => "<li>Restricted source</li>".into(),
+        })
+        .collect();
+    format!(
+        r#"<details class="text-xs"><summary>Feedback sources</summary><ul>{rows}</ul></details>"#
+    )
+}
+
 fn render_active_learning_item(
     company_id: Uuid,
     view: &LearningView,
@@ -193,7 +229,7 @@ fn render_active_learning_item(
     let retire_attr = escape_html_attr(retire_action);
     let target_attr = escape_html_attr(hx_target);
     format!(
-        r##"<li class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
+        r##"<li data-dw-key="learning-{id}" class="rounded-box border border-base-300 bg-base-100 p-3 space-y-2">
             <div class="flex flex-wrap items-center gap-2 text-xs">
                 {origin}
                 <span class="badge badge-outline badge-xs">Level {level}</span>
@@ -201,10 +237,11 @@ fn render_active_learning_item(
                 <span class="opacity-60">{created}</span>
             </div>
             {display}
+            {sources}
             <div class="flex flex-wrap items-center gap-2">
                 <details class="flex-1 min-w-0">
                     <summary class="btn btn-ghost btn-xs">Edit</summary>
-                    <form method="post" action="{supersede_attr}" hx-post="{supersede_attr}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" class="mt-2 space-y-2">
+                    <form method="post" data-dw-draft data-dw-key="{supersede_attr}" action="{supersede_attr}" hx-post="{supersede_attr}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" class="mt-2 space-y-2">
                         <label class="flex flex-col gap-1" for="edit-text-{id}">
                             <span class="text-xs">Text</span>
                             <textarea id="edit-text-{id}" name="text" rows="2" class="textarea text-sm w-full" maxlength="{max_text}" required>{text_val}</textarea>
@@ -217,23 +254,61 @@ fn render_active_learning_item(
                         <button type="submit" class="btn btn-primary btn-xs">Save revision</button>
                     </form>
                 </details>
-                <form method="post" action="{retire_attr}" hx-post="{retire_attr}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+                <form method="post" action="{retire_attr}" hx-post="{retire_attr}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
                     <button type="submit" class="btn btn-ghost btn-xs text-error">Retire</button>
                 </form>
             </div>
             <details class="text-xs"
                 hx-get="/ui/learnings/{id}/usage?company_id={company_id}"
-                hx-trigger="toggle once"
-                hx-target="#learning-usage-{id}"
+                hx-trigger="toggle"
+                hx-target="#learning-usage-{id}" hx-sync="#learning-usage-{id}:replace"
                 hx-swap="innerHTML">
                 <summary class="cursor-pointer opacity-70">Recent runs</summary>
                 <div id="learning-usage-{id}" class="mt-1 opacity-60">Loading recent runs…</div>
             </details>
         </li>"##,
+        sources = render_sources(view),
         created = escape_html_text(&format_date_time(view.created_at)),
         max_text = limits::MAX_LEARNING_TEXT_BYTES,
         text_val = escape_html_text(text),
     )
+}
+
+pub fn retired_learning_history(
+    company: Uuid,
+    owner: crate::application::learning::LearningOwnerScope,
+    page: &crate::application::learning::LearningHistoryPage,
+) -> String {
+    use crate::application::learning::LearningOwnerScope;
+    let (scope, owner_id) = match owner {
+        LearningOwnerScope::Department(id) => ("department", id.as_uuid()),
+        LearningOwnerScope::Desk(id) => ("desk", id),
+        LearningOwnerScope::Workflow(id) => ("workflow", id.as_uuid()),
+    };
+    let id = format!("retired-{scope}-{owner_id}");
+    let rows = render_retired_list(&page.items);
+    let next = if let Some(cursor) = page.next {
+        let href = format!(
+            "/ui/learnings/history?{}",
+            url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("company_id", &company.to_string())
+                .append_pair("scope", scope)
+                .append_pair("owner_id", &owner_id.to_string())
+                .append_pair("before", &cursor.retired_at.to_rfc3339())
+                .append_pair("before_id", &cursor.id.to_string())
+                .finish()
+        );
+        format!(
+            r##"<button type="button" class="btn btn-ghost btn-xs" hx-get="{href}"
+                hx-target="#{id}" hx-sync="#{id}:replace" hx-swap="outerHTML"
+                hx-disabled-elt="this">Older learnings ({remaining} more)</button>"##,
+            href = escape_html_attr(&href),
+            remaining = page.remaining,
+        )
+    } else {
+        String::new()
+    };
+    format!(r#"<div id="{id}" class="mt-2">{rows}{next}</div>"#)
 }
 
 fn render_retired_list(retired: &[LearningView]) -> String {
@@ -245,8 +320,15 @@ fn render_retired_list(retired: &[LearningView]) -> String {
         .map(|view| {
             let reason = match &view.state {
                 LearningState::Retired {
-                    retired_at, reason, ..
-                } => format!("{} · {}", reason.as_str(), format_date_time(*retired_at)),
+                    retired_at,
+                    retired_by,
+                    reason,
+                } => format!(
+                    "{} · {} · {}",
+                    reason.as_str(),
+                    retired_by.actor_name,
+                    format_date_time(*retired_at)
+                ),
                 LearningState::Active => String::new(),
             };
             let body = if view.restricted {
@@ -260,7 +342,9 @@ fn render_retired_list(retired: &[LearningView]) -> String {
                     <span class="badge badge-outline badge-xs">L{level}</span>
                     <span class="opacity-70">{reason}</span>
                     <p class="mt-0.5">{body}</p>
+                    {sources}
                 </li>"#,
+                sources = render_sources(view),
                 origin = escape_html_text(view.origin.kind().as_str()),
                 level = view.access_level.as_i16(),
                 reason = escape_html_text(&reason),
@@ -270,13 +354,27 @@ fn render_retired_list(retired: &[LearningView]) -> String {
     format!(r#"<ul class="space-y-1">{items}</ul>"#)
 }
 
+#[derive(Default)]
+pub struct LearningPanelFeedback<'a> {
+    pub status: Option<&'a str>,
+    pub error: Option<&'a str>,
+    pub retry_add_key: Option<&'a str>,
+}
+
+impl LearningPanelFeedback<'_> {
+    fn add_key(&self) -> String {
+        self.retry_add_key
+            .and_then(|key| crate::application::workflow::IdempotencyKey::parse(key).ok())
+            .map_or_else(|| Uuid::new_v4().to_string(), |key| key.as_str().to_owned())
+    }
+}
+
 /// Learning tab inside the department workspace detail page (`/ui/departments/{id}?tab=learning`).
 pub fn department_learning_section(
     company_id: Uuid,
     department_id: DepartmentId,
     overview: &DepartmentLearningOverview,
-    status: Option<&str>,
-    error: Option<&str>,
+    feedback: LearningPanelFeedback<'_>,
 ) -> String {
     let dept = department_id.as_uuid();
     let settings = &overview.settings;
@@ -359,32 +457,30 @@ pub fn department_learning_section(
         )
     };
     let level_opts = access_level_options(AccessLevel::PUBLIC);
-    let retired_html = render_retired_list(&overview.retired);
+    let retired_html = retired_learning_history(
+        company_id,
+        crate::application::learning::LearningOwnerScope::Department(department_id),
+        &overview.retired,
+    );
     let fold_href = format!("/ui/departments/{dept}/learnings/fold?company_id={company_id}");
     let alerts = status_alert(
-        status,
-        error,
+        feedback.status,
+        feedback.error,
         Some((&fold_href, "#department-learning-section")),
     );
     let fold_btn = if overview.active.is_empty() {
         String::new()
     } else {
         format!(
-            r##"<a class="btn btn-outline btn-xs" href="{href}" hx-get="{href}" hx-target="#department-learning-section" hx-swap="outerHTML">Fold into a skill</a>"##,
+            r##"<a class="btn btn-outline btn-xs" href="{href}" hx-get="{href}" hx-target="#department-learning-section" hx-sync="#department-learning-section:drop" hx-swap="outerHTML">Fold into a skill</a>"##,
             href = escape_html_attr(&fold_href),
         )
     };
-    let total_dropped = settings
-        .signals_dropped
-        .saturating_add(settings.last_signals_dropped);
-    let dropped_alert = if total_dropped > 0 {
-        let noun = if total_dropped == 1 {
-            "signal"
-        } else {
-            "signals"
-        };
+    let cap_dropped = settings.cap_signals_dropped;
+    let review_dropped = settings.review_signals_dropped;
+    let dropped_alert = if cap_dropped > 0 || review_dropped > 0 {
         format!(
-            r#"<div role="status" class="alert alert-warning text-sm">{total_dropped} feedback {noun} dropped because the queue was full or feedback was deferred too many times.</div>"#,
+            r#"<div role="status" class="alert alert-warning text-sm">Feedback dropped over time. Queue limits {cap_dropped} · Review expired or cancelled twice {review_dropped}.</div>"#
         )
     } else {
         String::new()
@@ -459,7 +555,7 @@ pub fn department_learning_section(
             };
             format!(
                 r#"<p class="text-xs">Last pass: {at} · <span class="badge badge-outline badge-xs">{state}</span> · {applied} applied{review_link}</p>
-                   <p class="text-xs opacity-70">Skipped above level: {skipped} · Dropped signals: {total_dropped}</p>"#,
+                   <p class="text-xs opacity-70">Skipped above level: {skipped} · Dropped signals: {cap_dropped} at queue limits · {review_dropped} after review deferrals</p>"#,
                 at = escape_html_text(&format_date_time(pass.started_at)),
                 state = escape_html_text(&pass.state),
                 applied = pass.applied_count,
@@ -467,12 +563,12 @@ pub fn department_learning_section(
             )
         }
         None => format!(
-            r#"<p class="text-xs opacity-70">No analysis pass has run yet. Skipped above level: {skipped} · Dropped signals: {total_dropped}</p>"#,
+            r#"<p class="text-xs opacity-70">No analysis pass has run yet. Skipped above level: {skipped} · Dropped signals: {cap_dropped} at queue limits · {review_dropped} after review deferrals</p>"#,
             skipped = settings.last_skipped_above_level,
         ),
     };
     format!(
-        r##"<section id="department-learning-section" class="space-y-4">
+        r##"<section id="department-learning-section" data-dw-section hx-sync="unset" class="space-y-4">
             {alerts}
             {dropped_alert}
             {skipped_alert}
@@ -480,9 +576,9 @@ pub fn department_learning_section(
                 <h2 class="font-semibold">Learning mode</h2>
                 <p class="text-xs opacity-70">{OUTSIDER_RULE_COPY}</p>
                 {changed_note}
-                <form method="post" action="/ui/departments/{dept}/learning-mode?company_id={company_id}"
+                <form method="post" data-dw-draft data-dw-key="dept-{dept}-learning-mode" action="/ui/departments/{dept}/learning-mode?company_id={company_id}"
                     hx-post="/ui/departments/{dept}/learning-mode?company_id={company_id}"
-                    hx-target="#department-learning-section" hx-swap="outerHTML"
+                    hx-target="#department-learning-section" hx-sync="#department-learning-section:drop" hx-swap="outerHTML"
                     hx-disabled-elt="find button[type='submit']" class="flex flex-wrap items-end gap-3">
                     <input type="hidden" name="expected_revision" value="{rev}">
                     <label class="flex flex-col gap-1" for="dept-learning-mode">
@@ -500,9 +596,9 @@ pub fn department_learning_section(
                 <h2 class="font-semibold">Analysis pass</h2>
                 <p class="text-xs opacity-70">{next_pass_note}</p>
                 {last_pass_html}
-                <form method="post" action="/ui/departments/{dept}/learning-pass?company_id={company_id}"
+                <form method="post" data-dw-draft data-dw-key="dept-{dept}-learning-pass" action="/ui/departments/{dept}/learning-pass?company_id={company_id}"
                     hx-post="/ui/departments/{dept}/learning-pass?company_id={company_id}"
-                    hx-target="#department-learning-section" hx-swap="outerHTML"
+                    hx-target="#department-learning-section" hx-sync="#department-learning-section:drop" hx-swap="outerHTML"
                     hx-disabled-elt="find button[type='submit']" class="flex flex-wrap items-end gap-3 border-t border-base-300 pt-3">
                     <label class="flex flex-col gap-1" for="dept-learning-interval">
                         <span class="text-xs">Pass interval</span>
@@ -521,10 +617,11 @@ pub fn department_learning_section(
                     {fold_btn}
                 </div>
                 {active_html}
-                <form method="post" action="/ui/departments/{dept}/learnings?company_id={company_id}"
+                <form method="post" data-dw-draft data-dw-key="dept-{dept}-learnings" action="/ui/departments/{dept}/learnings?company_id={company_id}"
                     hx-post="/ui/departments/{dept}/learnings?company_id={company_id}"
-                    hx-target="#department-learning-section" hx-swap="outerHTML"
+                    hx-target="#department-learning-section" hx-sync="#department-learning-section:drop" hx-swap="outerHTML"
                     hx-disabled-elt="find button[type='submit']" class="space-y-2 border-t border-base-300 pt-3">
+                    <input type="hidden" name="command_key" value="{add_key}">
                     <h3 class="text-xs font-semibold">Add department rule</h3>
                     <label class="flex flex-col gap-1" for="dept-new-learning-text">
                         <span class="text-xs">Rule text (1–{max_text} bytes)</span>
@@ -549,15 +646,16 @@ pub fn department_learning_section(
             </div>
             <details class="rounded-box border border-base-300 bg-base-200 p-4">
                 <summary class="cursor-pointer text-sm font-semibold">Retired history ({retired_count})</summary>
-                <div class="mt-2">{retired_html}</div>
+                {retired_html}
             </details>
         </section>"##,
+        add_key = escape_html_attr(&feedback.add_key()),
         rev = settings.revision,
         max_reason = limits::MAX_MODE_REASON_CHARS,
         active_count = overview.active.len(),
         cap = limits::MAX_DEPARTMENT_RULES,
         max_text = limits::MAX_LEARNING_TEXT_BYTES,
-        retired_count = overview.retired.len(),
+        retired_count = overview.retired.items.len() as i64 + overview.retired.remaining,
     )
 }
 
@@ -565,8 +663,7 @@ pub fn department_learning_section(
 pub fn desk_learning_card(
     company_id: Uuid,
     overview: &DeskLearningOverview,
-    status: Option<&str>,
-    error: Option<&str>,
+    feedback: LearningPanelFeedback<'_>,
 ) -> String {
     let settings = &overview.settings;
     let cid = settings.channel_id;
@@ -621,9 +718,17 @@ pub fn desk_learning_card(
         format!(r#"<ul class="space-y-2">{items}</ul>"#)
     };
     let level_opts = access_level_options(AccessLevel::PUBLIC);
-    let retired_html = render_retired_list(&overview.retired);
+    let retired_html = retired_learning_history(
+        company_id,
+        crate::application::learning::LearningOwnerScope::Desk(cid),
+        &overview.retired,
+    );
     let fold_href = format!("/ui/channels/{cid}/learnings/fold?company_id={company_id}");
-    let alerts = status_alert(status, error, Some((&fold_href, "#channel-learning-card")));
+    let alerts = status_alert(
+        feedback.status,
+        feedback.error,
+        Some((&fold_href, "#channel-learning-card")),
+    );
     let fold_btn = if overview.active.is_empty() {
         String::new()
     } else {
@@ -665,6 +770,7 @@ pub fn desk_learning_card(
                     hx-post="/ui/channels/{cid}/learnings?company_id={company_id}"
                     hx-target="#channel-learning-card" hx-swap="outerHTML"
                     hx-disabled-elt="find button[type='submit']" class="space-y-2 pt-2">
+                    <input type="hidden" name="command_key" value="{add_key}">
                     <label class="flex flex-col gap-1" for="desk-new-learning-text-{cid}">
                         <span class="text-xs">Add desk rule</span>
                         <textarea id="desk-new-learning-text-{cid}" name="text" rows="2" class="textarea text-sm w-full" maxlength="{max_text}" required></textarea>
@@ -684,9 +790,10 @@ pub fn desk_learning_card(
             </div>
             <details class="border-t border-base-300 pt-2">
                 <summary class="cursor-pointer text-xs font-semibold">Retired history ({retired_count})</summary>
-                <div class="mt-2">{retired_html}</div>
+                {retired_html}
             </details>
         </div>"##,
+        add_key = escape_html_attr(&feedback.add_key()),
         effective = mode_label(settings.effective_mode),
         dept_mode = mode_label(settings.department_mode),
         rev = settings.revision,
@@ -694,7 +801,7 @@ pub fn desk_learning_card(
         active_count = overview.active.len(),
         cap = limits::MAX_DESK_RULES,
         max_text = limits::MAX_LEARNING_TEXT_BYTES,
-        retired_count = overview.retired.len(),
+        retired_count = overview.retired.items.len() as i64 + overview.retired.remaining,
     )
 }
 
@@ -704,8 +811,7 @@ pub fn workflow_learnings_panel(
     company_id: Uuid,
     overview: &WorkflowLearningOverview,
     active_model_steps: &BTreeMap<String, ModelStepDescriptor>,
-    status: Option<&str>,
-    error: Option<&str>,
+    feedback: LearningPanelFeedback<'_>,
 ) -> String {
     let wf = overview.workflow_id.as_uuid();
     let mut current_grouped: BTreeMap<String, Vec<&LearningView>> = BTreeMap::new();
@@ -859,11 +965,15 @@ pub fn workflow_learnings_panel(
         .map(|key| format!(r#"<option value="{}"></option>"#, escape_html_attr(key)))
         .collect();
     let level_opts = access_level_options(AccessLevel::PUBLIC);
-    let retired_html = render_retired_list(&overview.retired);
+    let retired_html = retired_learning_history(
+        company_id,
+        crate::application::learning::LearningOwnerScope::Workflow(overview.workflow_id),
+        &overview.retired,
+    );
     let fold_href = format!("/ui/workflows/{wf}/learnings/fold?company_id={company_id}");
     let alerts = status_alert(
-        status,
-        error,
+        feedback.status,
+        feedback.error,
         Some((&fold_href, "#workflow-learnings-panel")),
     );
     format!(
@@ -879,6 +989,7 @@ pub fn workflow_learnings_panel(
                 hx-target="#workflow-learnings-panel" hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']"
                 class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
+                    <input type="hidden" name="command_key" value="{add_key}">
                 <h3 class="text-sm font-semibold">Add step learning</h3>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <label class="flex flex-col gap-1" for="wf-learning-step-key">
@@ -918,13 +1029,14 @@ pub fn workflow_learnings_panel(
             </div>
             <details class="rounded-box border border-base-300 bg-base-200 p-4">
                 <summary class="cursor-pointer text-sm font-semibold">Retired history ({retired_count})</summary>
-                <div class="mt-2">{retired_html}</div>
+                {retired_html}
             </details>
         </div>"##,
+        add_key = escape_html_attr(&feedback.add_key()),
         max_step = limits::MAX_STEP_KEY_BYTES,
         max_text = limits::MAX_LEARNING_TEXT_BYTES,
         max_label = limits::MAX_EXAMPLE_LABEL_BYTES,
-        retired_count = overview.retired.len(),
+        retired_count = overview.retired.items.len() as i64 + overview.retired.remaining,
     )
 }
 
@@ -984,7 +1096,7 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
     let post_attr = escape_html_attr(ctx.post_action);
     let cancel_attr = escape_html_attr(ctx.cancel_url);
 
-    let step_field = if !ctx.step_choices.is_empty() {
+    let step_selector = if !ctx.step_choices.is_empty() {
         let selected = ctx.step_key.unwrap_or("");
         let opts: String = ctx
             .step_choices
@@ -999,12 +1111,17 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
             })
             .collect();
         format!(
-            r#"<label class="flex flex-col gap-1" for="fold-step-key">
+            r##"<label class="flex flex-col gap-1" for="fold-step-key">
                 <span class="text-xs font-semibold">Step key</span>
-                <select id="fold-step-key" name="step_key" class="select select-sm" required>{opts}</select>
-            </label>"#
+                <select id="fold-step-key" name="step_key" class="select select-sm" required
+                    hx-get="{post_attr}" hx-target="{target_attr}" hx-swap="outerHTML"
+                    hx-sync="{target_attr}:replace" hx-disabled-elt="#fold-operands">{opts}</select>
+            </label>"##
         )
-    } else if let Some(step_key) = ctx.step_key {
+    } else {
+        String::new()
+    };
+    let step_field = if let Some(step_key) = ctx.step_key {
         format!(
             r#"<input type="hidden" name="step_key" value="{}">"#,
             escape_html_attr(step_key)
@@ -1074,16 +1191,18 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
     }
 
     format!(
-        r##"<section id="{id}" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-4">
+        r##"<section id="{id}" data-dw-section hx-sync="unset" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="font-semibold">{title}</h2>
                     <p class="text-xs opacity-70">Fold selected learnings into one skill revision at a level that covers its sources. Runs need clearance to use it.</p>
                 </div>
-                <a class="btn btn-ghost btn-xs" href="{cancel_attr}" hx-get="{cancel_attr}" hx-target="{target_attr}" hx-swap="outerHTML">Back</a>
+                <a class="btn btn-ghost btn-xs" href="{cancel_attr}" hx-get="{cancel_attr}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML">Back</a>
             </div>
             {alerts}
-            <form method="post" action="{post_attr}" hx-post="{post_attr}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" class="space-y-3">
+            {step_selector}
+            <form method="post" action="{post_attr}" hx-post="{post_attr}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="{disabled}">
+                <fieldset id="fold-operands" class="space-y-3">
                 {step_field}
                 <div class="space-y-1">
                     <span class="text-xs font-semibold">Learnings to absorb (1–{max_absorbs})</span>
@@ -1114,10 +1233,16 @@ pub fn fold_learnings_panel(ctx: &FoldPanelContext<'_>) -> String {
                 </label>
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="submit" class="btn btn-primary btn-sm">Fold into skill</button>
-                    <a class="btn btn-ghost btn-sm" href="{cancel_attr}" hx-get="{cancel_attr}" hx-target="{target_attr}" hx-swap="outerHTML">Cancel</a>
+                    <a class="btn btn-ghost btn-sm" href="{cancel_attr}" hx-get="{cancel_attr}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML">Cancel</a>
                 </div>
+                </fieldset>
             </form>
         </section>"##,
+        disabled = if ctx.step_choices.is_empty() {
+            "find button[type='submit']"
+        } else {
+            "#fold-step-key, find button[type='submit']"
+        },
         id = escape_html_attr(ctx.container_id),
         title = escape_html_text(ctx.title),
         max_absorbs = limits::MAX_FOLD_ABSORBS,

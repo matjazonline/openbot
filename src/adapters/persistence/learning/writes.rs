@@ -11,7 +11,10 @@ use uuid::Uuid;
 
 use super::rows::{self, LEARNING_COLUMNS, LearningDb};
 use crate::{
-    adapters::persistence::{PostgresPersistence, workflow::management},
+    adapters::persistence::{
+        PostgresPersistence,
+        workflow::{management, source_metadata::WorkflowSources},
+    },
     app_error::{AppError, AppResult},
     application::{
         learning::{
@@ -418,7 +421,25 @@ pub(super) async fn add_manual(
     actor: WorkflowActor,
     company: CompanyId,
     input: AddLearning,
+    command_key: crate::application::workflow::IdempotencyKey,
 ) -> AppResult<LearningView> {
+    let identity = crate::application::workflow::change_diff::canonical_json_digest(
+        &serde_json::json!({
+            "scope": input.scope, "kind": input.kind, "text": input.text,
+            "label": input.label, "access_level": input.access_level,
+        }),
+        &[],
+    );
+    let step_sources = if let LearningScope::Step { workflow_id, .. } = &input.scope {
+        WorkflowSources::load_on(
+            &mut *persistence.pool().acquire().await?,
+            company,
+            &[workflow_id.as_uuid()],
+        )
+        .await?
+    } else {
+        WorkflowSources::default()
+    };
     let mut tx = management::begin(persistence, company, actor).await?;
     let level = match &input.scope {
         LearningScope::Department { department_id } => {
@@ -432,17 +453,57 @@ pub(super) async fn add_manual(
             if !lock_department_chain_on(&mut tx, company, *department_id).await? {
                 return Err(archived_refusal("departments"));
             }
-            require_clearance(level, input.access_level, "add")?;
-            check_department_add_caps_on(&mut tx, company, *department_id).await?;
             level
         }
         LearningScope::Desk { channel_id } => {
-            let (level, _, _) =
-                lock_desk_and_authorize_on(&mut tx, company, actor, *channel_id).await?;
-            require_clearance(level, input.access_level, "add")?;
+            lock_desk_and_authorize_on(&mut tx, company, actor, *channel_id)
+                .await?
+                .0
+        }
+        LearningScope::Step { workflow_id, .. } => {
+            lock_workflow_and_authorize_on(&mut tx, company, actor, *workflow_id).await?
+        }
+    };
+    require_clearance(level, input.access_level, "add")?;
+
+    // The company fence serializes all adds for this command identity, even across scopes.
+    let receipt: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT learning_id, fingerprint FROM learning_add_commands
+          WHERE company_id = $1 AND actor_id = $2 AND command_key = $3",
+    )
+    .bind(company.as_uuid())
+    .bind(actor.user_id())
+    .bind(command_key.as_str())
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, fingerprint)) = receipt {
+        if fingerprint != identity {
+            return Err(AppError::Conflict(
+                "This command key already added a different learning.".into(),
+            ));
+        }
+        let sql = format!(
+            "SELECT {LEARNING_COLUMNS} FROM learnings AS learning
+              WHERE learning.company_id = $1 AND learning.id = $2",
+        );
+        let row: LearningDb = sqlx::query_as(&sql)
+            .bind(company.as_uuid())
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let learning = Learning::try_from(row)?;
+        tx.commit().await?;
+        return Ok(learning.project(level.access_level));
+    }
+
+    match &input.scope {
+        LearningScope::Department { department_id } => {
+            check_department_add_caps_on(&mut tx, company, *department_id).await?;
+        }
+        LearningScope::Desk { channel_id } => {
             let active_count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*)::bigint FROM learnings AS learning \
-                  WHERE learning.company_id = $1 AND learning.scope = 'desk' \
+                "SELECT COUNT(*)::bigint FROM learnings AS learning
+                  WHERE learning.company_id = $1 AND learning.scope = 'desk'
                     AND learning.channel_id = $2 AND learning.state = 'active'",
             )
             .bind(company.as_uuid())
@@ -455,19 +516,28 @@ pub(super) async fn add_manual(
                     limits::MAX_DESK_RULES,
                 )));
             }
-            level
         }
         LearningScope::Step {
             workflow_id,
             step_key,
         } => {
-            let level =
-                lock_workflow_and_authorize_on(&mut tx, company, actor, *workflow_id).await?;
-            require_clearance(level, input.access_level, "add")?;
+            if !step_sources
+                .is_current_on(&mut tx, company, &[workflow_id.as_uuid()])
+                .await?
+            {
+                return Err(AppError::Conflict(
+                    "Workflow changed while preparing the learning.".into(),
+                ));
+            }
+            step_sources.validate_learning(
+                workflow_id.as_uuid(),
+                step_key,
+                input.label.as_deref(),
+            )?;
             let active_count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*)::bigint FROM learnings AS learning \
-                  WHERE learning.company_id = $1 AND learning.scope = 'step' \
-                    AND learning.workflow_id = $2 AND learning.step_key = $3 \
+                "SELECT COUNT(*)::bigint FROM learnings AS learning
+                  WHERE learning.company_id = $1 AND learning.scope = 'step'
+                    AND learning.workflow_id = $2 AND learning.step_key = $3
                     AND learning.kind = $4 AND learning.state = 'active'",
             )
             .bind(company.as_uuid())
@@ -486,9 +556,8 @@ pub(super) async fn add_manual(
                     input.kind.as_str(),
                 )));
             }
-            level
         }
-    };
+    }
     let created = insert_learning_on(
         &mut tx,
         company,
@@ -502,6 +571,17 @@ pub(super) async fn add_manual(
             replaces_id: None,
         },
     )
+    .await?;
+    sqlx::query(
+        "INSERT INTO learning_add_commands (company_id, actor_id, command_key, fingerprint, learning_id)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(company.as_uuid())
+    .bind(actor.user_id())
+    .bind(command_key.as_str())
+    .bind(identity.as_slice())
+    .bind(created.id.as_uuid())
+    .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(created.project(level.access_level))
@@ -606,6 +686,14 @@ pub(super) async fn supersede_manual(
         &existing.scope,
         input.label.as_deref(),
     )?;
+    if let LearningScope::Step {
+        workflow_id,
+        step_key,
+    } = &existing.scope
+    {
+        let sources = WorkflowSources::load_on(&mut tx, company, &[workflow_id.as_uuid()]).await?;
+        sources.validate_learning(workflow_id.as_uuid(), step_key, label.as_deref())?;
+    }
     retire_active_row_on(
         &mut tx,
         company,

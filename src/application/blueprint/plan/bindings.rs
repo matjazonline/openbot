@@ -157,6 +157,17 @@ impl<'a> Planner<'a> {
                 })
             }
             BindingForm::Template(template) => {
+                use crate::application::{
+                    learning::MANAGED_PASS_MESSAGE, workflow::templates::LEARNING_REVIEW,
+                };
+                if template.name.as_str() == LEARNING_REVIEW {
+                    self.refuse(
+                        RefusalCode::ManagedLearningPass,
+                        format!("{at}.template.name"),
+                        MANAGED_PASS_MESSAGE,
+                    );
+                    return None;
+                }
                 let Some(shipped) = self.catalogue.template(&template.name) else {
                     self.refuse(
                         RefusalCode::UnknownReference,
@@ -186,6 +197,18 @@ impl<'a> Planner<'a> {
         procedure: &ProcedureBindingSpec,
         at: &str,
     ) -> Option<Resolved> {
+        if self
+            .inputs
+            .managed_learning_procedures
+            .contains(&procedure.id)
+        {
+            self.refuse(
+                RefusalCode::ManagedLearningPass,
+                format!("{at}.procedure.id"),
+                crate::application::learning::MANAGED_PASS_MESSAGE,
+            );
+            return None;
+        }
         // A procedure the document carries binds the version this apply leaves it at.
         if let Some(carried) = self.carried_procedure(procedure.id) {
             return Some(Resolved {

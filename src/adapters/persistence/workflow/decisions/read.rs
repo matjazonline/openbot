@@ -139,6 +139,12 @@ pub(super) async fn read_on(
             teach_options,
         },
     )?;
+    if view.proposal["kind"] == "learning_review" {
+        super::super::learning_steps::review_view::mask_source_ids_on(
+            tx, company, actor, &mut view,
+        )
+        .await?;
+    }
     visibility::project_on(tx, company, actor, &mut view).await?;
     Ok(view)
 }
