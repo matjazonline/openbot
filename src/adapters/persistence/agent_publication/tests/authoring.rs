@@ -6,7 +6,7 @@ use crate::use_cases::skill::AgentCapabilityReader;
 
 async fn request(f: &Fixture) -> SaveCompanyAgent {
     let stored =
-        f.p.load_capabilities(f.scope.company.as_uuid(), f.scope.agent.as_uuid())
+        f.p.load_capabilities(f.scope.company.as_uuid(), f.scope.agent.as_uuid(), None)
             .await
             .unwrap()
             .unwrap();
@@ -69,7 +69,7 @@ async fn autonomous_agent_authoring_competing_draft_writers_commit_one_complete_
     };
     assert_eq!(winner.draft_revision.get(), expected.get() + 1);
     let stored =
-        f.p.load_capabilities(f.scope.company.as_uuid(), f.scope.agent.as_uuid())
+        f.p.load_capabilities(f.scope.company.as_uuid(), f.scope.agent.as_uuid(), None)
             .await
             .unwrap()
             .unwrap();

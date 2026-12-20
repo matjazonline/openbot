@@ -74,6 +74,16 @@ impl<
     }
 
     pub async fn publish(&self, request: PublishDraft) -> LifecycleResult<Arc<PublishedBundle>> {
+        self.publish_checked(request, std::future::ready(Ok(())))
+            .await
+    }
+
+    /// Check dependencies needed for a new publication after resolving exact replays.
+    pub(crate) async fn publish_checked(
+        &self,
+        request: PublishDraft,
+        check: impl Future<Output = AppResult<()>>,
+    ) -> LifecycleResult<Arc<PublishedBundle>> {
         self.authorize(
             request.target,
             WorkflowOperation::ManageDefinition(request.target.workflow),
@@ -123,6 +133,7 @@ impl<
             .await?
             .ok_or_else(missing)?;
         check_draft(&state, request.target, request.expected)?;
+        check.await?;
         let (bundle, selections) = self
             .compile(&state.draft, request.target.actor, request.version)
             .await?;

@@ -19,6 +19,18 @@ pub(super) async fn resolve_on(
         principals: BTreeSet::new(),
         unavailable: false,
     };
+    if selection.learning_managers {
+        let principals: Vec<Uuid> =
+            sqlx::query_scalar("SELECT unnest(workflow_learning_review_managers($1, $2, $3))")
+                .bind(current.company_id)
+                .bind(current.run_id)
+                .bind(current.decision_id)
+                .fetch_all(db)
+                .await?;
+        resolved.unavailable = principals.is_empty();
+        resolved.principals = principals.into_iter().map(PrincipalId::new).collect();
+        return Ok(resolved);
+    }
     let mut roles = selection.roles.clone();
     roles.sort_unstable();
     for role in roles {

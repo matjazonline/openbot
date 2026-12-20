@@ -144,6 +144,7 @@ pub(super) async fn submit(
         fail(db, scope, command.decision, "token_allowance_rejected").await?;
     }
     Ok(DecisionSubmission {
+        learning_feedback_dropped: false,
         disposition: DecisionDisposition::Applied,
         revision: command.expected_revision + 1,
         successor: None,

@@ -204,7 +204,14 @@ async fn library_replace(
         .await?
         .ok_or_else(missing)?;
     let result = match upload_with_revision(multipart, true).await {
-        Ok(uploaded) => skills.update_library(&caller, id, uploaded.write).await,
+        Ok(uploaded) => match super::require_revision(uploaded.expected_revision_id) {
+            Ok(expected) => {
+                skills
+                    .update_library(&caller, id, expected, uploaded.write)
+                    .await
+            }
+            Err(error) => Err(error),
+        },
         Err(error) => Err(error),
     };
     library_result(&skills, &caller, Some(&existing), result).await

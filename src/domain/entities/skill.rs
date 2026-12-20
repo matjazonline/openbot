@@ -22,6 +22,12 @@ pub const MAX_MODEL_ONLY_STEP_SKILL_BYTES: usize = 4_096;
 
 pub const TOOLS_ON_LAYER_CODE: &str = "skill.tools_on_layer";
 pub const TOO_LARGE_FOR_STEP_CODE: &str = "skill.too_large_for_step";
+
+pub(crate) fn model_only_step_skill_limit(step: &str, total: usize) -> Option<String> {
+    (total > MAX_MODEL_ONLY_STEP_SKILL_BYTES).then(|| format!(
+        "step '{step}' is a model-only step and its attached step skills total {total} bytes (limit {MAX_MODEL_ONLY_STEP_SKILL_BYTES} bytes)."
+    ))
+}
 pub const UNIT_UNAVAILABLE_CODE: &str = "skill.unit_unavailable";
 
 /// One skill as it is stored and edited (projected with its current revision).
@@ -37,6 +43,7 @@ pub struct Skill {
     pub slug: SkillSlug,
     pub current_revision_id: Uuid,
     pub revision_number: i32,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     /// The subtitle a picker shows.
     pub description: String,
@@ -59,6 +66,7 @@ pub struct SkillSummary {
     pub slug: SkillSlug,
     pub current_revision_id: Uuid,
     pub revision_number: i32,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     pub description: String,
     pub updated_at: DateTime<Utc>,
@@ -101,6 +109,8 @@ pub struct SkillRevision {
     pub company_id: Option<Uuid>,
     pub skill_id: Uuid,
     pub number: i32,
+    pub slug: SkillSlug,
+    pub access_level: super::access_level::AccessLevel,
     pub name: String,
     pub description: String,
     pub instructions: String,
@@ -123,6 +133,25 @@ impl SkillRevision {
             SkillRevisionSource::Manual
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SkillRevisionSummary {
+    pub id: Uuid,
+    pub number: i32,
+    pub access_level: super::access_level::AccessLevel,
+    pub readable: bool,
+    pub created_by: Option<CreationProvenance>,
+    pub source: Option<SkillRevisionSource>,
+    pub restored_from_id: Option<Uuid>,
+    pub restored_from_number: Option<i32>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct SkillRevisionPage {
+    pub entries: Vec<SkillRevisionSummary>,
+    pub next_before: Option<i32>,
 }
 
 /// Where a skill can be attached outside an agent (`public.layer_skills`).
@@ -181,6 +210,8 @@ pub struct LayerSkillAttachment {
     pub skill_slug: SkillSlug,
     pub skill_name: String,
     pub skill_description: String,
+    pub skill_access_level: super::access_level::AccessLevel,
+    pub restricted: bool,
     pub skill_unit_id: Uuid,
     pub current_revision_id: Uuid,
     pub current_revision_number: i32,
@@ -196,9 +227,11 @@ pub struct LayerSkillAttachment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayerSkillWarning {
     pub code: String,
-    pub channel_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<Uuid>,
     pub channel_name: String,
-    pub department_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub department_id: Option<Uuid>,
     pub department_name: String,
     pub message: String,
 }
@@ -229,6 +262,7 @@ pub struct SkillAgentRevisionUse {
 pub struct SkillWhereUsed {
     pub layers: Vec<SkillLayerUse>,
     pub agent_revisions: Vec<SkillAgentRevisionUse>,
+    pub hidden_layer_count: u64,
     pub hidden_count: u64,
 }
 
@@ -256,6 +290,7 @@ impl From<&Skill> for SkillSummary {
             slug: skill.slug.clone(),
             current_revision_id: skill.current_revision_id,
             revision_number: skill.revision_number,
+            access_level: skill.access_level,
             name: skill.name.clone(),
             description: skill.description.clone(),
             updated_at: skill.updated_at,
@@ -322,6 +357,7 @@ mod tests {
 
     fn skill(instructions: &str) -> Skill {
         Skill {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: None,
             files: Vec::new(),
             required_tools: Vec::new(),

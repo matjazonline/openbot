@@ -107,6 +107,8 @@ where
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct PageQuery {
+    #[serde(default)]
+    revision_before: Option<i32>,
     pub before_at: Option<DateTime<Utc>>,
     pub before_id: Option<Uuid>,
     #[serde(default)]
@@ -186,6 +188,8 @@ fn page_urls(base: &str, query: &PageQuery, page: &SkillPage) -> (Option<String>
 #[derive(Debug, Clone, Default, Deserialize)]
 struct SkillForm {
     #[serde(default)]
+    access_level: Option<i16>,
+    #[serde(default)]
     slug: String,
     #[serde(default)]
     name: String,
@@ -228,6 +232,11 @@ impl SkillForm {
             id,
             current_revision_id: form_revision(self.expected_revision_id.as_deref())?,
             revision_number: None,
+            access_level: self
+                .access_level
+                .map(crate::entities::access_level::AccessLevel::try_from)
+                .transpose()
+                .map_err(|error| AppError::BadRequest(error.into()))?,
             slug: self.slug,
             name: self.name,
             description: self.description,
@@ -238,6 +247,7 @@ impl SkillForm {
 
 fn write_from_draft(draft: &pages::SkillDraft) -> SkillWrite {
     SkillWrite {
+        access_level: draft.access_level,
         files: None,
         required_tools: None,
         slug: draft.slug.clone(),
@@ -265,9 +275,16 @@ async fn company_page(
     let (units, default_unit) = skills.unit_choices(user_id, company_id).await?;
     let (revisions, where_used, revision_usage) = match draft.and_then(|d| d.id) {
         Some(skill_id) => {
-            let revisions = skills.list_revisions(user_id, company_id, skill_id).await?;
+            let revisions = skills
+                .list_revisions(user_id, company_id, skill_id, query.revision_before)
+                .await?;
             let where_used = skills.where_used(user_id, company_id, skill_id).await?;
-            let rev_ids: Vec<Uuid> = revisions.iter().map(|r| r.id).collect();
+            let rev_ids: Vec<Uuid> = revisions
+                .entries
+                .iter()
+                .filter(|r| r.readable)
+                .map(|r| r.id)
+                .collect();
             let usage = if rev_ids.is_empty() {
                 None
             } else {
@@ -284,7 +301,11 @@ async fn company_page(
             };
             (revisions, Some(where_used), usage)
         }
-        None => (Vec::new(), None, None),
+        None => (
+            crate::entities::skill::SkillRevisionPage::default(),
+            None,
+            None,
+        ),
     };
     let base = format!("/ui/companies?company_id={company_id}&tab=skills");
     let (previous, next) = page_urls(&base, query, &page);
@@ -300,7 +321,8 @@ async fn company_page(
         units: &units,
         default_unit,
         detail: pages::SkillDetailPanels {
-            revisions: &revisions,
+            revisions: &revisions.entries,
+            revision_next_before: revisions.next_before,
             where_used: where_used.as_ref(),
             revision_usage: revision_usage.as_ref(),
         },
@@ -355,6 +377,7 @@ async fn company_skill(
     State(learning): State<Arc<LearningUseCases>>,
     user: AuthenticatedUser,
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<PageQuery>,
 ) -> AppResult<Html<String>> {
     let skill = skills
         .get_company(user.id, company_id, skill_id)
@@ -367,7 +390,7 @@ async fn company_skill(
             &learning,
             user.id,
             company_id,
-            &PageQuery::default(),
+            &query,
             Some(&draft),
             None,
             None,
@@ -601,16 +624,13 @@ async fn diff_company_skill(
     Path((company_id, skill_id)): Path<(Uuid, Uuid)>,
     Query(query): Query<DiffQuery>,
 ) -> AppResult<Html<String>> {
-    let revisions = skills.list_revisions(user.id, company_id, skill_id).await?;
-    let from = revisions
-        .iter()
-        .find(|rev| rev.id == query.from)
-        .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))?;
-    let to = revisions
-        .iter()
-        .find(|rev| rev.id == query.to)
-        .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))?;
-    Ok(Html(pages::skill_revision_diff_fragment(from, to)))
+    let from = skills
+        .get_revision(user.id, company_id, skill_id, query.from)
+        .await?;
+    let to = skills
+        .get_revision(user.id, company_id, skill_id, query.to)
+        .await?;
+    Ok(Html(pages::skill_revision_diff_fragment(&from, &to)))
 }
 
 #[derive(Deserialize)]
@@ -679,6 +699,8 @@ async fn restore_company_skill(
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct SkillPayload {
+    #[serde(default)]
+    access_level: Option<crate::entities::access_level::AccessLevel>,
     slug: String,
     name: String,
     description: String,
@@ -695,6 +717,7 @@ struct SkillPayload {
 impl From<SkillPayload> for SkillWrite {
     fn from(payload: SkillPayload) -> Self {
         Self {
+            access_level: payload.access_level,
             slug: payload.slug,
             name: payload.name,
             description: payload.description,
@@ -770,11 +793,21 @@ async fn update_library_json(
     Path(skill_id): Path<Uuid>,
     Json(payload): Json<SkillPayload>,
 ) -> AppResult<Json<Skill>> {
+    skills.verify_library_operator(&caller)?;
+    let expected = require_revision(payload.expected_revision_id)?;
     Ok(Json(
         skills
-            .update_library(&caller, skill_id, payload.into())
+            .update_library(&caller, skill_id, expected, payload.into())
             .await?,
     ))
+}
+
+fn require_revision(expected: Option<Uuid>) -> AppResult<Uuid> {
+    expected.ok_or_else(|| {
+        AppError::BadRequest(
+            "expected_revision_id is required when replacing a skill revision.".into(),
+        )
+    })
 }
 
 async fn delete_library_json(
@@ -866,7 +899,10 @@ async fn save_library(
     let draft = form.into_draft(skill_id)?;
     let write = write_from_draft(&draft);
     let saved = match skill_id {
-        Some(id) => skills.update_library(caller, id, write).await,
+        Some(id) => match require_revision(draft.current_revision_id) {
+            Ok(expected) => skills.update_library(caller, id, expected, write).await,
+            Err(error) => Err(error),
+        },
         None => skills.create_library(caller, write).await,
     };
     match saved {
@@ -925,6 +961,7 @@ mod tests {
     #[test]
     fn the_body_limit_admits_the_largest_valid_skill_as_json() {
         let payload = SkillPayload {
+            access_level: None,
             unit_id: None,
             expected_revision_id: None,
             slug: "s".repeat(120),
@@ -953,6 +990,7 @@ mod tests {
             })
             .collect();
         let payload = SkillPayload {
+            access_level: None,
             unit_id: None,
             expected_revision_id: None,
             slug: "s".repeat(120),

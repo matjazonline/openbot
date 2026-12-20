@@ -15,6 +15,7 @@ use crate::{
     application::{ports::administration::ManagementTarget, workflow::WorkflowActor},
     domain::workflow::CompanyId,
     entities::{
+        access_level::AccessLevel,
         creation::CreationProvenance,
         department::DepartmentId,
         skill::{
@@ -33,13 +34,13 @@ pub(crate) const SKILL_JOIN: &str =
 
 pub(crate) const SKILL_COLUMNS: &str = "\
     skill.id, skill.company_id, skill.unit_id, skill.slug::text AS slug, \
-    skill.current_revision_id, rev.number AS revision_number, \
+    skill.current_revision_id, rev.number AS revision_number, rev.access_level::smallint AS access_level, \
     rev.name, rev.description, rev.instructions, rev.files, rev.required_tools, \
     skill.created_by, skill.created_at, skill.updated_at";
 
 pub(crate) const SKILL_SUMMARY_COLUMNS: &str = "\
     skill.id, skill.company_id, skill.unit_id, skill.slug::text AS slug, \
-    skill.current_revision_id, rev.number AS revision_number, \
+    skill.current_revision_id, rev.number AS revision_number, rev.access_level::smallint AS access_level, \
     rev.name, rev.description, skill.updated_at, \
     jsonb_array_length(rev.files) AS file_count, \
     cardinality(rev.required_tools) AS required_tool_count";
@@ -52,6 +53,7 @@ pub(crate) struct SkillSummaryDb {
     slug: String,
     current_revision_id: Uuid,
     revision_number: i32,
+    access_level: i16,
     name: String,
     description: String,
     updated_at: DateTime<Utc>,
@@ -70,6 +72,7 @@ impl TryFrom<SkillSummaryDb> for SkillSummary {
             slug: SkillSlug::parse(&row.slug).map_err(|_| invalid())?,
             current_revision_id: row.current_revision_id,
             revision_number: row.revision_number,
+            access_level: AccessLevel::try_from(row.access_level).map_err(|_| invalid())?,
             name: row.name,
             description: row.description,
             updated_at: row.updated_at,
@@ -90,6 +93,7 @@ pub(crate) struct SkillDb {
     slug: String,
     current_revision_id: Uuid,
     revision_number: i32,
+    access_level: i16,
     name: String,
     description: String,
     instructions: String,
@@ -113,6 +117,9 @@ impl TryFrom<SkillDb> for Skill {
                 .map_err(|error| AppError::Internal(format!("Invalid skill {id} slug: {error}")))?,
             current_revision_id: row.current_revision_id,
             revision_number: row.revision_number,
+            access_level: AccessLevel::try_from(row.access_level).map_err(|error| {
+                AppError::Internal(format!("Invalid skill {id} access level: {error}"))
+            })?,
             name: row.name,
             description: row.description,
             instructions: row.instructions,
@@ -201,6 +208,12 @@ async fn insert_skill_on(
     let revision_id = Uuid::new_v4();
     let company_id = owner.map(|(company, _)| company);
     let unit_id = owner.map(|(_, unit)| unit);
+    let access_level = validated.access_level.unwrap_or(AccessLevel::PUBLIC);
+    if company_id.is_none() && access_level != AccessLevel::PUBLIC {
+        return Err(AppError::BadRequest(
+            "Library skills must be public.".into(),
+        ));
+    }
     let required_tools: Vec<String> = validated
         .required_tools
         .as_ref()
@@ -225,8 +238,8 @@ async fn insert_skill_on(
 
     sqlx::query(
         "INSERT INTO skill_revisions \
-            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by) \
-         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9)",
+            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, slug, access_level) \
+         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(revision_id)
     .bind(company_id)
@@ -237,6 +250,8 @@ async fn insert_skill_on(
     .bind(files_json)
     .bind(required_tools)
     .bind(&created_by)
+    .bind(&validated.slug)
+    .bind(access_level.as_i16())
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
@@ -310,8 +325,8 @@ pub(crate) async fn copy_library_skill_on(
         if let Some(id) = inserted {
             sqlx::query(
                 "INSERT INTO skill_revisions \
-                    (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by) \
-                 VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9)",
+                    (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, slug, access_level) \
+                 VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11)",
             )
             .bind(new_revision_id)
             .bind(company_id)
@@ -322,6 +337,8 @@ pub(crate) async fn copy_library_skill_on(
             .bind(sqlx::types::Json(&source.files))
             .bind(&source.required_tools)
             .bind(&provenance)
+            .bind(&candidate)
+            .bind(source.access_level.as_i16())
             .execute(&mut **transaction)
             .await
             .map_err(write_error)?;
@@ -350,6 +367,7 @@ pub(crate) async fn update_company_skill_on(
     expected_revision_id: Uuid,
     write: &SkillWrite,
     decision_id: Option<Uuid>,
+    sources: Option<&revisions::SkillStepSources>,
 ) -> AppResult<Skill> {
     let mut validated = write.clone();
     validated.normalize()?;
@@ -401,6 +419,8 @@ pub(crate) async fn update_company_skill_on(
     .fetch_one(&mut **tx)
     .await?
     .try_into()?;
+    let access_level = validated.access_level.unwrap_or(current.access_level);
+    require_skill_clearance_on(tx, actor, company, access_level.max(current.access_level)).await?;
 
     let merged_files = validated.files.unwrap_or(current.files);
     let merged_tools: Vec<String> = match validated.required_tools {
@@ -414,6 +434,7 @@ pub(crate) async fn update_company_skill_on(
         skill_id,
         &merged_tools,
         validated.instructions.len(),
+        sources,
     )
     .await?;
 
@@ -431,8 +452,8 @@ pub(crate) async fn update_company_skill_on(
 
     sqlx::query(
         "INSERT INTO skill_revisions \
-            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, decision_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, decision_id, slug, access_level) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(revision_id)
     .bind(company.as_uuid())
@@ -445,6 +466,8 @@ pub(crate) async fn update_company_skill_on(
     .bind(&merged_tools)
     .bind(&created_by)
     .bind(decision_id)
+    .bind(&validated.slug)
+    .bind(access_level.as_i16())
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
@@ -471,6 +494,7 @@ async fn restore_company_skill_on(
     skill_id: Uuid,
     expected_revision_id: Uuid,
     source_revision_id: Uuid,
+    sources: &revisions::SkillStepSources,
 ) -> AppResult<Skill> {
     #[derive(sqlx::FromRow)]
     struct LockedSkill {
@@ -499,15 +523,12 @@ async fn restore_company_skill_on(
             "Skill was modified concurrently; reload the latest revision and retry.".into(),
         ));
     }
-    let current_number: i32 =
-        sqlx::query_scalar("SELECT number FROM skill_revisions WHERE skill_id = $1 AND id = $2")
-            .bind(skill_id)
-            .bind(locked.current_revision_id)
-            .fetch_one(&mut **tx)
-            .await?;
+    let current = fetch_skill_on(tx, skill_id).await?;
 
     #[derive(sqlx::FromRow)]
     struct SourceRev {
+        slug: String,
+        access_level: i16,
         name: String,
         description: String,
         instructions: String,
@@ -515,7 +536,7 @@ async fn restore_company_skill_on(
         required_tools: Vec<String>,
     }
     let source: SourceRev = sqlx::query_as(
-        "SELECT name, description, instructions, files, required_tools \
+        "SELECT slug::text AS slug, access_level::smallint AS access_level, name, description, instructions, files, required_tools \
            FROM skill_revisions \
           WHERE company_id = $1 AND skill_id = $2 AND id = $3",
     )
@@ -526,48 +547,68 @@ async fn restore_company_skill_on(
     .await?
     .ok_or_else(|| AppError::NotFound("Skill revision not found.".into()))?;
 
+    let access_level = AccessLevel::try_from(source.access_level)
+        .map_err(|error| AppError::Internal(error.into()))?;
+    require_skill_clearance_on(tx, actor, company, access_level.max(current.access_level)).await?;
+    let restored = Skill {
+        slug: SkillSlug::parse(&source.slug).map_err(AppError::BadRequest)?,
+        access_level,
+        name: source.name,
+        description: source.description,
+        instructions: source.instructions,
+        files: serde_json::from_value(source.files)
+            .map_err(|_| AppError::BadRequest("Invalid skill assets.".into()))?,
+        required_tools: source.required_tools,
+        ..current
+    };
+    restored.validate().map_err(AppError::BadRequest)?;
     revisions::check_revision_layer_constraints_on(
         tx,
         company,
         skill_id,
-        &source.required_tools,
-        source.instructions.len(),
+        &restored.required_tools,
+        restored.instructions.len(),
+        Some(sources),
     )
     .await?;
 
     let revision_id = Uuid::new_v4();
-    let next_number = current_number
+    let next_number = restored
+        .revision_number
         .checked_add(1)
         .ok_or_else(|| AppError::Internal("Skill revision number overflow".into()))?;
     let created_by = encode_provenance(&CreationProvenance::user(actor.user_id()))?;
 
     sqlx::query(
         "INSERT INTO skill_revisions \
-            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, restored_from_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, restored_from_id, slug, access_level) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(revision_id)
     .bind(company.as_uuid())
     .bind(skill_id)
     .bind(next_number)
-    .bind(&source.name)
-    .bind(&source.description)
-    .bind(&source.instructions)
-    .bind(&source.files)
-    .bind(&source.required_tools)
+    .bind(&restored.name)
+    .bind(&restored.description)
+    .bind(&restored.instructions)
+    .bind(sqlx::types::Json(&restored.files))
+    .bind(&restored.required_tools)
     .bind(&created_by)
     .bind(source_revision_id)
+    .bind(restored.slug.as_str())
+    .bind(access_level.as_i16())
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
 
     sqlx::query(
-        "UPDATE skills SET current_revision_id = $1, updated_at = CURRENT_TIMESTAMP \
+        "UPDATE skills SET slug = $4, current_revision_id = $1, updated_at = CURRENT_TIMESTAMP \
           WHERE company_id = $2 AND id = $3",
     )
     .bind(revision_id)
     .bind(company.as_uuid())
     .bind(skill_id)
+    .bind(restored.slug.as_str())
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
@@ -578,10 +619,19 @@ async fn restore_company_skill_on(
 async fn update_library_skill_on(
     tx: &mut Transaction<'_, Postgres>,
     skill_id: Uuid,
+    expected_revision_id: Uuid,
     write: &SkillWrite,
 ) -> AppResult<Skill> {
     let mut validated = write.clone();
     validated.normalize()?;
+    if validated
+        .access_level
+        .is_some_and(|level| level != AccessLevel::PUBLIC)
+    {
+        return Err(AppError::BadRequest(
+            "Library skills must be public.".into(),
+        ));
+    }
     let locked_rev: Option<Uuid> = sqlx::query_scalar(
         "SELECT current_revision_id FROM skills \
           WHERE company_id IS NULL AND id = $1 \
@@ -590,11 +640,16 @@ async fn update_library_skill_on(
     .bind(skill_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(_) = locked_rev else {
+    let Some(locked_rev) = locked_rev else {
         return Err(AppError::NotFound(
             "Skill not found in this library.".into(),
         ));
     };
+    if locked_rev != expected_revision_id {
+        return Err(AppError::Conflict(
+            "Skill was modified concurrently; reload the latest revision and retry.".into(),
+        ));
+    }
     let current: Skill = sqlx::query_as::<_, SkillDb>(&format!(
         "SELECT {SKILL_COLUMNS} FROM skills AS skill {SKILL_JOIN} \
           WHERE skill.company_id IS NULL AND skill.id = $1"
@@ -623,8 +678,8 @@ async fn update_library_skill_on(
 
     sqlx::query(
         "INSERT INTO skill_revisions \
-            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by) \
-         VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9)",
+            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, slug) \
+         VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(revision_id)
     .bind(skill_id)
@@ -635,6 +690,7 @@ async fn update_library_skill_on(
     .bind(files_json)
     .bind(&merged_tools)
     .bind(&created_by)
+    .bind(&validated.slug)
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
@@ -657,12 +713,20 @@ async fn update_library_skill_on(
 impl SkillManagementPersistence for PostgresPersistence {
     async fn create_company(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         unit_id: Uuid,
         write: SkillWrite,
     ) -> AppResult<Skill> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
-        let skill = insert_skill_on(&mut tx, Some((company_id, unit_id)), &write).await?;
+        let skill = create_company_skill_on(
+            &mut tx,
+            WorkflowActor::authenticated(user_id)?,
+            CompanyId::new(company_id),
+            DepartmentId::new(unit_id),
+            &write,
+        )
+        .await?;
         tx.commit().await.map_err(AppError::from)?;
         Ok(skill)
     }
@@ -689,17 +753,43 @@ impl SkillManagementPersistence for PostgresPersistence {
         Ok(skill)
     }
 
-    async fn get_company(&self, company_id: Uuid, skill_id: Uuid) -> AppResult<Option<Skill>> {
+    async fn get_company(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Option<Skill>> {
         let row = sqlx::query_as::<_, SkillDb>(&format!(
             "SELECT {SKILL_COLUMNS} FROM skills AS skill {SKILL_JOIN} \
-              WHERE skill.company_id = $1 AND skill.id = $2"
+              WHERE skill.company_id = $1 AND skill.id = $2
+                AND rev.access_level <= public.skill_reader_level($3, $1)"
         ))
         .bind(company_id)
         .bind(skill_id)
+        .bind(user_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(AppError::from)?;
         row.map(TryInto::try_into).transpose()
+    }
+
+    async fn managed_skill_unit(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+    ) -> AppResult<Option<Uuid>> {
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT skill.unit_id FROM skills AS skill {SKILL_JOIN}
+              WHERE skill.company_id = $1 AND skill.id = $2
+                AND public.unit_management_role($3, $1, skill.unit_id) IS NOT NULL
+                AND rev.access_level <= public.skill_reader_level($3, $1)"
+        ))
+        .bind(company_id)
+        .bind(skill_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     async fn get_library(&self, skill_id: Uuid) -> AppResult<Option<Skill>> {
@@ -726,6 +816,7 @@ impl SkillManagementPersistence for PostgresPersistence {
         let rows = sqlx::query_as::<_, SkillSummaryDb>(&format!(
             "SELECT {SKILL_SUMMARY_COLUMNS} FROM skills AS skill {SKILL_JOIN} \
               WHERE skill.company_id = $1 \
+                AND rev.access_level <= public.skill_reader_level($5, $1) \
                 AND CASE WHEN $6::uuid IS NOT NULL THEN agent_reaches($1, $6, skill.unit_id) \
                     ELSE EXISTS (SELECT 1 FROM departments AS unit WHERE unit.company_id = $1 \
                         AND unit_management_role($5, $1, unit.id) IS NOT NULL \
@@ -751,6 +842,7 @@ impl SkillManagementPersistence for PostgresPersistence {
 
     async fn list_company_page(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         units: &[Uuid],
         page: SkillPageRequest,
@@ -760,6 +852,7 @@ impl SkillManagementPersistence for PostgresPersistence {
         let rows = sqlx::query_as::<_, SkillSummaryDb>(&format!(
             "SELECT {SKILL_SUMMARY_COLUMNS} FROM skills AS skill {SKILL_JOIN} \
               WHERE skill.company_id = $1 AND skill.unit_id = ANY($5) \
+                AND rev.access_level <= public.skill_reader_level($6, $1) \
                 AND ($2::timestamptz IS NULL OR (skill.updated_at, skill.id) < ($2, $3)) \
               ORDER BY skill.updated_at DESC, skill.id DESC LIMIT $4"
         ))
@@ -768,6 +861,7 @@ impl SkillManagementPersistence for PostgresPersistence {
         .bind(before_id)
         .bind(i64::from(page.limit) + 1)
         .bind(units)
+        .bind(user_id)
         .fetch_all(&self.pool)
         .await
         .map_err(AppError::from)?;
@@ -824,6 +918,12 @@ impl SkillManagementPersistence for PostgresPersistence {
         let company = CompanyId::new(company_id);
         let actor = WorkflowActor::authenticated(actor)
             .map_err(|_| AppError::NotFound("Skill not found in this company.".into()))?;
+        let sources = revisions::SkillStepSources::prefetch_on(
+            &mut *self.pool.acquire().await?,
+            company,
+            skill_id,
+        )
+        .await?;
         let mut tx = management::begin(self, company, actor).await?;
         super::workflow::authority::authorize_person_with_locks(
             &mut tx,
@@ -841,6 +941,7 @@ impl SkillManagementPersistence for PostgresPersistence {
             expected_revision_id,
             &write,
             None,
+            Some(&sources),
         )
         .await?;
         tx.commit().await.map_err(AppError::from)?;
@@ -858,6 +959,12 @@ impl SkillManagementPersistence for PostgresPersistence {
         let company = CompanyId::new(company_id);
         let actor = WorkflowActor::authenticated(actor)
             .map_err(|_| AppError::NotFound("Skill not found in this company.".into()))?;
+        let sources = revisions::SkillStepSources::prefetch_on(
+            &mut *self.pool.acquire().await?,
+            company,
+            skill_id,
+        )
+        .await?;
         let mut tx = management::begin(self, company, actor).await?;
         super::workflow::authority::authorize_person_with_locks(
             &mut tx,
@@ -873,6 +980,7 @@ impl SkillManagementPersistence for PostgresPersistence {
             skill_id,
             expected_revision_id,
             source_revision_id,
+            &sources,
         )
         .await?;
         tx.commit().await.map_err(AppError::from)?;
@@ -881,10 +989,22 @@ impl SkillManagementPersistence for PostgresPersistence {
 
     async fn list_revisions(
         &self,
+        user_id: Uuid,
         company_id: Uuid,
         skill_id: Uuid,
-    ) -> AppResult<Vec<SkillRevision>> {
-        revisions::list_revisions_on(&self.pool, company_id, skill_id).await
+        before: Option<i32>,
+    ) -> AppResult<crate::entities::skill::SkillRevisionPage> {
+        revisions::list_revisions_on(&self.pool, user_id, company_id, skill_id, before).await
+    }
+
+    async fn get_revision(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+        skill_id: Uuid,
+        revision_id: Uuid,
+    ) -> AppResult<Option<SkillRevision>> {
+        revisions::get_revision_on(&self.pool, user_id, company_id, skill_id, revision_id).await
     }
 
     async fn where_used(
@@ -896,9 +1016,15 @@ impl SkillManagementPersistence for PostgresPersistence {
         revisions::where_used_on(&self.pool, actor, company_id, skill_id).await
     }
 
-    async fn update_library(&self, skill_id: Uuid, write: SkillWrite) -> AppResult<Skill> {
+    async fn update_library(
+        &self,
+        skill_id: Uuid,
+        expected_revision_id: Uuid,
+        write: SkillWrite,
+    ) -> AppResult<Skill> {
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
-        let skill = update_library_skill_on(&mut tx, skill_id, &write).await?;
+        let skill =
+            update_library_skill_on(&mut tx, skill_id, expected_revision_id, &write).await?;
         tx.commit().await.map_err(AppError::from)?;
         Ok(skill)
     }
@@ -1032,7 +1158,30 @@ pub(crate) async fn create_company_skill_on(
     write: &SkillWrite,
 ) -> AppResult<Skill> {
     require_unit_management_on(tx, actor, company, unit).await?;
+    require_skill_clearance_on(
+        tx,
+        actor,
+        company,
+        write.access_level.unwrap_or(AccessLevel::PUBLIC),
+    )
+    .await?;
     insert_skill_on(tx, Some((company.as_uuid(), unit.as_uuid())), write).await
+}
+
+async fn require_skill_clearance_on(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: WorkflowActor,
+    company: CompanyId,
+    level: AccessLevel,
+) -> AppResult<()> {
+    let clearance =
+        super::workflow::knowledge::actor_level_on(tx, company, Some(actor.user_id())).await?;
+    if clearance < level {
+        return Err(AppError::Forbidden(
+            "Skill revision exceeds your access level.".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn require_unit_management_on(

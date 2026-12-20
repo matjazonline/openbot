@@ -838,6 +838,7 @@ struct DecisionHead {
 }
 #[derive(sqlx::FromRow)]
 struct DecisionRow {
+    learning_feedback_dropped: bool,
     reply_proposal_id: Option<Uuid>,
     subject_kind: String,
     choice: Option<String>,
@@ -1120,7 +1121,8 @@ pub(crate) async fn submit_on_typed(
     let wait = decision_wait(tx, scope, command.decision)
         .await
         .map_err(classify_submit_app_error)?;
-    let row: DecisionRow = sqlx::query_as("SELECT reply_proposal_id,subject_kind,choice,revision,proposal_digest,submitted_by,command_key,command_fingerprint FROM workflow_decisions WHERE company_id=$1 AND id=$2 FOR UPDATE")
+    let row: DecisionRow = sqlx::query_as("SELECT reply_proposal_id,subject_kind,choice,revision,proposal_digest,submitted_by,command_key,command_fingerprint, EXISTS (SELECT 1 FROM learning_decision_capture_refusals AS refusal
+        WHERE refusal.company_id=$1 AND refusal.decision_id=$2) AS learning_feedback_dropped FROM workflow_decisions WHERE company_id=$1 AND id=$2 FOR UPDATE")
         .bind(scope.company.as_uuid())
         .bind(command.decision.0)
         .fetch_one(&mut **tx)
@@ -1148,6 +1150,7 @@ pub(crate) async fn submit_on_typed(
             && row.command_fingerprint.as_deref() == Some(fingerprint.as_str())
         {
             Ok(DecisionSubmission {
+                learning_feedback_dropped: row.learning_feedback_dropped,
                 disposition: DecisionDisposition::Replayed,
                 revision: row.revision,
                 successor: if row.subject_kind == "token_allowance"
@@ -1205,16 +1208,16 @@ pub(crate) async fn submit_on_typed(
         None
     };
     let should_capture_signal = normalized_teach.is_some() || !command.feedback.trim().is_empty();
-    let displayed_level = if should_capture_signal {
+    let displayed_content = if should_capture_signal {
         Some(
-            read::displayed_level_on(tx, scope, command.actor)
+            read::displayed_content_on(tx, scope, command.actor)
                 .await
                 .map_err(classify_submit_app_error)?,
         )
     } else {
         None
     };
-    let submission = if row.subject_kind == "token_allowance" {
+    let mut submission = if row.subject_kind == "token_allowance" {
         tokens::submit(tx, scope, reviewer.principal, command, &fingerprint)
             .await
             .map_err(classify_submit_app_error)?
@@ -1253,10 +1256,22 @@ pub(crate) async fn submit_on_typed(
         )
         .await
         .map_err(classify_submit_app_error)?;
-        if let Some(access_level) = displayed_level {
-            capture_decision_signal_on(tx, scope, command, normalized_teach.as_ref(), access_level)
-                .await
-                .map_err(classify_submit_app_error)?;
+        if let Some(content) = displayed_content {
+            let capture =
+                capture_decision_signal_on(tx, scope, command, normalized_teach.as_ref(), content)
+                    .await
+                    .map_err(classify_submit_app_error)?;
+            if capture == super::learning_signals::CaptureOutcome::DroppedCap {
+                sqlx::query(
+                    "INSERT INTO learning_decision_capture_refusals (company_id, decision_id) VALUES ($1, $2)",
+                )
+                    .bind(scope.company.as_uuid())
+                    .bind(command.decision.0)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(classify_submit_sqlx_error)?;
+                submission.learning_feedback_dropped = true;
+            }
         }
     }
     Ok(submission)
@@ -1267,8 +1282,8 @@ async fn capture_decision_signal_on(
     scope: ActivationRequest,
     command: &SubmitDecision,
     teach: Option<&NormalizedTeachMark>,
-    access_level: crate::entities::access_level::AccessLevel,
-) -> AppResult<()> {
+    content: super::learning_signals::SignalCaptureContent,
+) -> AppResult<super::learning_signals::CaptureOutcome> {
     use crate::entities::learning::{LearningSignalAuthor, LearningSignalKind};
     let author_name: Option<String> = sqlx::query_scalar(
         "SELECT COALESCE(NULLIF(btrim(username::text), ''), NULLIF(btrim(email::text), ''), 'Member') \
@@ -1317,7 +1332,7 @@ async fn capture_decision_signal_on(
                 scope_hint: Some(teach.scope.as_hint()),
                 expected_label: teach.expected_label.clone(),
                 author,
-                access_level,
+                content,
             }
         }
         None => super::learning_signals::SignalCaptureInput {
@@ -1332,10 +1347,40 @@ async fn capture_decision_signal_on(
             scope_hint: None,
             expected_label: None,
             author,
-            access_level,
+            content,
         },
     };
-    super::learning_signals::capture_signal_on(tx, input).await?;
+    super::learning_signals::capture_signal_on(tx, input).await
+}
+
+fn restore_learning_sources(proposal: &Value, data: &mut Value) -> AppResult<()> {
+    for item in data
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let Some(row) = item.as_object_mut() else {
+            continue;
+        };
+        let Some(index) = row.remove("proposal_index") else {
+            continue;
+        };
+        let original = index
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| proposal["items"].get(index))
+            .ok_or_else(|| AppError::BadRequest("Learning proposal item is unavailable.".into()))?;
+        for field in ["op", "kind", "target"] {
+            if row.get(field).unwrap_or(&Value::Null) != &original[field] {
+                return Err(AppError::BadRequest(
+                    "Learning proposal item changed.".into(),
+                ));
+            }
+        }
+        let sources = original["sources"].as_array().cloned().unwrap_or_default();
+        row.insert("sources".to_owned(), Value::Array(sources));
+    }
     Ok(())
 }
 
@@ -1362,7 +1407,43 @@ async fn submit_business_on(
         .ok_or_else(invalid)?;
     // Invalid choice, data or feedback: `BadRequest`, the transaction rolls back and the
     // decision stays open (R5).
+    let learning_review: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workflow_follow_decisions
+          WHERE company_id=$1 AND decision_id=$2 AND selection->>'learning_managers'='true')",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(command.decision.0)
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut resolved;
+    let command = if learning_review {
+        resolved = command.clone();
+        restore_learning_sources(&activation.inputs["proposal"], &mut resolved.data)?;
+        &resolved
+    } else {
+        command
+    };
     let completion = prepare_submission(binding.bundle(), &activation, command)?;
+    if learning_review {
+        let eligible: bool = sqlx::query_scalar(
+            "SELECT $4 = ANY(workflow_learning_review_managers($1, $2, $3))
+                    AND workflow_learning_review_items_allowed($1, $5, CASE WHEN member.role='owner'
+                        THEN 9::smallint ELSE member.access_level::smallint END, $6)
+               FROM membership_of($5, $1) AS member",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .bind(command.decision.0)
+        .bind(principal)
+        .bind(command.actor.user_id())
+        .bind(&command.data)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(false);
+        if !eligible {
+            return Err(missing());
+        }
+    }
     sqlx::query("UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL")
         .bind(scope.company.as_uuid()).bind(command.decision.0).bind(principal).bind(command.command_key.as_str()).bind(fingerprint).bind(&command.choice).bind(&command.feedback).bind(&command.data).execute(&mut **tx).await?;
     let revision = command.expected_revision + 1;
@@ -1375,6 +1456,7 @@ async fn submit_business_on(
     {
         wait_commit::fail(tx, scope, WaitFailureReason::ActivationLimit).await?;
         return Ok(DecisionSubmission {
+            learning_feedback_dropped: false,
             disposition: DecisionDisposition::Applied,
             revision,
             successor: None,
@@ -1398,12 +1480,17 @@ async fn submit_business_on(
         notices,
     ))
     .await?;
+    if learning_review && matches!(successor, batch_commit::CompletionProgress::Advanced(_)) {
+        learning_steps::declines::record_on(tx, scope, command, activation.inputs.get("proposal"))
+            .await?;
+    }
     let successor = match successor {
         batch_commit::CompletionProgress::Advanced(next) => next,
         batch_commit::CompletionProgress::Parked => None,
         batch_commit::CompletionProgress::Refused => successor_of(tx, scope).await?,
     };
     Ok(DecisionSubmission {
+        learning_feedback_dropped: false,
         disposition: DecisionDisposition::Applied,
         revision,
         successor,

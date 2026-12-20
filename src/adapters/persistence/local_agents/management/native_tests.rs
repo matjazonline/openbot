@@ -15,13 +15,19 @@ struct NativeSetup {
 }
 impl NativeSetup {
     async fn new() -> Self {
+        Self::with_skill_level(crate::entities::access_level::AccessLevel::PUBLIC).await
+    }
+
+    async fn with_skill_level(level: crate::entities::access_level::AccessLevel) -> Self {
         let mut s = Setup::new().await;
         let skill =
             s.f.persistence
                 .create_company(
+                    s.f.owner,
                     s.f.company,
                     s.f.persistence.test_root_unit(s.f.company).await,
                     SkillWrite {
+                        access_level: Some(level),
                         slug: "native-skill".into(),
                         name: "Native".into(),
                         description: "Native supporting files".into(),
@@ -105,6 +111,31 @@ impl NativeSetup {
             .unwrap()
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn cloudroom_native_capture_refuses_a_restricted_skill_pin() {
+    let f = NativeSetup::with_skill_level(crate::entities::access_level::AccessLevel::L6).await;
+    let result = f.s.f.persistence.start_session(&f.s.request()).await;
+    assert!(
+        matches!(result, Err(AppError::Forbidden(message)) if message.contains("public skill revisions"))
+    );
+    let selection = NativeHarnessSelection::Agent {
+        agent_id: f.scope.agent,
+        revision_id: f.revision,
+        digest: NativeBundleDigest::of(b"retained native selection"),
+    };
+    let mut db = f.s.f.persistence.pool().acquire().await.unwrap();
+    let result = crate::adapters::persistence::local_agents::native::selected_on(
+        &mut db,
+        f.s.f.company,
+        f.s.f.owner,
+        &selection,
+    )
+    .await;
+    assert!(
+        matches!(result, Err(AppError::Forbidden(message)) if message.contains("public skill revisions"))
+    );
 }
 
 #[tokio::test]

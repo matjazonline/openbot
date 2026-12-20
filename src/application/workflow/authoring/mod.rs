@@ -21,7 +21,8 @@ pub use params::{
 pub use practice_moves::{
     DisappearingPracticesSummary, DisappearingStepGroup, ModelStepDescriptor,
     analyze_disappearing_practices, extract_labels_from_compiled_step, extract_model_step_labels,
-    extract_model_step_labels_from_str, is_step_learning_orphaned,
+    extract_model_step_labels_from_str, is_step_learning_orphaned, model_step_descriptors,
+    validate_step_learning,
 };
 
 #[cfg(test)]

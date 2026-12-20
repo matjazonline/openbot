@@ -155,7 +155,7 @@ test('comment preserves the unfinished exact decision; queued submission settles
         // or fixed, and keeps Reject enabled even when an item is invalid.
         await page.goto(`http://127.0.0.1:${server.address().port}/learning-review`);
         await expect(page.locator('#learning-review-header')).toBeVisible();
-        await expect(page.locator('[data-learning-review-form="1"]')).toContainText('Outsider source');
+        await expect(page.locator('[data-learning-review-form="1"]')).toContainText('Outsider-influenced pass');
         await expect(page.locator('[data-learning-review-form="1"]')).toContainText('source restricted');
         const approveBtn = page.locator('button[name="choice"][value="approve"]');
         const rejectBtn = page.locator('button[name="choice"][value="reject"]');
@@ -175,6 +175,7 @@ test('comment preserves the unfinished exact decision; queued submission settles
         assert.equal(received.at(-1).body.get('data_mode'),'learning_review');
         assert.equal(received.at(-1).body.get('choice'),'approve');
         assert.equal(received.at(-1).body.get('lr:0:text'),'Ask for the order number before escalating.');
+        assert.equal(received.at(-1).body.has('lr:0:sources'), false);
         pending.shift().end(fixtures.closed);
         assert.deepEqual(errors,[]);
     } finally {

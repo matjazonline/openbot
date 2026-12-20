@@ -89,7 +89,7 @@ fn render_attachment_list(
             ));
             let up_btn = if idx > 0 {
                 format!(
-                    r##"<form method="post" action="{move_url}" hx-post="{move_url}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+                    r##"<form method="post" action="{move_url}" hx-post="{move_url}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
                         {step_input}<input type="hidden" name="direction" value="up">
                         <button type="submit" class="btn btn-ghost btn-xs">Up</button>
                     </form>"##
@@ -99,7 +99,7 @@ fn render_attachment_list(
             };
             let down_btn = if idx + 1 < total {
                 format!(
-                    r##"<form method="post" action="{move_url}" hx-post="{move_url}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+                    r##"<form method="post" action="{move_url}" hx-post="{move_url}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
                         {step_input}<input type="hidden" name="direction" value="down">
                         <button type="submit" class="btn btn-ghost btn-xs">Down</button>
                     </form>"##
@@ -122,7 +122,7 @@ fn render_attachment_list(
                     <div class="flex items-center gap-1">
                         {up_btn}
                         {down_btn}
-                        <form method="post" action="{detach_url}" hx-post="{detach_url}" hx-target="{target_attr}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+                        <form method="post" action="{detach_url}" hx-post="{detach_url}" hx-target="{target_attr}" hx-sync="{target_attr}:drop" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
                             {step_input}
                             <button type="submit" class="btn btn-ghost btn-xs text-error">Detach</button>
                         </form>
@@ -148,6 +148,7 @@ pub fn department_layer_skills_card(
     attachable: &[SkillSummary],
     status: Option<&str>,
     error: Option<&str>,
+    warnings: &[LayerSkillWarning],
 ) -> String {
     let base_url = format!("/ui/departments/{department_id}/skills");
     let attached_ids: BTreeSet<Uuid> = attachments.iter().map(|a| a.skill_id).collect();
@@ -170,7 +171,7 @@ pub fn department_layer_skills_card(
         let post_url = escape_html_attr(&format!("{base_url}?company_id={company_id}"));
         format!(
             r##"<form method="post" action="{post_url}" hx-post="{post_url}"
-                hx-target="#department-layer-skills" hx-swap="outerHTML"
+                hx-target="#department-layer-skills" hx-sync="#department-layer-skills:drop" hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']" class="flex flex-wrap items-end gap-2 border-t border-base-300 pt-3">
                 <label class="flex flex-col gap-1 flex-1 min-w-0" for="dept-skill-pick-{department_id}">
                     <span class="text-xs">Attach skill (instructions only)</span>
@@ -184,7 +185,7 @@ pub fn department_layer_skills_card(
         r##"<div id="department-layer-skills" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
             <div>
                 <h2 class="font-semibold">Department skills ({count}/{cap})</h2>
-                <p class="text-xs opacity-70">Instructions-only skills attached here reach every desk in this department and below. Layer skills never grant tools.</p>
+                <p class="text-xs opacity-70">Runs on desks in this department and its descendants can use these instructions when their desk reaches the skill's unit and the run has clearance. Layer skills never grant tools.</p>
             </div>
             {alerts}
             {list_html}
@@ -192,7 +193,7 @@ pub fn department_layer_skills_card(
         </div>"##,
         count = attachments.len(),
         cap = MAX_LAYER_SKILLS_PER_TARGET,
-        alerts = alerts_html(status, error, &[]),
+        alerts = alerts_html(status, error, warnings),
     )
 }
 
@@ -204,6 +205,7 @@ pub fn desk_layer_skills_card(
     attachable: &[SkillSummary],
     status: Option<&str>,
     error: Option<&str>,
+    warnings: &[LayerSkillWarning],
 ) -> String {
     let base_url = format!("/ui/channels/{channel_id}/skills");
     let attached_ids: BTreeSet<Uuid> = attachments.iter().map(|a| a.skill_id).collect();
@@ -240,7 +242,7 @@ pub fn desk_layer_skills_card(
         r##"<div id="desk-layer-skills" class="rounded-box border border-base-300 bg-base-200 p-4 space-y-3">
             <div>
                 <h3 class="font-semibold">Desk skills ({count}/{cap})</h3>
-                <p class="text-xs opacity-70">Instructions-only skills attached to this desk apply to every agent step on this desk.</p>
+                <p class="text-xs opacity-70">Agent steps on this desk can use these instructions when the desk reaches the skill's unit and the run has clearance.</p>
             </div>
             {alerts}
             {list_html}
@@ -248,7 +250,7 @@ pub fn desk_layer_skills_card(
         </div>"##,
         count = attachments.len(),
         cap = MAX_LAYER_SKILLS_PER_TARGET,
-        alerts = alerts_html(status, error, &[]),
+        alerts = alerts_html(status, error, warnings),
     )
 }
 

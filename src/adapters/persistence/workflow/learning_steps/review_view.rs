@@ -1,6 +1,6 @@
 //! Viewer-gated projection of a `learning_review` human decision (`plan/.archive/feedback-learning/03`
 //! Batch B #4).
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
@@ -14,7 +14,7 @@ use crate::application::{
     ports::administration::ManagementTarget,
     workflow::{
         RelatedAssociation, RelatedChannelId, WorkflowActor,
-        decisions::DecisionId,
+        decisions::{DecisionId, DecisionView},
         learning_steps::{
             LearningReviewFold, LearningReviewItem, LearningReviewNote, LearningReviewSource,
             LearningReviewView, LearningScopeChoice,
@@ -151,6 +151,9 @@ async fn load_learning_review_on(
         .cloned()
         .unwrap_or_default();
 
+    let targets: Vec<_> = raw_items.iter().filter_map(effectiveness_target).collect();
+    let effectiveness = load_effectiveness_on(tx, company, viewer, pass_run_id, &targets).await?;
+
     let mut items = Vec::with_capacity(raw_items.len());
     for (index, item) in raw_items.iter().enumerate() {
         let op = item
@@ -262,14 +265,7 @@ async fn load_learning_review_on(
             sources.push(resolved);
         }
 
-        // Live effectiveness evidence for `edit` and `retire` proposals (`05` Batch C #3).
-        let (runs_with, signals_after, idle) = if matches!(op.as_str(), "edit" | "retire")
-            && let Some(tid) = target.as_deref().and_then(|s| Uuid::parse_str(s).ok())
-        {
-            load_item_effectiveness_on(tx, company, pass_run_id, tid).await?
-        } else {
-            (None, None, false)
-        };
+        let evidence = effectiveness_target(item).and_then(|id| effectiveness.get(&id));
 
         items.push(LearningReviewItem {
             index,
@@ -285,13 +281,16 @@ async fn load_learning_review_on(
             level,
             max_source_level,
             external,
+            content_exact: item
+                .get("content_exact")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
             rationale,
             reason,
-            source_ids,
             sources,
-            runs_with,
-            signals_after,
-            idle,
+            runs_with: evidence.and_then(|sample| sample.runs_with),
+            runs_with_feedback: evidence.and_then(|sample| sample.runs_with_feedback),
+            idle: evidence.is_some_and(|sample| sample.idle),
         });
     }
 
@@ -352,6 +351,16 @@ async fn load_learning_review_on(
             .unwrap_or("Skill")
             .to_owned();
         let target_skill = skill_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        let required_access_level = fold
+            .get("required_access_level")
+            .and_then(Value::as_i64)
+            .and_then(|level| i16::try_from(level).ok())
+            .unwrap_or(0);
+        if !viewer_level.membership.is_owner()
+            && viewer_level.access_level.as_i16() < required_access_level
+        {
+            return Ok(None);
+        }
         let target_in_scope = match (target_kind.as_str(), &fold_scope, dept_id, target_skill) {
             ("existing", Some(fold_scope), Some(dept), Some(skill)) => {
                 super::fold_target_in_scope_on(tx, company, dept, fold_scope, skill).await?
@@ -367,11 +376,13 @@ async fn load_learning_review_on(
         ) {
             (true, Some(skill), Some(rev_id)) => sqlx::query_scalar::<_, String>(
                 "SELECT instructions FROM skill_revisions \
-                  WHERE company_id = $1 AND id = $2 AND skill_id = $3",
+                  WHERE company_id = $1 AND id = $2 AND skill_id = $3
+                    AND access_level <= public.skill_reader_level($4, $1)",
             )
             .bind(company.as_uuid())
             .bind(rev_id)
             .bind(skill)
+            .bind(viewer.user_id())
             .fetch_optional(&mut **tx)
             .await?
             .or_else(|| {
@@ -380,6 +391,18 @@ async fn load_learning_review_on(
                     .map(str::to_owned)
             }),
             _ => None,
+        };
+        let (attachments, hidden_attachments) = match target_skill.filter(|_| target_in_scope) {
+            Some(skill) => {
+                crate::adapters::persistence::skill::revisions::layer_uses_on(
+                    tx,
+                    viewer.user_id(),
+                    company.as_uuid(),
+                    skill,
+                )
+                .await?
+            }
+            None => (Vec::new(), 0),
         };
         let instructions = fold
             .get("instructions")
@@ -464,11 +487,59 @@ async fn load_learning_review_on(
             absorbs,
             absorbed_summaries,
             max_absorbed_level,
+            required_access_level,
+            attachments,
+            hidden_attachments,
             rationale,
         });
     }
 
+    let dismissal_ids: Vec<Uuid> = proposal
+        .get("dismissals")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().and_then(|raw| Uuid::parse_str(raw).ok()))
+        .collect();
+    let mut dismissals = Vec::new();
+    for signal in dismissal_ids {
+        let visibility =
+            resolve_source_visibility_on(tx, company, viewer, viewer_level, signal).await?;
+        let text = if matches!(visibility, LearningReviewSource::Linked { .. }) {
+            sqlx::query_scalar(
+                "SELECT text FROM learning_signals WHERE company_id = $1 AND pass_run_id = $2 AND id = $3",
+            )
+            .bind(company.as_uuid())
+            .bind(pass_run_id)
+            .bind(signal)
+            .fetch_optional(&mut **tx)
+            .await?
+        } else {
+            None
+        };
+        dismissals.push(text.unwrap_or_else(|| "Restricted feedback".into()));
+    }
+    let refusals = sqlx::query_scalar(
+        "SELECT message FROM learning_step_receipts AS receipt \
+          JOIN workflow_executions AS execution ON execution.company_id = receipt.company_id \
+           AND execution.run_id = receipt.run_id AND execution.id = receipt.execution_id \
+          CROSS JOIN LATERAL ( \
+              SELECT item.value->>'message' AS message FROM jsonb_array_elements( \
+                  (receipt.output->'refused') || (receipt.output->'refused_folds')) AS item(value) \
+              UNION ALL SELECT receipt.output->>'dismissal_refusal' \
+          ) AS refusal \
+         WHERE receipt.company_id = $1 AND receipt.run_id = $2 \
+           AND receipt.step_kind = 'learning.apply' AND execution.frozen_inputs ? 'approval_step' \
+           AND refusal.message IS NOT NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(pass_run_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
     Ok(Some(LearningReviewView {
+        dismissals,
+        refusals,
         department_name,
         items,
         folds,
@@ -477,60 +548,104 @@ async fn load_learning_review_on(
     }))
 }
 
-async fn load_item_effectiveness_on(
+fn effectiveness_target(item: &Value) -> Option<Uuid> {
+    match item.get("op")?.as_str()? {
+        "edit" | "retire" => Uuid::parse_str(item.get("target")?.as_str()?).ok(),
+        _ => None,
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Effectiveness {
+    id: Uuid,
+    runs_with: Option<i64>,
+    runs_with_feedback: Option<i64>,
+    idle: bool,
+}
+
+async fn load_effectiveness_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    viewer: WorkflowActor,
     pass_run_id: Uuid,
-    learning_id: Uuid,
-) -> AppResult<(Option<i64>, Option<i64>, bool)> {
-    let runs_with: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT run_id)::bigint \
-           FROM run_practices \
-          WHERE company_id = $1 \
-            AND learning_id = $2 \
-            AND created_at >= clock_timestamp() - make_interval(days => $3)",
+    targets: &[Uuid],
+) -> AppResult<BTreeMap<Uuid, Effectiveness>> {
+    if targets.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<Effectiveness> = sqlx::query_as(include_str!("review_effectiveness.sql"))
+        .bind(company.as_uuid())
+        .bind(pass_run_id)
+        .bind(viewer.user_id())
+        .bind(targets)
+        .bind(limits::EFFECTIVENESS_WINDOW_DAYS as i32)
+        .bind(limits::IDLE_LEARNING_DAYS as i32)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row)).collect())
+}
+
+fn source_arrays(document: &mut Value) -> impl Iterator<Item = &mut Value> {
+    let (mut dismissals, mut items) = (None, None);
+    if let Some(fields) = document.as_object_mut() {
+        for (key, value) in fields {
+            match key.as_str() {
+                "dismissals" => dismissals = Some(value),
+                "items" => items = value.as_array_mut(),
+                _ => {}
+            }
+        }
+    }
+    dismissals.into_iter().chain(
+        items
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get_mut("sources")),
+    )
+}
+
+pub(in crate::adapters::persistence::workflow) async fn mask_source_ids_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    view: &mut DecisionView,
+) -> AppResult<()> {
+    let mut arrays: Vec<_> = source_arrays(&mut view.proposal).collect();
+    if let Some(submission) = &mut view.submission {
+        arrays.extend(source_arrays(&mut submission.data));
+    }
+    let ids: BTreeSet<Uuid> = arrays
+        .iter()
+        .filter_map(|array| array.as_array())
+        .flatten()
+        .filter_map(|id| id.as_str()?.parse().ok())
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let visible: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT signal.id FROM learning_signals AS signal
+           JOIN principals AS person ON person.company_id = signal.company_id
+              AND person.kind = 'person' AND person.user_id = $3
+           JOIN LATERAL public.membership_of($3, signal.company_id) AS member ON true
+          WHERE signal.company_id = $1 AND signal.id = ANY($2)
+            AND (member.role = 'owner' OR member.access_level >= signal.access_level)
+            AND public.notification_principal_can_view($1, signal.channel_id, person.id)",
     )
     .bind(company.as_uuid())
-    .bind(learning_id)
-    .bind(i32::try_from(limits::EFFECTIVENESS_WINDOW_DAYS).unwrap_or(30))
-    .fetch_one(&mut **tx)
+    .bind(ids.into_iter().collect::<Vec<_>>())
+    .bind(viewer.user_id())
+    .fetch_all(&mut **tx)
     .await?;
-
-    let signals_after: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT sig.id)::bigint \
-           FROM learning_signals AS sig \
-           JOIN run_practices AS rp \
-             ON rp.company_id = sig.company_id \
-            AND rp.run_id = sig.run_id \
-          WHERE sig.company_id = $1 \
-            AND sig.pass_run_id = $2 \
-            AND rp.learning_id = $3",
-    )
-    .bind(company.as_uuid())
-    .bind(pass_run_id)
-    .bind(learning_id)
-    .fetch_one(&mut **tx)
-    .await?;
-
-    let older_than_90d: Option<bool> = sqlx::query_scalar(
-        "SELECT (created_at < clock_timestamp() - make_interval(days => $3)) \
-           FROM learnings \
-          WHERE company_id = $1 AND id = $2",
-    )
-    .bind(company.as_uuid())
-    .bind(learning_id)
-    .bind(i32::try_from(limits::IDLE_LEARNING_DAYS).unwrap_or(90))
-    .fetch_optional(&mut **tx)
-    .await?;
-    let scope_had_runs = super::gather::learnings_with_scope_runs_on(tx, company, &[learning_id])
-        .await?
-        .contains(&learning_id);
-
-    Ok((
-        Some(runs_with),
-        Some(signals_after),
-        super::gather::is_idle(older_than_90d == Some(true), scope_had_runs),
-    ))
+    let visible: BTreeSet<_> = visible.into_iter().collect();
+    for array in arrays.into_iter().filter_map(Value::as_array_mut) {
+        array.retain(|id| {
+            id.as_str()
+                .and_then(|id| id.parse::<Uuid>().ok())
+                .is_some_and(|id| visible.contains(&id))
+        });
+    }
+    Ok(())
 }
 
 async fn resolve_source_visibility_on(
@@ -581,6 +696,26 @@ async fn resolve_source_visibility_on(
             return Ok(LearningReviewSource::Restricted);
         }
         Err(error) => return Err(error),
+    }
+
+    let run_visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM workflow_runs AS run
+            JOIN principals AS person ON person.company_id = run.company_id
+              AND person.kind = 'person' AND person.user_id = $3
+            JOIN LATERAL public.membership_of($3, run.company_id) AS member ON true
+            WHERE run.company_id = $1 AND run.id = $2
+              AND (member.role = 'owner' OR member.access_level >= run.content_level)
+              AND public.workflow_run_person_can_view($1, run.id, person.id)
+        )",
+    )
+    .bind(company.as_uuid())
+    .bind(sig.run_id)
+    .bind(viewer.user_id())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !run_visible {
+        return Ok(LearningReviewSource::Restricted);
     }
 
     if let Some(did) = sig.decision_id {

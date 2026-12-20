@@ -152,7 +152,7 @@ pub(super) async fn rerun(
         Ok((new_run, replayed)) => {
             let new_run = new_run.as_uuid();
             let message = format!(
-                "{} run {} as a rerun of {}: a new run with its own history.",
+                "{} run {} as a rerun of {}. Matching company HTTP MCP writes reuse their keys.",
                 if replayed {
                     "Already started"
                 } else {

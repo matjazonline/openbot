@@ -32,6 +32,8 @@ pub enum LearningStepError {
     KnowledgeRelease,
     /// Worker execution lease expired or run/ancestor was cancelled before commit.
     LeaseLost,
+    /// A workflow source changed between prefetch and the company fence.
+    MetadataChanged,
     /// Transient persistence or infrastructure failure.
     Storage(AppError),
 }
@@ -78,6 +80,9 @@ fn failure(error: &LearningStepError) -> WorkflowFailure {
             (FailureClass::Terminal, "knowledge.release_refused")
         }
         LearningStepError::LeaseLost => (FailureClass::Retryable, "learning.lease_lost"),
+        LearningStepError::MetadataChanged => {
+            (FailureClass::Retryable, "learning.metadata_changed")
+        }
         LearningStepError::Storage(_) => (FailureClass::Retryable, "learning.unavailable"),
     };
     WorkflowFailure {
@@ -147,13 +152,13 @@ pub struct LearningReviewItem {
     pub level: i16,
     pub max_source_level: i16,
     pub external: bool,
+    pub content_exact: bool,
     pub rationale: String,
     pub reason: Option<String>,
-    pub source_ids: Vec<String>,
     pub sources: Vec<LearningReviewSource>,
-    /// Live effectiveness counts for `edit` and `retire` proposals (`05` Batch C #3).
+    /// Viewer-authorized use in the 30 days preceding the pass. Samples below five are withheld.
     pub runs_with: Option<i64>,
-    pub signals_after: Option<i64>,
+    pub runs_with_feedback: Option<i64>,
     pub idle: bool,
 }
 
@@ -174,6 +179,9 @@ pub struct LearningReviewFold {
     pub absorbs: Vec<String>,
     pub absorbed_summaries: Vec<String>,
     pub max_absorbed_level: i16,
+    pub required_access_level: i16,
+    pub attachments: Vec<crate::entities::skill::SkillLayerUse>,
+    pub hidden_attachments: u64,
     pub rationale: String,
 }
 
@@ -195,6 +203,8 @@ pub struct LearningReviewView {
     pub items: Vec<LearningReviewItem>,
     pub folds: Vec<LearningReviewFold>,
     pub notes: Vec<LearningReviewNote>,
+    pub dismissals: Vec<String>,
+    pub refusals: Vec<String>,
     pub scope_choices: Vec<LearningScopeChoice>,
 }
 

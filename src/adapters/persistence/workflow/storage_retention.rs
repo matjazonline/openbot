@@ -34,11 +34,16 @@ pub(super) async fn retire_on(
         ));
     }
     let jobs = lock_dependents(db, company, root_id).await?;
-    let eligible: bool = sqlx::query_scalar(include_str!("storage_retention_eligible.sql"))
-        .bind(company)
-        .bind(root_id)
-        .fetch_one(&mut *db)
-        .await?;
+    let eligible: bool = sqlx::query_scalar(concat!(
+        "SELECT eligibility.eligible FROM (SELECT $1::uuid AS company_id, $2::uuid AS id) AS candidate \
+         CROSS JOIN LATERAL (",
+        include_str!("storage_retention_eligible.sql"),
+        ") AS eligibility(eligible)",
+    ))
+    .bind(company)
+    .bind(root_id)
+    .fetch_one(&mut *db)
+    .await?;
     if !eligible {
         return Ok(None);
     }

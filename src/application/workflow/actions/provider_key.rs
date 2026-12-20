@@ -10,17 +10,50 @@ use super::freeze::{MAX_OPERATION_BYTES, canonical, digest};
 use super::service::FrozenAction;
 use crate::app_error::{AppError, AppResult};
 use crate::application::agent::{ActionEffect, ToolCallOrigin};
-use crate::domain::workflow::{RunId, WorkflowId};
+use crate::domain::workflow::{RunId, StepId, WorkflowId};
 use serde_json::json;
 
 const PREFIX: &str = "openbot-write:v1:";
 const MAX_STEP_ID: usize = 128;
 
 /// Where the write happens, read from the run and execution that own the action.
-pub struct ProviderKeyScope {
+pub(crate) struct ProviderKeyScope {
     pub lineage_root: RunId,
     pub workflow: WorkflowId,
     pub step: String,
+    pub child_path: Vec<ProviderChildPosition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProviderChildKind {
+    Round,
+    WorkflowTool,
+    ChannelCall,
+}
+
+impl ProviderChildKind {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Round => "round",
+            Self::WorkflowTool => "workflow_tool",
+            Self::ChannelCall => "channel_call",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        [Self::Round, Self::WorkflowTool, Self::ChannelCall]
+            .into_iter()
+            .find(|kind| kind.as_str() == value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct ProviderChildPosition {
+    pub parent_workflow: WorkflowId,
+    pub parent_step: StepId,
+    pub kind: ProviderChildKind,
+    pub position: u32,
 }
 
 /// Built only by [`provider_key`]; a caller cannot supply its own value.
@@ -66,19 +99,20 @@ pub(crate) fn provider_key(
         ToolCallOrigin::Agent(origin) => json!({"kind":"agent","agent":origin.agent}),
         ToolCallOrigin::ChannelFinal(_) => json!({"kind":"channel_final"}),
     };
-    let subject = canonical(
-        &json!({
-            "company": request.scope.company,
-            "lineage_root": scope.lineage_root,
-            "workflow": scope.workflow,
-            "step": scope.step,
-            "origin": origin,
-            "target": request.target,
-            "operation": request.operation_key,
-            "arguments": action.argument_digest(),
-        }),
-        MAX_OPERATION_BYTES,
-    )?;
+    let mut subject = json!({
+        "company": request.scope.company,
+        "lineage_root": scope.lineage_root,
+        "workflow": scope.workflow,
+        "step": scope.step,
+        "origin": origin,
+        "target": request.target,
+        "operation": request.operation_key,
+        "arguments": action.argument_digest(),
+    });
+    if !scope.child_path.is_empty() {
+        subject["child_path"] = json!(scope.child_path);
+    }
+    let subject = canonical(&subject, MAX_OPERATION_BYTES)?;
     Ok(Some(ProviderIdempotencyKey(format!(
         "{PREFIX}{}",
         digest(&subject)?.as_str()

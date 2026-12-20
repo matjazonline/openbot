@@ -1,4 +1,7 @@
 //! Row decoders, read queries, and provenance helpers for `learnings`.
+use crate::application::learning::{LearningHistoryCursor, LearningOwnerScope};
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -6,6 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     app_error::{AppError, AppResult},
+    application::workflow::WorkflowActor,
     domain::workflow::{CompanyId, WorkflowId},
     entities::{
         access_level::AccessLevel,
@@ -14,7 +18,7 @@ use crate::{
         learning::{
             DepartmentLearningSettings, DeskLearningSettings, Learning, LearningId, LearningKind,
             LearningMode, LearningModeChange, LearningOrigin, LearningRetireReason, LearningScope,
-            LearningState,
+            LearningSignalKind, LearningSourceView, LearningState,
         },
     },
 };
@@ -200,8 +204,8 @@ pub(super) async fn department_settings_on(
         learning_mode_changed_by: Option<Uuid>,
         learning_mode_changed_at: Option<DateTime<Utc>>,
         learning_mode_change_reason: Option<String>,
-        learning_signals_dropped: i64,
-        learning_last_signals_dropped: i64,
+        learning_cap_signals_dropped: i64,
+        learning_review_signals_dropped: i64,
         learning_last_skipped_above_level: i32,
         learning_pass_run_id: Option<Uuid>,
         learning_pass_binding_id: Option<Uuid>,
@@ -211,8 +215,8 @@ pub(super) async fn department_settings_on(
     let row: Option<Row> = sqlx::query_as(
         "SELECT department.id, department.learning_mode, department.learning_revision, \
                 department.learning_mode_changed_by, department.learning_mode_changed_at, \
-                department.learning_mode_change_reason, department.learning_signals_dropped, \
-                department.learning_last_signals_dropped, department.learning_last_skipped_above_level, \
+                department.learning_mode_change_reason, department.learning_cap_signals_dropped, \
+                department.learning_review_signals_dropped, department.learning_last_skipped_above_level, \
                 department.learning_pass_run_id, department.learning_pass_binding_id, \
                 department.learning_pass_schedule_id, department.learning_analyst_agent_id \
            FROM departments AS department \
@@ -248,8 +252,8 @@ pub(super) async fn department_settings_on(
         mode,
         revision: row.learning_revision,
         changed,
-        signals_dropped: row.learning_signals_dropped,
-        last_signals_dropped: row.learning_last_signals_dropped,
+        cap_signals_dropped: row.learning_cap_signals_dropped,
+        review_signals_dropped: row.learning_review_signals_dropped,
         last_skipped_above_level: row.learning_last_skipped_above_level,
         pass_config,
         last_pass,
@@ -326,60 +330,157 @@ pub(super) async fn desk_settings_on(
     }))
 }
 
-pub(super) async fn list_department_learnings_on(
-    tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
-    department: DepartmentId,
-) -> AppResult<Vec<Learning>> {
-    let sql = format!(
-        "SELECT {LEARNING_COLUMNS} FROM learnings AS learning \
-          WHERE learning.company_id = $1 AND learning.scope = 'department' \
-            AND learning.department_id = $2 \
-          ORDER BY (learning.state <> 'active') ASC, learning.created_at ASC, learning.id ASC"
-    );
-    let list: Vec<LearningDb> = sqlx::query_as(&sql)
-        .bind(company.as_uuid())
-        .bind(department.as_uuid())
-        .fetch_all(&mut **tx)
-        .await?;
-    list.into_iter().map(Learning::try_from).collect()
+fn owner_column(owner: LearningOwnerScope) -> (&'static str, &'static str, Uuid) {
+    match owner {
+        LearningOwnerScope::Department(id) => ("department", "department_id", id.as_uuid()),
+        LearningOwnerScope::Desk(id) => ("desk", "channel_id", id),
+        LearningOwnerScope::Workflow(id) => ("step", "workflow_id", id.as_uuid()),
+    }
 }
 
-pub(super) async fn list_desk_learnings_on(
+pub(super) async fn active_learnings_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
+    owner: LearningOwnerScope,
+) -> AppResult<Vec<Learning>> {
+    let (scope, column, owner_id) = owner_column(owner);
+    let sql = format!(
+        "SELECT {LEARNING_COLUMNS} FROM learnings AS learning
+          WHERE learning.company_id = $1 AND learning.scope = '{scope}'
+            AND learning.{column} = $2 AND learning.state = 'active'
+          ORDER BY learning.step_key, learning.created_at, learning.id"
+    );
+    let records: Vec<LearningDb> = sqlx::query_as(&sql)
+        .bind(company.as_uuid())
+        .bind(owner_id)
+        .fetch_all(&mut **tx)
+        .await?;
+    records.into_iter().map(Learning::try_from).collect()
+}
+
+pub(super) async fn retired_learnings_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    owner: LearningOwnerScope,
+    level: AccessLevel,
+    before: Option<LearningHistoryCursor>,
+) -> AppResult<(Vec<Learning>, i64, Option<LearningHistoryCursor>)> {
+    const PAGE_SIZE: i64 = 20;
+    #[derive(sqlx::FromRow)]
+    struct RetiredRow {
+        #[sqlx(flatten)]
+        learning: LearningDb,
+        visible_count: i64,
+    }
+    let (scope, column, owner_id) = owner_column(owner);
+    let sql = format!(
+        "SELECT {LEARNING_COLUMNS}, count(*) OVER () AS visible_count
+           FROM learnings AS learning
+          WHERE learning.company_id = $1 AND learning.scope = '{scope}'
+            AND learning.{column} = $2 AND learning.state = 'retired'
+            AND learning.access_level <= $3::smallint
+            AND ($4::timestamptz IS NULL OR (learning.retired_at, learning.id) < ($4, $5::uuid))
+          ORDER BY learning.retired_at DESC, learning.id DESC
+          LIMIT $6"
+    );
+    let rows: Vec<RetiredRow> = sqlx::query_as(&sql)
+        .bind(company.as_uuid())
+        .bind(owner_id)
+        .bind(level.as_i16())
+        .bind(before.map(|cursor| cursor.retired_at))
+        .bind(before.map(|cursor| cursor.id))
+        .bind(PAGE_SIZE)
+        .fetch_all(&mut **tx)
+        .await?;
+    let remaining = rows
+        .first()
+        .map_or(0, |row| row.visible_count - rows.len() as i64);
+    let next = if remaining > 0 {
+        rows.last().and_then(|row| {
+            row.learning
+                .retired_at
+                .map(|retired_at| LearningHistoryCursor {
+                    retired_at,
+                    id: row.learning.id,
+                })
+        })
+    } else {
+        None
+    };
+    let records = rows
+        .into_iter()
+        .map(|row| Learning::try_from(row.learning))
+        .collect::<AppResult<_>>()?;
+    Ok((records, remaining, next))
+}
+
+#[derive(sqlx::FromRow)]
+struct LearningSourceRow {
+    learning_id: Uuid,
+    signal_id: Uuid,
     channel_id: Uuid,
-) -> AppResult<Vec<Learning>> {
-    let sql = format!(
-        "SELECT {LEARNING_COLUMNS} FROM learnings AS learning \
-          WHERE learning.company_id = $1 AND learning.scope = 'desk' \
-            AND learning.channel_id = $2 \
-          ORDER BY (learning.state <> 'active') ASC, learning.created_at ASC, learning.id ASC"
-    );
-    let list: Vec<LearningDb> = sqlx::query_as(&sql)
-        .bind(company.as_uuid())
-        .bind(channel_id)
-        .fetch_all(&mut **tx)
-        .await?;
-    list.into_iter().map(Learning::try_from).collect()
+    kind: String,
+    external: bool,
+    access_level: i16,
+    author: Value,
+    captured_at: DateTime<Utc>,
+    visible: bool,
 }
 
-pub(super) async fn list_workflow_learnings_on(
+impl LearningSourceRow {
+    fn project(self) -> AppResult<LearningSourceView> {
+        if !self.visible {
+            return Ok(LearningSourceView::Restricted);
+        }
+        let kind = LearningSignalKind::parse(&self.kind)
+            .ok_or_else(|| AppError::Internal("Invalid learning source kind".into()))?;
+        Ok(LearningSourceView::Visible {
+            signal_id: self.signal_id,
+            channel_id: self.channel_id,
+            kind,
+            external: self.external,
+            access_level: AccessLevel::try_from(self.access_level)
+                .map_err(|error| AppError::Internal(error.into()))?,
+            author: serde_json::from_value(self.author)
+                .map_err(|error| AppError::Internal(error.to_string()))?,
+            captured_at: self.captured_at,
+        })
+    }
+}
+
+/// Read evidence from the immutable snapshot. The feedback row may already have expired.
+pub(super) async fn load_learning_sources_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    workflow: WorkflowId,
-) -> AppResult<Vec<Learning>> {
-    let sql = format!(
-        "SELECT {LEARNING_COLUMNS} FROM learnings AS learning \
-          WHERE learning.company_id = $1 AND learning.scope = 'step' \
-            AND learning.workflow_id = $2 \
-          ORDER BY learning.step_key ASC, (learning.state <> 'active') ASC, \
-                   learning.created_at ASC, learning.id ASC"
-    );
-    let list: Vec<LearningDb> = sqlx::query_as(&sql)
-        .bind(company.as_uuid())
-        .bind(workflow.as_uuid())
-        .fetch_all(&mut **tx)
-        .await?;
-    list.into_iter().map(Learning::try_from).collect()
+    actor: WorkflowActor,
+    learning_ids: &[Uuid],
+) -> AppResult<BTreeMap<Uuid, Vec<LearningSourceView>>> {
+    if learning_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<LearningSourceRow> = sqlx::query_as(
+        "SELECT source.learning_id, source.signal_id, source.channel_id, source.kind, \
+                source.external, source.access_level::smallint, source.author, source.captured_at, \
+                (member.role = 'owner' OR member.access_level >= source.access_level) \
+                 AND public.notification_principal_can_view($1, source.channel_id, principal.id) AS visible \
+           FROM learning_sources AS source \
+           JOIN principals AS principal ON principal.company_id = source.company_id \
+                AND principal.kind = 'person' AND principal.user_id = $2 \
+           JOIN LATERAL public.membership_of($2, source.company_id) AS member ON true \
+          WHERE source.company_id = $1 AND source.learning_id = ANY($3) \
+          ORDER BY source.learning_id, source.captured_at, source.signal_id",
+    )
+    .bind(company.as_uuid())
+    .bind(actor.user_id())
+    .bind(learning_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut sources: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for row in rows {
+        sources
+            .entry(row.learning_id)
+            .or_default()
+            .push(row.project()?);
+    }
+    Ok(sources)
 }

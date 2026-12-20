@@ -10,6 +10,97 @@ fn input(source: &str, agent: Option<Uuid>) -> axum::Form<PickerForm> {
 }
 
 #[tokio::test]
+async fn autonomous_agent_authoring_workflow_picker_masks_restricted_published_skill() {
+    use crate::{
+        entities::access_level::AccessLevel,
+        use_cases::skill::{SkillUseCases, SkillWrite},
+    };
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let shared = Arc::new(f.persistence.clone());
+    let skills = SkillUseCases::new(shared.clone(), shared.clone(), shared);
+    let skill = skills
+        .create_company(
+            f.owner,
+            f.company,
+            None,
+            SkillWrite {
+                slug: "private-picker-pin".into(),
+                name: "Protected picker guide".into(),
+                description: "Protected picker summary.".into(),
+                instructions: "Protected picker instructions.".into(),
+                access_level: Some(AccessLevel::L6),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let id = f.agent("Picker target", "picker-target").await;
+    let cases = f.ui(f.owner).agents;
+    let stored = cases
+        .get_company_agent(f.owner, f.company, id)
+        .await
+        .unwrap()
+        .unwrap();
+    let saved = cases
+        .update_agent(
+            f.owner,
+            f.company,
+            CompanyAgentUpdate {
+                agent: AgentId::new(id),
+                expected_revision: stored.draft_revision,
+                tools: None,
+                write: AgentWrite {
+                    name: stored.name,
+                    slug: stored.slug,
+                    provider: stored.provider,
+                    model: stored.model,
+                    skill_ids: vec![skill.id],
+                    ..Default::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+    f.engine
+        .agent_publications()
+        .publish_agent(PublishAgent {
+            scope: AgentPublicationScope {
+                company: CompanyId::new(f.company),
+                actor: WorkflowActor::authenticated(f.owner).unwrap(),
+                agent: AgentId::new(id),
+            },
+            expected_draft_revision: saved.draft_revision,
+            expected_active_revision: None,
+            key: AgentPublicationKey::parse("restricted-picker").unwrap(),
+        })
+        .await
+        .unwrap();
+
+    let workflow = Uuid::new_v4();
+    let source = source_of("agent.run", workflow);
+    f.draft(workflow, "Restricted picker", &source).await;
+    for (actor, visible) in [(f.owner, true), (f.admin, false)] {
+        let html = picker(
+            f.ui(actor),
+            Path(workflow),
+            f.query(),
+            input(&source, Some(id)),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(html.contains("Published skills"));
+        assert_eq!(html.contains("private-picker-pin"), visible);
+        assert_eq!(html.contains("restricted-skill"), !visible);
+        assert!(!html.contains("Protected picker instructions."));
+    }
+}
+
+#[tokio::test]
 async fn autonomous_agent_authoring_workflow_picker_preserves_unsaved_source_and_selected_agent_outside_page()
  {
     let Some(f) = Fixture::new().await else {
@@ -423,6 +514,7 @@ async fn export_reviewer_browser(f: &Fixture, root: &std::path::Path) -> Value {
             let selection = selection.map(|selection| match selection {
                 ReviewerSelector::Role(role) => format!("role:{role}"),
                 ReviewerSelector::Principal(id) => id.as_uuid().to_string(),
+                ReviewerSelector::LearningManagers => "learning_managers".into(),
             });
             axum::Form(
                 serde_json::from_value(

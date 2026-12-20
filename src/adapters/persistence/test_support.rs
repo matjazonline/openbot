@@ -1097,8 +1097,8 @@ pub(crate) async fn insert_raw_company_skill(
     sqlx::query(
         "INSERT INTO skill_revisions \
          (id, company_id, skill_id, number, name, description, instructions, files, \
-          required_tools, created_by) \
-         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9)",
+          required_tools, created_by, slug) \
+         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(revision_id)
     .bind(company_id)
@@ -1109,6 +1109,7 @@ pub(crate) async fn insert_raw_company_skill(
     .bind(files)
     .bind(required_tools)
     .bind(&provenance)
+    .bind(slug)
     .execute(&mut *tx)
     .await
     .expect("insert fixture skill revision");

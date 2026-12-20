@@ -835,6 +835,7 @@ fn blueprint_document_classifies_every_write_field() {
         department_id: _,      // excluded: the enclosing unit states it
     } = ChannelWrite::default();
     let SkillWrite {
+        access_level: _,   // restricted revisions cannot be exported to a blueprint
         slug: _,           // SkillSpec.slug
         name: _,           // SkillSpec.name
         description: _,    // SkillSpec.description
@@ -843,6 +844,7 @@ fn blueprint_document_classifies_every_write_field() {
         required_tools: _, // SkillSpec.required_tools
         created_by: _,     // excluded: provenance
     } = SkillWrite {
+        access_level: None,
         slug: String::new(),
         name: String::new(),
         description: String::new(),

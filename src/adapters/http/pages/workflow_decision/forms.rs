@@ -210,6 +210,7 @@ fn teach_fieldset(view: &DecisionView, inputs: Option<&DecisionInputs>) -> Strin
             <input id="teach-enabled-{decision}" type="checkbox" name="teach_enabled" value="1" class="checkbox checkbox-sm"{checked}>
             <span>Turn this feedback into a teaching signal</span>
         </label>
+        <p class="text-xs opacity-70">The teaching signal keeps up to 4,096 UTF-8 bytes of its text. The analyst receives up to 2,048 bytes, subject to the available context. A teaching note goes before any feedback in that text.</p>
         <label class="fieldset" for="teach-scope-{decision}">
             <span class="fieldset-legend">Apply to</span>
             <select id="teach-scope-{decision}" name="teach_scope" class="select w-full">{scope_options}</select>
@@ -250,28 +251,21 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
             .unwrap_or("");
 
         let outsider = if item.external {
-            r#" <span class="badge badge-warning badge-xs">Outsider source</span>"#
+            r#" <span class="badge badge-warning badge-xs">Outsider-influenced pass</span>"#
         } else {
             ""
+        };
+        let inexact = if item.content_exact {
+            ""
+        } else {
+            r#" <span class="badge badge-warning badge-xs">Input level is inexact</span>"#
         };
         let reason_badge = if item.reason.as_deref() == Some("fold_needed") {
             r#" <span class="badge badge-warning badge-xs">Fold needed (cap reached)</span>"#
         } else {
             ""
         };
-        let effectiveness_block = match (item.runs_with, item.signals_after) {
-            (Some(r), Some(s)) => {
-                let idle_badge = if item.idle {
-                    r#" <span class="badge badge-warning badge-xs">Idle (&gt;90d)</span>"#
-                } else {
-                    ""
-                };
-                format!(
-                    r#"<p class="text-xs opacity-80" data-lr-effectiveness="1"><span class="font-semibold">Effectiveness:</span> followed in {r} runs (30d) · {s} signals after{idle_badge}</p>"#
-                )
-            }
-            _ => String::new(),
-        };
+        let effectiveness_block = super::render_learning_effectiveness(item);
         let current_block = item
             .current_text
             .as_deref()
@@ -381,13 +375,12 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                 <input type="hidden" name="lr:{i}:kind" value="{kind}">
                 <input type="hidden" name="lr:{i}:target" value="{target}">
                 <input type="hidden" name="lr:{i}:rationale" value="{rationale_attr}">
-                <input type="hidden" name="lr:{i}:sources" value="{sources_csv}">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <span class="badge badge-outline badge-xs">{op}</span>
                         <span class="badge badge-ghost badge-xs">{kind}</span>
                         <span class="font-medium">{scope_label}</span>
-                        {outsider}{reason_badge}
+                        {outsider}{inexact}{reason_badge}
                     </div>
                     <label class="flex items-center gap-2 text-xs font-medium" for="lr-keep-{i}">
                         <input id="lr-keep-{i}" type="checkbox" name="lr:{i}:keep" value="1" data-lr-keep="1" class="checkbox checkbox-sm"{checked}>
@@ -412,7 +405,6 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
             kind = escape_html_attr(&item.kind),
             target = escape_html_attr(item.target.as_deref().unwrap_or("")),
             rationale_attr = escape_html_attr(&item.rationale),
-            sources_csv = escape_html_attr(&item.source_ids.join(",")),
             scope_label = escape_html_text(&item.scope_label),
             checked = if kept { " checked" } else { "" },
             max_src = item.max_source_level,
@@ -441,14 +433,18 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                 )
             })
             .unwrap_or_default();
-        let level_warning = if fold.max_absorbed_level > 0 {
+        let level_warning = if fold.required_access_level > 0 {
             format!(
-                r#"<div role="alert" class="alert alert-warning text-xs">Absorbs learnings up to access level L{}. Folded skill revisions are visible to everyone in the skill's unit.</div>"#,
-                fold.max_absorbed_level
+                r#"<div role="alert" class="alert alert-warning text-xs">The folded revision requires access level L{}.</div>"#,
+                fold.required_access_level
             )
         } else {
             String::new()
         };
+        let attachment_scope = crate::adapters::http::pages::learning::fold_attachment_scope(
+            &fold.attachments,
+            fold.hidden_attachments,
+        );
         let absorbed_list: String = fold
             .absorbed_summaries
             .iter()
@@ -488,6 +484,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
                     </label>
                 </div>
                 {level_warning}
+                {attachment_scope}
                 <div class="rounded-box bg-base-100 p-2 space-y-1">
                     <p class="text-xs font-semibold">Absorbs {n} active learning(s):</p>
                     <ul class="list-disc pl-5 space-y-1">{absorbed_list}</ul>
@@ -534,7 +531,7 @@ fn learning_review_form(lr: &LearningReviewView, inputs: Option<&DecisionInputs>
         <input type="hidden" name="lrf_count" value="{fold_count}">
         <fieldset class="space-y-3" data-learning-review-form="1">
             <legend class="font-semibold">Proposed learning changes</legend>
-            <p class="text-xs opacity-70">Uncheck Keep to drop an item. Approve stays disabled while any kept item is invalid; Reject applies nothing and marks these signals handled.</p>
+            <p class="text-xs opacity-70">Uncheck Keep to skip an item. Approve applies valid kept items and dismisses any feedback listed above. Reject leaves the feedback for a later pass.</p>
             {cards}
             {folds_section}
         </fieldset>"#,

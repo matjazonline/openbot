@@ -58,6 +58,37 @@ fn validate_tools(
             }
         }
     }
+    validate_mcp_key_effect(snapshots, compiled)
+}
+
+fn validate_mcp_key_effect(
+    snapshots: &DependencySnapshots,
+    compiled: &CompiledWorkflow,
+) -> Result<(), Diagnostic> {
+    use crate::application::agent::ActionEffect;
+    for (id, step) in &compiled.graph().definition().steps {
+        if step.step_type.as_str() != "mcp.call" || !step.inputs.contains_key("idempotency_key") {
+            continue;
+        }
+        let (Some(Binding::Literal(connection)), Some(Binding::Literal(name))) =
+            (step.inputs.get("connection"), step.inputs.get("tool"))
+        else {
+            continue; // The compiler requires both to be literals.
+        };
+        let keyed_read = snapshots.tools.iter().any(|tool| {
+            tool.contract.connection.as_ref().map(|slot| slot.as_str()) == connection.as_str()
+                && Some(tool.contract.name.as_str()) == name.as_str()
+                && tool.policy.effect == ActionEffect::Read
+        });
+        if keyed_read {
+            return Err(error(
+                compiled,
+                &format!("/steps/{id}/with/idempotency_key"),
+                "publication.mcp_idempotency_key_read",
+                "An MCP read cannot declare an idempotency key",
+            ));
+        }
+    }
     Ok(())
 }
 

@@ -1,0 +1,8 @@
+UTF-8 database: openbot_fr16_p05_baseline
+scripts/test-network-isolation.sh cargo test --locked --offline --lib -- workflow_mcp_write_keys_distinguish_repeat_rounds_and_reuse_them_on_rerun blueprint_ui_learning_pass_is_excluded_and_cannot_be_imported --nocapture --test-threads=1
+
+test adapters::http::routes::ui_departments::blueprint::tests::blueprint_ui_learning_pass_is_excluded_and_cannot_be_imported ... ok
+test adapters::persistence::workflow::tests::mcp_tests::idempotency_tests::workflow_mcp_write_keys_distinguish_repeat_rounds_and_reuse_them_on_rerun ... repeat write keys [Some("openbot-write:v1:377cb614ed538ea26ea8b95c69fbb0e580de20fb4528f353f93aedfed04d396f"), Some("openbot-write:v1:377cb614ed538ea26ea8b95c69fbb0e580de20fb4528f353f93aedfed04d396f")], provider effects 1
+  left: 1
+ right: 2
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 6232 filtered out; finished in 5.52s

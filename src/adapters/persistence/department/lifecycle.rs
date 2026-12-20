@@ -268,9 +268,10 @@ pub(crate) async fn update_department_on(
 /// caller holds the company write lock.
 async fn guard_department_delete_on(
     tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
+    scope: DepartmentScope,
     current: &Department,
 ) -> AppResult<()> {
+    let company = scope.company;
     if current.is_root {
         return Err(AppError::BadRequest(
             "The company root cannot be deleted.".into(),
@@ -325,6 +326,7 @@ async fn guard_department_delete_on(
     // message names what to move first.
     let (owned, total) = crate::adapters::persistence::unit_resources::owned_resources_on(
         tx,
+        scope.actor.user_id(),
         company.as_uuid(),
         department.as_uuid(),
         10,
@@ -366,11 +368,12 @@ async fn guard_department_delete_on(
 
 pub(crate) async fn delete_department_on(
     tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
+    scope: DepartmentScope,
     department: DepartmentId,
 ) -> AppResult<()> {
+    let company = scope.company;
     let current = lock_department_on(tx, company, department).await?;
-    guard_department_delete_on(tx, company, &current).await?;
+    guard_department_delete_on(tx, scope, &current).await?;
     // Its member and role rows cascade with it: lock their principals first, as row deletes do.
     let placed = super::archive::placed_principals_on(tx, company, &[department.as_uuid()]).await?;
     lock_principals_on(tx, company, &placed).await?;

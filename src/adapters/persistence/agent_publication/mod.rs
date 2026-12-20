@@ -161,14 +161,7 @@ pub(in crate::adapters::persistence) async fn publish_initial_on(
     scope: AgentPublicationScope,
 ) -> AppResult<()> {
     let locked = LockedAgentPublication::lock(tx, scope).await?;
-    let published: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM agent_revisions WHERE company_id=$1 AND agent_id=$2)",
-    )
-    .bind(scope.company.as_uuid())
-    .bind(scope.agent.as_uuid())
-    .fetch_one(&mut **locked.tx)
-    .await?;
-    if published {
+    if has_publication_history_on(locked.tx, scope.company, scope.agent).await? {
         return Ok(());
     }
     let draft: i64 =
@@ -189,4 +182,18 @@ pub(in crate::adapters::persistence) async fn publish_initial_on(
     };
     locked.publish(&request).await?;
     Ok(())
+}
+
+pub(in crate::adapters::persistence) async fn has_publication_history_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    agent: AgentId,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM agent_revisions WHERE company_id=$1 AND agent_id=$2)",
+    )
+    .bind(company.as_uuid())
+    .bind(agent.as_uuid())
+    .fetch_one(db)
+    .await?)
 }

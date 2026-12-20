@@ -201,3 +201,46 @@ async fn run_top_level_rollup_refuses_more_parents_than_its_bound() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn workflow_lineage_requires_the_same_company_source_at_insert() {
+    let f = AdmissionFixture::new().await;
+    let root = admitted(&f, "lineage-root").await;
+    let foreign = f.foreign().await;
+    let foreign_root = admitted(&foreign, "foreign-lineage-root").await;
+    let pool = f.persistence().pool();
+
+    for source in [Uuid::new_v4(), foreign_root.run.as_uuid()] {
+        for name in ["parent_run_id", "rerun_of_run_id"] {
+            let mut changes = json!({ "id": Uuid::new_v4(), "trigger_id": Uuid::new_v4() });
+            changes[name] = json!(source);
+            if name == "parent_run_id" {
+                changes["parent_execution_id"] = json!(Uuid::new_v4());
+            }
+            let mut tx = pool.begin().await.unwrap();
+            sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            let refused = sqlx::query(
+                "INSERT INTO workflow_runs
+                 SELECT (jsonb_populate_record(NULL::workflow_runs, to_jsonb(run) || $3::jsonb)).*
+                 FROM workflow_runs AS run WHERE run.company_id=$1 AND run.id=$2",
+            )
+            .bind(root.company.as_uuid())
+            .bind(root.run.as_uuid())
+            .bind(changes)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+            let error = refused.as_database_error().unwrap();
+            assert_eq!(error.code().as_deref(), Some("23503"));
+            assert_eq!(error.constraint(), Some("workflow_lineage_source"));
+            tx.rollback().await.unwrap();
+        }
+    }
+    assert_eq!(
+        listed(&f, RunLineage::Any, None, 10).await.0,
+        vec![root.run.as_uuid()]
+    );
+}

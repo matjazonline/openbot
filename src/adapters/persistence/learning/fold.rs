@@ -2,13 +2,14 @@
 //! step-practice migrations (`05` Batch D).
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::adapters::persistence::workflow::source_metadata::{BoundModelSteps, WorkflowSources};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::rows::actor_provenance_on;
 use crate::adapters::persistence::{
     PostgresPersistence, administration,
-    skill::{layer_skills::compact_positions_on, revisions::check_revision_layer_constraints_on},
+    skill::layer_skills::compact_positions_on,
     workflow::{authority, management},
 };
 use crate::app_error::{AppError, AppResult};
@@ -17,7 +18,7 @@ use crate::application::{
     ports::administration::ManagementTarget,
     workflow::{
         WorkflowActor,
-        authoring::{ModelStepDescriptor, extract_model_step_labels_from_str},
+        authoring::ModelStepDescriptor,
         lifecycle::{PracticeMove, PracticeMoveAction},
         registry::ModelStep,
     },
@@ -40,7 +41,7 @@ fn learning_changed(msg: &str) -> AppError {
     AppError::Conflict(format!("{LEARNING_CHANGED_CODE}: {msg}"))
 }
 
-fn scope_to_layer_target(scope: &LearningScope) -> LayerSkillTarget {
+pub(crate) fn scope_to_layer_target(scope: &LearningScope) -> LayerSkillTarget {
     match scope {
         LearningScope::Department { department_id } => LayerSkillTarget::Department {
             department_id: department_id.as_uuid(),
@@ -79,6 +80,11 @@ async fn require_unit_manager_on(
     Ok(())
 }
 
+pub(crate) struct ReviewedFold {
+    pub decision_id: Uuid,
+    pub input_level: AccessLevel,
+}
+
 /// Core atomic fold transaction shared by reviewed `learning.apply` (`decision_id = Some(...)`)
 /// and manual manager folds (`decision_id = None`) (`05` Batch B #3–4, `FBL-P05-G1-F3`).
 ///
@@ -87,16 +93,17 @@ async fn require_unit_manager_on(
 /// 2. `layer_skills` check / insert & compaction.
 /// 3. `learnings ORDER BY id ASC FOR UPDATE`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn apply_fold_on(
+pub(in crate::adapters::persistence) async fn apply_fold_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     actor_user_id: Uuid,
     actor_level: LevelActor,
-    decision_id: Option<Uuid>,
+    review: Option<ReviewedFold>,
     scope: &LearningScope,
     target: &FoldTarget,
     instructions: &str,
     absorbs: &[LearningId],
+    sources: &crate::adapters::persistence::workflow::source_metadata::WorkflowSources,
 ) -> AppResult<FoldResult> {
     let instructions = instructions.trim();
     if instructions.is_empty() || instructions.len() > limits::MAX_FOLD_INSTRUCTIONS_BYTES {
@@ -134,12 +141,16 @@ pub(crate) async fn apply_fold_on(
             name: String,
             description: String,
             files: serde_json::Value,
+            access_level: AccessLevel,
         },
         New {
             unit_id: Uuid,
             slug: String,
             name: String,
             description: String,
+            files: serde_json::Value,
+            access_level: AccessLevel,
+            replaces_attachment: Option<Uuid>,
         },
     }
 
@@ -182,29 +193,29 @@ pub(crate) async fn apply_fold_on(
             }
 
             // Confirm the skill is attached to `scope` in `layer_skills`.
-            let attached: bool = match &layer_target {
+            let attachment: Option<Uuid> = match &layer_target {
                 LayerSkillTarget::Department { department_id } => {
                     sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM layer_skills \
+                        "SELECT id FROM layer_skills \
                       WHERE company_id = $1 AND layer = 'department' \
-                        AND department_id = $2 AND skill_id = $3)",
+                        AND department_id = $2 AND skill_id = $3",
                     )
                     .bind(company.as_uuid())
                     .bind(department_id)
                     .bind(skill_id)
-                    .fetch_one(&mut **tx)
+                    .fetch_optional(&mut **tx)
                     .await?
                 }
                 LayerSkillTarget::Desk { channel_id } => {
                     sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM layer_skills \
+                        "SELECT id FROM layer_skills \
                       WHERE company_id = $1 AND layer = 'desk' \
-                        AND channel_id = $2 AND skill_id = $3)",
+                        AND channel_id = $2 AND skill_id = $3",
                     )
                     .bind(company.as_uuid())
                     .bind(channel_id)
                     .bind(skill_id)
-                    .fetch_one(&mut **tx)
+                    .fetch_optional(&mut **tx)
                     .await?
                 }
                 LayerSkillTarget::Step {
@@ -212,34 +223,45 @@ pub(crate) async fn apply_fold_on(
                     step_key,
                 } => {
                     sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM layer_skills \
+                        "SELECT id FROM layer_skills \
                       WHERE company_id = $1 AND layer = 'step' \
-                        AND workflow_id = $2 AND step_key = $3 AND skill_id = $4)",
+                        AND workflow_id = $2 AND step_key = $3 AND skill_id = $4",
                     )
                     .bind(company.as_uuid())
                     .bind(workflow_id)
                     .bind(step_key)
                     .bind(skill_id)
-                    .fetch_one(&mut **tx)
+                    .fetch_optional(&mut **tx)
                     .await?
                 }
             };
-            if !attached {
+            let Some(attachment) = attachment else {
                 return Err(learning_changed(
                     "Target skill is no longer attached to this scope.",
                 ));
-            }
+            };
+
+            let shared: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM layer_skills
+                    WHERE company_id = $1 AND skill_id = $2 AND id <> $3)",
+            )
+            .bind(company.as_uuid())
+            .bind(skill_id)
+            .bind(attachment)
+            .fetch_one(&mut **tx)
+            .await?;
 
             #[derive(sqlx::FromRow)]
             struct CurrentRev {
                 number: i32,
+                access_level: i16,
                 name: String,
                 description: String,
                 files: serde_json::Value,
                 required_tools: Vec<String>,
             }
             let cur: CurrentRev = sqlx::query_as(
-                "SELECT number, name, description, files, required_tools \
+                "SELECT number, access_level::smallint AS access_level, name, description, files, required_tools \
                    FROM skill_revisions \
                   WHERE company_id = $1 AND id = $2",
             )
@@ -252,16 +274,35 @@ pub(crate) async fn apply_fold_on(
                     "{TOOLS_ON_LAYER_CODE}: layer skills cannot require tools."
                 )));
             }
-            check_revision_layer_constraints_on(tx, company, *skill_id, &[], instructions.len())
-                .await?;
-
-            PreparedSkillWrite::Existing {
-                skill_id: *skill_id,
-                skill_slug: skill.slug,
-                next_number: cur.number + 1,
-                name: cur.name,
-                description: cur.description,
-                files: cur.files,
+            let level = AccessLevel::try_from(cur.access_level)
+                .map_err(|error| AppError::Internal(error.into()))?;
+            if shared {
+                let unit_id = fold_target_unit_on(tx, company, scope).await?;
+                require_unit_manager_on(tx, actor_user_id, company, unit_id).await?;
+                let suffix = format!("-fold-{}", Uuid::new_v4().simple());
+                let stem_limit = SkillSlug::MAX_CHARS - suffix.len();
+                let stem = skill.slug[..skill.slug.len().min(stem_limit)].trim_end_matches('-');
+                PreparedSkillWrite::New {
+                    unit_id,
+                    slug: format!("{stem}{suffix}"),
+                    name: cur.name,
+                    description: cur.description,
+                    files: cur.files,
+                    access_level: level,
+                    replaces_attachment: Some(attachment),
+                }
+            } else {
+                PreparedSkillWrite::Existing {
+                    skill_id: *skill_id,
+                    skill_slug: skill.slug,
+                    next_number: cur.number.checked_add(1).ok_or_else(|| {
+                        AppError::Internal("Skill revision number overflow".into())
+                    })?,
+                    name: cur.name,
+                    description: cur.description,
+                    files: cur.files,
+                    access_level: level,
+                }
             }
         }
         FoldTarget::New {
@@ -285,31 +326,7 @@ pub(crate) async fn apply_fold_on(
                     "Skill description must be 1–500 characters.".into(),
                 ));
             }
-            // Determine owning unit for the new skill.
-            let unit_id: Uuid = match scope {
-                LearningScope::Department { department_id } => department_id.as_uuid(),
-                LearningScope::Desk { channel_id } => sqlx::query_scalar(
-                    "SELECT department_id FROM channels \
-                      WHERE company_id = $1 AND id = $2 AND kind = 'desk'",
-                )
-                .bind(company.as_uuid())
-                .bind(channel_id)
-                .fetch_optional(&mut **tx)
-                .await?
-                .ok_or_else(|| AppError::NotFound("Desk not found.".into()))?,
-                LearningScope::Step { workflow_id, .. } => sqlx::query_scalar(
-                    "SELECT COALESCE(wd.managing_department_id, root.id) \
-                       FROM workflow_definitions AS wd \
-                       JOIN departments AS root \
-                         ON root.company_id = wd.company_id AND root.is_root \
-                      WHERE wd.company_id = $1 AND wd.id = $2",
-                )
-                .bind(company.as_uuid())
-                .bind(workflow_id.as_uuid())
-                .fetch_optional(&mut **tx)
-                .await?
-                .ok_or_else(|| AppError::NotFound("Workflow not found.".into()))?,
-            };
+            let unit_id = fold_target_unit_on(tx, company, scope).await?;
             require_unit_manager_on(tx, actor_user_id, company, unit_id).await?;
 
             // Enforce layer skill count cap (< 8) and model-only step 4 KiB cap.
@@ -319,26 +336,15 @@ pub(crate) async fn apply_fold_on(
                     "Layer already has the maximum of {MAX_LAYER_SKILLS_PER_TARGET} attached skills."
                 )));
             }
-            if let LearningScope::Step {
-                workflow_id,
-                step_key,
-            } = scope
-            {
-                check_new_step_skill_model_only_cap_on(
-                    tx,
-                    company,
-                    workflow_id.as_uuid(),
-                    step_key,
-                    instructions.len(),
-                )
-                .await?;
-            }
 
             PreparedSkillWrite::New {
                 unit_id,
                 slug,
                 name: name.to_owned(),
                 description: description.to_owned(),
+                files: serde_json::json!([]),
+                access_level: AccessLevel::PUBLIC,
+                replaces_attachment: None,
             }
         }
     };
@@ -408,10 +414,56 @@ pub(crate) async fn apply_fold_on(
             max_absorbed_level = level;
         }
     }
-    if !actor_level.membership.is_owner() && actor_level.access_level < max_absorbed_level {
+    let target_level = match &skill_write {
+        PreparedSkillWrite::Existing { access_level, .. }
+        | PreparedSkillWrite::New { access_level, .. } => *access_level,
+    };
+    let access_level = max_absorbed_level.max(target_level).max(
+        review
+            .as_ref()
+            .map_or(AccessLevel::PUBLIC, |review| review.input_level),
+    );
+    if !actor_level.membership.is_owner() && actor_level.access_level < access_level {
         return Err(AppError::Forbidden(
-            "Your clearance is below one or more absorbed learnings.".into(),
+            "The folded skill exceeds your access level.".into(),
         ));
+    }
+    if access_level > AccessLevel::PUBLIC && fold_scope_is_public_on(tx, company, scope).await? {
+        return Err(AppError::Forbidden(
+            "A layer that reaches a public desk requires a public folded skill.".into(),
+        ));
+    }
+    let decision_id = review.map(|review| review.decision_id);
+    let slug = match &skill_write {
+        PreparedSkillWrite::Existing { skill_slug, .. } => skill_slug,
+        PreparedSkillWrite::New { slug, .. } => slug,
+    };
+    let instructions = crate::entities::skill_bundle::rename_skill_markdown(instructions, slug)
+        .map_err(AppError::BadRequest)?;
+    if instructions.len() > limits::MAX_FOLD_INSTRUCTIONS_BYTES {
+        return Err(AppError::BadRequest(
+            "Folded skill instructions exceed the byte limit.".into(),
+        ));
+    }
+    if let LearningScope::Step {
+        workflow_id,
+        step_key,
+    } = scope
+        && sources.is_model_only(workflow_id.as_uuid(), step_key)
+    {
+        let replaced_skill = match target {
+            FoldTarget::Existing { skill_id, .. } => Some(*skill_id),
+            FoldTarget::New { .. } => None,
+        };
+        check_fold_step_skill_cap_on(
+            tx,
+            company,
+            workflow_id.as_uuid(),
+            step_key,
+            replaced_skill,
+            instructions.len(),
+        )
+        .await?;
     }
 
     // 3. Write the new skill revision (or new skill + revision #1 + attachment).
@@ -423,13 +475,14 @@ pub(crate) async fn apply_fold_on(
             name,
             description,
             files,
+            ..
         } => {
             let rev_id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO skill_revisions \
                  (id, company_id, skill_id, number, name, description, instructions, files, \
-                  required_tools, created_by, decision_id) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}'::text[], $9, $10)",
+                  required_tools, created_by, decision_id, slug, access_level) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}'::text[], $9, $10, $11, $12)",
             )
             .bind(rev_id)
             .bind(company.as_uuid())
@@ -437,10 +490,12 @@ pub(crate) async fn apply_fold_on(
             .bind(next_number)
             .bind(&name)
             .bind(&description)
-            .bind(instructions)
+            .bind(&instructions)
             .bind(&files)
             .bind(&provenance_json)
             .bind(decision_id)
+            .bind(&skill_slug)
+            .bind(access_level.as_i16())
             .execute(&mut **tx)
             .await?;
             sqlx::query(
@@ -459,6 +514,9 @@ pub(crate) async fn apply_fold_on(
             slug,
             name,
             description,
+            files,
+            replaces_attachment,
+            ..
         } => {
             let skill_id = Uuid::new_v4();
             let rev_id = Uuid::new_v4();
@@ -487,51 +545,68 @@ pub(crate) async fn apply_fold_on(
             sqlx::query(
                 "INSERT INTO skill_revisions \
                  (id, company_id, skill_id, number, name, description, instructions, files, \
-                  required_tools, created_by, decision_id) \
-                 VALUES ($1, $2, $3, 1, $4, $5, $6, '[]'::jsonb, '{}'::text[], $7, $8)",
+                  required_tools, created_by, decision_id, slug, access_level) \
+                 VALUES ($1, $2, $3, 1, $4, $5, $6, $7, '{}'::text[], $8, $9, $10, $11)",
             )
             .bind(rev_id)
             .bind(company.as_uuid())
             .bind(skill_id)
             .bind(&name)
             .bind(&description)
-            .bind(instructions)
+            .bind(&instructions)
+            .bind(&files)
             .bind(&provenance_json)
             .bind(decision_id)
+            .bind(&slug)
+            .bind(access_level.as_i16())
             .execute(&mut **tx)
             .await?;
 
-            let pos = compact_positions_on(tx, company, &layer_target).await?;
-            let position = i16::try_from(pos)
-                .map_err(|_| AppError::Internal("Layer skill position overflow".into()))?;
-            let (dept_id, chan_id, wf_id, step_key) = match &layer_target {
-                LayerSkillTarget::Department { department_id } => {
-                    (Some(*department_id), None, None, None)
+            if let Some(attachment) = replaces_attachment {
+                let changed = sqlx::query(
+                    "UPDATE layer_skills SET skill_id = $3 WHERE company_id = $1 AND id = $2",
+                )
+                .bind(company.as_uuid())
+                .bind(attachment)
+                .bind(skill_id)
+                .execute(&mut **tx)
+                .await?;
+                if changed.rows_affected() != 1 {
+                    return Err(learning_changed("Target skill attachment changed."));
                 }
-                LayerSkillTarget::Desk { channel_id } => (None, Some(*channel_id), None, None),
-                LayerSkillTarget::Step {
-                    workflow_id,
-                    step_key,
-                } => (None, None, Some(*workflow_id), Some(step_key.as_str())),
-            };
-            sqlx::query(
-                "INSERT INTO layer_skills \
+            } else {
+                let pos = compact_positions_on(tx, company, &layer_target).await?;
+                let position = i16::try_from(pos)
+                    .map_err(|_| AppError::Internal("Layer skill position overflow".into()))?;
+                let (dept_id, chan_id, wf_id, step_key) = match &layer_target {
+                    LayerSkillTarget::Department { department_id } => {
+                        (Some(*department_id), None, None, None)
+                    }
+                    LayerSkillTarget::Desk { channel_id } => (None, Some(*channel_id), None, None),
+                    LayerSkillTarget::Step {
+                        workflow_id,
+                        step_key,
+                    } => (None, None, Some(*workflow_id), Some(step_key.as_str())),
+                };
+                sqlx::query(
+                    "INSERT INTO layer_skills \
                  (id, company_id, skill_id, layer, department_id, channel_id, workflow_id, \
                   step_key, position, created_by) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
-            )
-            .bind(Uuid::new_v4())
-            .bind(company.as_uuid())
-            .bind(skill_id)
-            .bind(layer_target.layer().as_str())
-            .bind(dept_id)
-            .bind(chan_id)
-            .bind(wf_id)
-            .bind(step_key)
-            .bind(position)
-            .bind(&provenance_json)
-            .execute(&mut **tx)
-            .await?;
+                )
+                .bind(Uuid::new_v4())
+                .bind(company.as_uuid())
+                .bind(skill_id)
+                .bind(layer_target.layer().as_str())
+                .bind(dept_id)
+                .bind(chan_id)
+                .bind(wf_id)
+                .bind(step_key)
+                .bind(position)
+                .bind(&provenance_json)
+                .execute(&mut **tx)
+                .await?;
+            }
             (skill_id, slug, rev_id, 1)
         }
     };
@@ -568,42 +643,94 @@ pub(crate) async fn apply_fold_on(
     })
 }
 
-/// Checks the 4 KiB model-only step cap when attaching a brand-new skill to a workflow step.
-async fn check_new_step_skill_model_only_cap_on(
+pub(crate) async fn fold_target_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    scope: &LearningScope,
+) -> AppResult<Uuid> {
+    Ok(match scope {
+        LearningScope::Department { department_id } => department_id.as_uuid(),
+        LearningScope::Desk { channel_id } => sqlx::query_scalar(
+            "SELECT department_id FROM channels \
+                      WHERE company_id = $1 AND id = $2 AND kind = 'desk'",
+        )
+        .bind(company.as_uuid())
+        .bind(channel_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Desk not found.".into()))?,
+        LearningScope::Step { workflow_id, .. } => sqlx::query_scalar(
+            "SELECT COALESCE(wd.managing_department_id, root.id) \
+                       FROM workflow_definitions AS wd \
+                       JOIN departments AS root \
+                         ON root.company_id = wd.company_id AND root.is_root \
+                      WHERE wd.company_id = $1 AND wd.id = $2",
+        )
+        .bind(company.as_uuid())
+        .bind(workflow_id.as_uuid())
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Workflow not found.".into()))?,
+    })
+}
+
+pub(crate) async fn fold_scope_is_public_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    scope: &LearningScope,
+) -> AppResult<bool> {
+    let (kind, id) = match scope {
+        LearningScope::Department { department_id } => ("department", department_id.as_uuid()),
+        LearningScope::Desk { channel_id } => ("desk", *channel_id),
+        LearningScope::Step { workflow_id, .. } => ("step", workflow_id.as_uuid()),
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM channels AS desk
+            WHERE desk.company_id = $1 AND desk.kind = 'desk' AND desk.access_mode = 'public'
+              AND CASE $2
+                WHEN 'desk' THEN desk.id = $3
+                WHEN 'department' THEN public.unit_reaches($1, desk.department_id, $3)
+                WHEN 'step' THEN EXISTS (
+                    SELECT 1 FROM workflow_bindings AS binding
+                    JOIN workflow_binding_revisions AS config ON config.company_id = binding.company_id
+                        AND config.binding_id = binding.id AND config.revision = binding.configuration_revision
+                    JOIN workflow_versions AS version ON version.company_id = config.company_id AND version.id = config.version_id
+                    WHERE binding.company_id = $1 AND binding.active AND binding.channel_id = desk.id
+                      AND version.workflow_id = $3
+                )
+                ELSE false END
+        )",
+    )
+    .bind(company.as_uuid())
+    .bind(kind)
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Checks the complete set of step skill instructions after a fold.
+async fn check_fold_step_skill_cap_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     workflow_id: Uuid,
     step_key: &str,
+    replaced_skill: Option<Uuid>,
     new_bytes: usize,
 ) -> AppResult<()> {
-    let sources: Vec<String> = sqlx::query_scalar(
-        "SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2 \
-         UNION ALL \
-         SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    let is_model_only = sources.iter().any(|src| {
-        extract_model_step_labels_from_str(src)
-            .get(step_key)
-            .is_some_and(|d| matches!(d.step_type, ModelStep::Classify | ModelStep::Decide))
-    });
-    if !is_model_only {
-        return Ok(());
-    }
     let existing_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(octet_length(rev.instructions)), 0)::bigint \
            FROM layer_skills AS ls \
            JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
            JOIN skill_revisions AS rev ON rev.id = s.current_revision_id \
           WHERE ls.company_id = $1 AND ls.layer = 'step' \
-            AND ls.workflow_id = $2 AND ls.step_key = $3",
+            AND ls.workflow_id = $2 AND ls.step_key = $3
+            AND ($4::uuid IS NULL OR ls.skill_id <> $4)",
     )
     .bind(company.as_uuid())
     .bind(workflow_id)
     .bind(step_key)
+    .bind(replaced_skill)
     .fetch_one(&mut **tx)
     .await?;
     let total = usize::try_from(existing_bytes)
@@ -624,6 +751,20 @@ pub(super) async fn fold_manual(
     company: CompanyId,
     input: FoldLearningsInput,
 ) -> AppResult<FoldResult> {
+    let workflows: Vec<_> = match &input.scope {
+        LearningScope::Step { workflow_id, .. } => vec![workflow_id.as_uuid()],
+        _ => Vec::new(),
+    };
+    let sources = if workflows.is_empty() {
+        WorkflowSources::default()
+    } else {
+        WorkflowSources::load_on(
+            &mut *persistence.pool().acquire().await?,
+            company,
+            &workflows,
+        )
+        .await?
+    };
     let mut tx = management::begin(persistence, company, actor).await?;
     let actor_level = match &input.scope {
         LearningScope::Department { department_id } => {
@@ -717,6 +858,11 @@ pub(super) async fn fold_manual(
         }
     };
 
+    if !sources.is_current_on(&mut tx, company, &workflows).await? {
+        return Err(learning_changed(
+            "The workflow changed while preparing the fold.",
+        ));
+    }
     let result = apply_fold_on(
         &mut tx,
         company,
@@ -727,6 +873,7 @@ pub(super) async fn fold_manual(
         &input.target,
         &input.instructions,
         &input.absorbs,
+        &sources,
     )
     .await?;
     tx.commit().await?;
@@ -737,12 +884,13 @@ pub(super) async fn fold_manual(
 /// `FBL-P05-G1-F5`, `FBL-P05-G1-F6`).
 ///
 /// Caller holds `companies FOR NO KEY UPDATE`. Locks `workflow_definitions FOR UPDATE` first.
-pub(crate) async fn apply_publish_practice_moves_on(
+pub(in crate::adapters::persistence) async fn apply_publish_practice_moves_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     workflow_id: WorkflowId,
     actor: WorkflowActor,
-    draft_source: &str,
+    new_steps: &BTreeMap<String, ModelStepDescriptor>,
+    bound_steps: &BoundModelSteps,
     moves: &[PracticeMove],
 ) -> AppResult<()> {
     if moves.is_empty() {
@@ -760,9 +908,10 @@ pub(crate) async fn apply_publish_practice_moves_on(
         return Err(AppError::NotFound("Workflow definition not found.".into()));
     }
 
-    let new_steps = extract_model_step_labels_from_str(draft_source);
-
     // 1. Validate directive graph (no duplicates, no overlap between `from_step` and `to_step`).
+    bound_steps
+        .ensure_current_on(tx, company, workflow_id.as_uuid())
+        .await?;
     let mut from_set: BTreeSet<String> = BTreeSet::new();
     let mut to_set: BTreeSet<String> = BTreeSet::new();
     let mut normalized_moves: Vec<(String, Option<String>)> = Vec::with_capacity(moves.len());
@@ -787,16 +936,7 @@ pub(crate) async fn apply_publish_practice_moves_on(
                         "Invalid to_step in practice_moves.".into(),
                     ));
                 }
-                if new_steps.contains_key(&from) {
-                    return Err(AppError::BadRequest(format!(
-                        "Cannot move step '{from}' because it still exists in the new version."
-                    )));
-                }
-                if !new_steps.contains_key(&to) {
-                    return Err(AppError::BadRequest(format!(
-                        "Target step '{to}' is not a model step in the new version."
-                    )));
-                }
+                practice_move_target(new_steps, &from, &to)?;
                 to_set.insert(to.clone());
                 normalized_moves.push((from, Some(to)));
             }
@@ -899,6 +1039,7 @@ pub(crate) async fn apply_publish_practice_moves_on(
                     &mut to_rules_count,
                     &mut to_examples_count,
                     &provenance_json,
+                    bound_steps,
                 )
                 .await?;
             }
@@ -974,19 +1115,21 @@ async fn move_step_learnings_and_skills_on(
     to_rules_count: &mut BTreeMap<String, usize>,
     to_examples_count: &mut BTreeMap<String, usize>,
     provenance_json: &serde_json::Value,
+    bound_steps: &BoundModelSteps,
 ) -> AppResult<usize> {
     // 1. Validate every example's label exists on `to_step` BEFORE mutating anything.
     let mut add_rules = 0usize;
     let mut add_examples = 0usize;
     for l in from_learnings {
         if l.kind == "example" {
-            let label_ok = matches!(
-                target_desc.step_type,
-                ModelStep::Classify | ModelStep::Decide
-            ) && l
-                .label
-                .as_deref()
-                .is_some_and(|lbl| target_desc.labels.contains(lbl));
+            let label_ok = l.label.as_deref().is_some_and(|label| {
+                crate::application::workflow::authoring::validate_step_learning(
+                    to_step,
+                    Some(&target_desc.labels),
+                    Some(label),
+                )
+                .is_ok()
+            });
             if !label_ok {
                 return Err(AppError::BadRequest(format!(
                     "{LEARNING_LABEL_MISSING_CODE}: target step '{to_step}' does not define label '{}'.",
@@ -1092,6 +1235,32 @@ async fn move_step_learnings_and_skills_on(
             "Moving step skills to '{to_step}' would exceed the maximum of {MAX_LAYER_SKILLS_PER_TARGET} skills."
         )));
     }
+    if !to_move_ids.is_empty()
+        && (target_desc.step_type != ModelStep::AgentRun || bound_steps.is_model_only(to_step))
+    {
+        let bytes: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(octet_length(revision.instructions)), 0)::bigint
+               FROM skills AS skill
+               JOIN skill_revisions AS revision ON revision.skill_id = skill.id
+                 AND revision.id = skill.current_revision_id
+              WHERE skill.company_id = $1 AND EXISTS (
+                SELECT 1 FROM layer_skills AS layer
+                 WHERE layer.company_id = skill.company_id AND layer.skill_id = skill.id
+                   AND layer.layer = 'step' AND layer.workflow_id = $2 AND layer.step_key IN ($3, $4)
+              )",
+        )
+        .bind(company.as_uuid())
+        .bind(workflow_id.as_uuid())
+        .bind(from_step)
+        .bind(to_step)
+        .fetch_one(&mut **tx)
+        .await?;
+        if bytes > MAX_MODEL_ONLY_STEP_SKILL_BYTES as i64 {
+            return Err(AppError::BadRequest(format!(
+                "{TOO_LARGE_FOR_STEP_CODE}: moving skills to '{to_step}' exceeds the model-only step limit of {MAX_MODEL_ONLY_STEP_SKILL_BYTES} bytes."
+            )));
+        }
+    }
     if !to_delete_dup_ids.is_empty() {
         sqlx::query("DELETE FROM layer_skills WHERE company_id = $1 AND id = ANY($2)")
             .bind(company.as_uuid())
@@ -1159,6 +1328,23 @@ fn is_missing_label_example(learning: &StepLearningRowProxy, kept: &ModelStepDes
             .is_some_and(|label| kept.labels.contains(label))
 }
 
+fn practice_move_target<'a>(
+    steps: &'a BTreeMap<String, ModelStepDescriptor>,
+    from_step: &str,
+    to_step: &str,
+) -> AppResult<&'a ModelStepDescriptor> {
+    if steps.contains_key(from_step) {
+        return Err(AppError::Conflict(format!(
+            "Cannot move step '{from_step}' because it still exists as a model step."
+        )));
+    }
+    steps.get(to_step).ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "Target step '{to_step}' is not an active model step."
+        ))
+    })
+}
+
 /// Manual orphan move from the workflow Learnings page (`05` Batch D #3).
 pub(super) async fn move_orphan_step_practices(
     persistence: &PostgresPersistence,
@@ -1168,6 +1354,11 @@ pub(super) async fn move_orphan_step_practices(
     from_step: &str,
     to_step: &str,
 ) -> AppResult<usize> {
+    let mut conn = persistence.pool().acquire().await?;
+    let metadata = WorkflowSources::load_on(&mut conn, company, &[workflow.as_uuid()]).await?;
+    let bound_steps = BoundModelSteps::load_on(&mut conn, company, workflow.as_uuid()).await?;
+    drop(conn);
+
     let mut tx = management::begin(persistence, company, actor).await?;
     let level = management::authorize_target_on(
         &mut tx,
@@ -1177,26 +1368,11 @@ pub(super) async fn move_orphan_step_practices(
     )
     .await?;
 
-    let latest_source: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1), \
-             (SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2) \
-         )",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow.as_uuid())
-    .fetch_optional(&mut *tx)
-    .await?
-    .flatten();
-    let Some(source) = latest_source else {
-        return Err(AppError::NotFound("Workflow not found.".into()));
-    };
-    let steps = extract_model_step_labels_from_str(&source);
-    let Some(target_desc) = steps.get(to_step) else {
-        return Err(AppError::BadRequest(format!(
-            "Target step '{to_step}' is not an active model step."
-        )));
-    };
+    let steps = current_model_steps_on(&mut tx, company, workflow, &metadata).await?;
+    bound_steps
+        .ensure_current_on(&mut tx, company, workflow.as_uuid())
+        .await?;
+    let target_desc = practice_move_target(&steps, from_step, to_step)?;
 
     let keys = vec![from_step.to_owned(), to_step.to_owned()];
     let _locked_skills: Vec<Uuid> = sqlx::query_scalar(
@@ -1251,6 +1427,7 @@ pub(super) async fn move_orphan_step_practices(
         &mut to_rules,
         &mut to_examples,
         &prov,
+        &bound_steps,
     )
     .await?;
 
@@ -1259,7 +1436,7 @@ pub(super) async fn move_orphan_step_practices(
         &mut tx,
         company,
         workflow.as_uuid(),
-        &source,
+        &steps,
     )
     .await?;
 
@@ -1275,6 +1452,12 @@ pub(super) async fn retire_orphan_step_practices(
     workflow: WorkflowId,
     from_step: &str,
 ) -> AppResult<usize> {
+    let metadata = WorkflowSources::load_on(
+        &mut *persistence.pool().acquire().await?,
+        company,
+        &[workflow.as_uuid()],
+    )
+    .await?;
     let mut tx = management::begin(persistence, company, actor).await?;
     let level = management::authorize_target_on(
         &mut tx,
@@ -1284,21 +1467,7 @@ pub(super) async fn retire_orphan_step_practices(
     )
     .await?;
 
-    let latest_source: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT source FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1), \
-             (SELECT source FROM workflow_definitions WHERE company_id = $1 AND id = $2) \
-         )",
-    )
-    .bind(company.as_uuid())
-    .bind(workflow.as_uuid())
-    .fetch_optional(&mut *tx)
-    .await?
-    .flatten();
-    let steps = latest_source
-        .as_deref()
-        .map(extract_model_step_labels_from_str)
-        .unwrap_or_default();
+    let steps = current_model_steps_on(&mut tx, company, workflow, &metadata).await?;
     // A step the current version still has loses only its missing-label examples; a removed step
     // loses every learning and its step skills.
     let kept = steps.get(from_step);
@@ -1367,4 +1536,34 @@ pub(super) async fn retire_orphan_step_practices(
 
     tx.commit().await?;
     Ok(retired)
+}
+
+async fn current_model_steps_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    workflow: WorkflowId,
+    sources: &WorkflowSources,
+) -> AppResult<BTreeMap<String, ModelStepDescriptor>> {
+    let archived: Option<bool> = sqlx::query_scalar(
+        "SELECT archived FROM workflow_definitions WHERE company_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(company.as_uuid())
+    .bind(workflow.as_uuid())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if archived != Some(false)
+        || !sources
+            .is_current_on(tx, company, &[workflow.as_uuid()])
+            .await?
+    {
+        return Err(learning_changed(
+            "The workflow changed or was archived while preparing the practice change.",
+        ));
+    }
+    sources
+        .latest_published_model_steps(workflow.as_uuid())
+        .cloned()
+        .ok_or_else(|| {
+            AppError::Conflict("Publish the workflow before changing orphaned practices.".into())
+        })
 }

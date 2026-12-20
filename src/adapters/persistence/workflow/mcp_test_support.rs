@@ -44,7 +44,29 @@ pub(crate) enum Call {
     Expired,
 }
 
+#[derive(Default)]
+struct AppliedWrites {
+    results: std::collections::HashMap<String, Value>,
+    unkeyed: usize,
+}
+
+impl AppliedWrites {
+    fn apply(&mut self, key: Option<String>, result: Value) -> Value {
+        if let Some(key) = key {
+            self.results.entry(key).or_insert(result).clone()
+        } else {
+            self.unkeyed += 1;
+            result
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.results.len() + self.unkeyed
+    }
+}
+
 pub(super) struct ServerState {
+    applied_writes: Mutex<Option<AppliedWrites>>,
     base: Mutex<String>,
     log: Mutex<Vec<String>>,
     auth: Mutex<Vec<String>>,
@@ -91,6 +113,18 @@ impl McpServer {
     /// The `_meta` idempotency key of each `tools/call`, in arrival order.
     pub(crate) fn idempotency_keys(&self) -> Vec<Option<String>> {
         self.state.idempotency_keys.lock().unwrap().clone()
+    }
+    pub(in crate::adapters::persistence::workflow::tests) fn deduplicate_writes(&self) {
+        *self.state.applied_writes.lock().unwrap() = Some(AppliedWrites::default());
+    }
+    pub(in crate::adapters::persistence::workflow::tests) fn applied_effects(&self) -> usize {
+        self.state
+            .applied_writes
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .count()
     }
     pub(super) fn call_names(&self) -> Vec<String> {
         self.state.names.lock().unwrap().clone()
@@ -155,6 +189,7 @@ impl McpServer {
 
 pub(crate) async fn mcp_server(call: Call) -> McpServer {
     let state = Arc::new(ServerState {
+        applied_writes: Mutex::new(None),
         base: Mutex::new(String::new()),
         log: Mutex::default(),
         auth: Mutex::default(),
@@ -257,12 +292,11 @@ async fn call(state: &ServerState, id: Value, message: &Value) -> Response {
         .lock()
         .unwrap()
         .push(message["params"]["arguments"].clone());
-    state.idempotency_keys.lock().unwrap().push(
-        message["params"]["_meta"]
-            [crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY]
-            .as_str()
-            .map(str::to_owned),
-    );
+    let key = message["params"]["_meta"]
+        [crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY]
+        .as_str()
+        .map(str::to_owned);
+    state.idempotency_keys.lock().unwrap().push(key.clone());
     let structured = json!({"name":"Ada","tier":3});
     let mode = state
         .tool_mode_scripts
@@ -292,8 +326,6 @@ async fn call(state: &ServerState, id: Value, message: &Value) -> Response {
             json!({"content":[{"type":"text","text":format!("token {TOKEN}")}],"structuredContent":{"name":TOKEN},"isError":false})
         }
         Call::Hang => {
-            state.arrived.notify_one();
-            state.release.notified().await;
             json!({"content":[],"structuredContent":structured,"isError":false})
         }
         Call::Fail => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -309,6 +341,17 @@ async fn call(state: &ServerState, id: Value, message: &Value) -> Response {
         .or_else(|| state.tool_results.lock().unwrap().get(&name).cloned())
         .or_else(|| state.result.lock().unwrap().clone())
         .unwrap_or(result);
+    let result = {
+        let mut applied = state.applied_writes.lock().unwrap();
+        match applied.as_mut() {
+            Some(applied) if result["isError"] != Value::Bool(true) => applied.apply(key, result),
+            _ => result,
+        }
+    };
+    if mode == Call::Hang {
+        state.arrived.notify_one();
+        state.release.notified().await;
+    }
     let body = json!({"jsonrpc":"2.0","id":id,"result":result});
     if mode == Call::Sse {
         return (
@@ -491,7 +534,7 @@ pub(in crate::adapters::persistence::workflow) async fn configured_with(
     (connection, version)
 }
 
-pub(super) fn source() -> Value {
+pub(in crate::adapters::persistence::workflow::tests) fn source() -> Value {
     json!({
         "format_version":1,
         "workflow_id":"00000000-0000-0000-0000-000000000001",

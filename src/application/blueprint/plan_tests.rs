@@ -58,6 +58,8 @@ impl World {
                 agents: Vec::new(),
                 skills: Vec::new(),
                 channels: Vec::new(),
+                desk_learning_modes: Default::default(),
+                managed_learning_procedures: Default::default(),
                 principals: Vec::new(),
                 mcp_connections: Vec::new(),
                 http_connections: Vec::new(),
@@ -281,6 +283,7 @@ impl World {
         agent.skills.push(AgentSkillRow {
             id: row.id,
             unit: row.record.unit,
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
         });
     }
 
@@ -485,6 +488,7 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
                 Some(skill) => AgentSkillRow {
                     id: skill.id,
                     unit: skill.record.unit,
+                    access_level: crate::entities::access_level::AccessLevel::PUBLIC,
                 },
                 None => {
                     // A skill owned above the subtree: the root's.
@@ -502,7 +506,11 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
                             files: 0,
                         },
                     });
-                    AgentSkillRow { id, unit: root }
+                    AgentSkillRow {
+                        id,
+                        unit: root,
+                        access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+                    }
                 }
             };
             rows.push(row);
@@ -605,6 +613,8 @@ fn state_inputs(state: &UnitState, ancestors: &[Department], target: DepartmentI
         agents,
         skills,
         channels: state.channels.clone(),
+        desk_learning_modes: Default::default(),
+        managed_learning_procedures: Default::default(),
         principals: state.principals.clone(),
         mcp_connections,
         http_connections,

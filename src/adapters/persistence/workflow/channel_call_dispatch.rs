@@ -96,6 +96,7 @@ struct RecordRow {
 struct ChildTerminal {
     content_level: i16,
     content_exact: bool,
+    learning_external_input: bool,
     terminal_state: Option<String>,
     terminal_execution_id: Option<Uuid>,
 }
@@ -150,7 +151,7 @@ async fn consume_on(
         return Ok(stored.result);
     }
     let terminal = sqlx::query_as::<_, ChildTerminal>(
-        "SELECT child.content_level::smallint AS content_level, child.content_exact, event.terminal_state, event.terminal_execution_id \
+        "SELECT child.content_level::smallint AS content_level, child.content_exact, child.learning_external_input, event.terminal_state, event.terminal_execution_id \
          FROM workflow_runs AS child \
          LEFT JOIN workflow_run_events AS event ON event.company_id=child.company_id \
            AND event.run_id=child.id AND event.sequence=child.terminal_wakeup_sequence \
@@ -213,6 +214,9 @@ async fn consume_on(
         level: if disclosed { level } else { AccessLevel::L0 },
         exact: !disclosed || terminal.content_exact,
     };
+    if disclosed && terminal.learning_external_input {
+        super::knowledge::mark_learning_external_input_on(tx, scope.company, scope.run).await?;
+    }
     absorb_on(tx, scope, &stored).await?;
     if channel_call_results::insert_on(tx, scope, dispatch.call, closure, &stored).await? {
         let code = stored.result["error"]["code"].as_str();

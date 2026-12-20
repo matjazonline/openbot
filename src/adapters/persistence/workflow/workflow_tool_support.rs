@@ -607,3 +607,145 @@ pub(super) async fn publish_child(
         .await
         .unwrap()
 }
+
+/// A child whose agent sends a reviewed MCP write using its published direct binding.
+pub(super) async fn mcp_writer_child(
+    fixture: &mut Fixture,
+    server: &super::super::mcp_tests::support::McpServer,
+    workflow: WorkflowId,
+) -> (VersionId, crate::entities::agent_capability::AgentId) {
+    use super::super::mcp_tests::agent_tests::publish_mcp_agent_on;
+    use crate::adapters::persistence::credentials::CredentialCipher;
+    use crate::application::agent::ActionEffect;
+
+    fixture.persistence = PostgresPersistence::with_credential_cipher(
+        fixture.persistence.pool().clone(),
+        CredentialCipher::for_test(),
+    );
+    let writer = publish_mcp_agent_on(fixture, server, ActionEffect::Write, "writer").await;
+    let mut document: Value =
+        serde_json::from_str(&registry::example("agent.run").unwrap().source).unwrap();
+    document["workflow_id"] = json!(workflow.to_string());
+    document["input_schema"] = json!({"type":"object"});
+    document["parameter_schema"] = json!({"type":"object"});
+    document["output_schema"] = answer_output();
+    document["steps"]["start"]["with"]["agent"] = json!({"literal":"writer"});
+    document["steps"]["start"]["with"]["output_schema"] = json!({"literal":answer_output()});
+    let p = fixture.persistence.clone();
+    let definitions = DefinitionService::new(
+        Preflight,
+        p.clone(),
+        WorkflowSourceDecoder,
+        AgentPublicationDirectory {
+            persistence: p,
+            inner: Preflight,
+        },
+    );
+    let version = VersionId::new(Uuid::new_v4());
+    fixture
+        .publish_source(&definitions, workflow, document.to_string(), version)
+        .await
+        .unwrap();
+    (version, writer)
+}
+
+pub(super) async fn assert_mcp_child_writes(
+    setup: &ToolSetup,
+    mut claim: ClaimedWorkflow,
+    writer: crate::entities::agent_capability::AgentId,
+    server: &super::super::mcp_tests::support::McpServer,
+    declaration: &str,
+    arguments: Value,
+    child_kind: &str,
+) {
+    use super::super::action_outcome_support::CompletedOutcome;
+    use super::super::mcp_tests::{
+        agent_tests::mcp_agent_runtime,
+        support::{TOOL as MCP_TOOL, guarded_client},
+    };
+    use crate::application::workflow::polling::{PollCandidate, PollPolicy, PollWork};
+    use crate::application::workflow::waits::{WaitProgress, WorkflowWaits};
+    use crate::application::workflow::worker::WorkflowWorker;
+    use crate::services::test_support::{LlmTurn, register_scripted_agent_base_url, scripted_llm};
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    server.deduplicate_writes();
+    let parent_llm = scripted_llm(vec![
+        LlmTurn::tool_call(declaration, arguments.clone()),
+        LlmTurn::tool_call(declaration, arguments),
+        LlmTurn::text("\"answered\""),
+    ])
+    .await;
+    let write = || LlmTurn::tool_call(MCP_TOOL, json!({"customer_id":"c-42"}));
+    let result = || LlmTurn::text(json!({"choice":"approve","answer":"Ada"}).to_string());
+    let child_llm = scripted_llm(vec![write(), result(), write(), result()]).await;
+    register_scripted_agent_base_url(setup.agent, &parent_llm.base_url);
+    register_scripted_agent_base_url(writer.as_uuid(), &child_llm.base_url);
+
+    let p = setup.persistence();
+    let parent = setup.runtime();
+    let child = mcp_agent_runtime(
+        p,
+        Arc::new(McpRuntime::new(
+            p.clone(),
+            guarded_client(&server.url),
+            lease(),
+        )),
+    );
+    let worker = WorkflowWorker {
+        port: p,
+        handler: &child,
+        notices: None,
+        worker: WorkflowWorkerId(Uuid::new_v4()),
+        lease: lease(),
+        poll: PollPolicy::new(Duration::from_millis(50), 8).unwrap(),
+        active_jobs: None,
+        monitoring: None,
+    };
+    let scope = claim.fence.scope;
+    for _ in 0..2 {
+        let outcome = Box::pin(parent.execute(&kind(), &claim)).await;
+        assert!(matches!(outcome, WorkflowHandlerOutcome::Suspended(_)));
+        let child = setup.child_of(scope).await;
+        worker
+            .process(
+                PollCandidate {
+                    scope: child,
+                    work: PollWork::Job,
+                },
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(p.resume_wait(scope).await.unwrap(), WaitProgress::Continued);
+        claim = p
+            .claim_io(scope, WorkflowWorkerId(Uuid::new_v4()), lease())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    let positions: Vec<i32> = sqlx::query_scalar(
+        "SELECT child_tool_position FROM workflow_waits
+         WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND child_tool_kind=$4
+         ORDER BY child_tool_position",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(child_kind)
+    .fetch_all(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(positions, vec![1, 2]);
+    let keys = server.idempotency_keys();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(Option::is_some));
+    assert_ne!(keys[0], keys[1]);
+    assert_eq!(server.applied_effects(), 2);
+    let response = Box::pin(parent.execute(&kind(), &claim)).await;
+    assert_eq!(response.completed_result().unwrap(), json!("answered"));
+    assert_eq!(parent_llm.finish().await.unwrap(), 3);
+    assert_eq!(child_llm.finish().await.unwrap(), 4);
+}

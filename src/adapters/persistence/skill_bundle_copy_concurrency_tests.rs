@@ -82,12 +82,17 @@ async fn copy(p: &PostgresPersistence, request: &CopyRequest) -> Skill {
             .await
             .unwrap()
             .agent;
-        p.load_capabilities(request.company, copied.id)
+        let selected = p
+            .load_capabilities(request.company, copied.id, Some(request.actor))
             .await
             .unwrap()
             .unwrap()
             .skills
-            .remove(0)
+            .remove(0);
+        p.get_company(request.actor, request.company, selected.id)
+            .await
+            .unwrap()
+            .unwrap()
     } else {
         p.copy_library_to_company(
             request.company,
@@ -119,9 +124,13 @@ async fn skill_bundle_competing_editor_and_both_copy_paths_keep_one_revision_dur
         let editor = async {
             // Observe the actual INSERT's unique-index lock wait after its initial source read.
             wait_until_a_backend_is_blocked(&database.pool).await;
-            p.update_library(request.source.id, write("coherent-copy", "b"))
-                .await
-                .unwrap();
+            p.update_library(
+                request.source.id,
+                request.source.current_revision_id,
+                write("coherent-copy", "b"),
+            )
+            .await
+            .unwrap();
             blocker.commit().await.unwrap();
         };
         // Box the competing persistence seams so the test does not retain their SQL futures inline.

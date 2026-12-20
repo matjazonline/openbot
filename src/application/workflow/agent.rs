@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-pub const PREPARED_AGENT_VERSION: u8 = 11;
+pub const PREPARED_AGENT_VERSION: u8 = 13;
 
 #[path = "agent_mcp_policy.rs"]
 mod mcp_policy;
@@ -412,6 +412,12 @@ impl PreparedAgent {
 
     pub fn skills(&self) -> &PreparedSkills {
         &self.skills
+    }
+
+    pub fn practice_access_level(&self) -> Option<crate::entities::access_level::AccessLevel> {
+        self.practices
+            .max_access_level()
+            .max(self.skills.max_access_level())
     }
     /// A room discussion's remaining allowance bounds this step's history (09R-P04-D1 D1.6). A
     /// frozen restore passes the saved value before its history, whose budget counts it.

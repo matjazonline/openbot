@@ -106,6 +106,8 @@ pub(super) async fn desk_bindings(
           AND agent_principal.agent_id = (responder.result -> 'agent' ->> 'id')::uuid \
          WHERE binding.company_id = $1 AND binding.channel_id = ANY($2) \
            AND binding.thread_id IS NULL AND definition.owner_agent_id IS NULL \
+           AND NOT EXISTS (SELECT 1 FROM departments AS unit \
+                WHERE unit.company_id = binding.company_id AND unit.learning_pass_binding_id = binding.id) \
            AND NOT EXISTS (SELECT 1 FROM workflow_provisioning_commands AS lead \
                 WHERE lead.company_id = binding.company_id \
                   AND lead.command_key LIKE 'department:%' \
@@ -582,10 +584,14 @@ pub(super) async fn desk_schedules(
         return Ok(Vec::new());
     }
     let rows: Vec<ScheduleRow> = sqlx::query_as(
-        "SELECT id, channel_id, binding_id, binding_company_wide, name, schedule_type, \
-                interval_seconds, timezone, enabled, next_run_at \
-         FROM channel_schedules WHERE company_id = $1 AND channel_id = ANY($2) \
-         ORDER BY channel_id, binding_id, name, id LIMIT $3",
+        "SELECT schedule.id, schedule.channel_id, schedule.binding_id, schedule.binding_company_wide, \
+                schedule.name, schedule.schedule_type, schedule.interval_seconds, schedule.timezone, \
+                schedule.enabled, schedule.next_run_at \
+         FROM channel_schedules AS schedule \
+         WHERE schedule.company_id = $1 AND schedule.channel_id = ANY($2) \
+           AND NOT EXISTS (SELECT 1 FROM departments AS unit WHERE unit.company_id = schedule.company_id \
+                AND (unit.learning_pass_schedule_id = schedule.id OR unit.learning_pass_binding_id = schedule.binding_id)) \
+         ORDER BY schedule.channel_id, schedule.binding_id, schedule.name, schedule.id LIMIT $3",
     )
     .bind(company)
     .bind(desks)

@@ -820,3 +820,98 @@ async fn blueprint_procedure_a_carried_source_may_run_an_agent_the_same_document
     let out = exported(&f, team).await;
     assert_eq!(operations(&f, team, &out).await, 0, "{out}");
 }
+
+#[tokio::test]
+async fn blueprint_procedure_model_only_step_skill_limit_projects_earlier_skill_edits() {
+    use crate::entities::skill::LayerSkillTarget;
+
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let (_, team) = team(&f).await;
+    let id = Uuid::new_v4();
+    let classifier = runs_scout(id);
+    let agent_run = classifier.replace("type: ai.classify", "type: agent.run");
+    let document = |source: &str, skills: &str| {
+        format!(
+            "format_version: 1\nunit:\n  slug: team\n  members: [scout]\n  agents:\n    - slug: scout\n      name: Scout\n      model: {{provider: openai, model: gpt-4o}}\n  procedures:\n    - id: {id}\n      title: Acknowledge\n      source: |\n{}{skills}",
+            indented(source, 8),
+        )
+    };
+    planned_apply(
+        &f,
+        f.owner,
+        team,
+        &document(&agent_run, ""),
+        "start-model-skills",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let p = std::sync::Arc::new(f.persistence.clone());
+    let use_cases = crate::use_cases::skill::SkillUseCases::new(p.clone(), p.clone(), p);
+    for (slug, instructions) in [
+        ("triage-a", "é".repeat(1024)),
+        ("triage-b", "b".repeat(2049)),
+    ] {
+        let skill = use_cases
+            .create_company(
+                f.owner,
+                f.company,
+                Some(team.as_uuid()),
+                crate::use_cases::skill::SkillWrite {
+                    slug: slug.into(),
+                    name: slug.into(),
+                    description: "Triage instructions".into(),
+                    instructions,
+                    access_level: None,
+                    files: None,
+                    required_tools: None,
+                    created_by: None,
+                },
+            )
+            .await
+            .unwrap();
+        use_cases
+            .attach_layer_skill(
+                f.owner,
+                f.company,
+                LayerSkillTarget::Step {
+                    workflow_id: id,
+                    step_key: "triage".into(),
+                },
+                skill.id,
+            )
+            .await
+            .unwrap();
+    }
+
+    assert!(
+        refusals(&f, team, &document(&agent_run, ""))
+            .await
+            .is_empty()
+    );
+    let refused = refusals(&f, team, &document(&classifier, "")).await;
+    assert!(
+        refused
+            .iter()
+            .any(|item| item.code == RefusalCode::ModelOnlyStepSkillsTooLarge
+                && item.path.contains("triage")
+                && item.message.contains("4097 bytes")),
+        "{refused:?}"
+    );
+    assert_eq!(revisions(&f, id).await.0, 1);
+
+    let shorter = format!(
+        "  skills:\n    - slug: triage-b\n      instructions: {}\n",
+        "b".repeat(2048)
+    );
+    let exact = document(&classifier, &shorter);
+    let applied = planned_apply(&f, f.owner, team, &exact, "exact-model-skill-bytes")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(kinds(&applied), vec!["update_skill", "update_procedure"]);
+    assert_eq!(revisions(&f, id).await.0, 2);
+}

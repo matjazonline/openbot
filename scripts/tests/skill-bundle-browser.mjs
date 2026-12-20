@@ -117,11 +117,12 @@ test('skill revision history compares two revisions and restores an older one th
     await expect(history.locator('.badge', { hasText: 'current' })).toHaveCount(1);
     // Only the older revision offers a restore; the current one cannot be restored onto itself.
     await expect(history.getByRole('button', { name: 'Restore' })).toHaveCount(1);
-    // Compare: the default pair renders inline, and the form asks the diff route for the chosen pair.
-    await expect(page.locator('#skill-revision-diff')).toContainText('photos');
+    // The form loads the chosen pair only when comparison is requested.
+    await expect(page.locator('#skill-revision-diff')).toBeEmpty();
     const compare = history.locator('form[hx-get$="/diff"]');
     const [from, to] = await compare.locator('select').evaluateAll(selects => selects.map(select => select.value));
     await compare.getByRole('button', { name: 'Compare' }).click();
+    await expect(page.locator('#skill-revision-diff')).toContainText('photos');
     await expect.poll(() => requests.filter(request => request.path.endsWith('/diff')).length).toBe(1);
     const diff = requests.find(request => request.path.endsWith('/diff'));
     assert.deepEqual({ from: diff.query.from, to: diff.query.to }, { from, to });

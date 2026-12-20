@@ -1,0 +1,181 @@
+Timing is on.
+BEGIN
+Time: 0.184 ms
+CREATE INDEX
+Time: 53.591 ms
+CREATE INDEX
+Time: 53.131 ms
+ANALYZE
+Time: 113.152 ms
+                                                                        QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using learning_signals_company_run_probe on learning_signals  (cost=0.42..8.44 rows=1 width=604) (actual time=0.017..0.017 rows=1.00 loops=1)
+   Index Cond: ((company_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (run_id = '10000000-0000-4000-8000-000000000001'::uuid))
+   Index Searches: 1
+   Buffers: shared hit=1 read=3
+ Planning:
+   Buffers: shared hit=136 read=2
+ Planning Time: 4.321 ms
+ Execution Time: 0.031 ms
+(8 rows)
+
+Time: 4.623 ms
+                                                                          QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using learning_signals_company_pass_run_probe on learning_signals  (cost=0.42..8.44 rows=1 width=604) (actual time=0.021..0.021 rows=1.00 loops=1)
+   Index Cond: ((company_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (pass_run_id = '10000000-0000-4000-8000-000000000001'::uuid))
+   Index Searches: 1
+   Buffers: shared hit=1 read=3
+ Planning:
+   Buffers: shared hit=2
+ Planning Time: 0.034 ms
+ Execution Time: 0.026 ms
+(8 rows)
+
+Time: 0.184 ms
+SAVEPOINT
+Time: 1.329 ms
+                                                              QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------
+ Delete on workflow_runs  (cost=0.00..1.03 rows=0 width=0) (actual time=2.862..2.862 rows=0.00 loops=1)
+   Buffers: shared hit=1227
+   ->  Seq Scan on workflow_runs  (cost=0.00..1.03 rows=1 width=6) (actual time=0.005..0.006 rows=1.00 loops=1)
+         Filter: ((company_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (id = '10000000-0000-4000-8000-000000000001'::uuid))
+         Rows Removed by Filter: 1
+         Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=512
+ Planning Time: 1.009 ms
+ Trigger for constraint workflow_memory_consumptions_company_id_run_id_fkey: time=0.166 calls=1
+ Trigger for constraint workflow_run_role_bindings_company_id_run_id_fkey: time=0.246 calls=1
+ Trigger for constraint workflow_escalation_cases_company_id_run_id_binding_id_fkey: time=0.223 calls=1
+ Trigger for constraint workflow_run_escalations_company_id_run_id_fkey: time=0.174 calls=1
+ Trigger for constraint workflow_run_notification_origins_company_id_run_id_fkey: time=0.142 calls=1
+ Trigger for constraint workflow_escalation_handling_roots_company_id_live_run_id_fkey: time=0.155 calls=1
+ Trigger for constraint workflow_run_scope_snapshots_company_id_run_id_fkey: time=0.107 calls=1
+ Trigger for constraint workflow_channel_call_refusals_company_id_run_id_fkey: time=0.117 calls=1
+ Trigger for constraint room_turns_company_id_run_id_fkey: time=0.511 calls=1
+ Trigger for constraint workflow_external_trigger_firings_run_fk: time=0.163 calls=1
+ Trigger for constraint workflow_webhook_deliveries_run_fk: time=0.347 calls=1
+ Trigger for constraint watch_seen_items_skipped_by_run_fk: time=0.154 calls=1
+ Trigger for constraint workflow_change_watch_polls_run_fk: time=0.163 calls=1
+ Trigger for constraint learning_signals_run_fk: time=0.046 calls=1
+ Trigger for constraint learning_signals_pass_run_fk: time=0.332 calls=1
+ Trigger for constraint departments_learning_pass_run_fk: time=0.379 calls=1
+ Trigger for constraint learning_step_receipts_run_fk: time=0.118 calls=1
+ Trigger for constraint schedule_runs_run_fk: time=0.400 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.219 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.106 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.182 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.114 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.207 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.273 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.241 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.121 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.147 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.112 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.121 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.113 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.197 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.102 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.094 calls=1
+ Trigger for constraint workflow_admissions_company_id_run_id_binding_id_fkey: time=0.139 calls=1
+ Trigger for constraint workflow_control_commands_company_id_run_id_fkey: time=0.154 calls=1
+ Trigger for constraint workflow_executions_company_id_run_id_fkey: time=0.245 calls=1
+ Trigger for constraint workflow_message_action_owner: time=0.375 calls=1
+ Trigger for constraint workflow_message_destination_owner: time=0.412 calls=1
+ Trigger for constraint workflow_message_intent_binding_run: time=0.216 calls=1
+ Trigger for constraint workflow_message_intent_matched_run: time=0.384 calls=1
+ Trigger for constraint workflow_message_event_owner: time=0.166 calls=1
+ Trigger for constraint workflow_message_reopen_owner: time=0.165 calls=1
+ Trigger for constraint workflow_root_budgets_company_id_root_run_id_fkey: time=0.119 calls=1
+ Trigger for constraint workflow_run_budgets_company_id_run_id_fkey: time=0.191 calls=1
+ Trigger for constraint workflow_run_events_company_id_run_id_fkey: time=0.341 calls=1
+ Trigger for constraint workflow_rerun_original_fk: time=0.170 calls=1
+ Trigger for constraint workflow_wait_events_company_id_run_id_fkey: time=0.330 calls=1
+ Trigger for constraint model_usage_calls_company_id_run_id_workflow_id_version_id_fkey: time=0.343 calls=1
+ Trigger for constraint workflow_history_snapshots_company_id_run_id_fkey: time=0.101 calls=1
+ Trigger for constraint agent_dependency_manifests_company_id_root_run_id_fkey: time=0.258 calls=1
+ Trigger for constraint run_dependency_manifests_company_id_run_id_fkey: time=0.218 calls=1
+ Trigger for constraint channel_reply_runs_company_id_run_id_binding_id_fkey: time=0.205 calls=1
+ Trigger for constraint workflow_agent_sessions_company_id_run_id_fkey: time=0.170 calls=1
+ Trigger for constraint agent_history_conversations_company_id_child_run_id_fkey: time=0.358 calls=1
+ Trigger channel_reply_run_retention: time=1.844 calls=1
+ Execution Time: 14.286 ms
+(65 rows)
+
+Time: 15.699 ms
+ROLLBACK
+Time: 0.231 ms
+                                                              QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------
+ Delete on workflow_runs  (cost=0.00..1.03 rows=0 width=0) (actual time=0.246..0.247 rows=0.00 loops=1)
+   Buffers: shared hit=30
+   ->  Seq Scan on workflow_runs  (cost=0.00..1.03 rows=1 width=6) (actual time=0.004..0.004 rows=1.00 loops=1)
+         Filter: ((company_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (id = '10000000-0000-4000-8000-000000000002'::uuid))
+         Rows Removed by Filter: 1
+         Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.064 ms
+ Trigger for constraint workflow_memory_consumptions_company_id_run_id_fkey: time=0.020 calls=1
+ Trigger for constraint workflow_run_role_bindings_company_id_run_id_fkey: time=0.019 calls=1
+ Trigger for constraint workflow_escalation_cases_company_id_run_id_binding_id_fkey: time=0.024 calls=1
+ Trigger for constraint workflow_run_escalations_company_id_run_id_fkey: time=0.016 calls=1
+ Trigger for constraint workflow_run_notification_origins_company_id_run_id_fkey: time=0.014 calls=1
+ Trigger for constraint workflow_escalation_handling_roots_company_id_live_run_id_fkey: time=0.018 calls=1
+ Trigger for constraint workflow_run_scope_snapshots_company_id_run_id_fkey: time=0.011 calls=1
+ Trigger for constraint workflow_channel_call_refusals_company_id_run_id_fkey: time=0.012 calls=1
+ Trigger for constraint room_turns_company_id_run_id_fkey: time=0.076 calls=1
+ Trigger for constraint workflow_external_trigger_firings_run_fk: time=0.013 calls=1
+ Trigger for constraint workflow_webhook_deliveries_run_fk: time=0.025 calls=1
+ Trigger for constraint watch_seen_items_skipped_by_run_fk: time=0.015 calls=1
+ Trigger for constraint workflow_change_watch_polls_run_fk: time=0.016 calls=1
+ Trigger for constraint learning_signals_run_fk: time=0.029 calls=1
+ Trigger for constraint learning_signals_pass_run_fk: time=0.022 calls=1
+ Trigger for constraint departments_learning_pass_run_fk: time=0.024 calls=1
+ Trigger for constraint learning_step_receipts_run_fk: time=0.011 calls=1
+ Trigger for constraint schedule_runs_run_fk: time=0.023 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.015 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.012 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.015 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.012 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.016 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.019 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.017 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.012 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.013 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.011 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.011 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.011 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.015 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.013 calls=1
+ Trigger for constraint workflow_action_owner_lifecycle: time=0.012 calls=1
+ Trigger for constraint workflow_admissions_company_id_run_id_binding_id_fkey: time=0.014 calls=1
+ Trigger for constraint workflow_control_commands_company_id_run_id_fkey: time=0.012 calls=1
+ Trigger for constraint workflow_executions_company_id_run_id_fkey: time=0.020 calls=1
+ Trigger for constraint workflow_message_action_owner: time=0.019 calls=1
+ Trigger for constraint workflow_message_destination_owner: time=0.022 calls=1
+ Trigger for constraint workflow_message_intent_binding_run: time=0.017 calls=1
+ Trigger for constraint workflow_message_intent_matched_run: time=0.024 calls=1
+ Trigger for constraint workflow_message_event_owner: time=0.013 calls=1
+ Trigger for constraint workflow_message_reopen_owner: time=0.014 calls=1
+ Trigger for constraint workflow_root_budgets_company_id_root_run_id_fkey: time=0.011 calls=1
+ Trigger for constraint workflow_run_budgets_company_id_run_id_fkey: time=0.015 calls=1
+ Trigger for constraint workflow_run_events_company_id_run_id_fkey: time=0.020 calls=1
+ Trigger for constraint workflow_rerun_original_fk: time=0.087 calls=1
+ Trigger for constraint workflow_wait_events_company_id_run_id_fkey: time=0.020 calls=1
+ Trigger for constraint model_usage_calls_company_id_run_id_workflow_id_version_id_fkey: time=0.026 calls=1
+ Trigger for constraint workflow_history_snapshots_company_id_run_id_fkey: time=0.010 calls=1
+ Trigger for constraint agent_dependency_manifests_company_id_root_run_id_fkey: time=0.018 calls=1
+ Trigger for constraint run_dependency_manifests_company_id_run_id_fkey: time=0.017 calls=1
+ Trigger for constraint channel_reply_runs_company_id_run_id_binding_id_fkey: time=0.018 calls=1
+ Trigger for constraint workflow_agent_sessions_company_id_run_id_fkey: time=0.015 calls=1
+ Trigger for constraint agent_history_conversations_company_id_child_run_id_fkey: time=0.024 calls=1
+ Trigger channel_reply_run_retention: time=0.230 calls=1
+ Execution Time: 1.293 ms
+(65 rows)
+
+Time: 1.543 ms
+ROLLBACK
+Time: 0.754 ms

@@ -17,6 +17,7 @@ pub(super) struct LockedAgent {
 pub(super) struct Candidate {
     pub(super) prepared: PreparedAgent,
     pub(super) context: Option<Context>,
+    restored_model_only: bool,
 }
 
 pub(in crate::adapters::persistence::workflow) enum Preparation {
@@ -117,11 +118,9 @@ async fn prepare_on(
     let candidate = Box::pin(candidate_on(tx, claim, bound, domain)).await?;
     let prepared = match candidate.context {
         None => {
-            if let Some(restored) =
-                restore_model_only_on(tx, claim.fence, candidate.prepared.clone()).await?
-            {
-                model_only_audience_on(tx, claim.fence, restored.practices().max_access_level())
-                    .await?;
+            if candidate.restored_model_only {
+                let restored = candidate.prepared;
+                model_only_audience_on(tx, claim.fence, restored.practice_access_level()).await?;
                 if lease::live_window(tx, claim.fence, bound.started())
                     .await?
                     .is_none()
@@ -130,7 +129,7 @@ async fn prepare_on(
                 }
                 return Ok(End::Rollback(Preparation::Ready(Box::new(restored))));
             }
-            if let Some(level) = candidate.prepared.practices().max_access_level()
+            if let Some(level) = candidate.prepared.practice_access_level()
                 && level > AccessLevel::PUBLIC
             {
                 super::super::knowledge::raise_content_level_on(
@@ -141,12 +140,8 @@ async fn prepare_on(
                 )
                 .await?;
             }
-            model_only_audience_on(
-                tx,
-                claim.fence,
-                candidate.prepared.practices().max_access_level(),
-            )
-            .await?;
+            model_only_audience_on(tx, claim.fence, candidate.prepared.practice_access_level())
+                .await?;
             crate::adapters::persistence::learning::run_practices::replace_model_only_run_practices_on(
                 tx,
                 claim.fence.scope.company,
@@ -208,20 +203,18 @@ async fn proof_on(
     }
     let candidate = Box::pin(candidate_on(tx, claim, bound, domain)).await?;
     let Some(context) = candidate.context else {
-        if let Some(restored) =
-            restore_model_only_on(tx, claim.fence, candidate.prepared.clone()).await?
-        {
-            if let Some(level) = restored.practices().max_access_level()
+        if candidate.restored_model_only {
+            let restored = candidate.prepared;
+            if let Some(level) = restored.practice_access_level()
                 && level > AccessLevel::PUBLIC
                 && !content_level_at_least_on(tx, claim.fence, level).await?
             {
                 return Ok(Evidence::NotApplied);
             }
-            model_only_audience_on(tx, claim.fence, restored.practices().max_access_level())
-                .await?;
+            model_only_audience_on(tx, claim.fence, restored.practice_access_level()).await?;
             return Ok(Evidence::Applied(Preparation::Ready(Box::new(restored))));
         }
-        if let Some(level) = candidate.prepared.practices().max_access_level()
+        if let Some(level) = candidate.prepared.practice_access_level()
             && level > AccessLevel::PUBLIC
             && !content_level_at_least_on(tx, claim.fence, level).await?
         {
@@ -240,12 +233,7 @@ async fn proof_on(
         {
             return Ok(Evidence::NotApplied);
         }
-        model_only_audience_on(
-            tx,
-            claim.fence,
-            candidate.prepared.practices().max_access_level(),
-        )
-        .await?;
+        model_only_audience_on(tx, claim.fence, candidate.prepared.practice_access_level()).await?;
         return Ok(Evidence::Applied(Preparation::Ready(Box::new(
             candidate.prepared,
         ))));
@@ -389,6 +377,15 @@ pub(super) async fn candidate_on(
     } else {
         None
     };
+    if context.is_none()
+        && let Some(prepared) = restore_model_only_on(tx, claim.fence, prepared.clone()).await?
+    {
+        return Ok(Candidate {
+            prepared,
+            context,
+            restored_model_only: true,
+        });
+    }
     // Load practices read-only for every model step kind (`plan/.archive/feedback-learning` 01 C1).
     // Uses the step's actual audience boundary (`PrivateSession`/`ChildBranch` vs `Thread`)
     // without failing read-only candidate loads before `restore_on` / `audience_on` runs.
@@ -421,18 +418,26 @@ pub(super) async fn candidate_on(
     )
     .await?;
     prepared = prepared.with_practices(practices)?;
-    let skills = crate::adapters::persistence::skill::layer_skills::load_prepared_skills_on(
+    use crate::adapters::persistence::skill::layer_skills::{SkillStep, load_prepared_skills_on};
+    let skills = load_prepared_skills_on(
         tx,
         claim.fence.scope.company,
-        facts.kind,
-        facts.channel_id,
-        facts.workflow_id,
-        facts.step.as_str(),
+        SkillStep {
+            kind: facts.kind,
+            channel_id: facts.channel_id,
+            workflow_id: facts.workflow_id,
+            key: facts.step.as_str(),
+        },
         prepared.selection().skills(),
+        read_ceiling,
     )
     .await?;
     prepared = prepared.with_skills(skills)?;
-    Ok(Candidate { prepared, context })
+    Ok(Candidate {
+        prepared,
+        context,
+        restored_model_only: false,
+    })
 }
 
 async fn practice_ceiling_on(

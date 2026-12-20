@@ -16,7 +16,9 @@ use crate::application::{
         agent::{AgentPersistence, AgentWrite},
         company::{CompanyModelConnectionWrite, CompanyPersistence},
     },
-    workflow::worker::WorkflowHandler,
+    workflow::{
+        completion::WorkflowCompletion, lease::FencedWorkflowResult, worker::WorkflowHandler,
+    },
 };
 use crate::services::test_support::{
     LlmTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDER, register_scripted_agent_base_url, scripted_llm,
@@ -78,6 +80,7 @@ async fn autonomous_agent_dispatch_mcp_without_workflow_slot_and_replay() {
 #[tokio::test]
 async fn autonomous_agent_mcp_write_sends_a_provider_key_once_across_replay() {
     let server = mcp_server(Call::Json).await;
+    server.deduplicate_writes();
     let (fixture, agent) = Box::pin(published_mcp_agent_with(
         &server,
         crate::application::agent::ActionEffect::Write,
@@ -108,10 +111,61 @@ async fn autonomous_agent_mcp_write_sends_a_provider_key_once_across_replay() {
             .is_some_and(|key| key.starts_with("openbot-write:v1:")),
         "{keys:?}"
     );
-    let replay = Box::pin(runtime.execute(&kind, &claim)).await;
-    assert_eq!(replay.completed_result().unwrap(), json!("Ada"));
+    let replay = Box::pin(runtime.execute(&kind, &claim))
+        .await
+        .completed_result()
+        .unwrap();
+    assert_eq!(replay, json!("Ada"));
     assert_eq!(server.calls(), 1, "replay makes no second call");
     assert_eq!(llm.finish().await.unwrap(), 2);
+    Box::pin(p.complete_io(FencedWorkflowResult {
+        fence: claim.fence,
+        output: replay,
+        policy: lease(),
+    }))
+    .await
+    .unwrap()
+    .expect("original run completes");
+    for (command, customer, same_key) in [
+        ("agent-rerun", "c-42", true),
+        ("agent-changed", "c-43", false),
+    ] {
+        let run = crate::adapters::http::routes::workflows::rerun_for_tests(
+            &p,
+            fixture.target.actor.user_id(),
+            fixture.target.company.as_uuid(),
+            claim.fence.scope.run.as_uuid(),
+            command,
+        )
+        .await
+        .unwrap();
+        let scoped = job_scope(&p, fixture.target.company, RunId::new(run), "start").await;
+        let rerun_claim = super::support::claim(&p, scoped).await;
+        let llm = scripted_llm(vec![
+            LlmTurn::tool_call(TOOL, json!({"customer_id":customer})),
+            LlmTurn::text("\"Ada\""),
+        ])
+        .await;
+        register_scripted_agent_base_url(agent.as_uuid(), &llm.base_url);
+        let output = Box::pin(runtime.execute(&kind, &rerun_claim))
+            .await
+            .completed_result()
+            .unwrap();
+        assert_eq!(output, json!("Ada"));
+        assert_eq!(llm.finish().await.unwrap(), 2);
+        Box::pin(p.complete_io(FencedWorkflowResult {
+            fence: rerun_claim.fence,
+            output,
+            policy: lease(),
+        }))
+        .await
+        .unwrap()
+        .expect("rerun completes");
+        let keys = server.idempotency_keys();
+        assert_eq!(keys.first() == keys.last(), same_key);
+    }
+    assert_eq!(server.applied_effects(), 2);
+    assert_eq!(action_counts(&p).await, counts(3, 3, 3));
 }
 
 async fn published_mcp_agent(
@@ -133,15 +187,25 @@ async fn published_mcp_agent_with(
         fixture.persistence.pool().clone(),
         CredentialCipher::for_test(),
     );
-    let (_connection, _) = Box::pin(configured_with(&fixture, &server.url, effect)).await;
+    let agent = publish_mcp_agent_on(&fixture, server, effect, "assistant").await;
+    (fixture, agent)
+}
+
+pub(in crate::adapters::persistence::workflow::tests) async fn publish_mcp_agent_on(
+    fixture: &Fixture,
+    server: &McpServer,
+    effect: crate::application::agent::ActionEffect,
+    slug: &str,
+) -> crate::entities::agent_capability::AgentId {
+    let (_connection, _) = Box::pin(configured_with(fixture, &server.url, effect)).await;
     let p = fixture.persistence.clone();
     let company = fixture.target.company;
     let agent = AgentPersistence::create(
         &p,
         company.as_uuid(),
         AgentWrite {
-            name: "Assistant".into(),
-            slug: "assistant".into(),
+            name: slug.into(),
+            slug: slug.into(),
             provider: Some(SCRIPTED_PROVIDER.into()),
             model: Some(SCRIPTED_MODEL.into()),
             system_prompt: Some("Look the customer up, then answer.".into()),
@@ -175,10 +239,7 @@ async fn published_mcp_agent_with(
     .await
     .unwrap();
     fixture.publish_agent(agent.id).await;
-    (
-        fixture,
-        crate::entities::agent_capability::AgentId::new(agent.id),
-    )
+    crate::entities::agent_capability::AgentId::new(agent.id)
 }
 
 async fn claim_without_slots(fixture: &Fixture) -> ClaimedWorkflow {
@@ -239,7 +300,7 @@ async fn claim_without_slots(fixture: &Fixture) -> ClaimedWorkflow {
     claim(&p, job_scope(&p, company, run, "start").await).await
 }
 
-fn mcp_agent_runtime(
+pub(in crate::adapters::persistence::workflow::tests) fn mcp_agent_runtime(
     p: &PostgresPersistence,
     mcp: Arc<McpRuntime>,
 ) -> WorkflowAgentRuntime<PostgresPersistence, AgentActionTools> {

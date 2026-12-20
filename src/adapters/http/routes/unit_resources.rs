@@ -22,5 +22,6 @@ pub(crate) fn moved_json(moved: &MovedResource) -> serde_json::Value {
             "name": used.name,
         })).collect::<Vec<_>>(),
         "more_uses": moved.more_uses,
+        "withheld_layer_attachments": moved.withheld_layer_attachments,
     })
 }

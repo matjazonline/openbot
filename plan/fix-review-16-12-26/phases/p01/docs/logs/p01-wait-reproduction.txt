@@ -1,0 +1,15 @@
+
+running 1 test
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire' (120508485) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:784:17:
+timed out waiting for run e50c97d9-e1e1-4774-ae00-68b2950a0667 to reach ["waiting"]; current state = running
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6193 filtered out; finished in 25.49s
+

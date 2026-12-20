@@ -151,9 +151,9 @@ impl WorkflowStorageMaintenance for Port {
     async fn sweep_learning_signals(&self, _: u16) -> AppResult<u64> {
         Ok(0)
     }
-    async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>> {
+    async fn observe_retention(&self) -> AppResult<RetentionObservation> {
         self.entered.notify_one();
-        Ok(None)
+        Ok(RetentionObservation::default())
     }
 }
 

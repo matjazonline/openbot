@@ -566,3 +566,38 @@ fn workflow_publication_freezes_workflow_tool_pins_like_children() {
         "publication.recursion",
     );
 }
+
+#[test]
+fn workflow_publication_mcp_key_checks_the_reviewed_connection_and_tool() {
+    let mut document = source("mcp.call");
+    document["input_schema"] = json!({
+        "type":"object","properties":{"key":{"type":"string","maxLength":128,"minLength":1,"pattern":"^[!-~]+$"}},
+        "required":["key"]
+    });
+    let mut read = tool_snapshot("mcp.call");
+    let write_slot = read.contract.connection.clone().unwrap();
+    let mut write = read.clone();
+    write.policy.effect = ActionEffect::Write;
+    write.policy.recovery = ActionRecovery::Reconcile;
+    let read_slot = ResourceName::parse("readonly").unwrap();
+    read.contract.connection = Some(read_slot.clone());
+    document["resources"] = json!([
+        {"slot":write_slot.as_str(),"kind":"mcp"},
+        {"slot":read_slot.as_str(),"kind":"mcp"}
+    ]);
+    let facts = DependencySnapshots {
+        tools: vec![read, write],
+        ..Default::default()
+    };
+    document["steps"]["start"]["with"]["idempotency_key"] = json!({"ref":"/input/key"});
+    assert!(build(&document, facts.clone()).is_ok());
+    document["steps"]["start"]["with"]["connection"] = json!({"literal":read_slot.as_str()});
+    let error = build(&document, facts.clone()).err().unwrap();
+    assert_eq!(error.code, "publication.mcp_idempotency_key_read");
+    assert_eq!(&*error.field_path, "/steps/start/with/idempotency_key");
+    document["steps"]["start"]["with"]
+        .as_object_mut()
+        .unwrap()
+        .remove("idempotency_key");
+    assert!(build(&document, facts).is_ok());
+}

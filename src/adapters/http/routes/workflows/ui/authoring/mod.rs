@@ -3,9 +3,11 @@
 //! bindings tab, the channel card, workflow tools and the agent pane's cards (p09 B1b). Each write is
 //! the JSON routes' own command (`definitions::*_draft`), so the browser and the API cannot
 //! drift on what a save, a validation or a publication means.
+#[cfg(test)]
+use super::super::definitions::publish_draft;
 use super::super::definitions::{
     CopiedTemplate, HttpSelectionBody, McpSelectionBody, PublishRequest, archive_draft,
-    copy_template_draft, publish_draft, save_draft, validate_draft,
+    copy_template_draft, save_draft, validate_draft,
 };
 use super::*;
 use crate::adapters::workflow_source::WorkflowSourceDecoder;
@@ -393,7 +395,12 @@ impl Ui {
                         Some(&detail.source),
                     )
                     .await?;
-                pages::workflow_learnings_panel(company, &overview, &active_steps, None, None)
+                pages::workflow_learnings_panel(
+                    company,
+                    &overview,
+                    &active_steps,
+                    Default::default(),
+                )
             }
         };
         Ok(self.render_pane(company, &detail, tab, body).await)

@@ -178,9 +178,13 @@ async fn workflow_wakeup_parent_composite_fk_rejects_valid_foreign_parent() {
     let (f, _parent, child) = chained(example("data.map")).await;
     let foreign = admission_source_tests::ForeignSource::new(&f).await;
     let foreign = admission_source_tests::foreign_parent(&f, foreign.company).await;
-    // Exercise this FK's scoped identity directly, before the budget-link AFTER
-    // trigger derives a root from the deliberately foreign parent.
+    // Test the composite FK separately from the earlier lineage guard.
+    // Rollback restores the trigger on this fixture database.
     let mut tx = f.persistence().pool().begin().await.unwrap();
+    sqlx::query("ALTER TABLE workflow_runs DISABLE TRIGGER workflow_lineage_root")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     sqlx::query("SET CONSTRAINTS workflow_parent_execution_fk IMMEDIATE")
         .execute(&mut *tx)
         .await

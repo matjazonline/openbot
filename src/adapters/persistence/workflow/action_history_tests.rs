@@ -45,6 +45,7 @@ async fn insert_history(
         "remote",
         evidence.policy,
         evidence.subject,
+        None,
     )
     .await
     .unwrap();

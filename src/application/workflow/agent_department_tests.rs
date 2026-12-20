@@ -69,6 +69,7 @@ fn with_skill() -> ResolvedAgent {
     definition.skills = vec![ResolvedAgentSkill {
         assignment_id: AgentSkillAssignmentId::new(Uuid::from_u128(80)),
         skill: SkillSnapshot {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: uuid::Uuid::nil(),
             company_id: company(),
             skill_id: Uuid::from_u128(81),

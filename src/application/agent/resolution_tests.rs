@@ -51,6 +51,7 @@ fn assigned(facts: &mut AgentResolutionFacts, name: &str, required: &str) {
     facts.skills.push(ResolvedAgentSkill {
         assignment_id: assignment,
         skill: SkillSnapshot {
+            access_level: crate::entities::access_level::AccessLevel::PUBLIC,
             unit_id: uuid::Uuid::nil(),
             description: "Skill instructions".into(),
             files: Vec::new(),

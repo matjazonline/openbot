@@ -278,6 +278,7 @@ pub(super) fn decode(bytes: &[u8]) -> AppResult<SkillWrite> {
     files.sort_by(|a, b| a.path.cmp(&b.path));
     validate_skill_files(&files).map_err(AppError::BadRequest)?;
     Ok(SkillWrite {
+        access_level: None,
         slug: metadata.name.clone(),
         name: metadata.name,
         description: metadata.description,
@@ -289,6 +290,11 @@ pub(super) fn decode(bytes: &[u8]) -> AppResult<SkillWrite> {
 }
 
 pub(super) fn encode(skill: &Skill) -> AppResult<Vec<u8>> {
+    if skill.access_level != crate::entities::access_level::AccessLevel::PUBLIC {
+        return Err(AppError::Forbidden(
+            "ZIP export requires a public skill revision.".into(),
+        ));
+    }
     skill.validate().map_err(AppError::BadRequest)?;
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default()

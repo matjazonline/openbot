@@ -6,7 +6,7 @@
 //! - Pending-cap accounting (`<= 500` per department) serializes on a 64-bit
 //!   `pg_advisory_xact_lock(hashtextextended('learning_signals:' || company || ':' || department, 0))`
 //!   before counting pending rows and either inserting or incrementing
-//!   `departments.learning_signals_dropped`.
+//!   `departments.learning_cap_signals_dropped`.
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -38,6 +38,12 @@ pub(in crate::adapters::persistence::workflow) enum CaptureOutcome {
 }
 
 #[derive(Debug, Clone)]
+pub(in crate::adapters::persistence::workflow) enum SignalCaptureContent {
+    Run,
+    Displayed { level: AccessLevel, exact: bool },
+}
+
+#[derive(Debug, Clone)]
 pub(in crate::adapters::persistence::workflow) struct SignalCaptureInput {
     pub company: CompanyId,
     pub run: RunId,
@@ -50,7 +56,7 @@ pub(in crate::adapters::persistence::workflow) struct SignalCaptureInput {
     pub scope_hint: Option<LearningSignalScopeHint>,
     pub expected_label: Option<String>,
     pub author: LearningSignalAuthor,
-    pub access_level: AccessLevel,
+    pub content: SignalCaptureContent,
 }
 
 /// Truncate a string to at most `max_bytes` UTF-8 bytes without splitting a character,
@@ -100,6 +106,10 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
     #[derive(sqlx::FromRow)]
     struct RunDesk {
         is_learning_pass: bool,
+        content_exact: bool,
+        content_level: i16,
+        learning_external_input: bool,
+        knowledge_ceiling: i16,
         channel_id: Option<Uuid>,
         channel_kind: Option<String>,
         department_id: Option<Uuid>,
@@ -107,7 +117,9 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
         effective_mode: Option<String>,
     }
     let Some(desk) = sqlx::query_as::<_, RunDesk>(
-        "SELECT run.is_learning_pass, \
+        "SELECT run.is_learning_pass, run.content_exact, run.learning_external_input, \
+                run.knowledge_ceiling::smallint AS knowledge_ceiling, \
+                run.content_level::smallint AS content_level, \
                 run.channel_id, \
                 channel.kind AS channel_kind, \
                 channel.department_id, \
@@ -146,7 +158,8 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
         return Ok(CaptureOutcome::Skipped);
     }
 
-    let external = desk.access_mode.as_deref() == Some("public")
+    let external = desk.learning_external_input
+        || desk.access_mode.as_deref() == Some("public")
         || super::external_audience::answers_external_on(db, input.company, input.run).await?;
 
     sqlx::query(
@@ -184,26 +197,22 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
         }
     }
 
-    let pending_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM learning_signals \
-          WHERE company_id = $1 AND department_id = $2 AND state = 'pending'",
-    )
-    .bind(input.company.as_uuid())
-    .bind(department_id)
-    .fetch_one(&mut *db)
-    .await?;
-    if pending_count >= limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT {
-        sqlx::query(
-            "UPDATE departments AS department \
-                SET learning_signals_dropped = department.learning_signals_dropped + 1 \
-              WHERE department.company_id = $1 AND department.id = $2",
-        )
-        .bind(input.company.as_uuid())
-        .bind(department_id)
-        .execute(&mut *db)
-        .await?;
+    if !reserve_pending_on(db, input.company, department_id, external).await? {
         return Ok(CaptureOutcome::DroppedCap);
     }
+    let (access_level, content_exact) = match input.content {
+        SignalCaptureContent::Run => {
+            let raw = if desk.content_exact {
+                desk.content_level
+            } else {
+                desk.knowledge_ceiling
+            };
+            let level =
+                AccessLevel::try_from(raw).map_err(|error| AppError::Internal(error.into()))?;
+            (level, desk.content_exact)
+        }
+        SignalCaptureContent::Displayed { level, exact } => (level, exact),
+    };
 
     let id = Uuid::new_v4();
     let author_json = serde_json::to_value(&input.author)
@@ -212,11 +221,11 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
         "INSERT INTO learning_signals ( \
             company_id, id, department_id, channel_id, run_id, workflow_id, step_key, \
             kind, decision_id, text, reason, scope_hint, expected_label, author, \
-            external, access_level \
+            external, access_level, content_exact \
          ) VALUES ( \
             $1, $2, $3, $4, $5, $6, $7, \
             $8, $9, $10, $11, $12, $13, $14, \
-            $15, $16::smallint \
+            $15, $16::smallint, $17 \
          ) \
          ON CONFLICT DO NOTHING \
          RETURNING id",
@@ -236,7 +245,8 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
     .bind(input.expected_label.as_deref())
     .bind(author_json)
     .bind(external)
-    .bind(input.access_level.as_i16())
+    .bind(access_level.as_i16())
+    .bind(content_exact)
     .fetch_optional(&mut *db)
     .await?;
 
@@ -244,6 +254,38 @@ pub(in crate::adapters::persistence::workflow) async fn capture_signal_on(
         Some(signal_id) => CaptureOutcome::Inserted(LearningSignalId::new(signal_id)),
         None => CaptureOutcome::Duplicate,
     })
+}
+
+/// Count pending and claimed signals so a pass can return its claims without exceeding
+/// the queue limits. The destination's capture advisory lock must already be held.
+pub(super) async fn reserve_pending_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    department: Uuid,
+    external: bool,
+) -> AppResult<bool> {
+    let (pending, outsiders): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE external) FROM learning_signals \
+          WHERE company_id = $1 AND department_id = $2 AND state IN ('pending', 'claimed')",
+    )
+    .bind(company.as_uuid())
+    .bind(department)
+    .fetch_one(&mut *db)
+    .await?;
+    if pending < limits::MAX_PENDING_SIGNALS_PER_DEPARTMENT
+        && (!external || outsiders < limits::MAX_PENDING_OUTSIDER_SIGNALS)
+    {
+        return Ok(true);
+    }
+    sqlx::query(
+        "UPDATE departments SET learning_cap_signals_dropped = learning_cap_signals_dropped + 1 \
+          WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company.as_uuid())
+    .bind(department)
+    .execute(db)
+    .await?;
+    Ok(false)
 }
 
 /// Capture a `run_failure` signal for a failed root run on a desk with learning enabled.
@@ -273,13 +315,12 @@ pub(in crate::adapters::persistence::workflow) async fn capture_run_failure_on(
         workflow_id: Uuid,
         parent_run_id: Option<Uuid>,
         state: String,
-        content_level: i16,
         content_exact: bool,
         step_id: String,
     }
     let Some(run) = sqlx::query_as::<_, FailedRunRow>(
         "SELECT run.workflow_id, run.parent_run_id, run.state, \
-                run.content_level::smallint AS content_level, run.content_exact, \
+                run.content_exact, \
                 execution.step_id \
            FROM workflow_runs AS run \
            JOIN workflow_executions AS execution \
@@ -300,8 +341,6 @@ pub(in crate::adapters::persistence::workflow) async fn capture_run_failure_on(
         return Ok(CaptureOutcome::Skipped);
     }
 
-    let access_level =
-        AccessLevel::try_from(run.content_level).map_err(|err| AppError::Internal(err.into()))?;
     let tool_error = if run.content_exact {
         last_accounted_tool_error_on(db, scope).await?
     } else {
@@ -329,7 +368,7 @@ pub(in crate::adapters::persistence::workflow) async fn capture_run_failure_on(
             scope_hint: None,
             expected_label: None,
             author: LearningSignalAuthor::system(),
-            access_level,
+            content: SignalCaptureContent::Run,
         },
     )
     .await

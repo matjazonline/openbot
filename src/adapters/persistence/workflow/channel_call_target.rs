@@ -39,10 +39,6 @@ use chrono::Utc;
 use serde_json::Value;
 use std::time::Duration;
 
-/// The longest run chain the ancestry walk follows; a deeper chain is refused as a cycle
-/// rather than truncated.
-const MAX_ANCESTRY: i32 = 1000;
-
 /// One saved call to dispatch. `origin` is what the agent runtime claims; the dispatch proves it
 /// against the run's manifest and the harness checkpoint before trusting it (D1.1 step 2).
 pub(super) struct CallDispatch<'a> {
@@ -540,10 +536,10 @@ pub(super) async fn in_ancestry_on(
     .bind(scope.company.as_uuid())
     .bind(scope.run.as_uuid())
     .bind(desk)
-    .bind(MAX_ANCESTRY)
+    .bind(super::children::MAX_RUN_ANCESTRY)
     .fetch_one(db)
     .await?;
-    Ok(found || depth >= MAX_ANCESTRY)
+    Ok(found || depth >= super::children::MAX_RUN_ANCESTRY)
 }
 
 async fn account_live_on(db: &mut PgConnection, actor: WorkflowActor) -> AppResult<bool> {

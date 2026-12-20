@@ -90,6 +90,7 @@ async fn workflow_mcp_write_key_survives_reruns_and_changes_with_arguments_or_a_
     let keys = setup.server.idempotency_keys();
     let first = keys[0].clone().expect("a write carries a key");
     assert!(first.starts_with("openbot-write:v1:"), "{first}");
+    assert_dispatch_key(&setup, original.run, &first).await;
     assert_eq!(
         lineage_root(&setup, original.run).await,
         original.run.as_uuid()
@@ -138,7 +139,7 @@ async fn workflow_mcp_write_key_survives_reruns_and_changes_with_arguments_or_a_
 }
 
 #[tokio::test]
-async fn workflow_mcp_write_competitors_send_one_keyed_call_and_reads_send_none() {
+async fn workflow_mcp_duplicate_dispatch_sends_one_keyed_call_and_reads_send_none() {
     let setup = Box::pin(mcp_setup_with(Call::Json, ActionEffect::Write)).await;
     let claim = claimed(&setup).await;
     let runtime = setup.runtime();
@@ -148,7 +149,7 @@ async fn workflow_mcp_write_competitors_send_one_keyed_call_and_reads_send_none(
     assert_eq!(
         setup.server.calls(),
         1,
-        "competing claimants: one tools/call"
+        "duplicate dispatch: one tools/call"
     );
     let keys = setup.server.idempotency_keys();
     assert!(
@@ -326,4 +327,301 @@ async fn workflow_mcp_two_schedule_fires_send_different_keys() {
     assert_eq!(keys.len(), 2);
     assert!(keys.iter().all(Option::is_some));
     assert_ne!(keys[0], keys[1], "each fire is a new lineage");
+}
+
+/// Drive each child through the production worker and the parent through the live wait.
+async fn drive_mcp_repeat(setup: &McpSetup, parent: ActivationRequest, levels: u8) {
+    if levels == 0 {
+        assert_eq!(Box::pin(run_through(setup, parent)).await, "succeeded");
+        return;
+    }
+    let p = &setup.fixture.persistence;
+    let runtime = setup.runtime();
+    let worker = WorkflowWorker {
+        port: p,
+        handler: &runtime,
+        notices: None,
+        worker: WorkflowWorkerId(Uuid::new_v4()),
+        lease: lease(),
+        poll: PollPolicy::new(Duration::from_millis(50), 16).unwrap(),
+        active_jobs: None,
+        monitoring: None,
+    };
+    let shutdown = CancellationToken::new();
+    worker
+        .process(
+            PollCandidate {
+                scope: parent,
+                work: PollWork::Job,
+            },
+            &shutdown,
+        )
+        .await
+        .unwrap();
+    for ordinal in 1..=2 {
+        let child: Uuid = sqlx::query_scalar(
+            "SELECT child_run_id FROM workflow_waits
+             WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND child_ordinal=$4",
+        )
+        .bind(parent.company.as_uuid())
+        .bind(parent.run.as_uuid())
+        .bind(parent.execution.as_uuid())
+        .bind(ordinal)
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        let child = job_scope(p, parent.company, RunId::new(child), "lookup").await;
+        Box::pin(drive_mcp_repeat(setup, child, levels - 1)).await;
+        worker
+            .process(
+                PollCandidate {
+                    scope: parent,
+                    work: PollWork::Wait,
+                },
+                &shutdown,
+            )
+            .await
+            .unwrap();
+    }
+    let finish = job_scope(p, parent.company, parent.run, "result").await;
+    worker
+        .process(
+            PollCandidate {
+                scope: finish,
+                work: PollWork::Job,
+            },
+            &shutdown,
+        )
+        .await
+        .unwrap();
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id=$1 AND id=$2")
+            .bind(parent.company.as_uuid())
+            .bind(parent.run.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    assert_eq!(state, "succeeded");
+}
+
+#[tokio::test]
+async fn workflow_mcp_write_keys_distinguish_repeat_rounds_and_reuse_them_on_rerun() {
+    let mut setup = Box::pin(write_setup(source())).await;
+    setup.server.deduplicate_writes();
+    let (_, version) =
+        publish_mcp_repeat(&setup, setup.fixture.target.workflow, setup.version).await;
+    setup.target = bound(&setup.fixture, setup.connection.id, version).await;
+    let original = admitted(&setup, "repeat-original").await;
+    Box::pin(drive_mcp_repeat(&setup, original, 1)).await;
+    let first = setup.server.idempotency_keys();
+    assert_eq!(first.len(), 2);
+    assert!(first.iter().all(Option::is_some));
+    eprintln!(
+        "repeat write keys {first:?}, provider effects {}",
+        setup.server.applied_effects()
+    );
+    assert_eq!(setup.server.applied_effects(), 2, "{first:?}");
+    assert_ne!(first[0], first[1]);
+    let rerun = rerun_through_page(&setup, original.run, "repeat-rerun").await;
+    Box::pin(drive_mcp_repeat(&setup, rerun, 1)).await;
+    assert_eq!(
+        setup.server.idempotency_keys(),
+        [first.clone(), first].concat()
+    );
+    assert_eq!(setup.server.applied_effects(), 2);
+}
+
+async fn publish_mcp_repeat(
+    setup: &McpSetup,
+    child: WorkflowId,
+    child_version: VersionId,
+) -> (WorkflowId, VersionId) {
+    let workflow = WorkflowId::new(Uuid::new_v4());
+    let parent = json!({
+        "format_version": 1,
+        "workflow_id": workflow.to_string(),
+        "input_schema": true, "parameter_schema": true, "output_schema": true,
+        "resources": source()["resources"],
+        "entry": "lookup",
+        "steps": {
+            "lookup": {
+                "type": "flow.repeat",
+                "child_workflow_id": child.to_string(),
+                "child_version_id": child_version.to_string(),
+                "max_iterations": 2,
+                "with": {"input": {"literal":{"customer_id":"c-42"}}},
+                "repeat": {
+                    "next_input":{"literal":{"customer_id":"c-42"}},
+                    "exit_when":{"literal":false}
+                },
+                "routes": {"choices":{"done":"result","exhausted":"result"}}
+            },
+            "result": {
+                "type":"data.map",
+                "with":{"value":{"literal":"done"},"output_schema":{"literal":true}},
+                "routes":{"success":"$end"}
+            }
+        },
+        "limits": {"max_steps":20,"max_context_bytes":65536,
+                   "root_budget":{"activations":100,"model_calls":2,"repetitions":10}}
+    });
+    let version = VersionId::new(Uuid::new_v4());
+    setup
+        .fixture
+        .publish_source(
+            &setup.fixture.service(),
+            workflow,
+            parent.to_string(),
+            version,
+        )
+        .await
+        .unwrap();
+    (workflow, version)
+}
+
+#[tokio::test]
+async fn workflow_mcp_write_keys_include_every_ancestor_of_a_nested_repeat() {
+    let mut setup = Box::pin(write_setup(source())).await;
+    setup.server.deduplicate_writes();
+    let (inner, inner_version) =
+        publish_mcp_repeat(&setup, setup.fixture.target.workflow, setup.version).await;
+    let (_, outer_version) = publish_mcp_repeat(&setup, inner, inner_version).await;
+    setup.target = bound(&setup.fixture, setup.connection.id, outer_version).await;
+    let original = admitted(&setup, "nested-repeat-original").await;
+    Box::pin(drive_mcp_repeat(&setup, original, 2)).await;
+    let keys = setup.server.idempotency_keys();
+    assert_eq!(keys.len(), 4);
+    assert!(keys.iter().all(Option::is_some));
+    assert_eq!(
+        keys.iter().collect::<std::collections::BTreeSet<_>>().len(),
+        4
+    );
+    assert_eq!(setup.server.applied_effects(), 4);
+    let rerun = rerun_through_page(&setup, original.run, "nested-repeat-rerun").await;
+    Box::pin(drive_mcp_repeat(&setup, rerun, 2)).await;
+    assert_eq!(
+        setup.server.idempotency_keys(),
+        [keys.clone(), keys].concat()
+    );
+    assert_eq!(setup.server.applied_effects(), 4);
+}
+
+#[tokio::test]
+async fn workflow_mcp_write_original_and_page_rerun_can_overlap() {
+    for second_result in [Call::Json, Call::ToolError] {
+        let setup = Box::pin(mcp_setup_with(Call::Hang, ActionEffect::Write)).await;
+        setup.server.deduplicate_writes();
+        let original = admitted(&setup, "overlap-original").await;
+        let mut original_work = Box::pin(run_through(&setup, original));
+        tokio::select! {
+            result = &mut original_work => panic!("original returned before the transport gate: {result}"),
+            result = tokio::time::timeout(Duration::from_secs(10), setup.server.state.arrived.notified()) => result.unwrap(),
+        }
+        let rerun = rerun_through_page(&setup, original.run, "overlap-rerun").await;
+        setup.server.set_call(second_result);
+        if second_result == Call::ToolError {
+            setup.server.set_result(
+                json!({"content":[{"type":"text","text":"key in use"}],"isError":true}),
+            );
+        }
+        let state = Box::pin(run_through(&setup, rerun)).await;
+        assert_eq!(
+            state,
+            if second_result == Call::Json {
+                "succeeded"
+            } else {
+                "failed"
+            }
+        );
+        let keys = setup.server.idempotency_keys();
+        assert_eq!(keys.len(), 2);
+        assert!(keys[0].is_some());
+        assert_eq!(keys[0], keys[1]);
+        assert_eq!(setup.server.applied_effects(), 1);
+        let p = &setup.fixture.persistence;
+        assert_eq!(action_counts(p).await, counts(2, 2, 1));
+        let receipt: Value = sqlx::query_scalar(
+            "SELECT result FROM workflow_action_receipts WHERE company_id=$1 AND run_id=$2",
+        )
+        .bind(rerun.company.as_uuid())
+        .bind(rerun.run.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(receipt["isError"], json!(second_result == Call::ToolError));
+        if second_result == Call::ToolError {
+            assert_eq!(receipt["content"][0]["text"], "key in use");
+        } else {
+            assert_eq!(receipt["structuredContent"]["name"], "Ada");
+        }
+        setup.server.release_call();
+        assert_eq!(original_work.await, "succeeded");
+        assert_eq!(
+            action_counts(&setup.fixture.persistence).await,
+            counts(2, 2, 2)
+        );
+        for scope in [original, rerun] {
+            assert_dispatch_key(&setup, scope.run, keys[0].as_deref().unwrap()).await;
+        }
+    }
+}
+
+async fn assert_dispatch_key(setup: &McpSetup, run: RunId, expected: &str) {
+    let p = &setup.fixture.persistence;
+    let recorded: String = sqlx::query_scalar(
+        "SELECT provider_key FROM workflow_action_dispatches WHERE company_id=$1 AND run_id=$2",
+    )
+    .bind(setup.company().as_uuid())
+    .bind(run.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(recorded, expected);
+    let html = crate::adapters::http::routes::workflows::run_page_for_tests(
+        p,
+        setup.actor().user_id(),
+        setup.company().as_uuid(),
+        run.as_uuid(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        html.contains(&format!(">{expected}</code>")),
+        "run Actions omitted the key"
+    );
+}
+
+#[tokio::test]
+async fn workflow_mcp_write_two_real_claimants_on_a_page_rerun() {
+    let setup = Box::pin(mcp_setup_with(Call::Json, ActionEffect::Write)).await;
+    let p = &setup.fixture.persistence;
+    let original = admitted(&setup, "fence-original").await;
+    let rerun = rerun_through_page(&setup, original.run, "fence-rerun").await;
+    let first = claim(p, rerun).await;
+    setup.server.hang_list(true);
+    let runtime = setup.runtime();
+    let step = kind();
+    let mut stale = Box::pin(runtime.run(&step, &first));
+    tokio::select! {
+        result = &mut stale => panic!("first claimant returned before discovery: {:?}", result.completed_result()),
+        result = tokio::time::timeout(Duration::from_secs(10), setup.server.state.arrived.notified()) => result.unwrap(),
+    }
+    let second = super::super::jev_runtime_tests::expire_reclaim(p, &first).await;
+    assert_ne!(first.fence.worker, second.fence.worker);
+    assert_ne!(first.fence.attempt, second.fence.attempt);
+    assert_ne!(first.fence.generation, second.fence.generation);
+
+    setup.server.hang_list(false);
+    runtime
+        .run(&step, &second)
+        .await
+        .completed_result()
+        .unwrap();
+    setup.server.release_call();
+    assert!(stale.await.completed_result().is_err());
+    assert_eq!(setup.server.calls(), 1);
+    assert_eq!(action_counts(p).await, counts(1, 1, 1));
+    let key = setup.server.idempotency_keys().pop().flatten().unwrap();
+    assert_dispatch_key(&setup, rerun.run, &key).await;
 }

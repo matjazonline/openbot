@@ -99,9 +99,9 @@ pub struct DepartmentLearningSettings {
     pub mode: LearningMode,
     pub revision: i64,
     pub changed: Option<LearningModeChange>,
-    pub signals_dropped: i64,
+    pub cap_signals_dropped: i64,
     #[serde(default)]
-    pub last_signals_dropped: i64,
+    pub review_signals_dropped: i64,
     #[serde(default)]
     pub last_skipped_above_level: i32,
     #[serde(default)]
@@ -241,6 +241,7 @@ pub enum LearningRetireReason {
     Superseded,
     Folded,
     OrphanRetired,
+    PassReviewed,
 }
 
 impl LearningRetireReason {
@@ -250,6 +251,7 @@ impl LearningRetireReason {
             Self::Superseded => "superseded",
             Self::Folded => "folded",
             Self::OrphanRetired => "orphan_retired",
+            Self::PassReviewed => "pass_reviewed",
         }
     }
 
@@ -259,6 +261,7 @@ impl LearningRetireReason {
             "superseded" => Some(Self::Superseded),
             "folded" => Some(Self::Folded),
             "orphan_retired" => Some(Self::OrphanRetired),
+            "pass_reviewed" => Some(Self::PassReviewed),
             _ => None,
         }
     }
@@ -318,6 +321,22 @@ pub struct LearningView {
     pub replaces_id: Option<LearningId>,
     #[serde(default)]
     pub folded_into: Option<Uuid>,
+    pub sources: Vec<LearningSourceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "visibility", rename_all = "snake_case")]
+pub enum LearningSourceView {
+    Visible {
+        signal_id: Uuid,
+        channel_id: Uuid,
+        kind: LearningSignalKind,
+        external: bool,
+        access_level: AccessLevel,
+        author: LearningSignalAuthor,
+        captured_at: DateTime<Utc>,
+    },
+    Restricted,
 }
 
 impl Learning {
@@ -337,6 +356,7 @@ impl Learning {
             state: self.state,
             replaces_id: self.replaces_id,
             folded_into: self.folded_into,
+            sources: Vec::new(),
         }
     }
 }

@@ -66,6 +66,7 @@ impl From<SelectedPeopleRevision> for u64 {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewerSelection {
+    pub learning_managers: bool,
     pub principals: Vec<PrincipalId>,
     pub roles: Vec<DepartmentRole>,
 }
@@ -82,7 +83,11 @@ impl ReviewerSelection {
                 _ => {}
             }
         }
-        Self { principals, roles }
+        Self {
+            principals,
+            roles,
+            learning_managers: selectors == [ReviewerSelector::LearningManagers],
+        }
     }
 }
 
@@ -116,6 +121,8 @@ pub enum ReviewerAssignmentRefusal {
 pub enum ReviewerAssignmentFormat {
     #[serde(rename = "workflow-reviewer-assignment-v1")]
     V1,
+    #[serde(rename = "workflow-learning-reviewer-assignment-v1")]
+    LearningManagers,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +146,7 @@ pub struct ReviewerAssignment {
 
 impl ReviewerAssignment {
     pub fn validate(&self) -> AppResult<()> {
-        if self.roles.is_empty()
+        if (self.roles.is_empty() != (self.format == ReviewerAssignmentFormat::LearningManagers))
             || self.roles.len() > DepartmentRole::ALL.len()
             || self
                 .roles

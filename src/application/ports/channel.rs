@@ -45,6 +45,12 @@ pub struct ChannelUpdate {
     pub write: ChannelWrite,
 }
 
+#[derive(Debug)]
+pub struct UpdatedChannel {
+    pub channel: Channel,
+    pub withheld_layer_attachments: i64,
+}
+
 /// A new room (plan 09): ordinary channel settings plus its initial roster.
 ///
 /// The settings carry the required owning unit and no allowlist, public intake or third parties;
@@ -107,6 +113,13 @@ pub trait ChannelPersistence: Send + Sync {
 
     /// Save one channel edit under the channel's gate; any failure leaves it unchanged.
     async fn update(&self, request: ChannelUpdate) -> AppResult<Channel>;
+
+    async fn update_with_effects(&self, request: ChannelUpdate) -> AppResult<UpdatedChannel> {
+        Ok(UpdatedChannel {
+            channel: self.update(request).await?,
+            withheld_layer_attachments: 0,
+        })
+    }
 
     async fn delete(
         &self,

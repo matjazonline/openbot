@@ -6,6 +6,9 @@ pub(in crate::adapters::persistence) mod rows;
 pub(crate) mod run_practices;
 mod writes;
 
+use crate::application::learning::{
+    LearningHistoryCursor, LearningHistoryPage, LearningOwnerScope,
+};
 use async_trait::async_trait;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -62,21 +65,45 @@ pub(super) async fn effective_desk_mode_on(
     .transpose()
 }
 
-fn partition_views(
+async fn project_learnings_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
     records: Vec<Learning>,
     viewer_level: AccessLevel,
-) -> (Vec<LearningView>, Vec<LearningView>) {
-    let mut active = Vec::new();
-    let mut retired = Vec::new();
-    for record in records {
-        let view = record.project(viewer_level);
-        if view.state.is_active() {
-            active.push(view);
-        } else {
-            retired.push(view);
-        }
-    }
-    (active, retired)
+) -> AppResult<Vec<LearningView>> {
+    let visible_ids: Vec<_> = records
+        .iter()
+        .filter(|record| record.access_level <= viewer_level)
+        .map(|record| record.id.as_uuid())
+        .collect();
+    let mut sources = rows::load_learning_sources_on(tx, company, actor, &visible_ids).await?;
+    Ok(records
+        .into_iter()
+        .map(|record| {
+            let mut view = record.project(viewer_level);
+            view.sources = sources.remove(&view.id.as_uuid()).unwrap_or_default();
+            view
+        })
+        .collect())
+}
+
+async fn retired_history_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    actor: WorkflowActor,
+    scope: LearningOwnerScope,
+    level: AccessLevel,
+    before: Option<LearningHistoryCursor>,
+) -> AppResult<LearningHistoryPage> {
+    let (rows, remaining, next) =
+        rows::retired_learnings_on(tx, company, scope, level, before).await?;
+    let items = project_learnings_on(tx, company, actor, rows, level).await?;
+    Ok(LearningHistoryPage {
+        items,
+        remaining,
+        next,
+    })
 }
 
 async fn load_department_desks_on(
@@ -162,11 +189,15 @@ impl LearningPersistence for PostgresPersistence {
         let settings = rows::department_settings_on(&mut tx, company, department)
             .await?
             .ok_or_else(not_found)?;
-        let records = rows::list_department_learnings_on(&mut tx, company, department).await?;
+        let scope = LearningOwnerScope::Department(department);
+        let records = rows::active_learnings_on(&mut tx, company, scope).await?;
         let desks = load_department_desks_on(&mut tx, company, department).await?;
         let analyst_options = pass::list_analyst_options_on(&mut tx, company, department).await?;
+        let active =
+            project_learnings_on(&mut tx, company, wf_actor, records, level.access_level).await?;
+        let retired =
+            retired_history_on(&mut tx, company, wf_actor, scope, level.access_level, None).await?;
         tx.rollback().await?;
-        let (active, retired) = partition_views(records, level.access_level);
         Ok(DepartmentLearningOverview {
             settings,
             active,
@@ -194,9 +225,13 @@ impl LearningPersistence for PostgresPersistence {
             ManagementTarget::Unit(settings.department_id),
         )
         .await?;
-        let records = rows::list_desk_learnings_on(&mut tx, company, channel_id).await?;
+        let scope = LearningOwnerScope::Desk(channel_id);
+        let records = rows::active_learnings_on(&mut tx, company, scope).await?;
+        let active =
+            project_learnings_on(&mut tx, company, wf_actor, records, level.access_level).await?;
+        let retired =
+            retired_history_on(&mut tx, company, wf_actor, scope, level.access_level, None).await?;
         tx.rollback().await?;
-        let (active, retired) = partition_views(records, level.access_level);
         Ok(DeskLearningOverview {
             settings,
             active,
@@ -229,14 +264,44 @@ impl LearningPersistence for PostgresPersistence {
         if !exists {
             return Err(not_found());
         }
-        let records = rows::list_workflow_learnings_on(&mut tx, company, workflow).await?;
+        let scope = LearningOwnerScope::Workflow(workflow);
+        let records = rows::active_learnings_on(&mut tx, company, scope).await?;
+        let active =
+            project_learnings_on(&mut tx, company, wf_actor, records, level.access_level).await?;
+        let retired =
+            retired_history_on(&mut tx, company, wf_actor, scope, level.access_level, None).await?;
         tx.rollback().await?;
-        let (active, retired) = partition_views(records, level.access_level);
         Ok(WorkflowLearningOverview {
             workflow_id: workflow,
             active,
             retired,
         })
+    }
+
+    async fn retired_history(
+        &self,
+        actor: Uuid,
+        company: CompanyId,
+        scope: LearningOwnerScope,
+        before: Option<LearningHistoryCursor>,
+    ) -> AppResult<LearningHistoryPage> {
+        let actor = actor_of(actor)?;
+        let mut tx = self.pool().begin().await?;
+        let target = match scope {
+            LearningOwnerScope::Department(id) => ManagementTarget::Unit(id),
+            LearningOwnerScope::Desk(id) => {
+                let settings = rows::desk_settings_on(&mut tx, company, id)
+                    .await?
+                    .ok_or_else(not_found)?;
+                ManagementTarget::Unit(settings.department_id)
+            }
+            LearningOwnerScope::Workflow(id) => ManagementTarget::Definition(id),
+        };
+        let level = management::authorize_target_read_on(&mut tx, company, actor, target).await?;
+        let result =
+            retired_history_on(&mut tx, company, actor, scope, level.access_level, before).await?;
+        tx.rollback().await?;
+        Ok(result)
     }
 
     async fn effective_desk_mode(
@@ -253,8 +318,9 @@ impl LearningPersistence for PostgresPersistence {
         actor: Uuid,
         company: CompanyId,
         input: AddLearning,
+        command_key: crate::application::workflow::IdempotencyKey,
     ) -> AppResult<LearningView> {
-        writes::add_manual(self, actor_of(actor)?, company, input).await
+        writes::add_manual(self, actor_of(actor)?, company, input, command_key).await
     }
 
     async fn supersede_manual(

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 fn scope() -> ProviderKeyScope {
     ProviderKeyScope {
+        child_path: Vec::new(),
         lineage_root: RunId::new(Uuid::from_u128(10)),
         workflow: WorkflowId::new(Uuid::from_u128(11)),
         step: "publish".into(),
@@ -154,5 +155,36 @@ fn author_key_replaces_the_lineage_key_and_stays_scoped_to_company_target_and_to
     assert_ne!(key(&scope(), different), first_key);
     for invalid in ["", "has space", &"x".repeat(129)] {
         assert!(AuthorIdempotencyKey::parse(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn provider_key_uses_each_ancestor_step_call_kind_and_position() {
+    let segment = |step: &str, kind, position| ProviderChildPosition {
+        parent_workflow: WorkflowId::new(Uuid::from_u128(100)),
+        parent_step: StepId::parse(step).unwrap(),
+        kind,
+        position,
+    };
+    let inner = segment("draft", ProviderChildKind::Round, 1);
+    let mut original = scope();
+    original.child_path = vec![
+        segment("review", ProviderChildKind::Round, 1),
+        inner.clone(),
+    ];
+    let first = key(&original, base());
+    let mut rerun = base();
+    rerun.scope = action_scope(50, 51);
+    assert_eq!(first, key(&original, rerun));
+
+    for outer in [
+        segment("review", ProviderChildKind::Round, 2),
+        segment("another-review", ProviderChildKind::Round, 1),
+        segment("review", ProviderChildKind::WorkflowTool, 1),
+        segment("review", ProviderChildKind::ChannelCall, 1),
+    ] {
+        let mut other = scope();
+        other.child_path = vec![outer, inner.clone()];
+        assert_ne!(first, key(&other, base()));
     }
 }

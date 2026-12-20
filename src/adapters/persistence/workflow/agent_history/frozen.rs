@@ -134,7 +134,7 @@ pub(super) async fn freeze_on(
     // Raise the run's content level for frozen practices before history selection so
     // `history.content_level`, `agent_history_exchanges.access_level`, and `audience_on` agree
     // atomically (`plan/.archive/feedback-learning` 01 C1).
-    if let Some(level) = prepared.practices().max_access_level()
+    if let Some(level) = prepared.practice_access_level()
         && level > AccessLevel::PUBLIC
     {
         super::super::knowledge::raise_content_level_on(db, scope.company, scope.run, level)

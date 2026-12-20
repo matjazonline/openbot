@@ -1,0 +1,9 @@
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::p02_b2_baseline_inherited_pressure_calls_the_model_every_pass ... baseline called the analyst 3 times on 3 passes with no feedback and only inherited pressure
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6203 filtered out; finished in 13.17s
+
+
+Exit status 0

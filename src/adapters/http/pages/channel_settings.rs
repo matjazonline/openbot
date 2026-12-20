@@ -127,6 +127,7 @@ pub struct ChannelEditPane<'a> {
     /// What the user last typed, when a save was rejected; `None` shows the stored channel.
     pub draft: Option<&'a ChannelDraft<'a>>,
     pub error: Option<&'a str>,
+    pub withheld_layer_attachments: i64,
     /// The company's departments, for the owner select.
     pub departments: &'a [Department],
 }
@@ -339,6 +340,15 @@ pub fn channel_settings_empty_pane(message: &str, swap: FragmentSwap) -> String 
     )
 }
 
+pub fn desk_skill_move_notice(count: i64) -> String {
+    if count == 0 {
+        return String::new();
+    }
+    format!(
+        r#"<div class="alert alert-warning text-sm" role="status">Desk moved. Runs on this desk will withhold skills at {count} attachment(s) because the desk cannot reach their units.</div>"#
+    )
+}
+
 pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
     let participants = stored_participants(pane.channel);
     let aliases = stored_alias_slugs(pane.channel);
@@ -371,6 +381,7 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6 space-y-6">
                 {error_html}
+                {move_notice}
                 <form hx-put="/ui/channels/{channel_id}?company_id={company_id}" hx-target="#channel-pane" hx-swap="outerHTML" class="space-y-4">
                     {fields}
                     <div class="flex items-center gap-3 border-t border-base-300 pt-4">
@@ -394,6 +405,7 @@ pub fn channel_edit_pane(pane: &ChannelEditPane<'_>) -> String {
             </div>
         </section>
         "##,
+        move_notice = desk_skill_move_notice(pane.withheld_layer_attachments),
         name = escape_html_text(&pane.channel.name),
         address = escape_html_text(&all_addresses(
             pane.channel,

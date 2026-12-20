@@ -53,6 +53,7 @@ fn mcp(d: &Delegated) -> McpUseCases {
 
 fn skill_write(slug: &str) -> SkillWrite {
     SkillWrite {
+        access_level: None,
         slug: slug.into(),
         name: slug.into(),
         description: "A unit skill".into(),

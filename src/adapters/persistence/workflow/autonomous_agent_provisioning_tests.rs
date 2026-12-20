@@ -36,6 +36,7 @@ async fn portable_library(p: &PostgresPersistence, requires_lookup: bool) -> Por
     let skill = SkillManagementPersistence::create_library(
         p,
         SkillWrite {
+            access_level: None,
             files: None,
             slug: format!("portable-support{suffix}"),
             name: "Portable support".into(),
@@ -138,7 +139,7 @@ async fn autonomous_agent_provisioning_library_requires_explicit_company_local_b
     .unwrap();
     bindings[0].alias = AgentToolAlias::parse("support.lookup").unwrap();
     let capabilities = p
-        .load_capabilities(fixture.target.company.as_uuid(), copied.id)
+        .load_capabilities(fixture.target.company.as_uuid(), copied.id, None)
         .await
         .unwrap()
         .unwrap();
@@ -220,7 +221,7 @@ async fn autonomous_agent_provisioning_library_install_failure_rolls_back_portab
     assert_eq!(copied.slug, "installed-agent");
     // The copy carries a company copy of the portable skill, not the library's own.
     let capabilities = p
-        .load_capabilities(fixture.target.company.as_uuid(), copied.id)
+        .load_capabilities(fixture.target.company.as_uuid(), copied.id, None)
         .await
         .unwrap()
         .unwrap();

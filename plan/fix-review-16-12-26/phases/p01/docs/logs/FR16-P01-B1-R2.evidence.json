@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "round": "FR16-P01-B1-R2",
+  "artifact": "7ac2ed620f3e99dceb63e0305490effc33717c8a08f2d67a581f2cd13c53f3ef",
+  "checks": [
+    {
+      "criteria": [
+        "P01-schema"
+      ],
+      "command": "psql -X -h localhost -d openbot_fr16_p01_author_migration -v ON_ERROR_STOP=1 --single-transaction -f migrations/20260817000000_init_schema.sql",
+      "fixture": "fresh p01 author migration database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-migration-corrections.txt",
+          "sha256": "543cfd02a2726d8bf6f5b5765fe0e49ca7f30ddebc5e53d41e8433d9b3a7870b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P01-transport"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "review-code checkout",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-transport-recheck.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "1.8",
+        "1.9",
+        "1.10"
+      ],
+      "command": "cargo test --locked --offline --lib learning_",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "NOT EXERCISED",
+      "reason": "Corrected test binary is still compiling. Runtime evidence will be retained separately."
+    },
+    {
+      "criteria": [
+        "1.6-prepared"
+      ],
+      "command": "cargo test --locked --offline --lib agent_history_",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "NOT EXERCISED",
+      "reason": "Corrected test binary is still compiling. Runtime evidence will be retained separately."
+    },
+    {
+      "criteria": [
+        "1.9-child"
+      ],
+      "command": "cargo test --locked --offline --lib memory_access_level_child_copies_exactness_and_an_inexact_child_lowers_its_parent",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "NOT EXERCISED",
+      "reason": "Corrected test binary is still compiling. Runtime evidence will be retained separately."
+    },
+    {
+      "criteria": [
+        "1.9-checkpoint"
+      ],
+      "command": "cargo test --locked --offline --lib knowledge_e2e_private_search_refuses_public_mcp_to_model_and_allows_level_nine_crm",
+      "fixture": "openbot_fr16_p01_author and its isolated test fixtures, local PostgreSQL",
+      "status": "NOT EXERCISED",
+      "reason": "Corrected test binary is still compiling. Runtime evidence will be retained separately."
+    }
+  ]
+}

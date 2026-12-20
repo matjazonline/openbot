@@ -134,11 +134,210 @@ states the subject and its scope (company HTTP MCP only).
 4. **Store and show (5.4); trigger guard (5.5); diagnostics (5.6).**
 5. **Docs and copy (5.2, 5.7).**
 
+## Implementation notes
+
+D5.1 and D5.2 are the plan defaults. The recommended overlap policy below keeps the current
+ability to rerun and specifies the observable outcomes. Record the chosen policy and the
+measured results in this phase. Paths starting in `workflow/` below are relative to
+`src/adapters/persistence/`.
+
+### 1. Prove the collision and define identity (5.1, 5.2)
+
+Extend `workflow/mcp_test_support.rs` so the scripted server can distinguish received
+`tools/call` requests from applied effects. For a test with deduplication, record arrivals
+and atomically store one result per provider key. Assert both key equality and the number
+of effects. Use fixed arguments and change exactly one identity dimension per case.
+
+| Real entry point | Expected provider behavior |
+| --- | --- |
+| A two-round `flow.repeat` child writes identical arguments in each round | Distinct keys A, B and two effects. A rerun through the page sends A, B again and causes no additional effects on the honoring server. |
+| Two calls to the same workflow tool from one agent step, and two `channel.call` launches | Separate sibling positions even when the child workflow, leaf step and arguments match. Replaying a parked call retains its child and position. |
+| Same inner round under two different outer rounds, or two parent steps each launching round 1 | Keys differ. This catches solutions using only the immediate parent or only the ordinal. |
+| A direct agent MCP write on an actual rerun | Same agent, path, operation, target and frozen arguments yield the same key even with a new invocation UUID. A changed argument yields a new key. Check agent identity separately. |
+| A new schedule fire, read operation, authored business key | New root changes a derived key. Reads send no key. The same authored key for the same company, target and operation still deduplicates across roots. |
+
+Start with `mcp_idempotency_tests.rs::{run_through,rerun_through_page,write_setup}`,
+`mcp_agent_tests.rs` and the real child worker fixtures. The existing agent replay test
+resumes an invocation. Add a new top-level rerun with a fresh harness. Save pre-fix keys
+for both collision paths and prove the provider skipped an intended effect.
+
+### 2. Carry a stable child path into reservation (5.1, 5.5)
+
+Keep three identities separate. The workflow intent key identifies an invocation, the
+provider key groups logical writes and the replay contract determines whether sending again
+is permitted. A matching provider key alone grants no permission to redispatch.
+
+1. Trace `children.rs::{child_coordinates,write_on}`, `child_waits.rs::next_round`,
+   `workflow_tool_calls.rs::call_on` and `channel_call_target.rs::start_on`. A round already
+   has a one-based `child_ordinal`. A tool child has a `child_tool_call_id` UUID instead.
+   The wait check requires exactly one of those two fields. Keep this invariant.
+2. Use a typed segment for each edge, e.g. parent workflow and **definition step ID**,
+   kind (round, workflow tool or channel call) and one-based position. For tool children
+   the recommended position is the sequence of committed child launches of that kind at
+   the parent step. Persist the position at admission, while holding the existing parent
+   fence, in the same transaction as the child and its wait. Reuse an existing immutable
+   sequence only if the rerun and nested tests prove its semantics. Otherwise add a
+   constrained tool position to the child wait, unique within its parent execution and
+   kind. Serialize allocation with the locked parent and enforce uniqueness in SQL. A
+   duplicate call is resolved by the existing call UUID **before** allocation. Failed
+   admission rolls back the position. Include completed waits when finding the next one.
+3. Build the ordered path from the top-level run to this leaf. One bounded recursive read
+   at `action_receipts.rs::provider_on` can follow the existing company, child, parent,
+   execution and wait links. Require one matching coordinate per edge, obey the existing
+   nesting limit and refuse malformed or incomplete ancestry before a marker is inserted.
+   Top-level originals and reruns have the empty path. A rerun inherits the lineage root
+   but does not append a child segment. Test rerun of a rerun. Use UUIDs for joins only
+   where a new run regenerates them. Never hash a fresh child ID, execution UUID, model
+   call ID, attempt number, generation, timestamp or row arrival order.
+4. Extend `ProviderKeyScope` and the **derived** canonical subject in
+   `src/application/workflow/actions/provider_key.rs`. Keep company, lineage root, leaf
+   workflow/step, origin (including agent identity), target, operation and the frozen
+   argument digest. Encode segments structurally to avoid delimiter collisions. Preserve
+   the existing authored-key branch and prefix. For empty paths, omitting the new field
+   preserves the existing top-level derivation. Use the existing canonicalizer and digest.
+5. In the init migration make `set_workflow_lineage_root` raise immediately for a supplied
+   parent or rerun original missing in that company. Only a genuine new root uses its own
+   ID. The later `ALTER CONSTRAINT workflow_parent_execution_fk` defers that FK. Exercise
+   missing and cross-company references with deferred constraints, a valid child,
+   an original and its rerun, and the trigger-disabled relay fixture. Check rollback.
+
+### 3. Persist and project the exact wire key (5.4)
+
+- Follow `action_dispatch.rs::reserve_action` → `provider_on` →
+  `write_reservation` → `action_receipts.rs::marker_on` → `insert_subject`. Add a nullable,
+  non-unique provider-key column to `workflow_action_dispatches`. Validate the exact
+  `openbot-write:v1:` plus 64 lowercase hex format. Populate it from the prepared
+  invocation for the company HTTP MCP write that actually uses `McpCall::invoke`.
+  Verify the transport and reviewed effect at the boundary. The shared remote writer
+  also serves other actions. Reads and unkeyed transports must have no displayed key.
+- Write the marker and key atomically before network I/O. Keep prepare-only rollback,
+  receipt short circuit, marker immutability and ambiguous-commit recovery. Compare the
+  persisted value with the one about to be sent in marker reuse and entry verification,
+  including evidence-authorized replay. A mismatch must stop dispatch. Keep
+  `replay_subject`, provider proof and the intent's unique key distinct from this field.
+- Extend the action query in `workflow/reads.rs` and `ActionSummary` in
+  `src/application/workflow/reads.rs`. Render the stored key beside the relevant action
+  in `src/adapters/http/pages/workflow_runs/detail.rs::actions` even with no receipt.
+  Check the sibling JSON projection in `http/routes/workflows/bindings.rs` under adapters
+  and preserve existing run access rules. Avoid displaying raw business-key text,
+  arguments or credentials. Capture the server's actual `params._meta` value and compare
+  it to the database field and authorized page for success and unknown-effect cases.
+
+### 4. Specify overlap and test two different races (5.3)
+
+**Recommended default:** allow a top-level rerun while the original is in flight. They
+are distinct authorized runs with separate intents, markers and receipts. Matching writes
+send the same key. Provider-side atomic deduplication determines whether only one effect
+occurs. A permanent dispatch marker alone cannot identify an in-flight call.
+
+- **Two workers, one rerun execution.** Obtain worker A's actual lease, pause at a known
+  reservation or transport boundary, expire the lease and claim with worker B. Assert
+  different workers, attempts and generations. Resume A. Check persisted marker, entry
+  and receipt counts, stale completion refusal and actual requests. Before reservation,
+  only the winner may send. After possible dispatch with no safe replay proof, preserve
+  uncertainty. Where a replay is permitted it must reuse the key. Synchronize on events
+  from the worker or server, without timing sleeps or sharing a claim.
+- **Two executions, one logical write.** Hold the original's HTTP response at the scripted
+  server, admit a page rerun and let it reach the same server before releasing the first.
+  Compare both wire keys and independent marker IDs. With atomic key handling expect one
+  effect and the provider's recorded result. Exercise a key-in-use answer too. A complete
+  MCP `isError` envelope follows the existing recorded tool-error path. A transport loss
+  after entry without a definitive receipt follows the existing uncertain-effect path.
+  Assert the actual receipt, worker state, reconciliation UI and absence of an unapproved
+  retry for each. Never infer that an error proves no effect occurred.
+
+### 5. Reject unusable keys and describe the actual behavior (5.6, 5.7)
+
+Inspect the input expression before evaluation in `registry/actions.rs::tool` under
+`src/application/workflow/`. Diagnose literal-only business keys, including concatenations
+of literals, at the step's `with.idempotency_key` field. Keep a dynamic reference and the
+existing 1–128 visible ASCII validation. `registry/facts.rs::ToolContract` carries schemas
+and slot, while the reviewed effect lives on the tool snapshot. Validate a key on a read
+at the earliest policy-aware validation shared by preview and publish (trace
+`publication/validation.rs::validate_tools`). Match slot **and** name. Preserve the runtime
+read guard. Test two slots with the same tool name and different policies, a dynamic write,
+a constant, a keyed read and an unkeyed read.
+
+Update the rerun banner, `docs/workflow-language-v1.md` and `docs/rig.md`. Describe
+company HTTP MCP coverage, the authored override, the child position and the need for
+the same call sequence and frozen arguments on an agent rerun. Distinguish two child
+launches from identical direct agent calls at one step, which still share the derived
+subject. State what an honoring server can deduplicate and what happens on overlap.
+Keep adapter-registered integrations and a new agent key template outside this change.
+
 ## Focused checks
 
-- `cargo test --locked --offline --lib -- mcp_idempotency provider_key mcp_agent relay_level`.
-- The new repeat, child and competing-claimant tests through the production worker.
+- `cargo test --locked --offline --lib -- mcp_tests::idempotency_tests mcp_tests::agent_tests provider_key relay_level workflow_action_dispatch_ workflow_action_receipt_`.
+- Run the new repeat, workflow-tool, channel-call and competing-claimant tests through
+  the production worker. Include publication diagnostics, trigger failures, run detail and
+  the unknown-effect path. Verify `scripts/transport-boundary-check.sh` and
+  `scripts/lease-budget.sh --offline` for the shared dispatch changes.
 
 ## Results
 
-Not started.
+The pre-fix test published and bound a two-round `flow.repeat`, drove its
+parent and both children through the worker, and recorded the actual MCP
+requests. The provider received the same key twice and applied one effect.
+The managed Blueprint export and apply recheck passed in the same build.
+See [repeat replay](phases/p05/docs/logs/repeat-wire-baseline.txt).
+
+The historical workflow-tool and desk-call replays used the production source
+at `1665c97a` with the scripted provider fixtures. In each replay two child
+workers sent identical keys, and the provider applied one effect. Both
+characterization cases passed in 6.62 seconds on
+`openbot_fr16_p05_tool_baseline`.
+[Child wire replays](phases/p05/docs/logs/child-wire-baseline.txt)
+
+Tool children now get a position per call kind while the parent fence holds.
+The child path requires one committed wait coordinate for each ancestor. The default
+key uses that path and keeps the existing empty-path derivation for top-level
+writes. The dispatch stores the exact company HTTP MCP write key before network
+entry, and replay checks compare it to the prepared invocation. The run page and
+action response expose the recorded key. Missing or foreign lineage references
+fail at insert time. Literal-only keys fail compilation and keyed reads fail
+policy-aware publication validation.
+The rerun banner tells operators that matching company HTTP MCP writes reuse their
+keys.
+
+Reruns can overlap the original. The tests exercise an atomic provider and its
+recorded success, a definitive key-in-use tool error, an unknown effect with a
+visible key, and a distinct worker reclaiming the rerun before dispatch. The
+workflow tool and channel-call fixtures each launch two children with the same
+arguments and drive each child's actual MCP write. Each pair gets positions
+one and two, distinct wire keys, and two provider effects.
+
+The init migration applied on the owned UTF-8 database
+`openbot_fr16_p05_author_verify`. The network-guarded detached focused run
+passed 124 of 127 tests in 187 seconds. The repeat, workflow-tool, desk-call,
+overlap, exact-key, lease takeover, and lineage checks passed. The direct agent
+test reached both page reruns, but left the original and first rerun processing.
+The second rerun then could not claim capacity. The fixture now commits the
+agent output through fenced completion after checking each result. The other
+two failures were the Phase 04 local-lead handoff fixtures. The primary replay
+includes all three corrections and the nested repeat.
+
+The primary checkout passed all 128 focused cases in 207 seconds on
+`openbot_fr16_p05_author_verify`. The two-round nested repeat produced four wire
+keys and four effects. Its page rerun sent the same four keys and applied zero
+additional effects. The direct agent reruns verified key reuse for unchanged
+arguments and a new key after changing the argument.
+
+Eight representative database cases also passed in 29 seconds through the
+network guard with `RUST_MIN_STACK=2097152`. This included the nested repeat,
+both other child write paths, both dispatch races, direct agent reruns and both
+Learning authority cases.
+
+The broader suite also exercised a previously existing composite foreign-key
+fixture. The new immediate lineage guard rejected its foreign parent first.
+The FK-specific fixture disables that trigger in its transaction and rolls
+back after checking that the composite FK rejects the same row. The focused
+replay passed six tests at stock stack size, including both composite FK
+cases and the separate insert-time lineage guard.
+
+```sh
+scripts/test-network-isolation.sh cargo test --locked --offline --lib -- \
+  workflow_mcp mcp_tests::agent_tests provider_key workflow_registry_mcp_idempotency_key \
+  workflow_publication_mcp_key workflow_lineage_requires same_arguments_send_distinct_mcp_write_keys \
+  relay_level workflow_action_dispatch_ workflow_action_receipt_ learning_pass_authority_revocations \
+  learning_pass_level_ceiling learning_pass_competing_first_enables --nocapture --test-threads=2
+```

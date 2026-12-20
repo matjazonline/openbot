@@ -170,20 +170,20 @@ pub fn model_step_teach_options(bundle: &PublishedBundle) -> Vec<DecisionModelSt
         let Some(kind) = ModelStep::of(step.step_type.as_str()) else {
             continue;
         };
-        let labels = match kind {
-            ModelStep::Classify => compiled
-                .step_output_schema(step_id)
-                .map(extract_classify_labels)
-                .unwrap_or_default(),
-            ModelStep::Decide => match &step.routes {
-                Routes::Choices(routes) => routes
-                    .iter()
-                    .map(|(choice, _)| choice.as_str().to_owned())
-                    .collect(),
-                _ => Vec::new(),
-            },
-            ModelStep::AgentRun => Vec::new(),
+        let choices = match &step.routes {
+            Routes::Choices(routes) => routes
+                .iter()
+                .map(|(choice, _)| choice.as_str().to_owned())
+                .collect(),
+            _ => Vec::new(),
         };
+        let labels = super::authoring::extract_labels_from_compiled_step(
+            kind,
+            compiled.step_output_schema(step_id),
+            choices,
+        )
+        .into_iter()
+        .collect();
         out.push(DecisionModelStepOption {
             step_key: step_id.as_str().to_owned(),
             step_type: step.step_type.as_str().to_owned(),
@@ -191,23 +191,6 @@ pub fn model_step_teach_options(bundle: &PublishedBundle) -> Vec<DecisionModelSt
         });
     }
     out
-}
-
-fn extract_classify_labels(schema: &Value) -> Vec<String> {
-    let values = schema.get("enum").and_then(Value::as_array).or_else(|| {
-        schema
-            .pointer("/properties/label/enum")
-            .and_then(Value::as_array)
-    });
-    let Some(values) = values else {
-        return Vec::new();
-    };
-    values
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
 }
 
 /// Validate a [`TeachMark`] against the run's pinned workflow bundle and submission feedback.
@@ -232,23 +215,11 @@ pub fn validate_teach_against_bundle(
             ));
         };
         let options = model_step_teach_options(bundle);
-        let Some(matched) = options.iter().find(|opt| &opt.step_key == key) else {
-            return Err(AppError::BadRequest(format!(
-                "Step '{key}' is not a model step in this workflow"
-            )));
-        };
-        if let Some(ref label) = expected_label {
-            if matched.labels.is_empty() {
-                return Err(AppError::BadRequest(format!(
-                    "Step '{key}' does not declare finite labels for expected_label"
-                )));
-            }
-            if !matched.labels.iter().any(|candidate| candidate == label) {
-                return Err(AppError::BadRequest(format!(
-                    "Expected label '{label}' is not declared on step '{key}'"
-                )));
-            }
-        }
+        let labels = options
+            .iter()
+            .find(|step| &step.step_key == key)
+            .map(|step| step.labels.as_slice());
+        super::authoring::validate_step_learning(key, labels, expected_label.as_deref())?;
     }
     Ok(NormalizedTeachMark {
         scope: teach.scope,
@@ -329,6 +300,7 @@ pub enum DecisionDisposition {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecisionSubmission {
+    pub learning_feedback_dropped: bool,
     pub disposition: DecisionDisposition,
     pub revision: i64,
     /// The continuation committed with the submission; `None` when the route ends the run or

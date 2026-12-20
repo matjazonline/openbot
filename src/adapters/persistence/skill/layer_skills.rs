@@ -14,10 +14,7 @@ use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{
-    PostgresPersistence, SKILL_JOIN, SKILL_SUMMARY_COLUMNS, SkillSummaryDb,
-    revisions::step_is_model_only_in_any_source_on,
-};
+use super::{PostgresPersistence, SKILL_JOIN, SKILL_SUMMARY_COLUMNS, SkillSummaryDb};
 use crate::{
     adapters::persistence::workflow::management,
     app_error::{AppError, AppResult},
@@ -33,6 +30,7 @@ use crate::{
     },
     domain::workflow::{CompanyId, WorkflowId},
     entities::{
+        access_level::AccessLevel,
         creation::CreationProvenance,
         department::{DepartmentId, MAX_DEPARTMENT_DEPTH},
         skill::{
@@ -238,6 +236,7 @@ struct LayerSkillRow {
     skill_slug: String,
     skill_name: String,
     skill_description: String,
+    skill_access_level: i16,
     skill_unit_id: Uuid,
     current_revision_id: Uuid,
     current_revision_number: i32,
@@ -290,6 +289,10 @@ impl TryFrom<LayerSkillRow> for LayerSkillAttachment {
                 .map_err(|_| AppError::Internal(format!("Invalid slug on layer skill {id}")))?,
             skill_name: row.skill_name,
             skill_description: row.skill_description,
+            skill_access_level: AccessLevel::try_from(row.skill_access_level).map_err(|error| {
+                AppError::Internal(format!("Invalid layer skill {id} access level: {error}"))
+            })?,
+            restricted: false,
             skill_unit_id: row.skill_unit_id,
             current_revision_id: row.current_revision_id,
             current_revision_number: row.current_revision_number,
@@ -306,7 +309,7 @@ impl TryFrom<LayerSkillRow> for LayerSkillAttachment {
 const LAYER_SKILL_SELECT: &str = "\
     SELECT ls.id, ls.company_id, ls.skill_id, \
            s.slug::text AS skill_slug, rev.name AS skill_name, \
-           rev.description AS skill_description, s.unit_id AS skill_unit_id, \
+           rev.description AS skill_description, rev.access_level::smallint AS skill_access_level, s.unit_id AS skill_unit_id, \
            s.current_revision_id, rev.number AS current_revision_number, \
            octet_length(rev.instructions) AS instructions_bytes, \
            ls.layer, ls.department_id, ls.channel_id, ls.workflow_id, ls.step_key, \
@@ -432,6 +435,7 @@ pub(crate) async fn list_layer_skills(
     let mut tx = persistence.pool.begin().await?;
     let _ = authorize_and_lock_target_on(&mut tx, company, actor, &target, false).await?;
     let items = fetch_target_rows_on(&mut tx, company, &target).await?;
+    let items = mask_layer_rows_on(&mut tx, company, actor, items).await?;
     tx.commit().await?;
     Ok(items)
 }
@@ -461,8 +465,37 @@ pub(crate) async fn list_workflow_layer_skills(
     .bind(workflow_id)
     .fetch_all(&mut *tx)
     .await?;
+    let items = rows
+        .into_iter()
+        .map(TryInto::try_into)
+        .collect::<AppResult<Vec<_>>>()?;
+    let items = mask_layer_rows_on(&mut tx, company, actor, items).await?;
     tx.commit().await?;
-    rows.into_iter().map(TryInto::try_into).collect()
+    Ok(items)
+}
+
+async fn mask_layer_rows_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    mut rows: Vec<LayerSkillAttachment>,
+) -> AppResult<Vec<LayerSkillAttachment>> {
+    let ceiling = crate::adapters::persistence::workflow::knowledge::actor_level_on(
+        db,
+        company,
+        Some(actor.user_id()),
+    )
+    .await?;
+    for row in &mut rows {
+        if row.skill_access_level > ceiling {
+            row.restricted = true;
+            row.skill_slug = SkillSlug::from("restricted-skill".to_owned());
+            row.skill_name = "Restricted skill".into();
+            row.skill_description.clear();
+            row.instructions_bytes = 0;
+        }
+    }
+    Ok(rows)
 }
 
 /// Lists company skills eligible to attach to `target` (`FBL-P04-G1-F3`): instructions-only
@@ -483,6 +516,7 @@ pub(crate) async fn list_attachable_layer_skills(
         "SELECT {SKILL_SUMMARY_COLUMNS} FROM skills AS skill {SKILL_JOIN} \
           WHERE skill.company_id = $1 \
             AND cardinality(rev.required_tools) = 0 \
+            AND rev.access_level <= public.skill_reader_level($3, $1) \
             AND (public.unit_reaches($1, $2, skill.unit_id) \
                  OR public.unit_management_role($3, $1, skill.unit_id) IS NOT NULL) \
           ORDER BY rev.name ASC, skill.slug ASC LIMIT 200"
@@ -515,6 +549,18 @@ pub(crate) async fn attach_layer_skill(
         },
         other => other,
     };
+    use crate::adapters::persistence::workflow::source_metadata::WorkflowSources;
+    let sources = match &target {
+        LayerSkillTarget::Step { workflow_id, .. } => {
+            WorkflowSources::load_on(
+                &mut *persistence.pool().acquire().await?,
+                company,
+                &[*workflow_id],
+            )
+            .await?
+        }
+        _ => WorkflowSources::default(),
+    };
     let mut tx = management::begin(persistence, company, actor).await?;
     let target_scope_dept =
         authorize_and_lock_target_on(&mut tx, company, actor, &target, true).await?;
@@ -533,6 +579,7 @@ pub(crate) async fn attach_layer_skill(
            FROM skills AS s \
            JOIN skill_revisions AS rev ON rev.skill_id = s.id AND rev.id = s.current_revision_id \
           WHERE s.company_id = $1 AND s.id = $2 \
+            AND rev.access_level <= public.skill_reader_level($4, $1) \
           FOR SHARE OF s",
     )
     .bind(company_id)
@@ -567,12 +614,47 @@ pub(crate) async fn attach_layer_skill(
     }
 
     let mut warnings = Vec::new();
+    let reaches: bool = sqlx::query_scalar("SELECT public.unit_reaches($1, $2, $3)")
+        .bind(company_id)
+        .bind(target_scope_dept)
+        .bind(skill.unit_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !reaches {
+        let message = match &target {
+            LayerSkillTarget::Department { .. } => {
+                "Desks in this department or its descendants will withhold this skill when they cannot reach its unit."
+            }
+            LayerSkillTarget::Desk { .. } => {
+                "This desk cannot reach the skill's unit and will withhold the skill."
+            }
+            LayerSkillTarget::Step { .. } => {
+                "Runs using the workflow's managing department cannot reach the skill's unit and will withhold the skill."
+            }
+        };
+        warnings.push(LayerSkillWarning {
+            code: UNIT_UNAVAILABLE_CODE.to_owned(),
+            channel_id: None,
+            channel_name: String::new(),
+            department_id: Some(target_scope_dept),
+            department_name: String::new(),
+            message: message.to_owned(),
+        });
+    }
     if let LayerSkillTarget::Step {
         workflow_id,
         ref step_key,
     } = target
     {
-        if step_is_model_only_in_any_source_on(&mut tx, company, workflow_id, step_key).await? {
+        if !sources
+            .is_current_on(&mut tx, company, &[workflow_id])
+            .await?
+        {
+            return Err(AppError::Conflict(
+                "The workflow changed while preparing the attachment.".into(),
+            ));
+        }
+        if sources.is_model_only(workflow_id, step_key) {
             let existing_bytes: usize = existing.iter().map(|row| row.instructions_bytes).sum();
             let candidate_bytes = usize::try_from(skill.instructions_bytes.max(0)).unwrap_or(0);
             let total = existing_bytes.saturating_add(candidate_bytes);
@@ -632,9 +714,9 @@ pub(crate) async fn attach_layer_skill(
             };
             warnings.push(LayerSkillWarning {
                 code: UNIT_UNAVAILABLE_CODE.to_owned(),
-                channel_id: desk.channel_id,
+                channel_id: desk.visible.then_some(desk.channel_id),
                 channel_name,
-                department_id: desk.department_id,
+                department_id: desk.visible.then_some(desk.department_id),
                 department_name,
                 message,
             });
@@ -730,6 +812,7 @@ pub(crate) async fn reorder_layer_skills(
             .await?;
     }
     let ordered = fetch_target_rows_on(&mut tx, company, &target).await?;
+    let ordered = mask_layer_rows_on(&mut tx, company, actor, ordered).await?;
     tx.commit().await?;
     Ok(ordered)
 }
@@ -796,6 +879,13 @@ pub(crate) async fn detach_layer_skill(
     Ok(())
 }
 
+pub(crate) struct SkillStep<'a> {
+    pub kind: ModelStep,
+    pub channel_id: Option<Uuid>,
+    pub workflow_id: WorkflowId,
+    pub key: &'a str,
+}
+
 /// Loads and freezes all eligible + withheld skills for a model step during preparation
 /// (`plan/.archive/feedback-learning` 04 Batches B & C, `FBL-P04-G1-F2`, `FBL-P04-G1-F3`).
 ///
@@ -806,12 +896,16 @@ pub(crate) async fn detach_layer_skill(
 pub(crate) async fn load_prepared_skills_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    step_kind: ModelStep,
-    channel_id: Option<Uuid>,
-    workflow_id: WorkflowId,
-    step_key: &str,
+    step: SkillStep<'_>,
     agent_skills: &[ResolvedAgentSkill],
+    read_ceiling: AccessLevel,
 ) -> AppResult<PreparedSkills> {
+    let SkillStep {
+        kind: step_kind,
+        channel_id,
+        workflow_id,
+        key: step_key,
+    } = step;
     #[derive(sqlx::FromRow)]
     struct ChannelMeta {
         kind: String,
@@ -859,6 +953,7 @@ pub(crate) async fn load_prepared_skills_on(
         skill_id: Uuid,
         revision_id: Uuid,
         revision_number: i32,
+        access_level: i16,
         slug: String,
         name: String,
         description: String,
@@ -869,14 +964,33 @@ pub(crate) async fn load_prepared_skills_on(
     let mut ordered_eligible: Vec<PreparedSkill> = Vec::new();
     let mut withheld_map: HashMap<Uuid, WithheldSkill> = HashMap::new();
     let mut withheld_order: Vec<Uuid> = Vec::new();
+    let mut pinned = HashSet::new();
 
     // 1. Agent's own pinned skills (`agent.run` only).
     if step_kind == ModelStep::AgentRun {
         for assigned in agent_skills {
+            pinned.insert(assigned.skill.skill_id);
+            if assigned.skill.access_level > read_ceiling {
+                withheld_order.push(assigned.skill.skill_id);
+                withheld_map.insert(
+                    assigned.skill.skill_id,
+                    WithheldSkill {
+                        skill_id: assigned.skill.skill_id,
+                        revision_id: assigned.skill.revision_id,
+                        revision_number: assigned.skill.revision_number.max(1),
+                        slug: "restricted-skill".into(),
+                        name: "Restricted skill".into(),
+                        layer: SkillLayer::Agent,
+                        reason: "skill.above_read_ceiling".into(),
+                    },
+                );
+                continue;
+            }
             ordered_eligible.push(PreparedSkill {
                 skill_id: assigned.skill.skill_id,
                 revision_id: assigned.skill.revision_id,
                 revision_number: assigned.skill.revision_number.max(1),
+                access_level: assigned.skill.access_level,
                 slug: assigned.skill.name.as_str().to_owned(),
                 name: if assigned.skill.display_name.is_empty() {
                     assigned.skill.name.as_str().to_owned()
@@ -890,38 +1004,65 @@ pub(crate) async fn load_prepared_skills_on(
         }
     }
 
-    let mut record_layer_rows = |layer: SkillLayer, rows: Vec<LayerSkillCandidate>| {
-        for row in rows {
-            if row.eligible {
-                ordered_eligible.push(PreparedSkill {
-                    skill_id: row.skill_id,
-                    revision_id: row.revision_id,
-                    revision_number: row.revision_number,
-                    slug: row.slug,
-                    name: row.name,
-                    description: row.description,
-                    instructions: row.instructions,
-                    layer,
-                });
-            } else {
-                if !withheld_map.contains_key(&row.skill_id) {
-                    withheld_order.push(row.skill_id);
+    let mut record_layer_rows =
+        |layer: SkillLayer, rows: Vec<LayerSkillCandidate>| -> AppResult<()> {
+            for row in rows {
+                let level = AccessLevel::try_from(row.access_level)
+                    .map_err(|error| AppError::Internal(error.into()))?;
+                if withheld_map
+                    .get(&row.skill_id)
+                    .is_some_and(|item| item.layer == SkillLayer::Agent)
+                {
+                    continue;
                 }
-                withheld_map.insert(
-                    row.skill_id,
-                    WithheldSkill {
+                let reason = if pinned.contains(&row.skill_id) {
+                    Some("skill.pinned")
+                } else if level > read_ceiling {
+                    Some("skill.above_read_ceiling")
+                } else if !row.eligible {
+                    Some(UNIT_UNAVAILABLE_CODE)
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    if !withheld_map.contains_key(&row.skill_id) {
+                        withheld_order.push(row.skill_id);
+                    }
+                    // A withheld skill does not raise run content level, so run viewers may
+                    // have less clearance than the step that recorded this metadata.
+                    let (slug, name) = if level > AccessLevel::PUBLIC {
+                        ("restricted-skill".into(), "Restricted skill".into())
+                    } else {
+                        (row.slug, row.name)
+                    };
+                    withheld_map.insert(
+                        row.skill_id,
+                        WithheldSkill {
+                            skill_id: row.skill_id,
+                            revision_id: row.revision_id,
+                            revision_number: row.revision_number,
+                            slug,
+                            name,
+                            layer,
+                            reason: reason.into(),
+                        },
+                    );
+                } else {
+                    ordered_eligible.push(PreparedSkill {
                         skill_id: row.skill_id,
                         revision_id: row.revision_id,
                         revision_number: row.revision_number,
+                        access_level: level,
                         slug: row.slug,
                         name: row.name,
+                        description: row.description,
+                        instructions: row.instructions,
                         layer,
-                        reason: UNIT_UNAVAILABLE_CODE.to_owned(),
-                    },
-                );
+                    });
+                }
             }
-        }
-    };
+            Ok(())
+        };
 
     // 2. Department (root -> desk dept) and Desk skills (`agent.run` on desks only; rooms get none).
     if step_kind == ModelStep::AgentRun
@@ -940,7 +1081,7 @@ pub(crate) async fn load_prepared_skills_on(
                   WHERE chain.depth < $3 \
              ) \
              SELECT s.id AS skill_id, rev.id AS revision_id, rev.number AS revision_number, \
-                    s.slug::text AS slug, rev.name, rev.description, rev.instructions, \
+                    rev.slug::text AS slug, rev.name, rev.description, rev.instructions, rev.access_level::smallint AS access_level, \
                     public.unit_reaches($1, $4, s.unit_id) AS eligible \
                FROM chain \
                JOIN layer_skills AS ls \
@@ -955,11 +1096,11 @@ pub(crate) async fn load_prepared_skills_on(
         .bind(meta.department_id)
         .fetch_all(&mut **tx)
         .await?;
-        record_layer_rows(SkillLayer::Department, dept_rows);
+        record_layer_rows(SkillLayer::Department, dept_rows)?;
 
         let desk_rows: Vec<LayerSkillCandidate> = sqlx::query_as(
             "SELECT s.id AS skill_id, rev.id AS revision_id, rev.number AS revision_number, \
-                    s.slug::text AS slug, rev.name, rev.description, rev.instructions, \
+                    rev.slug::text AS slug, rev.name, rev.description, rev.instructions, rev.access_level::smallint AS access_level, \
                     public.unit_reaches($1, $3, s.unit_id) AS eligible \
                FROM layer_skills AS ls \
                JOIN skills AS s ON s.company_id = ls.company_id AND s.id = ls.skill_id \
@@ -972,13 +1113,13 @@ pub(crate) async fn load_prepared_skills_on(
         .bind(meta.department_id)
         .fetch_all(&mut **tx)
         .await?;
-        record_layer_rows(SkillLayer::Desk, desk_rows);
+        record_layer_rows(SkillLayer::Desk, desk_rows)?;
     }
 
     // 3. Step skills (all model step kinds).
     let step_rows: Vec<LayerSkillCandidate> = sqlx::query_as(
         "SELECT s.id AS skill_id, rev.id AS revision_id, rev.number AS revision_number, \
-                s.slug::text AS slug, rev.name, rev.description, rev.instructions, \
+                rev.slug::text AS slug, rev.name, rev.description, rev.instructions, rev.access_level::smallint AS access_level, \
                 CASE WHEN $4::uuid IS NULL THEN false \
                      ELSE public.unit_reaches($1, $4, s.unit_id) END AS eligible \
            FROM layer_skills AS ls \
@@ -994,7 +1135,7 @@ pub(crate) async fn load_prepared_skills_on(
     .bind(reach_anchor)
     .fetch_all(&mut **tx)
     .await?;
-    record_layer_rows(SkillLayer::Step, step_rows);
+    record_layer_rows(SkillLayer::Step, step_rows)?;
 
     // Deduplicate eligible skills by `skill_id`, keeping the MOST SPECIFIC (last) occurrence
     // (`plan/.archive/feedback-learning` 04 C1).
@@ -1014,8 +1155,8 @@ pub(crate) async fn load_prepared_skills_on(
     let included_ids: HashSet<Uuid> = items.iter().map(|s| s.skill_id).collect();
     let withheld: Vec<WithheldSkill> = withheld_order
         .into_iter()
-        .filter(|id| !included_ids.contains(id))
         .filter_map(|id| withheld_map.remove(&id))
+        .filter(|item| !included_ids.contains(&item.skill_id) || item.reason == "skill.pinned")
         .collect();
 
     PreparedSkills::from_collected(step_kind, items, withheld)

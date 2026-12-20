@@ -17,6 +17,28 @@ pub struct ModelStepDescriptor {
     pub labels: BTreeSet<String>,
 }
 
+/// Validate a rule or an example against the labels exposed by a model step.
+pub fn validate_step_learning<'a>(
+    step: &str,
+    labels: Option<impl IntoIterator<Item = &'a String>>,
+    expected_label: Option<&str>,
+) -> crate::app_error::AppResult<()> {
+    use crate::app_error::AppError;
+    let labels = labels.ok_or_else(|| {
+        AppError::BadRequest(format!(
+            "Step '{step}' is not a model step in this workflow"
+        ))
+    })?;
+    if let Some(label) = expected_label
+        && !labels.into_iter().any(|candidate| candidate == label)
+    {
+        return Err(AppError::BadRequest(format!(
+            "Expected label '{label}' is not declared on step '{step}'"
+        )));
+    }
+    Ok(())
+}
+
 /// Extracts all model steps (`agent.run`, `ai.classify`, `decision.agent`) and their accepted
 /// example labels from a workflow JSON/YAML source string or parsed JSON object.
 pub fn extract_model_step_labels_from_str(source: &str) -> BTreeMap<String, ModelStepDescriptor> {
@@ -31,10 +53,17 @@ pub fn extract_model_step_labels_from_str(source: &str) -> BTreeMap<String, Mode
 /// Matches both `ai.classify` (`output_schema.literal.enum` and `output_schema.literal.properties.label.enum`,
 /// per `FBL-P05-G1-N7`) and `decision.agent` (`routes.choices` keys, per `FBL-P05-G1-F6`).
 pub fn extract_model_step_labels(source: &Value) -> BTreeMap<String, ModelStepDescriptor> {
-    let mut out = BTreeMap::new();
-    let Some(steps) = source.get("steps").and_then(Value::as_object) else {
-        return out;
+    let Some(steps) = source.get("steps") else {
+        return BTreeMap::new();
     };
+    model_step_descriptors(steps)
+}
+
+pub fn model_step_descriptors(steps: &Value) -> BTreeMap<String, ModelStepDescriptor> {
+    let Some(steps) = steps.as_object() else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
     for (step_key, step) in steps {
         let Some(step_type_str) = step.get("type").and_then(Value::as_str) else {
             continue;
@@ -42,37 +71,15 @@ pub fn extract_model_step_labels(source: &Value) -> BTreeMap<String, ModelStepDe
         let Some(step_type) = ModelStep::of(step_type_str) else {
             continue;
         };
-        let mut labels = BTreeSet::new();
-        match step_type {
-            ModelStep::Classify => {
-                let schema = step
-                    .get("with")
-                    .and_then(|w| w.get("output_schema"))
-                    .and_then(|o| o.get("literal").or(Some(o)));
-                if let Some(schema) = schema {
-                    collect_enum_labels(schema, &mut labels);
-                    if let Some(prop_label) = schema.get("properties").and_then(|p| p.get("label"))
-                    {
-                        collect_enum_labels(prop_label, &mut labels);
-                    }
-                }
-            }
-            ModelStep::Decide => {
-                if let Some(choices) = step
-                    .get("routes")
-                    .and_then(|r| r.get("choices"))
-                    .and_then(Value::as_object)
-                {
-                    for key in choices.keys() {
-                        let trimmed = key.trim();
-                        if !trimmed.is_empty() {
-                            labels.insert(trimmed.to_owned());
-                        }
-                    }
-                }
-            }
-            ModelStep::AgentRun => {}
-        }
+        let schema = step
+            .pointer("/with/output_schema")
+            .map(|schema| schema.get("literal").unwrap_or(schema));
+        let choices = step
+            .pointer("/routes/choices")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|choices| choices.keys().cloned());
+        let labels = extract_labels_from_compiled_step(step_type, schema, choices);
         out.insert(step_key.clone(), ModelStepDescriptor { step_type, labels });
     }
     out
@@ -88,8 +95,11 @@ pub fn extract_labels_from_compiled_step(
     match step_type {
         ModelStep::Classify => {
             if let Some(schema) = output_schema {
-                collect_enum_labels(schema, &mut labels);
-                if let Some(prop_label) = schema.get("properties").and_then(|p| p.get("label")) {
+                if schema.get("enum").is_some_and(Value::is_array) {
+                    collect_enum_labels(schema, &mut labels);
+                } else if let Some(prop_label) =
+                    schema.get("properties").and_then(|p| p.get("label"))
+                {
                     collect_enum_labels(prop_label, &mut labels);
                 }
             }

@@ -1,0 +1,118 @@
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/review-code)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 6m 42s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 91 tests
+test adapters::http::pages::company_skills::tests::skill_instructions_with_html_in_their_text_are_escaped ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_caps_footer_counts_before_constructing_the_zip_reader ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_large_skill_suffix_assets_round_trip_at_root_and_inside_a_wrapper ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_maximum_files_and_bytes_are_accepted_then_one_more_is_refused ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_maximum_text_only_skill_has_a_byte_exact_native_round_trip ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_one_directory_wrapper_is_supported_without_escaping_its_root ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_duplicates_before_the_reader_can_hide_them ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_unicode_metadata_that_aliases_distinct_directory_names ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_rejects_unsafe_paths_case_collisions_links_and_bombs ... ok
+test adapters::http::routes::skill_library::archive::tests::skill_archive_round_trip_preserves_source_binary_files_nested_scripts_and_modes ... ok
+test adapters::http::routes::learning::tests::learning_fold_ui_skill_attachments_show_visible_targets_and_count_hidden_ones ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::http::routes::skill_library::http_tests::bundles::restricted_skill_zip_export_is_refused_to_the_owner ... ok
+test adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_failed_replacement_keeps_original_bytes_and_modes ... ok
+test adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_import_download_replace_and_asset_metadata ... ok
+test adapters::http::routes::skill_library::http_tests::dump_skill_bundle_browser_fixtures ... ignored, explicit browser fixture generator
+test adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_members_cannot_upload_and_root_admins_manage_root_skills ... ok
+test adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_tenant_operator_and_csrf_guards ... ok
+test adapters::http::routes::skill_library::http_tests::library_skill_text_writers_refuse_missing_and_stale_revisions ... ok
+test adapters::http::routes::skill_library::http_tests::skill_bundle_http_json_body_boundary_rejects_before_writing ... ok
+test adapters::http::routes::skill_library::tests::skill_bundle_json_capacity_retains_twenty_five_percent_headroom ... ok
+test adapters::http::routes::skill_library::tests::the_body_limit_admits_the_largest_valid_skill_as_json ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_editor_masks_restricted_draft_and_published_skill ... FAILED
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_malformed_skill_csv_keeps_input_and_does_not_clear_assignments ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_missing_skill_tool_fails_shared_preview_without_changing_active ... ok
+test adapters::http::routes::skill_library::http_tests::skill_bundle_http_maximum_json_uses_the_real_company_and_operator_routes ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_skill_order_survives_classic_metadata_save_and_stale_rejection ... ok
+test adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_skill_revocation_form_uses_exact_assignment_and_safe_panel ... ok
+test adapters::persistence::agent_publication::tests::authoring::autonomous_agent_authoring_final_metadata_conflict_rolls_back_skill_and_binding_changes ... ok
+test adapters::persistence::agent_publication::tests::races::autonomous_agent_publication_actual_skill_deletion_serializes_before_capture ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::agent_picker_tests::autonomous_agent_authoring_workflow_picker_masks_restricted_published_skill ... ok
+test adapters::persistence::agent_publication::tests::races::autonomous_agent_publication_capture_serializes_before_actual_skill_deletion ... ok
+test adapters::http::routes::skill_library::http_tests::skill_revision_history_bounds_large_asset_requests_through_both_routes ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_to_copy_restricted_skill_text ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_is_byte_stable_in_both_encodings_and_holds_no_secret ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_an_over_bound_subtree_and_an_archived_unit ... ok
+test adapters::persistence::skill::tests::a_company_skill_round_trips ... ok
+test adapters::persistence::skill::tests::a_stored_skill_the_domain_refuses_is_a_contextual_conversion_error ... ok
+test adapters::persistence::skill::tests::another_companys_skill_is_not_readable_updatable_or_deletable ... ok
+test adapters::persistence::skill::tests::bundle_tests::skill_bundle_database_constraints_match_the_domain_and_refuse_direct_invalid_writes ... ok
+test adapters::persistence::skill::tests::bundle_tests::skill_bundle_library_copy_renames_only_new_identity_and_keeps_assets_independent ... ok
+test adapters::persistence::skill::tests::bundle_tests::skill_bundle_persistence_create_update_preserve_and_scope_round_trip ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_writes_every_carried_kind_and_lists_what_it_leaves_out ... ok
+test adapters::persistence::skill::tests::copying_a_library_skill_produces_a_company_owned_row_and_preserves_the_source ... ok
+test adapters::persistence::skill::tests::database_bounds_skill_positions ... ok
+test adapters::persistence::skill::tests::database_scope_trigger_refuses_live_cross_library_skill_links ... ok
+test adapters::persistence::skill::tests::deleting_an_in_use_library_skill_is_refused ... ok
+test adapters::persistence::skill::tests::deleting_either_side_cascades_a_company_agent_skill_selection ... ok
+test adapters::persistence::skill::tests::two_competing_library_skill_copies_receive_distinct_slugs ... ok
+test adapters::persistence::local_agents::management::tests::native_tests::cloudroom_native_capture_refuses_a_restricted_skill_pin ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::revision_tests::autonomous_agent_storage_skill_incarnations_and_sealed_revision_assignments ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::skill_lifetime_tests::autonomous_agent_storage_skill_authority_reader_serializes_before_source_delete ... ok
+test adapters::persistence::skill::tests::copy_concurrency_tests::skill_bundle_competing_editor_and_both_copy_paths_keep_one_revision_during_slug_retries ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::skill_lifetime_tests::autonomous_agent_storage_skill_delete_preserves_history_and_cannot_revive_assignment ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::skill_lifetime_tests::autonomous_agent_storage_skill_delete_serializes_before_authority_reader ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_concurrent_step_skill_edits_serialize_against_4kib_write_skew ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::workflow_agent_run_refuses_unlinked_skill_before_provider_entry ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::layer_skill_model_step::layer_skill_classifier_and_decision_step_4kib_cap_and_isolation ... ok
+test adapters::persistence::workflow::tests::mcp_tests::agent_tests::e2e::live::autonomous_agent_e2e_draft_skill_detach_keeps_selection_until_exact_revocation ... ok
+test adapters::persistence::workflow::tests::local_agent_tests::unit_resource_selection_native_workflow_step_refuses_a_moved_skill_terminally ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_required_tools_refused_visibility_and_position_compaction ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_unit_unavailable_withheld_step_warning_and_room_isolation ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::layer_skill_deduplication_inline_threshold_and_read_skill_frozen_replay ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::skill_revision_agent_pins_revision_until_republished_and_where_used_scoping ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::skill_revision_history_masks_restricted_revisions_and_rejects_restore ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::agent_history_threads::ordering::selection::layer_skill::skill_revision_immutability_concurrent_edits_restore_and_diff ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_publish_move_checks_model_only_steps_on_still_bound_versions ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_races_skill_edit_refused_whole ... ok
+test application::blueprint::export_tests::blueprint_export_bindings_write_each_form_and_omit_what_the_format_cannot_state ... ok
+test application::blueprint::export_tests::blueprint_export_is_deterministic_and_reimports_in_both_encodings ... ok
+test application::blueprint::export_tests::blueprint_export_keeps_every_binding_in_order_and_lists_what_does_not_travel ... ok
+test application::blueprint::export_tests::blueprint_export_of_a_root_states_no_members ... ok
+test application::blueprint::export_tests::blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_yaml_over_the_bound_while_its_json_fits ... ok
+test application::blueprint::export_tests::blueprint_export_writes_each_stated_field_and_places_agents_once ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating ... ok
+test application::workflow::publication::tests::capabilities_tests::autonomous_agent_definition_skill_requirements_are_agent_local ... ok
+test domain::entities::skill::tests::a_skill_with_instructions_is_accepted ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_file_count_byte_budgets_and_collisions_fail_early ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_generated_frontmatter_import_preserves_the_exact_original_body ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_invalid_or_noncanonical_base64_is_refused ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_malformed_or_empty_frontmatter_is_refused ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_markdown_preserves_frontmatter_body_and_copy_identity ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_parent_case_spellings_are_portable_and_identical_parents_repeat ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_paths_reject_escape_aliases_and_entrypoint_replacement ... ok
+test domain::entities::skill_bundle::tests::skill_bundle_round_trips_binary_content_and_executable_intent ... ok
+test domain::entities::value_objects::tests::a_skill_slug_that_parses_is_one_the_column_accepts ... ok
+test application::use_cases::skill::tests::nonoperators_cannot_read_or_write_the_skill_library_management_surface ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_restored_skill_reaches_next_run_and_resumed_run_keeps_its_text ... ok
+
+failures:
+
+---- adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_editor_masks_restricted_draft_and_published_skill stdout ----
+
+thread 'adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_editor_masks_restricted_draft_and_published_skill' (122014243) panicked at src/adapters/http/routes/ui_agents/authoring/publication_tests.rs:71:14:
+called `Result::unwrap()` on an `Err` value: Internal("Invalid skill da116e81-5b86-4249-846d-07b2e9f06b34 summary")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::http::routes::ui_agents::authoring::publication::tests::autonomous_agent_authoring_editor_masks_restricted_draft_and_published_skill
+
+test result: FAILED. 89 passed; 1 failed; 1 ignored; 0 measured; 6121 filtered out; finished in 46.40s
+
+error: test failed, to rerun pass `--lib`

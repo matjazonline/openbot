@@ -1,0 +1,24 @@
+WORKFLOW_PERSISTENCE_RECORD from the broad focused run (4 worker threads).
+Times are maxima in milliseconds. Lock includes time before the acquired marker.
+Work begins after the leading locks and ends when commit begins. Injected records excluded.
+agent_history.prepare  samples=1005  attempt_bound_ms=2000  lock_ms=97  work_ms=140  body_ms=166  commit_ms=28
+learning.apply  samples=60  attempt_bound_ms=2000  lock_ms=490  work_ms=106  body_ms=519  commit_ms=2
+learning.gather  samples=68  attempt_bound_ms=2000  lock_ms=116  work_ms=264  body_ms=285  commit_ms=6
+
+Final focused rerun (serial).
+agent_history.prepare  samples=10  attempt_bound_ms=2000  lock_ms=88  work_ms=25  body_ms=97  commit_ms=2
+learning.apply  samples=7  attempt_bound_ms=2000  lock_ms=1  work_ms=85  body_ms=86  commit_ms=0
+learning.gather  samples=18  attempt_bound_ms=2000  lock_ms=17  work_ms=250  body_ms=268  commit_ms=3
+
+Statement trace on openbot_fr16_p02_author_measure, using PGOPTIONS='-c log_statement=all'
+and the final focused binary filters learning_e2e_large_gather_fits and
+learning_e2e_fold_replaces (--test-threads=1). Both passed. Counts exclude BEGIN and COMMIT.
+The second column also excludes the company-lock statement itself.
+
+Case                           transaction    after company lock
+gather in reviewed fold case            50                    43
+apply before human review               37                    33
+apply reviewed fold                     48                    44
+gather in large fixture                 73                    66
+gather receipt replay (two calls)       15                    11
+apply in large fixture                  31                    27

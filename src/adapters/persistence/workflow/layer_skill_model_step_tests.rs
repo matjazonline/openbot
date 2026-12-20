@@ -53,6 +53,7 @@ async fn workflow_of(pool: &sqlx::PgPool, company: CompanyId, run: RunId) -> Wor
 
 fn plain_skill(slug: &str, name: &str, instructions: &str) -> SkillWrite {
     SkillWrite {
+        access_level: None,
         slug: slug.into(),
         name: name.into(),
         description: format!("Description for {slug}."),

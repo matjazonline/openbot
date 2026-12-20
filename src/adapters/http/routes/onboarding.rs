@@ -519,8 +519,6 @@ mod tests {
         use crate::adapters::persistence::company_agent::CompanyAgentService;
         use crate::adapters::persistence::workflow::provisioning::ProvisioningDeployment;
         use crate::adapters::persistence::{PostgresPersistence, test_support::test_pool};
-        use crate::adapters::workflow_source::WorkflowSourceDecoder;
-        use crate::application::workflow::templates::TemplateCatalogue;
         use crate::use_cases::{
             agent::{AgentPersistence, AgentWrite, CompanyAgents},
             company::CompanyPersistence,
@@ -576,7 +574,7 @@ mod tests {
         .await
         .unwrap();
         let templates = ProvisioningDeployment::new(
-            Arc::new(TemplateCatalogue::shipped(&WorkflowSourceDecoder).unwrap()),
+            crate::adapters::workflow_source::shipped_catalogue().unwrap(),
             &[],
             "agents.test",
         );

@@ -627,6 +627,7 @@ async fn workflow_agent_capability_writers_preserve_unsupplied_lists() {
         .unwrap();
     assert!(stored(setup.agent).await.is_empty());
     let write = |required: Option<Vec<TypeName>>| SkillWrite {
+        access_level: None,
         files: None,
         slug: "support".into(),
         name: "Support".into(),
@@ -637,6 +638,7 @@ async fn workflow_agent_capability_writers_preserve_unsupplied_lists() {
     };
     let skill = SkillPersistence::create_company(
         p,
+        setup.fixture.target.actor.user_id(),
         company,
         p.test_root_unit(company).await,
         write(Some(vec![TypeName::parse("registered.request").unwrap()])),

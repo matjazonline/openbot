@@ -593,17 +593,37 @@ async fn workflow_call_child_inherits_the_parents_delivery_policy() {
 async fn memory_access_level_child_copies_exactness_and_an_inexact_child_lowers_its_parent() {
     use crate::adapters::persistence::workflow::knowledge::{
         exactness_fixture::{exact, mark_exact},
-        lower_content_exact_on,
+        lower_content_exact_on, mark_learning_external_input_on,
     };
     for child_inexact in [false, true] {
         let (f, parent) = AdmissionFixture::caller(data_map()).await;
         let p = f.persistence();
         mark_exact(p.pool(), parent.company, parent.run).await;
+        let source = if child_inexact { None } else { Some(parent) };
+        if let Some(source) = source {
+            let mut tx = p.pool().begin().await.unwrap();
+            mark_learning_external_input_on(&mut tx, source.company, source.run)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
         let child = f.spawn(parent).await;
+        let inherited: bool = sqlx::query_scalar(
+            "SELECT learning_external_input FROM workflow_runs WHERE company_id=$1 AND id=$2",
+        )
+        .bind(child.company.as_uuid())
+        .bind(child.run.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(inherited, !child_inexact);
         assert!(exact(p.pool(), child.company, child.run).await, "copied");
         if child_inexact {
             let mut tx = p.pool().begin().await.unwrap();
             lower_content_exact_on(&mut tx, child.company, child.run)
+                .await
+                .unwrap();
+            mark_learning_external_input_on(&mut tx, child.company, child.run)
                 .await
                 .unwrap();
             tx.commit().await.unwrap();
@@ -618,5 +638,14 @@ async fn memory_access_level_child_copies_exactness_and_an_inexact_child_lowers_
             exact(p.pool(), parent.company, parent.run).await,
             !child_inexact
         );
+        let external: bool = sqlx::query_scalar(
+            "SELECT learning_external_input FROM workflow_runs WHERE company_id=$1 AND id=$2",
+        )
+        .bind(parent.company.as_uuid())
+        .bind(parent.run.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert!(external);
     }
 }

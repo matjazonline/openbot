@@ -77,7 +77,7 @@ async fn edit_prompt(f: &Departments, slug: &str, prompt: &str) {
             .unwrap();
     let state = f
         .persistence
-        .load_capabilities(f.company, agent)
+        .load_capabilities(f.company, agent, None)
         .await
         .unwrap()
         .unwrap();

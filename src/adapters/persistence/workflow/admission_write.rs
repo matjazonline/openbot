@@ -195,10 +195,20 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         RunDeadline::AdmissionWindow => None,
         RunDeadline::Inherited(deadline) => Some(deadline),
     };
-    let is_learning_pass = definition
-        .steps
-        .values()
-        .any(|step| step.step_type.as_str() == "learning.gather");
+    let is_learning_pass = if let (None, Some(channel)) = (row.parent, association.channel_id) {
+        sqlx::query_scalar(
+            "SELECT managed_learning_pass_department($1, $2, $3, $4, $5) IS NOT NULL",
+        )
+        .bind(row.company.as_uuid())
+        .bind(row.binding.id().as_uuid())
+        .bind(definition.workflow_id.as_uuid())
+        .bind(definition.version_id.as_uuid())
+        .bind(channel)
+        .fetch_one(&mut *db)
+        .await?
+    } else {
+        false
+    };
     let admission_deadline_secs = if is_learning_pass {
         admission::LEARNING_PASS_DEADLINE_SECONDS
     } else {
@@ -209,9 +219,11 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
          channel_id, thread_id, actor_id, trigger_id, correlation_id, bundle_digest, input, params, resources, \
          max_steps, max_context_bytes, deadline, parent_run_id, parent_execution_id, rerun_of_run_id, \
          delivery_policy, knowledge_ceiling, content_level, content_exact, escalation, principal_id, native_mcp_call_id, \
-         goal_unit_id, is_learning_pass) \
+         goal_unit_id, is_learning_pass, learning_external_input) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, \
-         COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31)",
+         COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31, \
+         COALESCE((SELECT parent.learning_external_input FROM workflow_runs AS parent \
+                     WHERE parent.company_id = $1 AND parent.id = $20), false))",
     ).bind(row.company.as_uuid()).bind(row.run.as_uuid())
         .bind(row.binding.id().as_uuid()).bind(revision(row.binding.revision().get())?)
         .bind(definition.workflow_id.as_uuid()).bind(definition.version_id.as_uuid()).bind(association.channel_id).bind(association.thread_id)

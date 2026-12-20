@@ -2,6 +2,110 @@ use super::super::test_support::{Fixture, fields, form, text};
 use super::*;
 
 #[tokio::test]
+async fn autonomous_agent_authoring_editor_masks_restricted_draft_and_published_skill() {
+    use crate::{entities::access_level::AccessLevel, use_cases::skill::SkillWrite};
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    sqlx::query(
+        "INSERT INTO department_roles (company_id, department_id, principal_id, role)
+         SELECT member.company_id, member.department_id, member.principal_id, 'admin'
+           FROM department_members AS member
+          WHERE member.company_id=$1 AND member.root_user_id=$2
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(f.f.company.id)
+    .bind(f.f.member.id)
+    .execute(f.f.persistence.pool())
+    .await
+    .unwrap();
+    let owner = f.f.owner.id;
+    let skills = f.workspace(owner).skill_use_cases;
+    let skill = skills
+        .create_company(
+            owner,
+            f.f.company.id,
+            None,
+            SkillWrite {
+                slug: "restricted-agent-pin".into(),
+                name: "Restricted guide title".into(),
+                description: "Restricted guide summary.".into(),
+                instructions: "Restricted guide content.".into(),
+                access_level: Some(AccessLevel::L6),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let mut selected = fields(f.agent.draft_revision, "[]");
+    selected
+        .iter_mut()
+        .find(|(name, _)| *name == "skill_ids")
+        .unwrap()
+        .1 = skill.id.to_string();
+    super::super::super::update_agent(
+        f.workspace(owner),
+        Path(f.agent.id),
+        f.query(),
+        Form(form(&selected).await),
+    )
+    .await
+    .unwrap();
+    let saved = f.state().await;
+    f.workflow
+        .agent_publications()
+        .publish_agent(PublishAgent {
+            scope: f.scope(),
+            expected_draft_revision: saved.agent.draft_revision,
+            expected_active_revision: None,
+            key: AgentPublicationKey::parse("restricted-authoring").unwrap(),
+        })
+        .await
+        .unwrap();
+
+    for (actor, cleared) in [(owner, true), (f.f.member.id, false)] {
+        let html = super::super::super::edit_pane(f.workspace(actor), Path(f.agent.id), f.query())
+            .await
+            .unwrap()
+            .0;
+        assert!(html.contains(&format!("name=\"skill_ids\" value=\"{}\"", skill.id)));
+        assert_eq!(html.contains("Restricted guide title"), cleared);
+        assert_eq!(html.contains("Restricted guide summary."), cleared);
+        assert_eq!(html.contains("restricted-agent-pin"), cleared);
+        assert!(!html.contains("Restricted guide content."));
+    }
+
+    skills
+        .update_company(
+            owner,
+            f.f.company.id,
+            skill.id,
+            skill.current_revision_id,
+            SkillWrite {
+                slug: "public-guide-replacement".into(),
+                name: "Public guide replacement".into(),
+                description: "Visible replacement.".into(),
+                instructions: "Published pin remains separate.".into(),
+                access_level: Some(AccessLevel::PUBLIC),
+                files: None,
+                required_tools: None,
+                created_by: None,
+            },
+        )
+        .await
+        .unwrap();
+    let low =
+        super::super::super::edit_pane(f.workspace(f.f.member.id), Path(f.agent.id), f.query())
+            .await
+            .unwrap()
+            .0;
+    assert!(low.contains("Public guide replacement") && low.contains("restricted-skill"));
+    assert!(!low.contains("restricted-agent-pin"));
+}
+
+#[tokio::test]
 async fn autonomous_agent_authoring_form_preserves_stale_input_tools_and_expected_revision() {
     let Some(f) = Fixture::new().await else {
         return;

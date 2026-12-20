@@ -377,18 +377,21 @@ fn memory_scope_step_scope_must_be_a_literal() {
 fn workflow_registry_mcp_idempotency_key_is_optional_and_bounded() {
     let mut keyed = example("mcp.call").unwrap();
     changed(&mut keyed, |v| {
-        v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":"ad-42:2026-12-15T10"});
+        v["input_schema"] = json!({"type":"object","properties":{"key":{"type":"string","maxLength":128,"minLength":1,"pattern":"^[!-~]+$"}},"required":["key"]});
+        v["steps"]["start"]["with"]["idempotency_key"] = json!({"ref":"/input/key"});
     });
     compile_example(&keyed).unwrap();
     for invalid in [
-        json!(""),
-        json!("has space"),
-        json!("x".repeat(129)),
-        json!(7),
+        json!({"literal":""}),
+        json!({"literal":"has space"}),
+        json!({"literal":"x".repeat(129)}),
+        json!({"literal":7}),
+        json!({"literal":"always-the-same"}),
+        json!({"concat":[{"literal":"same"},{"literal":"-key"}]}),
     ] {
         let mut keyed = example("mcp.call").unwrap();
         changed(&mut keyed, |v| {
-            v["steps"]["start"]["with"]["idempotency_key"] = json!({"literal":invalid});
+            v["steps"]["start"]["with"]["idempotency_key"] = invalid.clone();
         });
         assert!(compile_example(&keyed).is_err(), "{invalid}");
     }

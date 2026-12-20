@@ -22,10 +22,7 @@ use crate::{
         },
     },
     domain::{
-        entities::{
-            access_level::AccessLevel,
-            learning::{LearningSignalAuthor, LearningSignalKind, LearningSignalScopeHint},
-        },
+        entities::learning::{LearningSignalAuthor, LearningSignalKind, LearningSignalScopeHint},
         workflow::WorkflowId,
     },
     services::harness::runs::InvocationState,
@@ -179,11 +176,10 @@ async fn execute_suggestion_on(
     #[derive(sqlx::FromRow)]
     struct RunMeta {
         workflow_id: Uuid,
-        content_level: i16,
         step_id: String,
     }
     let meta: RunMeta = sqlx::query_as(
-        "SELECT run.workflow_id, run.content_level::smallint AS content_level, execution.step_id \
+        "SELECT run.workflow_id, execution.step_id \
            FROM workflow_runs AS run \
            JOIN workflow_executions AS execution \
              ON execution.company_id = run.company_id \
@@ -196,8 +192,6 @@ async fn execute_suggestion_on(
     .bind(scope.execution.as_uuid())
     .fetch_one(&mut **tx)
     .await?;
-    let access_level =
-        AccessLevel::try_from(meta.content_level).map_err(|err| AppError::Internal(err.into()))?;
     let (workflow_id, step_key) = if parsed.scope == LearningSignalScopeHint::Step {
         (Some(WorkflowId::new(meta.workflow_id)), Some(meta.step_id))
     } else {
@@ -218,7 +212,7 @@ async fn execute_suggestion_on(
             scope_hint: Some(parsed.scope),
             expected_label: None,
             author: LearningSignalAuthor::agent(loaded.agent_id, loaded.agent_name.clone()),
-            access_level,
+            content: super::super::learning_signals::SignalCaptureContent::Run,
         },
     )
     .await?;

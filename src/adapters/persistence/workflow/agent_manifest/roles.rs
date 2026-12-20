@@ -308,7 +308,7 @@ fn known_principals(bundle: &PublishedBundle, step: &StepId) -> AppResult<Vec<Pr
         .into_iter()
         .filter_map(|selector| match selector {
             ReviewerSelector::Principal(id) => Some(id),
-            ReviewerSelector::Role(_) => None,
+            ReviewerSelector::Role(_) | ReviewerSelector::LearningManagers => None,
         })
         .collect())
 }

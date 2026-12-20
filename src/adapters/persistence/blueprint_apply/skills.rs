@@ -50,6 +50,7 @@ pub(super) async fn update(
             .map_or_else(|| current.clone(), |change| change.to.clone())
     };
     let write = SkillWrite {
+        access_level: None,
         slug: record.slug.to_string(),
         name: pick(&changes.name, &record.name),
         description: pick(&changes.description, &record.description),
@@ -70,6 +71,7 @@ pub(super) async fn update(
         record.current_revision_id,
         &write,
         None,
+        None,
     )
     .await?;
     Ok(())
@@ -77,6 +79,7 @@ pub(super) async fn update(
 
 fn new_write(skill: &NewSkill, actor: WorkflowActor) -> SkillWrite {
     SkillWrite {
+        access_level: None,
         slug: skill.slug.to_string(),
         name: skill.name.clone(),
         description: skill.description.clone(),

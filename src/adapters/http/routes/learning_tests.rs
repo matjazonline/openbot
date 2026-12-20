@@ -41,12 +41,20 @@ impl RouterHarness {
             skill_use_cases: skills,
             workflow,
         };
-        let app = router_for::<LearningRouteState>().with_state(state).layer(
-            axum::middleware::from_fn_with_state(
+        let skill_routes = super::super::layer_skills::router_for::<
+            super::super::layer_skills::LayerSkillRouteState,
+        >()
+        .with_state(super::super::layer_skills::LayerSkillRouteState {
+            skill_use_cases: state.skill_use_cases.clone(),
+            workflow: state.workflow.clone(),
+        });
+        let app = router_for::<LearningRouteState>()
+            .with_state(state)
+            .merge(skill_routes)
+            .layer(axum::middleware::from_fn_with_state(
                 crate::adapters::http::routes::ui::stream_tests::test_config(),
                 crate::adapters::http::security::browser_security,
-            ),
-        );
+            ));
         Self { app, uc }
     }
 
@@ -130,6 +138,117 @@ async fn seed_workflow(f: &Fixture, company_id: Uuid, dept_id: Uuid, source: &st
     .await
     .unwrap();
     wf
+}
+
+#[tokio::test]
+async fn learning_fold_ui_skill_attachments_show_visible_targets_and_count_hidden_ones() {
+    use crate::{
+        application::ports::department::DepartmentRoleAssignment,
+        entities::{department::DepartmentRole, skill::LayerSkillTarget, transport::PrincipalId},
+        use_cases::skill::{SkillUseCases, SkillWrite},
+    };
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let departments = f.departments();
+    let mut ids = Vec::new();
+    for (name, slug) in [
+        ("Visible queue", "visible-queue"),
+        ("Private sibling", "private-sibling"),
+    ] {
+        ids.push(
+            departments
+                .create_department(
+                    f.owner.id,
+                    f.company.id,
+                    DepartmentWrite {
+                        name: name.into(),
+                        slug: slug.into(),
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let principal: Uuid = sqlx::query_scalar(
+        "SELECT principal_id FROM department_members WHERE company_id=$1 AND root_user_id=$2",
+    )
+    .bind(f.company.id)
+    .bind(f.member.id)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    departments
+        .assign_role(
+            f.owner.id,
+            f.company.id,
+            ids[0],
+            DepartmentRoleAssignment {
+                principal: PrincipalId::new(principal),
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let skills = SkillUseCases::new(
+        f.persistence.clone(),
+        f.persistence.clone(),
+        f.persistence.clone(),
+    );
+    let skill = skills
+        .create_company(
+            f.owner.id,
+            f.company.id,
+            Some(ids[0].as_uuid()),
+            SkillWrite {
+                slug: "shared-fold-target".into(),
+                name: "Shared fold target".into(),
+                description: "Guide for the queue.".into(),
+                instructions: "Check the queue.".into(),
+                created_by: None,
+                access_level: None,
+                files: None,
+                required_tools: None,
+            },
+        )
+        .await
+        .unwrap();
+    for department in &ids {
+        skills
+            .attach_layer_skill(
+                f.owner.id,
+                f.company.id,
+                LayerSkillTarget::Department {
+                    department_id: department.as_uuid(),
+                },
+                skill.id,
+            )
+            .await
+            .unwrap();
+    }
+    let harness = RouterHarness::new(&f);
+    let url = format!(
+        "/ui/departments/{}/learnings/fold?company_id={}",
+        ids[0].as_uuid(),
+        f.company.id
+    );
+    for (viewer, can_see_sibling) in [(f.owner.id, true), (f.member.id, false)] {
+        let (status, html) = harness
+            .ui_req(viewer, Method::GET, &url, None, "http://localhost")
+            .await;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(html.contains("department · Visible queue"));
+        assert!(html.contains("This fold creates a new skill for this scope"));
+        assert_eq!(html.contains("Private sibling"), can_see_sibling);
+        assert_eq!(
+            html.contains("1 more attachment(s) outside your view"),
+            !can_see_sibling
+        );
+    }
 }
 
 #[tokio::test]
@@ -280,7 +399,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/api/companies/{cid}/departments/{da}/learnings"),
-            Some(json!({"text": "ok", "bogus": true})),
+            Some(json!({"command_key": "invalid-field", "text": "ok", "bogus": true})),
         )
         .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
@@ -291,7 +410,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/api/companies/{cid}/departments/{da}/learnings"),
-            Some(json!({"text": "Use <policy> & verify", "access_level": 6})),
+            Some(json!({"command_key": "dept-json", "text": "Use <policy> & verify", "access_level": 6})),
         )
         .await;
     assert_eq!(st, StatusCode::CREATED);
@@ -350,7 +469,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/api/companies/{cid}/channels/{}/learnings", desk_a.id),
-            Some(json!({"text": "Desk JSON rule"})),
+            Some(json!({"command_key": "desk-json", "text": "Desk JSON rule"})),
         )
         .await;
     assert_eq!(st, StatusCode::CREATED);
@@ -407,7 +526,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/api/companies/{cid}/workflows/{wf_a}/learnings"),
-            Some(json!({"step_key": "draft", "kind": "rule", "text": "Keep drafts short"})),
+            Some(json!({"command_key": "step-json", "step_key": "draft", "kind": "rule", "text": "Keep drafts short"})),
         )
         .await;
     assert_eq!(st, StatusCode::CREATED);
@@ -452,7 +571,7 @@ async fn learning_http_views_and_json_api() {
                 "/api/companies/{cid}/departments/{}/learnings",
                 foreign_dept.id.as_uuid()
             ),
-            Some(json!({"text": "x"})),
+            Some(json!({"command_key": "foreign-object", "text": "x"})),
         ),
         (
             Method::PUT,
@@ -476,7 +595,7 @@ async fn learning_http_views_and_json_api() {
                 "/api/companies/{cid}/channels/{}/learnings",
                 f.foreign_channel
             ),
-            Some(json!({"text": "x"})),
+            Some(json!({"command_key": "foreign-object", "text": "x"})),
         ),
         (
             Method::PUT,
@@ -494,7 +613,9 @@ async fn learning_http_views_and_json_api() {
         (
             Method::POST,
             format!("/api/companies/{cid}/workflows/{foreign_wf}/learnings"),
-            Some(json!({"step_key": "draft", "kind": "rule", "text": "x"})),
+            Some(
+                json!({"command_key": "foreign-workflow", "step_key": "draft", "kind": "rule", "text": "x"}),
+            ),
         ),
         (
             Method::POST,
@@ -538,7 +659,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/ui/departments/{da}/learnings?company_id={cid}"),
-            Some("text=Escape+%3Cscript%3E+rule&access_level=0"),
+            Some("command_key=dept-ui&text=Escape+%3Cscript%3E+rule&access_level=0"),
             same,
         )
         .await;
@@ -654,7 +775,7 @@ async fn learning_http_views_and_json_api() {
             f.owner.id,
             Method::POST,
             &format!("/ui/channels/{}/learnings?company_id={cid}", desk_a.id),
-            Some("text=UI+desk+rule&access_level=0"),
+            Some("command_key=desk-ui&text=UI+desk+rule&access_level=0"),
             same,
         )
         .await;
@@ -705,25 +826,38 @@ async fn learning_http_views_and_json_api() {
         .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Workflow UI: add (active + orphaned), F1 mismatch 404, supersede, retire.
+    // Workflow UI rejects unknown model steps before using a cap slot.
+    let path = format!("/ui/workflows/{wf_a}/learnings?company_id={cid}");
+    let (st, html) = h.ui_req(
+        f.owner.id, Method::POST, &path,
+        Some("command_key=step-unknown&step_key=removed_step&kind=rule&text=Old+step+guidance&access_level=0"),
+        same,
+    ).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(html.contains("is not a model step"), "{html}");
     let (st, html) = h
         .ui_req(
             f.owner.id,
             Method::POST,
-            &format!("/ui/workflows/{wf_a}/learnings?company_id={cid}"),
-            Some("step_key=removed_step&kind=rule&text=Old+step+guidance&access_level=0"),
+            &path,
+            Some(
+                "command_key=step-ui&step_key=draft&kind=rule&text=UI+step+guidance&access_level=0",
+            ),
             same,
         )
         .await;
     assert_eq!(st, StatusCode::OK);
-    assert!(html.contains("Orphaned step learnings"), "{html}");
-    assert!(html.contains("removed_step"), "{html}");
-
-    let wf_overview =
+    assert!(html.contains("Step learning added."), "{html}");
+    let overview =
         h.uc.workflow_overview(f.owner.id, CompanyId::new(cid), WorkflowId::new(wf_a))
             .await
             .unwrap();
-    let orphan_id = wf_overview.active[0].id.as_uuid();
+    let ui_item = overview
+        .active
+        .iter()
+        .find(|row| row.text.as_deref() == Some("UI step guidance"))
+        .unwrap();
+    let orphan_id = ui_item.id.as_uuid();
 
     // F1: wf_b cannot supersede or retire wf_a's step learning.
     let (st, _) = h
@@ -753,7 +887,13 @@ async fn learning_http_views_and_json_api() {
         h.uc.workflow_overview(f.owner.id, CompanyId::new(cid), WorkflowId::new(wf_a))
             .await
             .unwrap();
-    let orphan_v2 = wf_overview_v2.active[0].id.as_uuid();
+    let orphan_v2 = wf_overview_v2
+        .active
+        .iter()
+        .find(|row| row.replaces_id.is_some_and(|id| id.as_uuid() == orphan_id))
+        .unwrap()
+        .id
+        .as_uuid();
     let (st, html) = h
         .ui_req(
             f.owner.id,
@@ -767,22 +907,7 @@ async fn learning_http_views_and_json_api() {
     assert!(html.contains("Step learning retired."), "{html}");
 
     // ---------- 4. Department workspace `?tab=learning`: manager 200 vs non-manager 404 ----------
-    let workspace = Arc::new(
-        crate::application::department_workspace::DepartmentWorkspace::new(
-            f.departments(),
-            Arc::new(
-                crate::adapters::persistence::department::PostgresDepartments::new(
-                    f.persistence.as_ref().clone(),
-                    crate::adapters::persistence::test_support::provisioning_templates(),
-                ),
-            ),
-            f.attention.clone(),
-            f.persistence.clone(),
-            f.persistence.clone(),
-            f.companies.clone(),
-            f.persistence.clone(),
-        ),
-    );
+    let workspace = learning_workspace(&f);
     let url = format!("/ui/departments/{da}?company_id={cid}&tab=learning");
     let (member_status, member_body) =
         crate::adapters::http::routes::department_workspace::serve_for_tests_with_learning(
@@ -851,6 +976,237 @@ async fn learning_every_ui_write_refuses_cross_origin_cookie_post() {
             "same-origin POST must pass CSRF check on real route {path}"
         );
     }
+}
+
+fn learning_workspace(
+    f: &Fixture,
+) -> Arc<crate::application::department_workspace::DepartmentWorkspace> {
+    Arc::new(
+        crate::application::department_workspace::DepartmentWorkspace::new(
+            f.departments(),
+            Arc::new(
+                crate::adapters::persistence::department::PostgresDepartments::new(
+                    f.persistence.as_ref().clone(),
+                    crate::adapters::persistence::test_support::provisioning_templates(),
+                ),
+            ),
+            f.attention.clone(),
+            f.persistence.clone(),
+            f.persistence.clone(),
+            f.companies.clone(),
+            f.persistence.clone(),
+        ),
+    )
+}
+
+#[tokio::test]
+async fn retired_learning_history_pages_by_timestamp_and_id_under_current_clearance() {
+    use crate::application::ports::department::DepartmentRoleAssignment;
+    use crate::entities::{department::DepartmentRole, transport::PrincipalId};
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let h = RouterHarness::new(&f);
+    let company = f.company.id;
+    let department = f
+        .departments()
+        .create_department(
+            f.owner.id,
+            company,
+            DepartmentWrite {
+                name: "History scope".into(),
+                slug: "history-scope".into(),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap()
+        .id;
+    let principal: Uuid = sqlx::query_scalar(
+        "SELECT principal_id FROM department_members WHERE company_id=$1 AND root_user_id=$2",
+    )
+    .bind(company)
+    .bind(f.member.id)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    f.departments()
+        .assign_role(
+            f.owner.id,
+            company,
+            department,
+            DepartmentRoleAssignment {
+                principal: PrincipalId::new(principal),
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let provenance = serde_json::to_value(crate::entities::creation::CreationProvenance::user(
+        f.owner.id,
+    ))
+    .unwrap();
+    // Equal timestamps force the ID to break ties. One high-level row never enters the
+    // low-level manager's count or first-page cursor.
+    for number in 1..=23 {
+        sqlx::query(
+            "INSERT INTO learnings (id, company_id, department_id, scope, kind, text, access_level,
+               origin, created_by, state, retired_at, retired_by, retired_reason)
+             VALUES ($1, $2, $3, 'department', 'rule', $4, $5, 'manual', $6, 'retired',
+                     '2026-12-01T10:00:00Z'::timestamptz, $6, 'manual')",
+        )
+        .bind(Uuid::from_u128(number))
+        .bind(company)
+        .bind(department.as_uuid())
+        .bind(format!("Retired history item {number}"))
+        .bind(if number == 23 { 9_i16 } else { 0 })
+        .bind(&provenance)
+        .execute(f.persistence.pool())
+        .await
+        .unwrap();
+    }
+    let path = format!(
+        "/api/companies/{company}/learnings/history?scope=department&owner_id={department}"
+    );
+    let (status, page) = h.json_req(f.member.id, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 20);
+    assert_eq!(page["items"][0]["id"], json!(Uuid::from_u128(22)));
+    assert_eq!(page["remaining"], 2);
+    assert_eq!(page["next"]["id"], json!(Uuid::from_u128(3)));
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    params.append_pair("before", page["next"]["retired_at"].as_str().unwrap());
+    params.append_pair("before_id", page["next"]["id"].as_str().unwrap());
+    let path = format!("{path}&{}", params.finish());
+    let (status, next) = h.json_req(f.member.id, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_eq!(next["items"][0]["id"], json!(Uuid::from_u128(2)));
+    assert_eq!(next["items"][1]["id"], json!(Uuid::from_u128(1)));
+    assert_eq!(next["remaining"], 0);
+    assert!(next["next"].is_null());
+    let (status, _) = h.json_req(f.stranger.id, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn learning_manual_add_command_replays_after_capacity_and_retirement() {
+    use crate::application::learning::limits::MAX_DEPARTMENT_RULES;
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let h = RouterHarness::new(&f);
+    let company = f.company.id;
+    let department = f
+        .departments()
+        .create_department(
+            f.owner.id,
+            company,
+            DepartmentWrite {
+                name: "Command test".into(),
+                slug: "command-test".into(),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let path = format!(
+        "/api/companies/{company}/departments/{}/learnings",
+        department.id
+    );
+    for index in 1..MAX_DEPARTMENT_RULES {
+        let (status, body) = h
+            .json_req(
+                f.owner.id,
+                Method::POST,
+                &path,
+                Some(json!({
+                    "command_key": format!("fill-{index}"), "text": format!("Rule {index}"),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let add = || {
+        h.json_req(
+            f.owner.id,
+            Method::POST,
+            &path,
+            Some(json!({
+                "command_key": "last-slot", "text": "One committed rule",
+            })),
+        )
+    };
+    let (a, b) = tokio::join!(add(), add());
+    assert_eq!(a.0, StatusCode::CREATED, "{}", a.1);
+    assert_eq!(a, b);
+    let id: Uuid = serde_json::from_value(a.1["id"].clone()).unwrap();
+    let (count, receipts): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM learnings
+                  WHERE company_id=$1 AND department_id=$2 AND state='active'),
+                (SELECT count(*) FROM learning_add_commands
+                  WHERE company_id=$1 AND actor_id=$3 AND command_key='last-slot' AND learning_id=$4)",
+    )
+    .bind(company)
+    .bind(department.id.as_uuid())
+    .bind(f.owner.id)
+    .bind(id)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!((count, receipts), (MAX_DEPARTMENT_RULES as i64, 1));
+    let (status, _) = h
+        .json_req(
+            f.owner.id,
+            Method::POST,
+            &path,
+            Some(json!({
+                "command_key": "last-slot", "text": "A different rule",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let other_path = format!("/api/companies/{company}/channels/{}/learnings", f.channel);
+    let (status, _) = h
+        .json_req(
+            f.owner.id,
+            Method::POST,
+            &other_path,
+            Some(json!({
+                "command_key": "last-slot", "text": "One committed rule",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for input in [
+        json!({"text": "Missing key"}),
+        json!({"command_key": "space key", "text": "Invalid key"}),
+    ] {
+        let (status, _) = h
+            .json_req(f.owner.id, Method::POST, &path, Some(input))
+            .await;
+        assert!(status.is_client_error());
+    }
+    let retired =
+        h.uc.retire_manual(
+            f.owner.id,
+            crate::domain::workflow::CompanyId::new(company),
+            crate::entities::learning::LearningId::new(id),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(!retired.state.is_active());
+    let (status, replay) = add().await;
+    assert_eq!(status, StatusCode::CREATED, "{replay}");
+    assert_eq!(replay["id"], a.1["id"]);
+    assert_eq!(
+        replay["state"],
+        serde_json::to_value(retired.state).unwrap()
+    );
 }
 
 /// Browser fixtures for `scripts/tests/learning-browser.mjs` (`plan/.archive/feedback-learning` 06): the
@@ -956,11 +1312,53 @@ async fn dump_learning_browser_fixtures() {
     };
     let write = |name: &str, html: String| std::fs::write(directory.join(name), html).unwrap();
 
-    let section = get(format!(
-        "/ui/departments/{d}/learnings/panel?company_id={cid}"
-    ))
-    .await;
-    write("department.html", page("Learning", &section));
+    let url = format!("/ui/departments/{d}?company_id={cid}&tab=learning");
+    let workspace = learning_workspace(f);
+    let read = |url: String| {
+        let workspace = workspace.clone();
+        async move {
+            let (status, html) =
+                crate::adapters::http::routes::department_workspace::serve_for_tests_with_learning(
+                    f.owner.clone(),
+                    workspace,
+                    f.companies.clone(),
+                    Some(h.uc.clone()),
+                    &url,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{url}: {html}");
+            html
+        }
+    };
+    write("department.html", read(url.clone()).await);
+    write("department-url.txt", url.clone());
+    write(
+        "department-poll.html",
+        read(format!("{url}&part=workspace")).await,
+    );
+    write(
+        "department-overview.html",
+        read(format!(
+            "/ui/departments/{d}?company_id={cid}&tab=overview&part=workspace"
+        ))
+        .await,
+    );
+    for (name, path) in [
+        (
+            "department-skills.html",
+            format!("/ui/departments/{d}/skills?company_id={cid}"),
+        ),
+        (
+            "department-fold.html",
+            format!("/ui/departments/{d}/learnings/fold?company_id={cid}"),
+        ),
+        (
+            "department-usage.html",
+            format!("/ui/learnings/{}/usage?company_id={cid}", rule.id.as_uuid()),
+        ),
+    ] {
+        write(name, get(path).await);
+    }
     let revision =
         h.uc.department_overview(f.owner.id, company, dept.id)
             .await
@@ -976,10 +1374,44 @@ async fn dump_learning_browser_fixtures() {
         .await,
     );
     write(
+        "department-pass.html",
+        post(
+            format!("/ui/departments/{d}/learning-pass?company_id={cid}"),
+            "interval_seconds=21600&analyst_agent_id=".into(),
+        )
+        .await,
+    );
+    write("department-review.html", read(url.clone()).await);
+    let review_revision =
+        h.uc.department_overview(f.owner.id, company, dept.id)
+            .await
+            .unwrap()
+            .settings
+            .revision;
+    write(
         "department-added.html",
         post(
             format!("/ui/departments/{d}/learnings?company_id={cid}"),
-            "text=Quote+prices+in+EUR.&access_level=0".into(),
+            "command_key=dept-add-fixture&text=Quote+prices+in+EUR.&access_level=0".into(),
+        )
+        .await,
+    );
+    let added =
+        h.uc.department_overview(f.owner.id, company, dept.id)
+            .await
+            .unwrap()
+            .active
+            .into_iter()
+            .find(|row| row.text.as_deref() == Some("Quote prices in EUR."))
+            .unwrap();
+    write(
+        "department-edited.html",
+        post(
+            format!(
+                "/ui/departments/{d}/learnings/{}/supersede?company_id={cid}",
+                added.id.as_uuid()
+            ),
+            "text=Confirm+prices+in+EUR.&access_level=0".into(),
         )
         .await,
     );
@@ -993,6 +1425,31 @@ async fn dump_learning_browser_fixtures() {
             String::new(),
         )
         .await,
+    );
+    let mode_path = format!("/ui/departments/{d}/learning-mode?company_id={cid}");
+    let auto = post(
+        mode_path.clone(),
+        format!("expected_revision={review_revision}&mode=auto&reason=Enable+automatic+learning"),
+    )
+    .await;
+    assert!(auto.contains("Learning mode saved."));
+    let conflict = post(
+        mode_path,
+        format!("expected_revision={review_revision}&mode=review&reason=Stale+revision"),
+    )
+    .await;
+    assert!(conflict.contains("role=\"alert\""), "{conflict}");
+    let settings =
+        h.uc.department_overview(f.owner.id, company, dept.id)
+            .await
+            .unwrap()
+            .settings;
+    assert_eq!(settings.mode.as_str(), "auto");
+    assert_eq!(settings.revision, review_revision + 1);
+    write("department-conflict.html", conflict);
+    write(
+        "department-poll-auto.html",
+        read(format!("{url}&part=workspace")).await,
     );
     for (name, channel) in [("desk.html", members.id), ("desk-public.html", public.id)] {
         let card = get(format!("/ui/channels/{channel}/learning?company_id={cid}")).await;
@@ -1012,6 +1469,103 @@ async fn dump_learning_browser_fixtures() {
         )
         .await,
     );
+    use crate::application::ports::department::DepartmentRoleAssignment;
+    use crate::entities::{department::DepartmentRole, transport::PrincipalId};
+    let principal: Uuid = sqlx::query_scalar(
+        "SELECT principal_id FROM department_members WHERE company_id=$1 AND root_user_id=$2",
+    )
+    .bind(cid)
+    .bind(f.member.id)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    f.departments()
+        .assign_role(
+            f.owner.id,
+            cid,
+            dept.id,
+            DepartmentRoleAssignment {
+                principal: PrincipalId::new(principal),
+                role: DepartmentRole::Lead,
+                decider: false,
+            },
+        )
+        .await
+        .unwrap();
+    let add_path = format!("/ui/departments/{d}/learnings?company_id={cid}");
+    let (status, error) = h
+        .ui_req(
+            f.member.id,
+            Method::POST,
+            &add_path,
+            Some("command_key=clearance-fixture&text=Restricted+rule&access_level=9"),
+            same,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        error.contains("below level 9") && error.contains("role=\"alert\""),
+        "{error}"
+    );
+    write("department-clearance.html", error);
+    let initial_count =
+        h.uc.department_overview(f.owner.id, company, dept.id)
+            .await
+            .unwrap()
+            .active
+            .len();
+    assert_eq!(initial_count, 1, "the restricted write was refused");
+    for i in initial_count..crate::application::learning::limits::MAX_DEPARTMENT_RULES {
+        post(
+            add_path.clone(),
+            format!("command_key=cap-seed-{i}&text=Cap+fixture+{i}&access_level=0"),
+        )
+        .await;
+    }
+    let html = post(
+        add_path,
+        "command_key=cap-fixture&text=Beyond+the+cap&access_level=0".into(),
+    )
+    .await;
+    assert!(
+        html.contains(crate::application::learning::CAP_REACHED_CODE)
+            && html.contains("role=\"alert\""),
+        "{html}"
+    );
+    write("department-cap.html", html);
+    let workflow = seed_workflow(
+        f, cid, d,
+        "version: 1\nname: Fold fixture\nsteps:\n  alpha:\n    type: agent.run\n  beta:\n    type: agent.run\n  gamma:\n    type: agent.run\n",
+    ).await;
+    for step in ["alpha", "beta", "gamma"] {
+        h.uc.add_manual(
+            f.owner.id,
+            company,
+            crate::application::learning::AddLearning {
+                scope: crate::entities::learning::LearningScope::Step {
+                    workflow_id: crate::domain::workflow::WorkflowId::new(workflow),
+                    step_key: step.into(),
+                },
+                kind: crate::entities::learning::LearningKind::Rule,
+                text: format!("Visible rule for {step}"),
+                label: None,
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    for step in ["alpha", "beta", "gamma"] {
+        let fragment = get(format!(
+            "/ui/workflows/{workflow}/learnings/fold?company_id={cid}&step_key={step}"
+        ))
+        .await;
+        assert!(fragment.contains(&format!("Visible rule for {step}")));
+        if step == "alpha" {
+            write("workflow-fold.html", page("Fold step practices", &fragment));
+        }
+        write(&format!("workflow-fold-{step}.html"), fragment);
+    }
     write(
         "app.js",
         crate::adapters::http::pages::application_javascript().to_owned(),

@@ -68,6 +68,7 @@ impl RevisionRow {
                 assignment: skill.assignment_id,
                 skill: skill.skill.skill_id,
                 name: skill.skill.name.as_str().to_owned(),
+                access_level: skill.skill.access_level,
             })
             .collect::<Vec<_>>();
         Ok(SelectedAgentSummary {

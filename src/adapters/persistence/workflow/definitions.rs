@@ -190,6 +190,19 @@ impl WorkflowDefinitions for PostgresPersistence {
     }
     async fn publish(&self, prepared: PreparedPublication) -> AppResult<Arc<PublishedBundle>> {
         let request = &prepared.command().request;
+        let source = prepared.command().draft.source();
+        let steps =
+            crate::application::workflow::authoring::extract_model_step_labels_from_str(source);
+        let bindings = if request.practice_moves.is_empty() {
+            super::source_metadata::BoundModelSteps::default()
+        } else {
+            super::source_metadata::BoundModelSteps::load_on(
+                &mut *self.pool.acquire().await?,
+                request.target.company,
+                request.target.workflow.as_uuid(),
+            )
+            .await?
+        };
         let mut tx = management::begin(self, request.target.company, request.target.actor).await?;
         management::authorize_target_on(
             &mut tx,
@@ -198,7 +211,7 @@ impl WorkflowDefinitions for PostgresPersistence {
             ManagementTarget::Definition(request.target.workflow),
         )
         .await?;
-        let bundle = publish_on(&mut tx, &prepared).await?;
+        let bundle = publish_with_steps_on(&mut tx, &prepared, &steps, &bindings).await?;
         tx.commit().await?;
         Ok(bundle)
     }
@@ -210,6 +223,32 @@ impl WorkflowDefinitions for PostgresPersistence {
 pub(super) async fn publish_on(
     tx: &mut Transaction<'_, Postgres>,
     prepared: &PreparedPublication,
+) -> AppResult<Arc<PublishedBundle>> {
+    let command = prepared.command();
+    let steps = crate::application::workflow::authoring::extract_model_step_labels_from_str(
+        command.draft.source(),
+    );
+    let bindings = if command.request.practice_moves.is_empty() {
+        super::source_metadata::BoundModelSteps::default()
+    } else {
+        super::source_metadata::BoundModelSteps::load_on(
+            tx,
+            command.draft.company(),
+            command.draft.workflow().as_uuid(),
+        )
+        .await?
+    };
+    publish_with_steps_on(tx, prepared, &steps, &bindings).await
+}
+
+async fn publish_with_steps_on(
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &PreparedPublication,
+    steps: &std::collections::BTreeMap<
+        String,
+        crate::application::workflow::authoring::ModelStepDescriptor,
+    >,
+    bindings: &super::source_metadata::BoundModelSteps,
 ) -> AppResult<Arc<PublishedBundle>> {
     let command = prepared.command();
     let request = &command.request;
@@ -238,7 +277,7 @@ pub(super) async fn publish_on(
     super::agent_publication::verify_on(tx, &command.bundle).await?;
     verify_children(tx, &command.bundle).await?;
     verify_selections_on(tx, command).await?;
-    insert_version(tx, command).await?;
+    insert_version(tx, command, steps, bindings).await?;
     event(
         tx,
         &command.draft,
@@ -417,6 +456,11 @@ async fn verify_selections_on(
 async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     command: &PublishedCommand,
+    steps: &std::collections::BTreeMap<
+        String,
+        crate::application::workflow::authoring::ModelStepDescriptor,
+    >,
+    bindings: &super::source_metadata::BoundModelSteps,
 ) -> AppResult<()> {
     let request = &command.request;
     let draft = &command.draft;
@@ -428,7 +472,8 @@ async fn insert_version(
         draft.company(),
         draft.workflow(),
         request.target.actor,
-        draft.source(),
+        steps,
+        bindings,
         &canonical_moves,
     )
     .await?;
@@ -436,7 +481,7 @@ async fn insert_version(
         tx,
         draft.company(),
         draft.workflow().as_uuid(),
-        draft.source(),
+        steps,
     )
     .await?;
     let practice_moves_json = serde_json::to_value(&canonical_moves).map_err(|_| invalid())?;

@@ -79,22 +79,34 @@ pub(crate) async fn record_run_practices_on(
     practices: &PreparedPractices,
     skills: &PreparedSkills,
 ) -> AppResult<()> {
-    for key in expected_keys(practices, skills) {
-        sqlx::query(
-            "INSERT INTO run_practices \
-             (company_id, run_id, execution_id, learning_id, skill_revision_id, layer) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(company.as_uuid())
-        .bind(run.as_uuid())
-        .bind(execution.as_uuid())
-        .bind(key.learning_id)
-        .bind(key.skill_revision_id)
-        .bind(key.layer)
-        .execute(&mut *db)
-        .await?;
+    let keys = expected_keys(practices, skills);
+    if keys.is_empty() {
+        return Ok(());
     }
+    let mut learning_ids = Vec::with_capacity(keys.len());
+    let mut revision_ids = Vec::with_capacity(keys.len());
+    let mut layers = Vec::with_capacity(keys.len());
+    for key in keys {
+        learning_ids.push(key.learning_id);
+        revision_ids.push(key.skill_revision_id);
+        layers.push(key.layer);
+    }
+    sqlx::query(
+        "INSERT INTO run_practices \
+         (company_id, run_id, execution_id, learning_id, skill_revision_id, layer) \
+         SELECT $1, $2, $3, practice.learning_id, practice.skill_revision_id, practice.layer \
+           FROM unnest($4::uuid[], $5::uuid[], $6::text[]) \
+                AS practice(learning_id, skill_revision_id, layer) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(company.as_uuid())
+    .bind(run.as_uuid())
+    .bind(execution.as_uuid())
+    .bind(learning_ids)
+    .bind(revision_ids)
+    .bind(layers)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -266,13 +278,11 @@ pub(crate) async fn load_step_skills_from_run_practices(
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT sr.skill_id, rp.skill_revision_id AS revision_id, sr.number AS revision_number, \
-                s.slug::text AS slug, sr.name, rp.layer, \
+                sr.slug::text AS slug, sr.name, rp.layer, \
                 octet_length(sr.instructions)::integer AS instructions_len \
            FROM run_practices AS rp \
            JOIN skill_revisions AS sr \
              ON sr.company_id = rp.company_id AND sr.id = rp.skill_revision_id \
-           JOIN skills AS s \
-             ON s.company_id = sr.company_id AND s.id = sr.skill_id \
           WHERE rp.company_id = $1 AND rp.run_id = $2 AND rp.execution_id = $3 \
             AND rp.skill_revision_id IS NOT NULL \
           ORDER BY CASE rp.layer \
@@ -282,7 +292,7 @@ pub(crate) async fn load_step_skills_from_run_practices(
                      WHEN 'agent' THEN 3 \
                      ELSE 4 \
                    END ASC, \
-                   s.slug ASC, sr.id ASC",
+                   sr.slug ASC, sr.id ASC",
     )
     .bind(company.as_uuid())
     .bind(run.as_uuid())

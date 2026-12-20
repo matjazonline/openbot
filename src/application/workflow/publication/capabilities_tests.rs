@@ -3,6 +3,7 @@ use crate::application::agent::{AgentKey, SkillSnapshot};
 
 fn skill(name_: &str, id: u128, required: Vec<TypeName>) -> SkillSnapshot {
     SkillSnapshot {
+        access_level: crate::entities::access_level::AccessLevel::PUBLIC,
         unit_id: uuid::Uuid::nil(),
         description: "Skill instructions".into(),
         files: Vec::new(),

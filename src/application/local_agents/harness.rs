@@ -86,6 +86,13 @@ pub struct NativeBundle {
 impl NativeBundle {
     pub fn from_definition(definition: &ResolvedAgentDefinition) -> AppResult<Self> {
         definition.validate()?;
+        if definition.skills.iter().any(|entry| {
+            entry.skill.access_level > crate::entities::access_level::AccessLevel::PUBLIC
+        }) {
+            return Err(AppError::Forbidden(
+                "Native agent bundles require public skill revisions.".into(),
+            ));
+        }
         if definition.tools.iter().any(|tool| {
             !matches!(
                 tool.binding.source,
@@ -193,6 +200,7 @@ mod tests {
             definition.skills.push(ResolvedAgentSkill {
                 assignment_id: AgentSkillAssignmentId::new(Uuid::new_v4()),
                 skill: SkillSnapshot {
+                    access_level: crate::entities::access_level::AccessLevel::PUBLIC,
                     unit_id: uuid::Uuid::nil(),
                     company_id: company,
                     skill_id: Uuid::new_v4(),

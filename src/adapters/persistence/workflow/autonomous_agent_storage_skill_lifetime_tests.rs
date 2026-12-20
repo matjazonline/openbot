@@ -40,6 +40,7 @@ impl SkillHistory {
         value.skills.push(ResolvedAgentSkill {
             assignment_id: AgentSkillAssignmentId::new(assignment),
             skill: SkillSnapshot {
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
                 unit_id: uuid::Uuid::nil(),
                 description: "Skill instructions".into(),
                 files: Vec::new(),
@@ -187,13 +188,14 @@ async fn autonomous_agent_storage_skill_delete_preserves_history_and_cannot_revi
             .execute(&mut *tx)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO skill_revisions(id,company_id,skill_id,number,name,description,instructions,created_by) VALUES($1,$2,$3,1,$4,$5,'Replacement shared text.',$6)")
+        sqlx::query("INSERT INTO skill_revisions(id,company_id,skill_id,number,name,description,instructions,created_by,slug) VALUES($1,$2,$3,1,$4,$5,'Replacement shared text.',$6,$7)")
             .bind(rev_id)
             .bind(saved.f.binding.target.company.as_uuid())
             .bind(saved.skill.id)
             .bind(&replacement.name)
             .bind(&replacement.description)
             .bind(&provenance)
+            .bind(replacement.slug.as_str())
             .execute(&mut *tx)
             .await
             .unwrap();

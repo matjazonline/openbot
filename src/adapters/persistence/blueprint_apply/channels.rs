@@ -160,6 +160,7 @@ async fn update_on(
         context.hold.edit_budget(),
     ))
     .await
+    .map(|_| ())
 }
 
 /// A new desk or room of `unit` before its stated settings.

@@ -30,9 +30,13 @@ const team = [
 ];
 
 const deskPages = ['desk-classic-create', 'desk-classic-edit', 'desk-modern-create', 'desk-modern-edit'];
-const bindingRequest = fixture('desk-modern-edit.html').match(/hx-get="([^" ]*\/bindings\?[^" ]*)"/)?.[1];
-assert.ok(bindingRequest, 'the modern edit pane has its real lazy binding request');
-const bindingPath = new URL(bindingRequest, 'http://127.0.0.1').pathname;
+const modernEdit = fixture('desk-modern-edit.html');
+const lazyDeskPaths = new Set(
+  [...modernEdit.matchAll(/hx-get="([^" ]*\/(?:bindings|chat-mirror|learning)\?[^" ]*)"/g)]
+    .map(match => new URL(match[1], 'http://127.0.0.1').pathname)
+);
+assert.ok([...lazyDeskPaths].some(path => path.endsWith('/bindings')), 'the modern edit pane loads its bindings');
+
 
 async function verifyDeskAccessForms(page, base, context) {
   for (const variant of deskPages) {
@@ -130,13 +134,8 @@ test('form feedback and another member’s team autocomplete stay text under pro
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ success: true, members: team }));
       return;
     }
-    if (pathname === bindingPath) {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Binding pane fixture</p>');
-      return;
-    }
-    // The desk's lazy Learning card (feedback learning); its markup has its own protocol.
-    if (/^\/ui\/channels\/[0-9a-f-]+\/learning$/.test(pathname)) {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Learning card fixture</p>');
+    if (request.method === 'GET' && lazyDeskPaths.has(pathname)) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Desk panel fixture</p>');
       return;
     }
     if (pathname === '/api/user/register' || pathname === '/api/user/login') {

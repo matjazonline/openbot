@@ -439,3 +439,250 @@ async fn blueprint_ui_foreign_unit_under_the_owners_path_is_not_found() {
         .unwrap();
     assert_eq!(still, yaml);
 }
+
+async fn managed_blueprint_learning_desk(
+    f: &Fixture,
+    unit: DepartmentId,
+) -> (crate::application::learning::LearningUseCases, Uuid) {
+    sqlx::query(
+        "INSERT INTO company_model_connections
+           (company_id,unit_id,provider,api_key,models,default_for_unit)
+         SELECT $1,id,'openai','sk-test-blueprint',ARRAY['gpt-4o-mini'],true
+           FROM departments WHERE company_id=$1 AND is_root",
+    )
+    .bind(f.company.id)
+    .execute(f.persistence.pool())
+    .await
+    .unwrap();
+    let desk = crate::adapters::persistence::test_support::create_channel(
+        &f.persistence,
+        f.company.id,
+        crate::application::ports::channel::ChannelWrite {
+            name: "Blueprint support desk".into(),
+            slug: "blueprint-support-desk".into(),
+            department_id: Some(unit),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    (
+        crate::application::learning::LearningUseCases::new(f.persistence.clone()),
+        desk.id,
+    )
+}
+
+#[tokio::test]
+async fn blueprint_ui_learning_pass_is_excluded_and_cannot_be_imported() {
+    use crate::application::learning::SetDepartmentMode;
+    use crate::domain::workflow::CompanyId;
+    use crate::entities::learning::LearningMode;
+
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let unit = create(&f, "Blueprint Learning", "blueprint-learning").await;
+    let (learning, _) = managed_blueprint_learning_desk(&f, unit).await;
+    let company = CompanyId::new(f.company.id);
+    let initial = learning
+        .department_overview(f.owner.id, company, unit)
+        .await
+        .unwrap();
+    let enabled = learning
+        .set_department_mode(
+            f.owner.id,
+            company,
+            unit,
+            SetDepartmentMode {
+                mode: LearningMode::Review,
+                expected_revision: initial.settings.revision,
+                reason: "Enable learning".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let (yaml, _) = blueprints_of(&f)
+        .export_for_page(f.owner.id, f.company.id, unit)
+        .await
+        .unwrap();
+    learning
+        .set_department_mode(
+            f.owner.id,
+            company,
+            unit,
+            SetDepartmentMode {
+                mode: LearningMode::Off,
+                expected_revision: enabled.revision,
+                reason: "Disable learning".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let renamed = yaml.replacen("name: Blueprint Learning", "name: Learning Operations", 1);
+    let html = previewed(
+        &f,
+        &f.owner,
+        unit,
+        &[("document", None, renamed.as_bytes())],
+    )
+    .await
+    .unwrap();
+    assert!(
+        !yaml.contains("Learning pass ·") && !yaml.contains("learning-analyst"),
+        "{yaml}"
+    );
+    assert!(!html.contains("set_schedule_enabled"), "{html}");
+    let applied = apply_preview(&f, unit, &renamed, &html).await;
+    assert!(
+        applied.contains("Applied the blueprint: 1 operation"),
+        "{applied}"
+    );
+    let (fresh, _) = blueprints_of(&f)
+        .export_for_page(f.owner.id, f.company.id, unit)
+        .await
+        .unwrap();
+    assert_eq!(renamed, fresh);
+    let managed: (Uuid, Uuid, bool, bool) = sqlx::query_as(
+        "SELECT unit.learning_pass_workflow_id, unit.learning_pass_binding_id, binding.active, schedule.enabled
+         FROM departments AS unit
+         JOIN workflow_bindings AS binding ON binding.company_id = unit.company_id AND binding.id = unit.learning_pass_binding_id
+         JOIN channel_schedules AS schedule ON schedule.company_id = unit.company_id AND schedule.id = unit.learning_pass_schedule_id
+         WHERE unit.company_id = $1 AND unit.id = $2",
+    )
+    .bind(f.company.id)
+    .bind(unit.as_uuid())
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    assert!(!managed.2 && !managed.3);
+
+    let sibling = create(&f, "Blueprint Sibling", "blueprint-sibling").await;
+    for target in [
+        "template: {name: learning-review}".to_owned(),
+        format!("procedure: {{id: {}}}", managed.0),
+    ] {
+        let authored = format!(
+            "format_version: 1\nunit:\n  slug: blueprint-sibling\n  desk:\n    bindings:\n    - {target}\n"
+        );
+        let preview = previewed(
+            &f,
+            &f.owner,
+            sibling,
+            &[("document", None, authored.as_bytes())],
+        )
+        .await
+        .unwrap();
+        assert!(
+            preview.contains("learning.schedule_managed_by_department"),
+            "{preview}"
+        );
+        assert!(!preview.contains("plan_digest"), "{preview}");
+    }
+}
+
+async fn apply_preview(f: &Fixture, unit: DepartmentId, yaml: &str, preview: &str) -> String {
+    let response = apply(
+        workspace(f, &f.owner),
+        Path((f.company.id, unit.as_uuid())),
+        apply_form(
+            yaml,
+            hidden(preview, "plan_digest"),
+            &hidden(preview, "key"),
+            "Blueprint changes",
+        ),
+    )
+    .await
+    .unwrap();
+    body(response).await.2
+}
+
+#[tokio::test]
+async fn blueprint_ui_rejects_making_an_auto_desk_public_in_preview() {
+    use crate::application::learning::SetDeskMode;
+    use crate::domain::workflow::CompanyId;
+    use crate::entities::learning::LearningMode;
+
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let unit = create(&f, "Blueprint Policy", "blueprint-policy").await;
+    let (learning, desk) = managed_blueprint_learning_desk(&f, unit).await;
+    let company = CompanyId::new(f.company.id);
+    let (yaml, _) = blueprints_of(&f)
+        .export_for_page(f.owner.id, f.company.id, unit)
+        .await
+        .unwrap();
+    let yaml = yaml
+        .replace("name: Blueprint Policy", "name: Public Policy")
+        .replace("access: members", "access: public");
+    assert!(yaml.contains("access: public"), "{yaml}");
+    let before = previewed(&f, &f.owner, unit, &[("document", None, yaml.as_bytes())])
+        .await
+        .unwrap();
+    assert!(before.contains(r#"data-op="update_desk""#), "{before}");
+
+    let overview = learning
+        .desk_overview(f.owner.id, company, desk)
+        .await
+        .unwrap();
+    let auto = learning
+        .set_desk_mode(
+            f.owner.id,
+            company,
+            desk,
+            SetDeskMode {
+                mode: Some(LearningMode::Auto),
+                expected_revision: overview.settings.revision,
+                reason: "Auto desk".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let html = previewed(&f, &f.owner, unit, &[("document", None, yaml.as_bytes())])
+        .await
+        .unwrap();
+    assert!(
+        html.contains("Public desks cannot use automatic learning mode"),
+        "{html}"
+    );
+    assert!(!html.contains("plan_digest"), "{html}");
+
+    let rejected = apply_preview(&f, unit, &yaml, &before).await;
+    assert!(
+        rejected.contains("Public desks cannot use automatic learning mode"),
+        "{rejected}"
+    );
+    let (name, access): (String, String) = sqlx::query_as(
+        "SELECT unit.name, desk.access_mode FROM departments AS unit JOIN channels AS desk
+             ON desk.company_id = unit.company_id AND desk.department_id = unit.id
+         WHERE unit.company_id = $1 AND desk.id = $2",
+    )
+    .bind(f.company.id)
+    .bind(desk)
+    .fetch_one(f.persistence.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (name.as_str(), access.as_str()),
+        ("Blueprint Policy", "members")
+    );
+    learning
+        .set_desk_mode(
+            f.owner.id,
+            company,
+            desk,
+            SetDeskMode {
+                mode: Some(LearningMode::Review),
+                expected_revision: auto.revision,
+                reason: "Review public feedback".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let review = previewed(&f, &f.owner, unit, &[("document", None, yaml.as_bytes())])
+        .await
+        .unwrap();
+    assert!(review.contains(r#"data-op="update_desk""#), "{review}");
+    let applied = apply_preview(&f, unit, &yaml, &review).await;
+    assert!(applied.contains("Applied the blueprint"), "{applied}");
+}

@@ -71,6 +71,20 @@ pub(super) async fn capture_on(
     .await?;
     let tools = super::tools::resolve_tools(tx, scope.company, &bindings, model.is_none()).await?;
     let skills = capture_skills(tx, scope).await?;
+    let clearance = super::super::workflow::knowledge::actor_level_on(
+        tx,
+        scope.company,
+        Some(scope.actor.user_id()),
+    )
+    .await?;
+    if skills
+        .iter()
+        .any(|entry| entry.skill.access_level > clearance)
+    {
+        return Err(AppError::Forbidden(
+            "A pinned skill revision exceeds your access level.".into(),
+        ));
+    }
     // Read under the capture's row locks: what is published is in the agent's reach (01B.2).
     super::super::unit_resources::check_agent_reach_on(
         tx,
@@ -233,6 +247,7 @@ fn resolved_skill(
             skill_id: skill.id,
             revision_id: skill.current_revision_id,
             revision_number: skill.revision_number,
+            access_level: skill.access_level,
             name: TypeName::parse(skill.slug.as_str()).map_err(|_| invalid())?,
             display_name: skill.name.clone(),
             instructions: skill.instructions.clone(),

@@ -169,7 +169,7 @@ impl WorkflowStorageMaintenance for PostgresPersistence {
             "WITH expired AS MATERIALIZED (
                 SELECT signal.company_id, signal.id
                   FROM learning_signals AS signal
-                 WHERE signal.state IN ('handled', 'dropped')
+                 WHERE signal.state IN ('handled', 'dismissed', 'dropped')
                    AND signal.handled_at <= clock_timestamp() - interval '90 days'
                  ORDER BY signal.handled_at, signal.id
                  LIMIT $1
@@ -187,11 +187,24 @@ impl WorkflowStorageMaintenance for PostgresPersistence {
         tx.commit().await?;
         Ok(count)
     }
-    async fn oldest_terminal_root(&self) -> AppResult<Option<DateTime<Utc>>> {
+    async fn observe_retention(&self) -> AppResult<RetentionObservation> {
         let mut tx = begin(&self.pool).await?;
-        let oldest = sqlx::query_scalar("SELECT min(finished_at) FROM workflow_runs WHERE parent_run_id IS NULL AND state IN ('succeeded','failed','cancelled')")
-            .fetch_one(&mut *tx).await?;
+        // Observe all terminal trees, including those still inside their retention period.
+        let (oldest_eligible_finished_at, protected_roots) = sqlx::query_as(concat!(
+            "SELECT min(candidate.finished_at) FILTER (WHERE eligibility.eligible),
+                    count(*) FILTER (WHERE NOT eligibility.eligible)
+             FROM workflow_runs AS candidate
+             CROSS JOIN LATERAL (",
+            include_str!("storage_retention_eligible.sql"),
+            ") AS eligibility(eligible)
+             WHERE candidate.parent_run_id IS NULL AND candidate.state IN ('succeeded','failed','cancelled')",
+        ))
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
-        Ok(oldest)
+        Ok(RetentionObservation {
+            oldest_eligible_finished_at,
+            protected_roots,
+        })
     }
 }

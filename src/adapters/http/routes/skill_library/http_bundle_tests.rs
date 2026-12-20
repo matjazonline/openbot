@@ -3,6 +3,42 @@ use axum::body::Bytes;
 
 const CONTENT_TYPE: &str = "multipart/form-data; boundary=skill-boundary";
 
+#[tokio::test]
+async fn restricted_skill_zip_export_is_refused_to_the_owner() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let (app, authority) = app(&f).await;
+    let owner = cookie(&f, &authority, f.owner).await;
+    let mut input = payload("restricted-zip");
+    input["access_level"] = json!(6);
+    let created = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            &format!("/api/companies/{}/skills", f.company),
+            &owner,
+            serde_json::to_vec(&input).unwrap(),
+            "application/json",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let skill: Skill = serde_json::from_value(value(created).await).unwrap();
+    let download = app
+        .oneshot(request(
+            "GET",
+            &format!("/ui/companies/{}/skills/{}/bundle", f.company, skill.id),
+            &owner,
+            vec![],
+            "application/json",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(download.status(), StatusCode::FORBIDDEN);
+    assert!(!download.headers().contains_key(header::CONTENT_DISPOSITION));
+}
+
 async fn source(app: &Router, owner: &HeaderValue) -> (Skill, Bytes) {
     let mut input = payload("script-directory");
     let asset = SkillFile::from_bytes(
@@ -121,28 +157,30 @@ async fn skill_bundle_http_import_download_replace_and_asset_metadata() {
             .fetch_one(&f.database.pool)
             .await
             .unwrap();
-    let mut company_multipart = format!(
-        "--skill-boundary\r\nContent-Disposition: form-data; name=\"expected_revision_id\"\r\n\r\n{current_rev}\r\n"
-    )
-    .into_bytes();
-    company_multipart.extend_from_slice(
-        b"--skill-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"skill.zip\"\r\nContent-Type: application/zip\r\n\r\n",
-    );
-    company_multipart.extend_from_slice(&data);
-    company_multipart.extend_from_slice(b"\r\n--skill-boundary--\r\n");
-    for (uri, body) in [
-        (company_uri, company_multipart),
+    for (uri, expected) in [
+        (company_uri, current_rev),
         (
             format!("/ui/skill-library/{}/bundle", source.id),
-            multipart(&data),
+            source.current_revision_id,
         ),
     ] {
+        let mut body = format!(
+            "--skill-boundary\r\nContent-Disposition: form-data; name=\"expected_revision_id\"\r\n\r\n{expected}\r\n"
+        ).into_bytes();
+        body.extend_from_slice(&multipart(&data));
         let response = app
+            .clone()
+            .oneshot(request("POST", &uri, &owner, body.clone(), CONTENT_TYPE))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let replay = app
             .clone()
             .oneshot(request("POST", &uri, &owner, body, CONTENT_TYPE))
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        let replay = to_bytes(replay.into_body(), 1024 * 1024).await.unwrap();
+        assert!(String::from_utf8_lossy(&replay).contains("modified concurrently"));
         let downloaded = app
             .clone()
             .oneshot(request("GET", &uri, &owner, vec![], "application/json"))

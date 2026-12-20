@@ -14,8 +14,23 @@ async fn skills(
     db: &mut PgConnection,
     scope: AgentPublicationScope,
 ) -> AppResult<Vec<AgentAuthoringSkill>> {
-    let rows:Vec<SkillRow>=sqlx::query_as("SELECT skill.id,selection.assignment_id,rev.name,rev.description,rev.required_tools FROM agent_skills AS selection JOIN skills AS skill ON skill.company_id=selection.company_id AND skill.id=selection.skill_id JOIN skill_revisions AS rev ON rev.skill_id=skill.id AND rev.id=skill.current_revision_id WHERE selection.company_id=$1 AND selection.agent_id=$2 ORDER BY selection.position LIMIT 17")
-        .bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).fetch_all(db).await?;
+    let rows: Vec<SkillRow> = sqlx::query_as(
+        "WITH viewer AS (SELECT public.skill_reader_level($3, $1) AS clearance)
+         SELECT skill.id, selection.assignment_id,
+                CASE WHEN rev.access_level <= viewer.clearance THEN rev.name ELSE 'Restricted skill' END AS name,
+                CASE WHEN rev.access_level <= viewer.clearance THEN rev.description ELSE '' END AS description,
+                CASE WHEN rev.access_level <= viewer.clearance THEN rev.required_tools ELSE '{}'::text[] END AS required_tools
+           FROM agent_skills AS selection
+           JOIN skills AS skill ON skill.company_id = selection.company_id AND skill.id = selection.skill_id
+           JOIN skill_revisions AS rev ON rev.skill_id = skill.id AND rev.id = skill.current_revision_id
+           CROSS JOIN viewer
+          WHERE selection.company_id = $1 AND selection.agent_id = $2 ORDER BY selection.position LIMIT 17",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.agent.as_uuid())
+    .bind(scope.actor.user_id())
+    .fetch_all(db)
+    .await?;
     if rows.len() > crate::entities::agent::MAX_AGENT_SKILLS {
         return Err(invalid());
     }
@@ -127,11 +142,17 @@ async fn active(
         .map(|skill| skill.assignment_id.as_uuid())
         .collect();
     let grants:Vec<GrantRow>=sqlx::query_as("SELECT assignment_id,CASE WHEN revoked_at IS NULL THEN 'live' ELSE 'revoked' END AS access FROM agent_skill_grants WHERE company_id=$1 AND agent_id=$2 AND assignment_id=ANY($3) LIMIT 17")
-        .bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).bind(&ids).fetch_all(db).await?;
+        .bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).bind(&ids).fetch_all(&mut *db).await?;
     let grants: BTreeMap<_, _> = grants
         .into_iter()
         .map(|row| Ok((row.assignment_id, super::status::access(&row.access)?)))
         .collect::<AppResult<_>>()?;
+    let reader_level = super::super::workflow::knowledge::actor_level_on(
+        db,
+        scope.company,
+        Some(scope.actor.user_id()),
+    )
+    .await?;
     let skills = revision
         .definition
         .skills
@@ -140,7 +161,12 @@ async fn active(
             Ok(AgentActiveSkill {
                 assignment: skill.assignment_id,
                 skill: skill.skill.skill_id,
-                name: skill.skill.name,
+                name: if skill.skill.access_level <= reader_level {
+                    skill.skill.name
+                } else {
+                    crate::domain::workflow::TypeName::parse("restricted-skill")
+                        .map_err(|_| invalid())?
+                },
                 access: *grants
                     .get(&skill.assignment_id.as_uuid())
                     .ok_or_else(invalid)?,

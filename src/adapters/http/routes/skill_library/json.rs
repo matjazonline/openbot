@@ -129,8 +129,13 @@ async fn company_revisions(
     State(skills): State<Arc<SkillUseCases>>,
     user: AuthenticatedUser,
     Path((company, id)): Path<(Uuid, Uuid)>,
-) -> AppResult<Json<Vec<crate::entities::skill::SkillRevision>>> {
-    Ok(Json(skills.list_revisions(user.id, company, id).await?))
+    Query(query): Query<PageQuery>,
+) -> AppResult<Json<crate::entities::skill::SkillRevisionPage>> {
+    Ok(Json(
+        skills
+            .list_revisions(user.id, company, id, query.revision_before)
+            .await?,
+    ))
 }
 
 async fn company_restore(

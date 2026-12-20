@@ -217,11 +217,10 @@ impl WorkflowBinding<'_> {
         ) {
             let requested = call
                 .arguments
-                .get("name")
+                .get("revision_id")
                 .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .unwrap_or_default();
-            let result = match self.prepared.skills().find_by_slug(requested) {
+                .and_then(|id| uuid::Uuid::parse_str(id).ok());
+            let result = match requested.and_then(|id| self.prepared.skills().find_revision(id)) {
                 Some(skill) => json!({
                     "skill_id": skill.skill_id,
                     "revision_id": skill.revision_id,

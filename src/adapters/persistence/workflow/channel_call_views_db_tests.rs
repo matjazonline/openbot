@@ -743,3 +743,26 @@ async fn channel_call_views_metrics() {
         .unwrap();
     assert_eq!(gauges(&metrics(&s).await), [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
 }
+
+#[tokio::test]
+async fn channel_call_same_arguments_send_distinct_mcp_write_keys() {
+    use super::super::mcp_tests::support::{Call, mcp_server};
+
+    let server = mcp_server(Call::Json).await;
+    let mut setup = Box::pin(CallSetup::new()).await;
+    let workflow = WorkflowId::new(Uuid::new_v4());
+    let (version, writer) =
+        Box::pin(mcp_writer_child(&mut setup.tool.fixture, &server, workflow)).await;
+    let (desk, _) = setup.add_desk("writer-desk", version, json!({})).await;
+    let claim = setup.claim("channel-call-mcp-positions").await;
+    Box::pin(assert_mcp_child_writes(
+        &setup.tool,
+        claim,
+        writer,
+        &server,
+        DECLARED_CALL,
+        json!({"channel_id":desk.to_string(),"content":{"body":"Same question"}}),
+        "channel_call",
+    ))
+    .await;
+}

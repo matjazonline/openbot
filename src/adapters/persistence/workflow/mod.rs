@@ -222,6 +222,7 @@ mod agent_history_race_fixture;
 mod agent_history_retention;
 #[cfg(test)]
 mod agent_history_retention_fixture;
+pub(in crate::adapters::persistence) mod source_metadata;
 mod storage;
 mod storage_retention;
 

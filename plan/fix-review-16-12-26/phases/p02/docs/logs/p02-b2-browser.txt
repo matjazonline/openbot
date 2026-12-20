@@ -1,0 +1,12 @@
+✔ department Learning section: mode needs a reason, rules are added and retired, status is shown (3559.805875ms)
+✔ desk Learning page: a members-only desk may choose auto, a public desk may not (1402.499084ms)
+✔ publish view: learnings of a removed step can be moved to the replacement step (748.0275ms)
+✔ comment preserves the unfinished exact decision; queued submission settles without stale replacement (4121.988917ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6168.26875

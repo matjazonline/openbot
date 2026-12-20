@@ -60,7 +60,7 @@ pub(crate) async fn update_channel_within(
     pool: &PgPool,
     request: ChannelUpdate,
     budget: EditBudget,
-) -> AppResult<()> {
+) -> AppResult<i64> {
     let started = Instant::now();
     let (company_id, channel_id) = (request.company_id, request.channel_id);
     let mut tx = pool.begin().await.map_err(AppError::from)?;
@@ -72,7 +72,11 @@ pub(crate) async fn update_channel_within(
     let duration_ms = started.elapsed().as_millis() as u64;
 
     let error = match applied {
-        Ok(Ok(())) => return tx.commit().await.map_err(AppError::from),
+        Ok(Ok(count)) => {
+            tx.commit().await?;
+            return Ok(count);
+        }
+
         // A statement or lock wait reaching the bounds `bound_statements_on` set.
         Ok(Err(AppError::DatabaseTimeout(detail))) => AppError::Timeout(format!(
             "Saving this channel waited too long for work already in progress, so nothing was \
@@ -115,7 +119,7 @@ pub(crate) async fn update_channel_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &ChannelUpdate,
     budget: EditBudget,
-) -> AppResult<()> {
+) -> AppResult<i64> {
     bound_statements_on(tx, budget).await?;
     let company = CompanyId::new(request.company_id);
     sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id=$1 FOR SHARE")
@@ -179,6 +183,7 @@ pub(crate) async fn update_channel_on(
     .await?;
     sync_desk_grants_on(tx, company, request.channel_id).await?;
     // A room's settings edit is unit administration (plan 09 01B.2); it snapshots the new name.
+    let is_desk = room.is_none();
     if let Some(room) = room {
         super::room::record_room_on(
             tx,
@@ -189,7 +194,29 @@ pub(crate) async fn update_channel_on(
         )
         .await?;
     }
-    Box::pin(super::workflow::follow_reviewers::refresh_on(tx, company)).await
+    Box::pin(super::workflow::follow_reviewers::refresh_on(tx, company)).await?;
+    if !is_desk || department == current {
+        return Ok(0);
+    }
+    sqlx::query_scalar(
+        "SELECT count(*) FROM layer_skills AS layer
+           JOIN skills AS skill ON skill.company_id=layer.company_id AND skill.id=layer.skill_id
+          WHERE layer.company_id=$1 AND NOT public.unit_reaches($1, $3, skill.unit_id)
+            AND (layer.channel_id=$2 OR public.unit_reaches($1, $3, layer.department_id)
+              OR EXISTS (
+                SELECT 1 FROM workflow_bindings AS binding
+                JOIN workflow_binding_revisions AS config ON config.company_id=binding.company_id
+                  AND config.binding_id=binding.id AND config.revision=binding.configuration_revision
+                JOIN workflow_versions AS version ON version.company_id=config.company_id AND version.id=config.version_id
+                WHERE binding.company_id=$1 AND binding.channel_id=$2 AND binding.active
+                  AND version.workflow_id=layer.workflow_id))",
+    )
+    .bind(company.as_uuid())
+    .bind(request.channel_id)
+    .bind(department.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::from)
 }
 
 /// Bound every statement and lock wait in this transaction.

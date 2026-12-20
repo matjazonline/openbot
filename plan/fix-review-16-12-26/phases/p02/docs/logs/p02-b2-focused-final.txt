@@ -1,0 +1,22 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/review-code)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 2m 54s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 10 tests
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_declined_fold_stays_quiet_and_refuses_a_later_reproposal ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_gather_retries_if_workflow_metadata_changes_while_waiting_for_company ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_inherited_pressure_does_not_call_the_analyst ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_large_gather_fits_managed_pass_context ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_many_steps_preserve_signal_ids_and_step_caps_within_gather_contract ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retire ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_public_fold_skips_quiet_analysis_when_other_input_is_restricted ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_saturated_unowned_layer_does_not_schedule_a_quiet_fold ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::learning_fold_run_practices_matches_prepared_and_recent_use_scoping ... ok
+test application::use_cases::builtin_agent_library::tests::learning_analyst_definition_is_tool_free_and_encodes_all_guidance ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 6211 filtered out; finished in 53.78s

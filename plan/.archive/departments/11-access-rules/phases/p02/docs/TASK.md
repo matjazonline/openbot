@@ -415,7 +415,7 @@ Environment: toolchain 1.95.0, `CARGO_TARGET_DIR=scratchpad/target-b3`, `TEST_DA
 | Check | Command | Result | Log |
 | --- | --- | --- | --- |
 | New tests | `cargo +1.95.0 test --lib -- agent_home_` | 7 passed | `logs/11A-P02-focused.txt` |
-| Mutations | M1 manager check removed → `agent_home_takeover_is_refused_as_not_found` fails; M2 removal refusal removed → `agent_home_one_membership_from_creation_and_moves` fails; source restored (no `MUTATION` left) | both detected | `logs/11A-P02-mutation.txt` |
+| Mutations | M1 manager check removed → `agent_home_takeover_is_refused_as_not_found` fails; M2 removal refusal removed → `agent_home_one_membership_from_creation_and_moves` fails; source restored (no `MUTATION` left) | both detected | `logs/11A-P02-B1-R1-mutation.txt` |
 | Full lib, run 1 | `cargo +1.95.0 test --lib` | 5558 passed, 16 failed; 13 deterministic fallout fixed (see fixture changes), 2 load timeouts, 1 pre-existing | `logs/11A-P02-lib-full.txt`, `logs/11A-P02-lib-failures-rerun.txt` |
 | Full lib, run 2 (after fixes) | `cargo +1.95.0 test --lib` | 5570 passed, 4 failed, 37 ignored | `logs/11A-P02-lib-full-2.txt` |
 | Run-2 failures in isolation | `-- cloudroom_e2e_cut_points doop_agent_observe_policy_keeps_error agent_history_e2e_process_crash_before_successor_wakeup`, twice | 3 passed both times | `logs/11A-P02-lib-full-2-rerun.txt` |
