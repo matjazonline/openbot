@@ -14,6 +14,16 @@ The [Phase 02](../../../fix-02-levels-folds-and-skills.md#results),
 replays, focused tests and evidence gaps. The original snapshots and review assignments
 remain historical.
 
+## Scoped completion
+
+All five implementation phases are complete on `origin/todo_fix-review-12-12-26`.
+Commit `873c09e9` includes the implementation, tests, and restored R1 mutation log.
+The verification basis includes 6,201 stock-stack library passes, 62 Chromium
+passes, Clippy, fresh migrations, and the lease and Blueprint hold checks.
+The user excluded archived evidence, Attribution, Doop, and Linux-only checks
+from the remaining work. Their available results are recorded below from the
+earlier gate. These exclusions apply to this follow-up.
+
 ## Combined verification
 
 The Phase 02 gate reported 6,177 passes, four failures and 41 ignored in the database
@@ -103,9 +113,17 @@ Clippy log and its manifest references are preserved. The aggregate command
 `python3 scripts/check-workflow-evidence.py --available-manifests` was stopped
 at the user's request. The archive gate remains open.
 
-The user excluded further Attribution, Doop and Linux-only checks from
-the follow-up. Implementation of all five phases is complete. The verification
-above is the record of checks run before this archive-only follow-up.
+On resume, the focused validator confirmed failures for R1 and R2 and a pass
+for R3. A digest audit of 4,068 files referenced by 335 manifests found only
+those two mismatches. The original worktree is absent. Local Git history,
+including unreachable blobs, and the original session's saved files had
+neither Clippy artifact. The session records show both Clippy invocations
+wrote to the same path and retain excerpts, including diagnostics and exit
+statuses, without the complete original bytes. The repair needs the original
+R1 and R2 files. Their expected SHA-256 values are
+`ad1531af80cea3735c04fa95427326b49e280115ee3427aa9ea09a2f20fdec84` and
+`246a3da61b50de10c76b46387b9e6a1db1d6899ab6bf541a5b00846165bb2377`,
+respectively.
 
 Trail's check stopped at its 400 KB diff cap. It reported three wording overlaps
 in the rig documentation, the init migration and the child writer. The rig
