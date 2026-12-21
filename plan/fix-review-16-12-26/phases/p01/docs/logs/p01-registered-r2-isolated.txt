@@ -1,6 +1,0 @@
-
-running 1 test
-test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6199 filtered out; finished in 9.80s
-

@@ -1,9 +1,0 @@
-
-running 1 test
-test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::p02_b2_baseline_gather_exceeds_the_managed_workflow_context ... baseline gathered 677222 bytes and failed the managed pass before model entry
-ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6203 filtered out; finished in 6.89s
-
-
-Exit status 0
