@@ -229,6 +229,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/fix-chat-reply-reconciliation.md",
     "plan/fix-slack-modal-trigger-window.md",
     "plan/company-workflow-templates/README.md",
+    "plan/improve-scaling/README.md",
     "plan/.archive/fix-review-16-12-26/README.md",
     "plan/.archive/fix-review-16-12-26/COORDINATION.md",
     "plan/.archive/fix-review-16-12-26/fix-01-learning-trust-boundary.md",
