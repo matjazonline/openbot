@@ -13,7 +13,7 @@ pub fn is_supported_model_provider(provider: &str) -> bool {
 /// Providers with no curated choices retain the existing custom-model input.
 pub fn preset_models(provider: &str) -> &'static [&'static str] {
     match provider {
-        "google" => &["gemini-3.6-flash", "gemini-3.7-flash"],
+        "google" => &["gemini-3.6-flash", "gemini-3.7-flash", "gemini-4-neon"],
         "openai" => &["gpt-5.6-sol", "gpt-5.6-terra"],
         "anthropic" => &["claude-opus-5-5", "claude-sonnet-5-5"],
         "xai" => &["grok-4.6"],
@@ -37,6 +37,15 @@ pub fn default_model_for(provider: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_offers_flash_and_gemini_4_neon_presets() {
+        assert!(is_supported_model_provider("google"));
+        assert_eq!(
+            preset_models("google"),
+            ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-4-neon"]
+        );
+    }
 
     #[test]
     fn xai_is_supported_with_only_the_grok_4_6_preset() {

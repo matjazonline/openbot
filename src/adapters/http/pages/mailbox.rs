@@ -977,12 +977,25 @@ pub(super) fn ui_layout(title: &str, body: &str) -> String {
     )
 }
 
+fn model_presets_json() -> String {
+    let entries: serde_json::Map<String, serde_json::Value> =
+        crate::model_providers::SUPPORTED_MODEL_PROVIDERS
+            .iter()
+            .filter_map(|provider| {
+                let models = crate::model_providers::preset_models(provider);
+                (!models.is_empty()).then(|| ((*provider).to_owned(), serde_json::json!(models)))
+            })
+            .collect();
+    serde_json::Value::Object(entries).to_string()
+}
+
 pub(crate) fn application_javascript() -> String {
     format!(
-        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}\n{room_composer}\n{departments}",
+        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\nvar MODEL_PRESETS = {model_presets};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}\n{room_composer}\n{departments}",
         selected = icon(Icon::Check, BUTTON_ICON),
         add = icon(Icon::Plus, BUTTON_ICON),
         replied = icon(Icon::Check, BUTTON_ICON),
+        model_presets = model_presets_json(),
         app = super::layout::APP_SCRIPT,
         legacy = super::layout::LEGACY_FORMS_SCRIPT,
         mailbox = MAILBOX_SCRIPT,
@@ -1131,7 +1144,7 @@ document.addEventListener('change', function (event) {
             var modelSelect = grid.querySelector('[data-model-select]');
             var modelInput = grid.querySelector('[data-model-input]');
             var custom = control.value === '__custom__';
-            var models = control.value === 'google' ? ['gemini-3.6-flash', 'gemini-3.7-flash'] : control.value === 'openai' ? ['gpt-5.6-sol', 'gpt-5.6-terra'] : control.value === 'anthropic' ? ['claude-opus-5-5', 'claude-sonnet-5-5'] : control.value === 'xai' ? ['grok-4.6'] : [];
+            var models = MODEL_PRESETS[control.value] || [];
             providerInput.value = custom ? '' : control.value;
             providerInput.classList.toggle('hidden', !custom);
             modelSelect.replaceChildren(new Option(control.value ? 'Select model' : 'Select provider first', ''), ...models.map(function (model) { return new Option(model, model); }));

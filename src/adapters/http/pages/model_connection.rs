@@ -110,10 +110,11 @@ mod tests {
         let google = model_connection_fields(&ModelConnectionFields {
             agent_id_suffix: None,
             provider: "google",
-            model: "gemini-3.7-flash",
+            model: "gemini-4-neon",
         });
         assert!(google.contains(r#"value="gemini-3.6-flash""#));
-        assert!(google.contains(r#"value="gemini-3.7-flash" selected"#));
+        assert!(google.contains(r#"value="gemini-3.7-flash""#));
+        assert!(google.contains(r#"value="gemini-4-neon" selected"#));
         assert!(!google.contains(r#"<option value="gpt-5.6-sol""#));
         assert!(google.contains(r#"name="api_key" value="""#));
 
@@ -145,5 +146,29 @@ mod tests {
         assert!(custom.contains(r#"value="local&amp;lt;provider""#));
         assert!(custom.contains(r#"value="local/model""#));
         assert!(custom.contains("data-model-input type=\"text\""));
+    }
+
+    #[test]
+    fn application_javascript_exposes_server_model_presets_including_gemini_4_neon() {
+        let script = super::application_javascript();
+        let line = script
+            .lines()
+            .find_map(|line| line.strip_prefix("var MODEL_PRESETS = "))
+            .and_then(|rest| rest.strip_suffix(';'))
+            .expect("MODEL_PRESETS declaration in app.js");
+        let parsed: serde_json::Value =
+            serde_json::from_str(line).expect("MODEL_PRESETS must be valid JSON");
+        assert_eq!(
+            parsed["google"],
+            serde_json::json!(["gemini-3.6-flash", "gemini-3.7-flash", "gemini-4-neon"])
+        );
+        for provider in crate::model_providers::SUPPORTED_MODEL_PROVIDERS {
+            let expected = crate::model_providers::preset_models(provider);
+            if expected.is_empty() {
+                assert!(parsed.get(provider).is_none());
+            } else {
+                assert_eq!(parsed[provider], serde_json::json!(expected));
+            }
+        }
     }
 }
