@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "round": "CWT-B2-R1",
+  "artifact": "7c4dc9898a40cc853b7cb199d7a27bb823f4b0cd82aaa0a2dfcf775b958daf06",
+  "checks": [
+    {
+      "criteria": [
+        "AC2.1",
+        "AC2.2",
+        "AC2.3",
+        "AC2.4",
+        "AC2.5",
+        "AC2.6"
+      ],
+      "command": "open_bots test binary: company_template_ tenancy_tests",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run on the final tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-author-routes-run2.txt",
+          "sha256": "5066fc1abda1cc0eece27cbc724f2ad15edac1e15730e29d14de0a15771a9acc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC2.1",
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::tests:: --skip company_template_ --skip tenancy_tests",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run on the final tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-regression-g1-workflow-route-tests-run2.txt",
+          "sha256": "19b37a98484bd68e9c87a4d41d2c2e89a26599741ede9a774abaa5ed525e0fdc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::ui::authoring",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run on the final tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-regression-g2-workflow-ui-authoring.txt",
+          "sha256": "ae55f3a0ef21851ba6e0c4d2d4ee6c6f74cf2b5d1b7cbc35d6318c54605269db"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::ui::runs routes::workflows::ui::decisions routes::workflows::ui::tests",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run on the final tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-regression-g3-workflow-ui-other.txt",
+          "sha256": "b21c1e186b490ec320b02622108cbe5744543c1b487a60caad364db8fe448d6d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::board::tests routes::workflows::decisions::teach_form_tests",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run on the final tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-regression-g4-workflow-rest.txt",
+          "sha256": "98020a3ec8339e08115884f95614b01af21f715cac0d746a1cb00bf6c12b1363"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-gate-fmt-run2.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo check --locked --offline --all-targets",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-gate-check-run2.txt",
+          "sha256": "372ab3dffba995289430234e2ada6eea07e74abc6ea8dc5bd9b2212b33aade1e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-gate-source-modules.txt",
+          "sha256": "34326fc560d002566c77650013afff3d30e6b11852317ea6518462df716d91ce"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "bash scripts/transport-boundary-check.sh (rg = bundled ripgrep 14.1.1 via scratchpad wrapper)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B2-gate-transport-boundary-run2.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "scripts/integration-boundary.py, check-integration-docs.py, workflow-sample-boundary.py",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no integration or workflow-sample paths touched"
+    }
+  ]
+}

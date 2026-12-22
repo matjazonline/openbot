@@ -34,6 +34,8 @@ pub(crate) use department::{
 mod native;
 #[cfg(test)]
 pub(in crate::adapters::persistence) use blueprint::oversized;
+#[cfg(test)]
+pub(in crate::adapters::persistence) use blueprint_tools::available_on;
 pub(in crate::adapters::persistence) use native::{reply_params_on, reply_source};
 #[path = "provisioning_room.rs"]
 mod room;

@@ -102,6 +102,9 @@ pub enum WorkflowOperation {
     ManageDefinition(crate::domain::workflow::WorkflowId),
     ManageBinding,
     ManageSchedule,
+    /// Save, edit or delete the company's own workflow templates: company owners and admins only
+    /// (company-workflow-templates D1), decided by membership.
+    ManageTemplates,
     /// Enter a configuration collection; each returned item still needs its scoped check.
     ListManaged,
     /// Reading a definition, binding, run or decision through the workflow routes.
@@ -240,6 +243,17 @@ where
             .access_context_for_user(company.as_uuid(), actor.user_id())
             .await?
             .ok_or_else(not_found)?;
+        if operation == WorkflowOperation::ManageTemplates {
+            // By membership, not `ManagementTarget::Root`: root management also admits the root
+            // unit's leads and sponsors (gate CWT-B1-G r2, F1).
+            return if association == RelatedAssociation::Company
+                && context.membership.administers_company()
+            {
+                Ok(())
+            } else {
+                Err(not_found())
+            };
+        }
         use crate::application::ports::administration::{ManagementTarget, require_management};
         if let Some(target) = company_management_target(association, operation)? {
             return require_management(&self.principals, actor.user_id(), company, target)

@@ -69,6 +69,7 @@ pub mod child_publication;
 mod child_waits;
 mod children;
 mod company_load;
+mod company_templates;
 mod completion;
 mod completion_job;
 pub(crate) mod decisions;

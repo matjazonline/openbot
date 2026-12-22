@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 mod agent_picker;
 mod bindings;
 mod channel_response;
+mod company_templates;
 mod editor;
 mod library;
 mod reviewer_picker;
@@ -37,6 +38,7 @@ mod tools;
 mod versions;
 
 use bindings::*;
+use company_templates::*;
 use editor::*;
 use library::*;
 use sample::*;
@@ -55,9 +57,13 @@ const DEACTIVATE_ROUTE: &str = "/ui/workflows/{workflow_id}/bindings/{binding_id
 const REGISTER_TOOL_ROUTE: &str = "/ui/workflows/{workflow_id}/tools";
 const REVOKE_TOOL_ROUTE: &str = "/ui/workflows/tools/revoke";
 const RESPONSE_ROUTE: &str = "/ui/workflows/channels/{channel_id}/response";
+const COMPANY_TEMPLATE_SAVE_ROUTE: &str = "/ui/workflows/company-templates";
+const COMPANY_TEMPLATE_UPDATE_ROUTE: &str = "/ui/workflows/company-templates/{template_id}/update";
+const COMPANY_TEMPLATE_DELETE_ROUTE: &str = "/ui/workflows/company-templates/{template_id}/delete";
+const COMPANY_TEMPLATE_COPY_ROUTE: &str = "/ui/workflows/company-templates/{template_id}/copy";
 /// Every write this workspace registers; the CSRF test routes these same patterns.
 #[cfg(test)]
-const WRITE_ROUTES: [&str; 16] = [
+const WRITE_ROUTES: [&str; 20] = [
     NEW_ROUTE,
     COPY_ROUTE,
     SAVE_ROUTE,
@@ -70,6 +76,10 @@ const WRITE_ROUTES: [&str; 16] = [
     REGISTER_TOOL_ROUTE,
     REVOKE_TOOL_ROUTE,
     RESPONSE_ROUTE,
+    COMPANY_TEMPLATE_SAVE_ROUTE,
+    COMPANY_TEMPLATE_UPDATE_ROUTE,
+    COMPANY_TEMPLATE_DELETE_ROUTE,
+    COMPANY_TEMPLATE_COPY_ROUTE,
     agent_picker::PICKER_ROUTE,
     agent_picker::APPLY_ROUTE,
     reviewer_picker::PICKER_ROUTE,
@@ -89,6 +99,17 @@ pub(super) fn router() -> Router<AppState> {
         .route(NEW_ROUTE, get(new_pane).post(create_draft))
         .route("/ui/workflows/catalogue", get(catalogue))
         .route(COPY_ROUTE, post(copy_template))
+        .route(
+            COMPANY_TEMPLATE_SAVE_ROUTE,
+            post(save_company_template_form),
+        )
+        .route(
+            "/ui/workflows/company-templates/form",
+            get(company_template_form),
+        )
+        .route(COMPANY_TEMPLATE_UPDATE_ROUTE, post(update_company_template))
+        .route(COMPANY_TEMPLATE_DELETE_ROUTE, post(delete_company_template))
+        .route(COMPANY_TEMPLATE_COPY_ROUTE, post(copy_company_template))
         .route("/ui/workflows/{workflow_id}", get(pane))
         .route(SAVE_ROUTE, post(save))
         .route(SAMPLE_ROUTE, post(sample))
@@ -333,14 +354,21 @@ impl Ui {
         detail: &DefinitionDetail,
         tab: pages::WorkflowTab,
         body: String,
-    ) -> String {
+    ) -> AppResult<String> {
+        let company_template = match detail.summary.company_template {
+            Some(origin) => Some(
+                self.company_template_title(company, origin.template())
+                    .await?,
+            ),
+            None => None,
+        };
         let template = detail
             .summary
             .template_origin
             .as_ref()
             .and_then(|origin| origin.get("template"))
             .and_then(serde_json::Value::as_str);
-        pages::workflow_pane(
+        Ok(pages::workflow_pane(
             &pages::WorkflowHeader {
                 company_id: company,
                 workflow: detail.summary.workflow.as_uuid(),
@@ -349,10 +377,14 @@ impl Ui {
                 archived: detail.summary.archived,
                 versions: detail.versions.len(),
                 template,
+                company_template: company_template.as_ref().map(|title| match title {
+                    Some(title) => pages::CompanyTemplateOrigin::Present(title),
+                    None => pages::CompanyTemplateOrigin::Deleted,
+                }),
             },
             tab,
             &body,
-        )
+        ))
     }
 
     async fn pane_html(
@@ -403,7 +435,7 @@ impl Ui {
                 )
             }
         };
-        Ok(self.render_pane(company, &detail, tab, body).await)
+        self.render_pane(company, &detail, tab, body).await
     }
 }
 

@@ -8,6 +8,8 @@ use uuid::Uuid;
 #[path = "test_support.rs"]
 mod support;
 use support::*;
+#[path = "company_tests.rs"]
+mod company_cases;
 #[path = "validation_tests.rs"]
 mod validation;
 
@@ -32,10 +34,19 @@ async fn workflow_templates_copy_snapshots_survive_update_withdrawal_and_company
     assert_eq!(a.origin(), b.origin());
     assert_eq!(a.revision().get(), 1);
     assert_eq!(
-        a.origin().unwrap().source_identity(),
+        a.origin()
+            .and_then(DraftOrigin::shipped)
+            .unwrap()
+            .source_identity(),
         first.entries()[0].source_identity()
     );
-    assert_ne!(a.source_identity(), a.origin().unwrap().source_identity());
+    assert_ne!(
+        a.source_identity(),
+        a.origin()
+            .and_then(DraftOrigin::shipped)
+            .unwrap()
+            .source_identity()
+    );
     let mut edited = registry::example("data.map").unwrap();
     edited.source.push_str("\n# operator v2\n");
     let mut offered = offer(&edited, 2);
@@ -48,7 +59,14 @@ async fn workflow_templates_copy_snapshots_survive_update_withdrawal_and_company
         .unwrap();
     assert_eq!(c.title(), "Updated starter");
     assert_eq!(c.description(), "Updated metadata");
-    assert_eq!(c.origin().unwrap().revision().get(), 2);
+    assert_eq!(
+        c.origin()
+            .and_then(DraftOrigin::shipped)
+            .unwrap()
+            .revision()
+            .get(),
+        2
+    );
     assert!(c.source().ends_with("# operator v2\n"));
     assert_eq!(first.entries()[0].source(), example.source);
     drop(first);

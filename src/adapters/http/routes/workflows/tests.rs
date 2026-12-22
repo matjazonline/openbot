@@ -291,7 +291,8 @@ impl Fixture {
         answer(bindings::run(self.state(), by(user), Path((company, run))).await).await
     }
 
-    /// A published, bound workflow of `company` with one started run: its ids.
+    /// A published, bound workflow of `company` with one started run, and a company template
+    /// saved from its version: their ids.
     async fn resources(&self, owner: Uuid, company: Uuid) -> Ids {
         let (workflow, version) = self
             .published(owner, company, example("data.map", Uuid::new_v4()))
@@ -311,12 +312,24 @@ impl Fixture {
         .await
         .unwrap()
         .id;
+        let (status, template) = answer(
+            company_templates::create(
+                self.state(),
+                by(owner),
+                Path(company),
+                body(json!({"version_id": version, "command_key": "probe"})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{template}");
         Ids {
             workflow,
             version,
             binding,
             run: uuid(&started["run_id"]),
             agent,
+            company_template: uuid(&template["template_id"]),
         }
     }
 
@@ -364,6 +377,7 @@ struct Ids {
     binding: Uuid,
     run: Uuid,
     agent: Uuid,
+    company_template: Uuid,
 }
 
 /// The workflow routes mount beside every other route without a path conflict.
@@ -373,6 +387,8 @@ fn workflow_routes_mount_in_the_app_router() {
     let _ = crate::adapters::http::routes::router(sessions);
 }
 
+#[path = "company_template_tests.rs"]
+mod company_template_tests;
 #[path = "decision_tests.rs"]
 mod decision_tests;
 #[path = "escalation_tests.rs"]

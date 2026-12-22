@@ -33,6 +33,10 @@ fn summary_json(summary: &DefinitionSummary) -> Value {
         "title": summary.title,
         "archived": summary.archived,
         "template_origin": summary.template_origin,
+        "company_template": summary.company_template.map(|origin| json!({
+            "template_id": origin.template().as_uuid(),
+            "revision": origin.revision().get(),
+        })),
     })
 }
 

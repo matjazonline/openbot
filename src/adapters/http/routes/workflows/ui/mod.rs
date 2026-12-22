@@ -88,11 +88,15 @@ impl Ui {
     /// A company in which the caller manages at least one unit, for authoring and bindings; any
     /// other id is not found. Each definition and binding is then checked on its own.
     async fn unit_company(&self, company_id: Uuid) -> AppResult<Company> {
-        Ok(self
-            .companies
+        Ok(self.unit_access(company_id).await?.company)
+    }
+
+    /// [`Self::unit_company`] with what the caller is to it, for controls only owners and admins
+    /// are offered. A rendering hint: every write is checked again by its command.
+    async fn unit_access(&self, company_id: Uuid) -> AppResult<CompanyAccess> {
+        self.companies
             .administered_company(self.user, company_id)
-            .await?
-            .company)
+            .await
     }
 
     /// The whole-page frame for the run views: the caller as the shell shows them, and the

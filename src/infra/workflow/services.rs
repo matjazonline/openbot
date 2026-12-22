@@ -402,6 +402,21 @@ impl WorkflowServices {
         )
     }
 
+    /// A company's own workflow templates (plan company-workflow-templates).
+    pub fn company_templates(
+        &self,
+    ) -> crate::application::workflow::templates::CompanyTemplateService<
+        ProductionAuthorizer,
+        PostgresPersistence,
+        WorkflowSourceDecoder,
+    > {
+        crate::application::workflow::templates::CompanyTemplateService::new(
+            self.authorizer(),
+            self.persistence.clone(),
+            WorkflowSourceDecoder,
+        )
+    }
+
     /// Action reconciliation as an operator annotation (P08-D3): the command actor's current
     /// access to the action's resource, and no evidence verifier, so only an unknown note
     /// settles and nothing reopens (§D3.2).

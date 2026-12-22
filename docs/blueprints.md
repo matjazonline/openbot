@@ -306,6 +306,10 @@ Each slot entry states exactly one of `http` and `mcp`.
 | `parameters` | The template's parameters, as an object. |
 | `trigger` | Which messages start a run: `direct`, `any`, `mentioned` or `mentioned_or_reply`. |
 
+Template bindings name shipped catalogue templates only, never company templates (a company
+template id is specific to one company and is not portable in a blueprint). Likewise, the Agent
+Builder's `templates` list stays shipped-only.
+
 A template whose workflow needs role holders (a lead, a deciding sponsor) is refused
 `blueprint.role_unfilled` until the department chain has them, even for an inactive binding.
 
@@ -316,6 +320,9 @@ A template whose workflow needs role holders (a lead, a deciding sponsor) is ref
 | `id` | **Required.** The workflow's id; it is bound at its current published version. |
 | `parameters` | The workflow's parameters, as an object. |
 | `trigger` | As for a template binding. |
+
+A workflow copied from a company template is carried in `procedures` and bound as a procedure,
+never as a template binding.
 
 #### Schedule <!-- blueprint-fields: schedule -->
 

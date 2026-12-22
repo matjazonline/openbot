@@ -26,6 +26,8 @@ pub struct VersionsView<'a> {
     pub compare_html: Option<&'a str>,
     /// The "Use as a workflow tool" form, already rendered (empty without a version).
     pub tool_form_html: &'a str,
+    /// Owners and admins: offer "Save as company template" on each version.
+    pub save_template: bool,
 }
 
 fn version_label(versions: &[VersionSummary], version: Uuid) -> String {
@@ -168,7 +170,7 @@ pub fn workflow_versions(view: &VersionsView<'_>) -> String {
         .enumerate()
         .map(|(index, version)| {
             format!(
-                r#"<tr><td class="font-mono">{id}{newest}</td><td>{revision}</td><td>{created}</td><td class="font-mono text-[11px]">{hash}</td></tr>"#,
+                r#"<tr><td class="font-mono">{id}{newest}</td><td>{revision}</td><td>{created}</td><td class="font-mono text-[11px]">{hash}</td>{save}</tr>"#,
                 id = short_id(version.version.as_uuid()),
                 newest = if index == 0 {
                     r#" <span class="badge badge-xs badge-success">newest</span>"#
@@ -178,6 +180,18 @@ pub fn workflow_versions(view: &VersionsView<'_>) -> String {
                 revision = version.draft_revision,
                 created = format_date_time(version.created_at),
                 hash = escape_html_text(&version.content_hash[..16.min(version.content_hash.len())]),
+                save = if view.save_template {
+                    format!(
+                        r##"<td><button type="button" class="btn btn-ghost btn-xs"
+                            hx-get="/ui/workflows/company-templates/form?company_id={company_id}&amp;version_id={version}"
+                            hx-target="#company-template-form" hx-swap="outerHTML"
+                            hx-disabled-elt="this"><span class="loading loading-spinner loading-xs hidden [.htmx-request_&]:inline-block"></span><span class="[.htmx-request_&]:hidden">Save as company template</span><span class="hidden [.htmx-request_&]:inline">Opening…</span></button></td>"##,
+                        company_id = view.company_id,
+                        version = version.version.as_uuid(),
+                    )
+                } else {
+                    String::new()
+                },
             )
         })
         .collect();
@@ -185,7 +199,13 @@ pub fn workflow_versions(view: &VersionsView<'_>) -> String {
         r#"<p class="text-sm opacity-70">Nothing published yet. Validate the draft in the editor, then publish it from the validation preview.</p>"#.to_owned()
     } else {
         format!(
-            r#"<div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Version</th><th>From draft revision</th><th>Published</th><th>Content</th></tr></thead><tbody>{rows}</tbody></table></div>{cut}"#,
+            r#"<div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Version</th><th>From draft revision</th><th>Published</th><th>Content</th>{save_header}</tr></thead><tbody>{rows}</tbody></table></div>{cut}{form_slot}"#,
+            save_header = if view.save_template { "<th></th>" } else { "" },
+            form_slot = if view.save_template {
+                r#"<div id="company-template-form"></div>"#
+            } else {
+                ""
+            },
             cut = if view.versions_truncated {
                 r#"<p class="text-xs text-error">Only the newest 200 versions are listed.</p>"#
             } else {

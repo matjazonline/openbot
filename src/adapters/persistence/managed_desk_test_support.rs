@@ -51,6 +51,8 @@ pub(crate) enum WriteBarrier {
     KnowledgeDocuments,
     CompanyInvites,
     DepartmentMembers,
+    DepartmentRoles,
+    WorkflowTemplates,
 }
 impl WriteBarrier {
     fn sql(&self) -> &'static str {
@@ -62,6 +64,8 @@ impl WriteBarrier {
             Self::KnowledgeDocuments => "LOCK TABLE knowledge_documents IN SHARE MODE",
             Self::CompanyInvites => "LOCK TABLE company_invites IN SHARE MODE",
             Self::DepartmentMembers => "LOCK TABLE department_members IN SHARE MODE",
+            Self::DepartmentRoles => "LOCK TABLE department_roles IN SHARE MODE",
+            Self::WorkflowTemplates => "LOCK TABLE workflow_templates IN SHARE MODE",
         }
     }
 }

@@ -641,6 +641,8 @@ mod access_tests;
 mod agent_picker_tests;
 #[path = "bindings_tests.rs"]
 mod bindings_tests;
+#[path = "company_template_tests.rs"]
+mod company_template_tests;
 #[path = "editor_tests.rs"]
 mod editor_tests;
 #[path = "publish_tests.rs"]

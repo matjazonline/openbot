@@ -30,6 +30,7 @@ use crate::{
 mod bindings;
 mod board;
 mod channel_replies;
+mod company_templates;
 mod decisions;
 mod definitions;
 mod escalations;
@@ -77,6 +78,20 @@ pub fn router() -> Router<AppState> {
         .route(
             &format!("{company}/workflow-templates/{{template_id}}/copy"),
             post(definitions::copy_template),
+        )
+        .route(
+            &format!("{company}/company-workflow-templates"),
+            get(company_templates::list).post(company_templates::create),
+        )
+        .route(
+            &format!("{company}/company-workflow-templates/{{template_id}}"),
+            get(company_templates::read)
+                .put(company_templates::update)
+                .delete(company_templates::delete),
+        )
+        .route(
+            &format!("{company}/company-workflow-templates/{{template_id}}/copy"),
+            post(company_templates::copy),
         )
         .route(&format!("{company}/workflow-bindings"), get(bindings::list))
         .route(

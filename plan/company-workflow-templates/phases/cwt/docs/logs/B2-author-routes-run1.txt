@@ -1,0 +1,18 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/review-code)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 5 tests
+test adapters::http::routes::workflows::tests::company_template_tests::company_template_bodies_refuse_unknown_fields ... ok
+test adapters::http::routes::workflows::tests::company_template_tests::company_template_routes_replay_keys_and_refuse_stale_revisions ... ok
+test adapters::http::routes::workflows::tests::company_template_tests::company_template_routes_by_role ... ok
+test adapters::http::routes::workflows::tests::company_template_tests::company_template_routes_definition_summary_names_the_template ... ok
+test adapters::persistence::department::tests::blueprint_binding::blueprint_binding_company_template_copy_exports_as_a_procedure ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6286 filtered out; finished in 2.76s
+

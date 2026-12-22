@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "round": "CWT-B3-R1",
+  "artifact": "ab05bb8e2c8e79bcf6d839473b23e795618a3f29d46ed18503ef67b92e5e8f18",
+  "checks": [
+    {
+      "criteria": [
+        "AC3.1",
+        "AC3.2",
+        "AC3.3",
+        "AC3.4",
+        "AC3.5",
+        "AC3.6",
+        "AC3.7",
+        "AC3.8",
+        "AC3.9",
+        "AC1.*",
+        "AC2.*"
+      ],
+      "command": "open_bots test binary: company_templates_ every_workspace_write_refuses_a_cross_origin_cookie_post company_template_ (final tree)",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run before each run",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-author-run3.txt",
+          "sha256": "44c9ecff29a5ec466a94cce9e8023456928abcfe1477e88aa46bb9e68a61d091"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::ui:: (after the busy-label edit; before the test-only lead assertion)",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run before each run",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-regression-g1-workflow-ui-run2.txt",
+          "sha256": "1bbb941dfb753590a4e651999edd1311052a74a2c669062be840450dbb7509da"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::tests:: routes::workflows::board::tests routes::workflows::decisions::teach_form_tests (before the busy-label markup edit, which these JSON tests do not render)",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run before each run",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-regression-g2-workflow-routes-run1.txt",
+          "sha256": "1c152976e4d1b05a46402d50c24730ae135c399ec5674881b03fff515aea4f04"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: adapters::http::pages::",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author_1..3 and per-test open_bots_own_*; lib test binary open_bots-f2b4b533029475d8 rebuilt by cargo test --no-run before each run",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-regression-g3-pages-run2.txt",
+          "sha256": "4470d0675432d7ebf07994c49e7816ba3ccfd98f38258fa731929920ab009f6c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo fmt --all -- --check (final tree)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-gate-fmt-run2.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo check --locked --offline --all-targets (final tree)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-gate-check-run2.txt",
+          "sha256": "aa462aef7c62d3c8d7dfa794b8a79d3d3d3212e3be840f304fbd033d8a55e6e1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo test --locked --offline --test source_modules (all new files present)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-gate-source-modules-run1.txt",
+          "sha256": "b249a28b65cbda405b5c4c1c204559223e819c6383cb3165315d468a76e4304b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "bash scripts/transport-boundary-check.sh (rg = bundled ripgrep via scratchpad wrapper)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B3-gate-transport-boundary-run1.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "scripts/integration-boundary.py, check-integration-docs.py, workflow-sample-boundary.py",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no integration or workflow-sample paths touched"
+    }
+  ]
+}

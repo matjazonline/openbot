@@ -1,10 +1,16 @@
-//! Immutable operator starter catalogue and authorized independent draft copies.
-//! No production distribution, draft storage, publication or resource grants.
+//! Workflow templates and their independent draft copies.
+//!
+//! Shipped templates are an immutable catalogue compiled into the server; operators cannot
+//! distribute or edit one. A company also keeps its own templates (`company`), saved from its
+//! published versions by owners and admins. Copying either kind inserts a revision-1 draft through
+//! production storage; publishing the copy and granting its resources are separate commands.
 mod agent_workflow;
 mod catalogue;
+mod company;
 mod contracts;
 pub use agent_workflow::*;
 pub use catalogue::*;
+pub use company::*;
 pub use contracts::*;
 
 use super::compiler::{SourceDecoder, rebase_workflow_id};
@@ -16,7 +22,7 @@ use async_trait::async_trait;
 /// current owner/admin membership for the included actor and company in the same
 /// durable transaction, returning NotFound on revocation and Conflict on any
 /// destination identity collision. No partial source/metadata/origin writes.
-/// Phase 03 supplies production storage; there is no default implementation.
+/// `PostgresPersistence` is the production storage; there is no default implementation.
 #[async_trait]
 pub trait WorkflowDraftCopies: Send + Sync {
     async fn insert_copy(&self, copy: PreparedTemplateCopy) -> Result<(), AppError>;

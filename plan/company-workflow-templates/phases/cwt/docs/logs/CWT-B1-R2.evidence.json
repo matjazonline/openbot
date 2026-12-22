@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "round": "CWT-B1-R2",
+  "artifact": "1a9f0ba0dd319b5744431b348c61ea7fa6ff81a75e666472de665f311b9cbd7f",
+  "checks": [
+    {
+      "criteria": [
+        "AC1.1",
+        "AC1.2",
+        "AC1.3",
+        "AC1.4",
+        "AC1.5",
+        "AC1.6",
+        "AC1.7",
+        "AC1.8",
+        "AC1.9",
+        "AC1.11",
+        "AC1.12",
+        "AC1.13",
+        "AC1.14",
+        "AC1.16",
+        "AC1.17",
+        "AC1.18",
+        "AC1.19",
+        "AC1.20",
+        "AC1.21",
+        "AC1.22",
+        "CWT-B1-F8"
+      ],
+      "command": "cargo test --locked --offline --lib -- company_templates_ blueprint_binding_company_template (after cargo fmt; final tree)",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-R2-author-company-templates.txt",
+          "sha256": "69d876fb51308c36b8710d08bdead3ccc1686c268a51e5249bef834fbe811937"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.10"
+      ],
+      "command": "same run as above (company_templates_refuse_native_mcp_broker_versions matches the filter)",
+      "fixture": "local PostgreSQL localhost:5432; fresh openbot_cwt_author and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-R2-author-company-templates.txt",
+          "sha256": "69d876fb51308c36b8710d08bdead3ccc1686c268a51e5249bef834fbe811937"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.15"
+      ],
+      "command": "cargo check --locked --offline --all-targets (final tree)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-R2-gate-check.txt",
+          "sha256": "9f4bca6449b173321e5198b2e9f6e69cdde0abd327aba6224570ed0a4ca060c8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.1",
+        "AC1.15"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx migrate run (fresh openbot_cwt_author)",
+      "fixture": "local PostgreSQL localhost:5432; databases openbot_cwt_author[_1..4] (fresh after init-schema edit) and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-migrate-fresh.txt",
+          "sha256": "24847374a5e8b58eb83c2c5c9bf561e30c07d35c127ddb9b674d060821e70600"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: application::workflow::templates:: application::workflow::lifecycle:: persistence::workflow::reads persistence::workflow::tests::workflow_sql_ native_mcp_tests::private_tests",
+      "fixture": "local PostgreSQL localhost:5432; databases openbot_cwt_author[_1..4] (fresh after init-schema edit) and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-regression-g1-templates-lifecycle-reads.txt",
+          "sha256": "0be2d069c1f5a2b5ffa9dc602dc7e3fcba9dcee7f10b7d83c0d013010963b786"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: blueprint_binding blueprint_export",
+      "fixture": "local PostgreSQL localhost:5432; databases openbot_cwt_author[_1..4] (fresh after init-schema edit) and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-regression-g2-blueprint.txt",
+          "sha256": "8fca746fc6d0535e59711b3faa98d679df51aaf9f1525e4babf43e6d40803df2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: provisioning_dispatch delegated_definition",
+      "fixture": "local PostgreSQL localhost:5432; databases openbot_cwt_author[_1..4] (fresh after init-schema edit) and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-regression-g3-provisioning-delegated.txt",
+          "sha256": "804f01496f164272add2ace9ea5b0e3681563a8cf8abb24f7f9438534a246fe8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "regression"
+      ],
+      "command": "open_bots test binary: routes::workflows::tests::lifecycle_tests routes::workflows::ui",
+      "fixture": "local PostgreSQL localhost:5432; databases openbot_cwt_author[_1..4] (fresh after init-schema edit) and per-test open_bots_own_*",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-regression-g4-http-workflows.txt",
+          "sha256": "bf8ad57fb8590153b224a997556416334a838d23fe5f778160b97022cf8e39a9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.15"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-gate-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.15"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B1-gate-source-modules.txt",
+          "sha256": "25896c03238328fea42d1a4021f2d93902caa03bbfad7dc9f7fbe8c8828a1a34"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC1.15"
+      ],
+      "command": "SQLx metadata gate (scripts/check.sh)",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "no query! macro added; all new SQL is runtime sqlx::query"
+    }
+  ]
+}

@@ -17,11 +17,17 @@ impl Ui {
             .await?;
         let usage_truncated = usage.truncated;
         let (visible, hidden) = self.visible_usage(company, usage, "workflow-usage").await?;
-        // The tool registry is company-wide; only company administrators are offered the form.
-        let tool_form_html = match self.companies.managed_company(self.user, company).await {
-            Ok(_) => self.tool_form_html(company, detail),
-            Err(AppError::NotFound(_)) => String::new(),
+        // The tool registry and company templates are company-wide; only company administrators
+        // are offered their forms.
+        let administers = match self.companies.managed_company(self.user, company).await {
+            Ok(_) => true,
+            Err(AppError::NotFound(_)) => false,
             Err(error) => return Err(error),
+        };
+        let tool_form_html = if administers {
+            self.tool_form_html(company, detail)
+        } else {
+            String::new()
         };
         Ok(pages::workflow_versions(&pages::VersionsView {
             company_id: company,
@@ -35,6 +41,7 @@ impl Ui {
             banner,
             compare_html,
             tool_form_html: &tool_form_html,
+            save_template: administers,
         }))
     }
 }

@@ -75,10 +75,12 @@ async fn insert_draft(
     owner_agent: Option<Uuid>,
     managing_department: Option<DepartmentId>,
 ) -> AppResult<()> {
+    let company_template = company_origin_columns(draft)?;
     sqlx::query(
         "INSERT INTO workflow_definitions \
-        (company_id, id, revision, title, description, source, template_origin, owner_agent_id, managing_department_id) \
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        (company_id, id, revision, title, description, source, template_origin, owner_agent_id, \
+         managing_department_id, company_template_id, company_template_revision) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(draft.company().as_uuid())
     .bind(draft.workflow().as_uuid())
@@ -89,6 +91,8 @@ async fn insert_draft(
     .bind(origin_json(draft)?)
     .bind(owner_agent)
     .bind(managing_department.map(DepartmentId::as_uuid))
+    .bind(company_template.0)
+    .bind(company_template.1)
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;

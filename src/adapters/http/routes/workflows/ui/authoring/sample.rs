@@ -105,7 +105,7 @@ pub(super) async fn sample(
     let body = ui.sample_body(company, &detail, state).await?;
     Ok(Html(
         ui.render_pane(company, &detail, pages::WorkflowTab::Sample, body)
-            .await,
+            .await?,
     ))
 }
 async fn run_sample(

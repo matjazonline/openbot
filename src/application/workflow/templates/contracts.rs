@@ -1,4 +1,5 @@
 use super::catalogue::WorkflowTemplate;
+use super::company::DraftOrigin;
 use crate::application::app_error::AppError;
 use crate::application::workflow::{WorkflowActor, compiler::Diagnostic};
 use crate::domain::workflow::{CompanyId, DraftRevision, TemplateId, TemplateRevision, WorkflowId};
@@ -84,7 +85,7 @@ pub struct CompanyWorkflowDraft {
     description: String,
     source: String,
     source_identity: SourceIdentity,
-    origin: Option<TemplateOrigin>,
+    origin: Option<DraftOrigin>,
 }
 impl CompanyWorkflowDraft {
     pub(super) fn copied(
@@ -110,11 +111,11 @@ impl CompanyWorkflowDraft {
             description: template.description().into(),
             source_identity: SourceIdentity::of(&source),
             source,
-            origin: Some(TemplateOrigin {
+            origin: Some(DraftOrigin::Shipped(TemplateOrigin {
                 template: template.id().clone(),
                 revision: template.revision(),
                 source_identity: template.source_identity().clone(),
-            }),
+            })),
         }
     }
     pub(crate) fn with_title(mut self, title: String) -> Self {
@@ -142,7 +143,8 @@ impl CompanyWorkflowDraft {
     pub fn source_identity(&self) -> &SourceIdentity {
         &self.source_identity
     }
-    pub fn origin(&self) -> Option<&TemplateOrigin> {
+    /// The template this draft was copied from: a shipped one or a company one.
+    pub fn origin(&self) -> Option<&DraftOrigin> {
         self.origin.as_ref()
     }
 
@@ -153,7 +155,7 @@ impl CompanyWorkflowDraft {
         workflow: WorkflowId,
         revision: DraftRevision,
         content: super::super::lifecycle::DraftContent,
-        origin: Option<TemplateOrigin>,
+        origin: Option<DraftOrigin>,
     ) -> Self {
         Self {
             company,

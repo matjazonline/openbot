@@ -1,0 +1,53 @@
+
+running 48 tests
+test adapters::http::routes::workflows::tests::delegated_definitions::delegated_admin_definition_unbound_crud_uses_the_recorded_creating_unit ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::delegated_admin_definition_old_binding_revisions_confer_no_authority ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::boundaries::delegated_admin_definition_capture_uses_existing_authority_before_creation_permission ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::integrity::delegated_admin_definition_ownership_is_immutable_tenant_scoped_and_root_defaulted ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::integrity::delegated_admin_definition_multiple_creator_units_default_to_root_and_company_teardown_succeeds ... ok
+test adapters::http::routes::workflows::tests::decision_tests::decision_routes_and_page_drive_a_parked_decision ... ok
+test adapters::http::routes::workflows::tests::escalation_tests::browser::workflow_escalation_browser_actual_submissions ... ignored, manual browser journey; isolated fixture server with a three minute deadline
+test adapters::http::routes::workflows::tests::delegated_definitions::races::delegated_admin_competing_definition_publication_precedes_binding_deactivation ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::delegated_admin_definition_sibling_foreign_missing_and_agent_writes_hide_revision_conflicts ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::boundaries::delegated_admin_definition_prepared_writers_recheck_current_binding_authority ... ok
+test adapters::http::routes::workflows::tests::jev_tests::jev_connection_request_rejects_origin_aliases_and_secret_boundaries ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::races::delegated_admin_competing_binding_deactivation_precedes_definition_publication ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::manages_unit_definition_uses_any_active_binding_and_recorded_unit_only_when_unbound ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::races::delegated_admin_competing_definition_publication_precedes_role_removal ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::races::delegated_admin_competing_role_removal_precedes_definition_publication ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::replays::delegated_admin_definition_copy_replay_follows_active_bindings_without_adopting_ownership ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::replays::delegated_admin_definition_copy_replay_requires_current_target_authority ... ok
+test adapters::http::routes::workflows::tests::delegated_definitions::replays::delegated_admin_definition_existing_create_collisions_require_current_management ... ok
+test adapters::http::routes::workflows::tests::decision_tests::review::reviewer_comments_revises_reads_next_draft_and_accepts_exact_artifact ... ok
+test adapters::http::routes::workflows::tests::escalation_tests::workflow_escalation_api_reads_current_authority_and_audits_exact_command_replay ... ok
+test adapters::http::routes::workflows::tests::escalation_tests::workflow_escalation_mutation_routes_treat_a_foreign_tenant_decision_as_absent ... ok
+test adapters::http::routes::workflows::tests::escalation_tests::workflow_escalation_ui_submits_reassignment_and_acknowledgement_on_the_same_decision_surface ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::workflow_timeouts_answer_service_unavailable ... ok
+test adapters::http::routes::workflows::tests::jev_tests::jev_connection_routes_owner_admin_scope_revision_and_secret_free_views ... ok
+test adapters::http::routes::workflows::tests::lifecycle_tests::run_listing_pages_newest_first ... ok
+test adapters::http::routes::workflows::tests::lifecycle_tests::template_copies_replay_by_key ... ok
+test adapters::http::routes::workflows::tests::lifecycle_tests::validate_and_publish_carry_http_selections ... ok
+test adapters::http::routes::workflows::tests::lifecycle_tests::child_runs_are_controlled_through_their_parent ... ok
+test adapters::http::routes::workflows::tests::lifecycle_tests::workflow_routes_carry_revisions_and_keys ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::competing_reconciliations_record_once ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::reconciliation_needs_a_ready_resource_even_to_replay ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::reconciliation_outcomes_follow_the_status_table ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::reconciliation_refuses_strangers_members_and_foreign_markers ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_top_level_query_decodes_the_documented_lineage_values ... ok
+test adapters::http::routes::workflows::tests::run_board_tests::run_board_read_route_answers_the_board_not_a_run_and_refuses_an_unknown_window ... ok
+test adapters::http::routes::workflows::tests::run_board_tests::run_board_read_route_hides_channels_the_caller_cannot_see ... ok
+test adapters::http::routes::workflows::tests::workflow_routes_mount_in_the_app_router ... ok
+test adapters::http::routes::workflows::tests::run_board_tests::run_board_read_route_refuses_other_tenants_and_plain_members ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_combines_with_binding_state_and_the_cursor ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_finds_only_an_agent_of_the_company ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_follows_the_version_each_run_started_on ... ok
+test adapters::http::routes::workflows::tests::run_board_tests::run_board_read_route_scopes_to_an_agent_and_counts_children ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_agent_filter_matches_a_parent_through_its_pinned_child ... ok
+test adapters::http::routes::workflows::tests::reconciliation_tests::reconciliation_annotates_both_http_forms ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_board_view_filter_json_routes_take_a_workflow_of_the_company ... ok
+test adapters::http::routes::workflows::tests::tool_tests::autonomous_agent_authoring_competing_json_draft_writes_apply_once ... ok
+test adapters::http::routes::workflows::tests::tool_tests::workflow_tool_routes_register_and_revoke ... ok
+test adapters::http::routes::workflows::tests::run_filter_tests::run_top_level_lists_a_parent_once_and_rolls_up_its_child ... ok
+
+test result: ok. 47 passed; 0 failed; 1 ignored; 0 measured; 6243 filtered out; finished in 34.14s
+

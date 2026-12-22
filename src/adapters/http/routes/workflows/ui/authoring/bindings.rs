@@ -393,9 +393,8 @@ impl Ui {
     ) -> AppResult<String> {
         let detail = self.detail(company, workflow).await?;
         let body = self.bindings_body(company, &detail, banner, form).await?;
-        Ok(self
-            .render_pane(company, &detail, pages::WorkflowTab::Bindings, body)
-            .await)
+        self.render_pane(company, &detail, pages::WorkflowTab::Bindings, body)
+            .await
     }
 
     pub(super) async fn bindings_body(

@@ -148,6 +148,28 @@ and waiting runs, and runs failed in the last 24 hours. A company's page adds it
 used in the last 24 hours, and how many webhook and watcher runs and runs waiting to start it holds
 against its limits, and links to its queue, latency and delivery metrics.
 
+## Company workflow templates
+
+Each company has one shared library of company workflow templates alongside the shipped
+starters:
+
+- **Who manages them.** Only company owners and admins can save a published workflow version
+  as a company template, edit its title/description, replace its source from another published
+  version, or delete it (from a workflow's **Versions** tab, **Workflows → New**, or
+  `/api/companies/{company_id}/company-workflow-templates`). Anyone who manages any unit in
+  the company can view company templates (`ListManaged`), and anyone who may create a workflow
+  in the company (owners, admins, and managers of their default unit, `CopyTemplate`) can copy
+  one into a new draft; plain members and outsiders see none.
+- **Limit and concurrency.** A company can hold at most **64** templates. Creating a 65th is
+  refused with `409 Conflict` ("This company already has 64 workflow templates. Delete one
+  first."). Updates and deletes require `expected_revision`, and copies require the revision
+  shown; a stale revision returns `409 Conflict` so the caller reloads first.
+- **Independent copies.** A copy is an independent revision-1 draft with its own workflow ID.
+  Editing, replacing, or deleting a template never modifies existing copies, published
+  versions, or running workflows (a copy's header notes when its template was deleted). A
+  template keeps only title, description, and rebased source — never bindings, schedules,
+  connection operations, credentials, or grants.
+
 ## Deliberate fresh cutover
 
 1. Name the application, database, environment, release digest, operators and controlled recipients.

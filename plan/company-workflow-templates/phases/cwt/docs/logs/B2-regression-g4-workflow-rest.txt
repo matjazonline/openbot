@@ -1,0 +1,8 @@
+
+running 3 tests
+test adapters::http::routes::workflows::board::tests::a_board_read_is_slow_only_when_its_phases_together_pass_the_threshold ... ok
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_capture_parse_teach_form_handles_grouped_labels_and_rejects_mismatch ... ok
+test adapters::http::routes::workflows::decisions::teach_form_tests::learning_pass_parse_learning_review_form_handles_approve_drop_and_unblocked_reject ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6288 filtered out; finished in 0.00s
+

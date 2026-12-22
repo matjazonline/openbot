@@ -119,6 +119,9 @@ macro_rules! uuid_type {
 }
 
 uuid_type!(WorkflowId);
+// A company's own workflow template (plan company-workflow-templates D1): a keyed identity per
+// company, never a shipped catalogue name.
+uuid_type!(CompanyTemplateId);
 uuid_type!(VersionId);
 uuid_type!(CompanyId);
 uuid_type!(RunId);

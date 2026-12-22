@@ -10,9 +10,12 @@ struct StoredOrigin {
     revision: u64,
     source_identity: String,
 }
+/// The shipped-template provenance a draft stores in `template_origin` (definitions and
+/// versions). A company-template copy stores none here: see [`company_origin_columns`].
 pub(super) fn origin_json(draft: &CompanyWorkflowDraft) -> AppResult<Option<Value>> {
     draft
         .origin()
+        .and_then(DraftOrigin::shipped)
         .map(|origin| {
             serde_json::to_value(StoredOrigin {
                 format: 1,
@@ -25,6 +28,20 @@ pub(super) fn origin_json(draft: &CompanyWorkflowDraft) -> AppResult<Option<Valu
         .transpose()
 }
 
+/// `(company_template_id, company_template_revision)` for a company-template copy; both `None`
+/// otherwise. Only `workflow_definitions` stores them (D5).
+pub(super) fn company_origin_columns(
+    draft: &CompanyWorkflowDraft,
+) -> AppResult<(Option<Uuid>, Option<i64>)> {
+    match draft.origin().and_then(DraftOrigin::company) {
+        Some(origin) => Ok((
+            Some(origin.template().as_uuid()),
+            Some(revision(origin.revision().get())?),
+        )),
+        None => Ok((None, None)),
+    }
+}
+
 #[derive(sqlx::FromRow)]
 pub(super) struct DraftRow {
     pub company_id: Uuid,
@@ -35,10 +52,12 @@ pub(super) struct DraftRow {
     pub source: String,
     pub template_origin: Option<Value>,
     pub archived: bool,
+    pub company_template_id: Option<Uuid>,
+    pub company_template_revision: Option<i64>,
 }
 impl DraftRow {
     pub fn restore(self) -> AppResult<DraftState> {
-        let origin = self
+        let shipped = self
             .template_origin
             .map(|value| {
                 let origin: StoredOrigin = serde_json::from_value(value).map_err(|_| invalid())?;
@@ -52,6 +71,21 @@ impl DraftRow {
                 )
             })
             .transpose()?;
+        let company = match (self.company_template_id, self.company_template_revision) {
+            (None, None) => None,
+            (Some(template), Some(revision)) => Some(CompanyTemplateOrigin::new(
+                CompanyTemplateId::new(template),
+                TemplateRevision::new(u64::try_from(revision).map_err(|_| invalid())?)
+                    .ok_or_else(invalid)?,
+            )),
+            _ => return Err(invalid()),
+        };
+        let origin = match (shipped, company) {
+            (None, None) => None,
+            (Some(shipped), None) => Some(DraftOrigin::Shipped(shipped)),
+            (None, Some(company)) => Some(DraftOrigin::Company(company)),
+            (Some(_), Some(_)) => return Err(invalid()),
+        };
         if self.title.trim().is_empty()
             || self.title.len() > MAX_TITLE_BYTES
             || self.description.len() > MAX_DESCRIPTION_BYTES
@@ -76,7 +110,7 @@ impl DraftRow {
         })
     }
 }
-pub(super) const DRAFT_COLUMNS: &str = "company_id, id AS workflow_id, revision, title, description, source, template_origin, archived";
+pub(super) const DRAFT_COLUMNS: &str = "company_id, id AS workflow_id, revision, title, description, source, template_origin, archived, company_template_id, company_template_revision";
 
 #[derive(sqlx::FromRow)]
 pub(super) struct VersionRow {
@@ -121,6 +155,9 @@ impl VersionRow {
             source: self.source,
             template_origin: self.template_origin,
             archived: false,
+            // A version keeps only shipped provenance (D5): nothing decides by a version's origin.
+            company_template_id: None,
+            company_template_revision: None,
         }
         .restore()?
         .draft;

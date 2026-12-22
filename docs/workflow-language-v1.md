@@ -203,13 +203,16 @@ iterate over a list.
 
 ## Operator starters and company copies
 
+### Shipped starter catalogue
+
 `templates::TemplateCatalogue::build` constructs a trusted composition-time,
-immutable starter catalogue using the real bounded YAML decoder and step registry
-compiler. This workflow-template catalogue is distinct from the step-type registry.
-Assembly supplies illustrative tool/child facts; these are validated and
-then discarded, not installed or granted to a company. Future operator ingress
-must enforce the account/config operator policy before catalogue construction.
-Distribution, operator editing and server configuration are not wired.
+immutable starter catalogue (`TemplateCatalogue::shipped` compiles the shipped
+YAML templates into the server binary at startup; `learning-review` is held back
+as the managed learning pass). This workflow-template catalogue is distinct from
+the step-type registry. Assembly supplies illustrative tool/child facts; these are
+validated and then discarded, not installed or granted to a company. Future
+operator ingress must enforce the account/config operator policy before catalogue
+construction. Distribution, operator editing and server configuration are not wired.
 
 The complete offer list is checked before decoding or compiling: at most 64 entries,
 nonempty titles of at most 256 bytes, descriptions of at most 4,096 bytes, each
@@ -219,29 +222,97 @@ Existing compiler/fact budgets still apply. Validation retains structured diagno
 Entries expose a positive revision, exact-source SHA-256 identity and a separate
 compiler validation identity. These hashes are not authorization.
 
-`TemplateCopyService` authorizes current company owner/admin membership through
-`LifecycleAuthorizer` before looking up a template or preparing source. Operator
-catalogue access confers no company access. Requests select an exact template
-revision and a fresh non-nil workflow UUID; stale or missing selections fail.
-The compiler rebases only the located root `workflow_id` scalar, preserving source
-outside it, then re-decodes and checks the resulting typed identity and size.
-Comments, literal UUIDs and child pins remain unchanged.
+`TemplateCopyService` authorizes `WorkflowOperation::CopyTemplate`
+(`ManagementTarget::DefinitionCreation`: company owners, admins, and managers of
+the actor's default unit) through `LifecycleAuthorizer` before looking up a template
+or preparing source. Operator catalogue access confers no company access. Requests
+select an exact template revision and a fresh non-nil workflow UUID; stale or missing
+selections fail. The compiler rebases only the located root `workflow_id` scalar,
+preserving source outside it, then re-decodes and checks the resulting typed identity
+and size. Comments, literal UUIDs and child pins remain unchanged.
 
-A successful copy owns its company, new workflow ID, revision 1, descriptive metadata,
-rebased source and source identity. Its origin is an informational snapshot of the
-template ID, revision and original source identity. Replacing or withdrawing the
-catalogue cannot alter a copy. A draft contains no live template reference, grants,
-credentials or frozen fact bundle, and is not an `OwnedVersion` or executable content.
-The template's compiled hash is never presented as the rebased draft's compiled hash.
-Later validation/publication must resolve company facts and authorize resources and
-freeze dependencies before execution.
+A successful shipped copy owns its company, new workflow ID, revision 1, descriptive
+metadata, rebased source and source identity. Its `template_origin` is an informational
+snapshot of the template ID, revision and original source identity. Replacing or
+withdrawing the catalogue cannot alter a copy. A draft contains no live template
+reference, grants, credentials or frozen fact bundle, and is not an `OwnedVersion` or
+executable content. The template's compiled hash is never presented as the rebased
+draft's compiled hash. Later validation/publication resolves company facts, authorizes
+resources and freezes dependencies before execution.
 
-`WorkflowDraftCopies::insert_copy` is a required application persistence port with
-an explicit test implementation only. Phase 03 must implement atomic insertion of
-source, metadata and origin, rechecking current owner/admin membership for the
-included actor/company in the same transaction. Identity collisions return conflict
-without overwriting; revocation returns non-disclosing not-found. No production
-draft persistence or authoring endpoint is supplied by the template-copy layer.
+`WorkflowDraftCopies::insert_copy` is backed by `PostgresPersistence` in production:
+it atomically inserts the draft's source, metadata and `template_origin` while
+rechecking current `DefinitionCreation` authority for the actor and company inside
+the management transaction. Identity collisions return conflict without overwriting;
+revocation returns non-disclosing not-found. Shipped templates are served in production
+at `GET /api/companies/{company_id}/workflow-templates` and
+`POST /api/companies/{company_id}/workflow-templates/{template_id}/copy` (keyed by
+`command_key`, replaying a matching retry), and in the workspace at `/ui/workflows/new`
+and `POST /ui/workflows/templates/{template_id}/copy`.
+
+### Company workflow templates
+
+Each company also keeps its own company-wide template library (`workflow_templates`),
+visible across every unit of the company and managed exclusively by company owners and
+admins (`WorkflowOperation::ManageTemplates`, checked by company membership rather than
+`ManagementTarget::Root` so root-unit leads cannot create, edit or delete templates).
+Listing and reading use `WorkflowOperation::ListManaged` (any unit manager), and copying
+reuses `WorkflowOperation::CopyTemplate` (`ManagementTarget::DefinitionCreation`).
+Every service call authorizes before any lookup, and every persistence write rechecks
+current authority inside the company management transaction.
+
+A company template is an independent snapshot of one published workflow version: its
+title, description and YAML source, with the root `workflow_id` rebased to the
+template's own UUID so archiving or deleting the source workflow never affects the
+template. Templates are saved only from published versions, never from drafts, and
+saving also requires `WorkflowOperation::ManageDefinition` on the source workflow
+(versions of internally owned native-MCP broker workflows are refused as not found).
+Bindings, triggers, schedules, HTTP/MCP operation selections, grants and agents are not
+part of a template; saving does not recompile the source, and a copy validates and
+chooses its own connections and bindings when it is published.
+
+Each template has one row with a positive `revision` incremented on every update
+(changing title, description, or replacing the source with another published version).
+Update and delete require `expected_revision`; copying requires the `revision` shown to
+the caller. A mismatch returns `409 Conflict` ("The template changed; reload it.").
+Delete is a hard delete. Each company may hold at most 64 templates
+(`MAX_COMPANY_TEMPLATES`, checked under the company management lock; the 65th fails
+with `409 Conflict`). Bounds match `workflow_definitions`: nonblank title of 1–256
+UTF-8 bytes, description at most 4,096 bytes, source at most 256 KiB.
+
+Copying a company template rebases the root `workflow_id` to a fresh workflow UUID and
+inserts an independent revision-1 draft. Its provenance is stored on
+`workflow_definitions` in dedicated nullable columns (`company_template_id`,
+`company_template_revision`), mutually exclusive with `template_origin` via a CHECK
+constraint and without a foreign key; `workflow_versions` stores no company-template
+provenance. Edits keep provenance unchanged, and deleting the template leaves copies
+unaffected (their workspace header displays "copied from a deleted company template").
+On definition summaries, the JSON API exposes `company_template: {template_id, revision} | null`
+alongside `template_origin`. Because company-template copies leave `template_origin`
+null, blueprint export carries them in `procedures`, blueprints bind them as procedures,
+and the Agent Builder lists them in `procedures`, while blueprint `template` bindings
+and the Agent Builder's `templates` list remain shipped-only.
+
+Company templates use separate routes from the shipped catalogue (shipped IDs are names;
+company template IDs are UUIDs), with keyed, replay-safe creates and copies:
+
+- `GET /api/companies/{company_id}/company-workflow-templates`: list summaries (`template_id`,
+  `revision`, `title`, `description`, `source_workflow_id`, `source_version_id`, `created_at`,
+  `updated_at`).
+- `GET /api/companies/{company_id}/company-workflow-templates/{template_id}`: summary fields
+  plus `source`.
+- `POST /api/companies/{company_id}/company-workflow-templates`: `{version_id, title?, description?, command_key}`;
+  returns `201` on create or `200` on replay when the key's stored `created_from_version_id`
+  matches (`409` otherwise).
+- `PUT /api/companies/{company_id}/company-workflow-templates/{template_id}`: `{expected_revision, title, description, version_id?}`.
+- `DELETE /api/companies/{company_id}/company-workflow-templates/{template_id}?expected_revision=n`: `204`.
+- `POST /api/companies/{company_id}/company-workflow-templates/{template_id}/copy`: `{revision, command_key}`;
+  returns `{workflow_id, revision}` with `201` on create or `200` on replay when the keyed
+  draft's `company_template_id` matches (even if the template was later updated or deleted).
+
+In the workspace, company templates appear under **Workflows → New** ("Start from a company
+template") and are saved from any published version's **Versions** tab (**Save as company
+template**), posting under `/ui/workflows/company-templates/…`.
 General editing and publication library commands are described below.
 
 ## Frozen publication content

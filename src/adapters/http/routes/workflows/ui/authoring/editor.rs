@@ -411,7 +411,7 @@ pub(super) async fn publish(
                 .await?;
             let pane = ui
                 .render_pane(company, &detail, pages::WorkflowTab::Versions, body)
-                .await;
+                .await?;
             Ok(pushed(pane, &workflow_url(company, workflow, "versions")))
         }
         Err(WorkflowError::App(AppError::Conflict(message))) => {

@@ -1,0 +1,54 @@
+
+running 49 tests
+test adapters::persistence::workflow::reads::tests::dump_run_list_query_shapes ... ignored, writes the query-plan script's input; run on demand
+test adapters::persistence::workflow::reads::tests::run_list_is_slow_only_past_the_threshold ... ok
+test adapters::persistence::workflow::reads::tests::the_slow_read_log_names_the_lineage ... ok
+test adapters::persistence::workflow::reads::tests::the_slow_read_log_names_a_run_state_and_never_the_callers_text ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_the_desk_filters_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_list_query_binds_each_present_filter_once_in_placeholder_order ... ok
+test adapters::persistence::workflow::reads::tests::run_board_queries_bind_each_scope_filter_once_in_placeholder_order ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_binding_revisions_activity_cas_and_archive_preserve_snapshots ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_competing_binding_activity_and_edits_use_one_state_revision ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_activation_rechecks_resource_revocation ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_publication_replays_original_after_edits_archive_and_directory_failure ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_competing_draft_edits_and_publications_have_one_commit ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_competing_publication_keys_cannot_reuse_version_identity ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_publish_archive_race_retains_history_without_late_publication ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_rejections_leave_state_unchanged ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_saves_invalid_source_and_validates_without_publishing ... ok
+test application::workflow::lifecycle::tests::workflow_lifecycle_source_identity_errors_are_located_for_validate_and_publish ... ok
+test application::workflow::templates::agent_workflow::tests::channel_reply_authoring_custom_end_requires_terminal_no_reply ... ok
+test application::workflow::templates::agent_workflow::tests::channel_call_authoring_template_accepts_response_ends ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_that_would_break_the_base_are_refused ... ok
+test application::workflow::templates::agent_workflow::tests::an_approving_workflow_parks_the_drafts_protected_calls_for_its_approvers ... ok
+test application::workflow::templates::agent_workflow::tests::the_base_composes_to_itself_and_the_reviewed_mode_to_its_template ... ok
+test application::workflow::templates::tests::company_cases::company_templates_authorize_before_any_lookup ... ok
+test application::workflow::templates::tests::company_cases::company_templates_bounds_at_the_edges ... ok
+test application::workflow::templates::tests::company_cases::company_templates_missing_is_not_found_and_stale_is_conflict ... ok
+test application::workflow::templates::tests::company_cases::company_templates_rebase_root_ids ... ok
+test application::workflow::templates::agent_workflow::tests::custom_steps_join_the_base_in_their_slots ... ok
+test application::workflow::templates::agent_workflow::tests::the_largest_composition_fits_the_base_step_limit ... ok
+test application::workflow::templates::tests::validation::workflow_templates_catalogue_preflights_all_entries_and_aggregate_before_decoding ... ok
+test application::workflow::templates::tests::validation::workflow_templates_offered_source_errors_remain_located_and_actionable ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_block_scalar_identity ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_enforces_exact_source_byte_boundary ... ok
+test application::workflow::templates::tests::validation::workflow_templates_rebase_preserves_literal_comment_quotes_and_child_pins ... ok
+test application::workflow::templates::tests::validation::workflow_templates_reject_nil_template_root ... ok
+test application::workflow::templates::tests::workflow_templates_company_declarations_remain_unpublished_source_only ... ok
+test application::workflow::templates::tests::workflow_templates_copy_snapshots_survive_update_withdrawal_and_company_isolation ... ok
+test application::workflow::templates::tests::workflow_templates_real_membership_authorizes_before_lookup_or_preparation ... ok
+test application::workflow::templates::tests::workflow_templates_stale_missing_colliding_and_revoked_copies_do_not_overwrite ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_offers_the_role_procedures_unchanged ... ok
+test application::workflow::templates::tests::the_shipped_catalogue_holds_the_reply_mode_templates ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::private_tests::company_templates_refuse_native_mcp_broker_versions ... ok
+test adapters::persistence::workflow::tests::workflow_sql_revocation_and_failed_final_statement_roll_back ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::private_tests::native_mcp_private_broker_refuses_public_save_archive_and_publication_without_mutation ... ok
+test adapters::persistence::workflow::tests::workflow_sql_competing_edits_and_publication_replay ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::private_tests::native_mcp_private_broker_is_absent_from_all_public_authoring_reads_but_run_history_is_visible ... ok
+test adapters::persistence::workflow::tests::workflow_sql_corrupt_source_fails_and_cross_company_version_is_rejected ... ok
+test adapters::persistence::local_agents::management::tests::native_mcp_tests::private_tests::native_mcp_company_cascade_removes_real_broker_call_and_run_with_deferred_provenance ... ok
+test adapters::persistence::workflow::tests::workflow_sql_template_provenance_roundtrips_and_replay_reauthorizes ... ok
+test adapters::persistence::workflow::tests::workflow_sql_publish_archive_compete_and_publication_audit_failure_rolls_back ... ok
+
+test result: ok. 48 passed; 0 failed; 1 ignored; 0 measured; 6237 filtered out; finished in 14.17s
+

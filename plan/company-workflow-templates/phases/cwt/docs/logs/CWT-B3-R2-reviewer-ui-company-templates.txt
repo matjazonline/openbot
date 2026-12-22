@@ -1,0 +1,16 @@
+
+running 11 tests
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::every_workspace_write_refuses_a_cross_origin_cookie_post ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::workflow_company_lookup_failures_remain_server_errors_on_pages_and_panes ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_refusals_rerender_in_place ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::other_tenants_and_plain_members_reach_no_workflow_and_admins_do ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_section_and_controls_follow_the_role ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::an_admin_of_another_company_reaches_no_write_or_version_of_this_one ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_foreign_ids_reach_nothing ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_copy_of_an_mcp_workflow_chooses_its_connection_in_the_editor ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_escape_hostile_titles ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::company_template_tests::company_templates_ui_header_names_the_template_or_its_deletion ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::access_tests::hostile_text_is_escaped_in_the_list_the_editor_and_the_preview ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 6286 filtered out; finished in 7.52s
+

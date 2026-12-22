@@ -4,7 +4,10 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
-Status: proposed 2026-12-21. Nothing is implemented.
+Status: implemented 2026-12-21 across batches 1–4 (phase `cwt`, branch `review-code`, uncommitted).
+Final gate `./scripts/check.sh` executed with post-gate fixes verified; several gates could not run
+or failed due to local machine limits (listed under [Implementation record](#implementation-record)),
+so full CI verification is not claimed locally.
 
 Owners and admins can save a published workflow version as a company template. Anyone who may
 create a workflow in the company sees those templates next to the shipped ones under
@@ -332,3 +335,82 @@ gate, re-run the affected checks.
   returns a conflict.
 - **Ordering in the service.** Authorization runs before any template lookup, so a missing
   template and a forbidden one look the same to an outsider.
+
+## Implementation record
+
+Phase records: `plan/company-workflow-templates/phases/cwt/docs/` (`TASK.md`, `REVIEW.md`,
+`HANDOFF.md`, `agent-review-notes.md`, `agent-review-findings.md`, `logs/`).
+Note on JSON definition summary (`CWT-B2-F2`): kept `company_template: {template_id, revision} | null`
+for consistency with the company-template routes (`template_id`); documented in
+`docs/workflow-language-v1.md`.
+
+### Decisions for every reader of `template_origin` (Batch 1, step 5)
+
+Exhaustive inventory (`grep -rn template_origin src migrations`, non-test, `TASK.md` I2):
+
+| Reader / writer site | Decision | Verification |
+| --- | --- | --- |
+| `src/application/workflow/reads.rs` (`DefinitionSummary`) and `src/adapters/persistence/workflow/reads.rs` | Add `company_template: Option<CompanyTemplateOrigin>` alongside `template_origin` | `company_templates_create_update_copy_delete_round_trip` |
+| `src/adapters/persistence/workflow/rows.rs` (`DraftRow`, `VersionRow`) | `DraftRow` maps `DraftOrigin::Shipped` ↔ `template_origin` and `DraftOrigin::Company` ↔ `(company_template_id, company_template_revision)`; `VersionRow` keeps shipped `template_origin` only (D5) | `company_templates_copy_provenance_survives_edit_publish_archive` |
+| `src/adapters/persistence/workflow/definitions.rs` (`insert_draft`, `insert_copy_on`, `save_draft_on`, `publish_draft_on`) | `insert_draft` binds both new columns; `save_draft_on` leaves provenance unchanged; `publish_draft_on` copies shipped `template_origin` only (`workflow_versions` unchanged, D5) | `company_templates_schema_rejects_mixed_provenance`, `company_templates_copy_provenance_survives_edit_publish_archive` |
+| `src/adapters/http/routes/workflows/definitions.rs` (`summary_json`, `copy_template_draft`) | `summary_json` emits `company_template: {template_id, revision} \| null`; shipped `copy_template_draft` unchanged (company copy replay lives in `CompanyTemplateService` comparing `DraftOrigin::Company`) | `company_template_routes_by_role`, `company_templates_copy_replays_after_update_and_delete`, `company_templates_end_to_end_json_replay_runs_on_a_desk` |
+| `src/adapters/http/routes/workflows/ui/authoring/mod.rs` (`workflow_pane` header) | Reads `company_template` to display `"copied from company template <title>"` or `"copied from a deleted company template"` (D10) | `company_templates_ui_header_names_the_template_or_its_deletion` |
+| `src/adapters/persistence/blueprint_bindings.rs` (`unit_procedures`, `unedited_template`) | Unchanged (D9): company-template copies have `template_origin IS NULL`, so they are carried in `procedures` and bound as procedures rather than `template: <name>` | `company_templates_copies_are_procedures_and_shipped_copies_are_not`, `blueprint_binding_company_template_copy_exports_as_a_procedure` |
+| `src/adapters/persistence/workflow/provisioning_blueprint_tools.rs` (`available_on`) | Unchanged (D9): company-template copies appear in the Agent Builder's `procedures` list; `templates` stays shipped-only | `company_templates_copies_are_procedures_and_shipped_copies_are_not` |
+
+### Final gate (`./scripts/check.sh`) results — 2026-12-21
+
+Run command: `PATH="/opt/homebrew/opt/node@24/bin:/Applications/Orca.app/Contents/Resources/ripgrep/darwin-arm64:$PATH" ./scripts/check.sh`
+(Node `v24.22.3`, ripgrep from Orca darwin-arm64 bundle; log:
+`plan/company-workflow-templates/phases/cwt/docs/logs/B4-final-check-sh-run2.txt`).
+An earlier attempt with default Node `v26.13.1` (`B4-final-check-sh.txt`) hung on
+`Local-agent plugin tests and guards` and was cancelled.
+
+| Gate | Initial `check.sh` | Post-fix rerun / reason |
+| --- | --- | --- |
+| Runner test coverage | PASS (0s) | — |
+| Local-agent plugin tests and guards | PASS (22s) | — |
+| Reproducible plugin package and runtime install | FAIL (0s) | Machine limit: script strictly asserts Node `v24.21.0`; machine has `v24.22.3` |
+| Generated CSS is current | FAIL (0s) | **Fixed:** rebuilt `assets/app.css` via `npm run build:css`; rerun `tailwindcss` + `cmp -s` **PASS** (`logs/B4-post-final-css.txt`) |
+| Frontend protocols | FAIL (1s) | Machine limit: Playwright `chromium_headless_shell-1193` not installed on this machine |
+| Deployment script tests | PASS (0s) | — |
+| Knowledge artifact preparation tests | PASS (0s) | — |
+| Doop runner boundaries | PASS (7s) | — |
+| Doop probe protocols | PASS (2s) | — |
+| Linux network-isolation scope | NOT EXERCISED | Machine limit: macOS host (`scripts/check.sh` runs this gate on Linux/CI only) |
+| Formatting | PASS (5s) | Post-fix rerun **PASS** (`logs/B4-post-final-fmt.txt`) |
+| Patch whitespace | PASS (0s) | Post-fix rerun **PASS** (`logs/B4-post-final-diff-check.txt`) |
+| Transport abstraction boundary | PASS (10s) | — |
+| Workflow sample boundary tests | PASS (0s) | — |
+| Workflow sample boundary | PASS (0s) | — |
+| Integration boundary tests | PASS (0s) | — |
+| Integration boundary | PASS (3s) | — |
+| Integration documentation | PASS (0s) | — |
+| Workflow evidence validator fixtures | PASS (1s) | — |
+| Retained workflow evidence | FAIL (66s) | Unrelated pre-existing archived manifest mismatch: `plan/.archive/departments/11-access-rules/…/logs/11A-P02-clippy.txt`. All `CWT-*` manifests passed. |
+| Fetch locked Rust dependencies | PASS (1s) | — |
+| Offline compilation | PASS (0s) | Post-fix rerun **PASS** (`logs/B4-post-final-check.txt`) |
+| Clippy | FAIL (181s) | **Fixed:** added `#[allow(clippy::manual_non_exhaustive)]` on the 4 module-sealed `PreparedTemplate*` structs in `src/application/workflow/templates/company.rs`; rerun `cargo clippy --locked --all-targets -- -D warnings` **PASS** (`logs/B4-post-final-clippy.txt`) |
+| Test database for this run | PASS (0s) | — |
+| Migrations | PASS (1s) | — |
+| SQLx metadata matches migrated schema | PASS (32s) | — |
+| Compile tests | PASS (54s) | — |
+| Query statistics prerequisites | FAIL (0s) | Machine limit: local PostgreSQL lacks `pg_stat_statements` in `shared_preload_libraries` |
+| Integration conformance families are registered | PASS (6s) | — |
+| Database-backed test suite (isolated network) | FAIL (3316s) | 6,257 passed, 1 failed: `cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry` hit its 15s `ready()` timeout (`local_agent_e2e_tests.rs:282`); the same test **passed** in `Stack budget` below (all 6,258 passed) and is unrelated to company templates. Standalone rerun also hit the 15s timeout (`logs/B4-post-final-cloudroom-rerun.txt`). Post-fix CWT + CSRF suite **PASS 33/33** (`logs/B4-post-final-cwt-tests.txt`). |
+| Ignored browser fixture producers | PASS (8s) | 13/13 passed |
+| Browser protocols using native markup | FAIL (1s) | Machine limit: Playwright `chromium_headless_shell-1193` not installed |
+| Stack budget | PASS (3677s) | Full suite at 2 MiB stack passed (including `cloudroom_e2e_cut_points_…`) |
+| Lease budget | PASS (376s) | — |
+| Blueprint hold budget | PASS (29s) | — |
+| Knowledge production image | FAIL (0s) | Machine limit: Docker daemon not running (`unix:///var/run/docker.sock`) |
+| Memory model preparation | PASS (12s) | — |
+| Memory extracted service suite | FAIL (5s) | Machine limit: system `/usr/bin/python3` is Python 3.9 (lacks `tomllib`) |
+| Memory backup and restore | PASS (33s) | — |
+| Memory standalone journey | FAIL (4s) | Machine limit: system `/usr/bin/python3` is Python 3.9 (lacks `tomllib`) |
+| OpenBot and memory integration | PASS (226s) | — |
+| Memory production image | FAIL (1s) | Machine limit: Docker daemon not running |
+| Attribution extracted service and contracts | FAIL (29s) | Machine limit: system `/usr/bin/python3` is Python 3.9 (lacks `tomllib`) |
+| Attribution browser integration | FAIL (36s) | Machine limit: Playwright `chromium_headless_shell-1193` not installed |
+| Attribution production image | FAIL (1s) | Machine limit: Docker daemon not running |
+| Managed Doop service and private integration | FAIL (0s) | Machine limit: `DOOP_TEST_UI_CHROME` unset |

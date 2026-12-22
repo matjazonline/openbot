@@ -1,0 +1,10 @@
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 10}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 10}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B2-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 9}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B2-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 9}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B3-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 8}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B3-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 8}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B4-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 7}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-B4-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 7}
+plan/company-workflow-templates/phases/cwt/docs/logs/CWT-FINAL-R1.evidence.json: retained evidence valid {"FAIL": 2, "NOT EXERCISED": 0, "PASS": 6}
+9 evidence manifest(s) validated; declared results are not acceptance

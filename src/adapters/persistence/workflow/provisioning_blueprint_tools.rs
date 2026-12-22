@@ -372,7 +372,7 @@ async fn read_on(
 }
 
 /// What a document under `unit` may reference (05A.4), each list bounded.
-async fn available_on(
+pub(in crate::adapters::persistence) async fn available_on(
     db: &mut PgConnection,
     deployment: &ProvisioningDeployment,
     company: CompanyId,

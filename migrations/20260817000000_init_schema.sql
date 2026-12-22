@@ -5612,11 +5612,45 @@ CREATE TABLE public.workflow_definitions (
     source text NOT NULL,
     template_origin jsonb,
     archived boolean DEFAULT false NOT NULL,
+    company_template_id uuid,
+    company_template_revision bigint,
+    CONSTRAINT workflow_definitions_company_template_check CHECK ((((company_template_id IS NULL) = (company_template_revision IS NULL)) AND ((company_template_revision IS NULL) OR (company_template_revision > 0)) AND ((company_template_id IS NULL) OR (template_origin IS NULL)))),
     CONSTRAINT workflow_definitions_description_check CHECK ((octet_length(description) <= 4096)),
     CONSTRAINT workflow_definitions_revision_check CHECK ((revision > 0)),
     CONSTRAINT workflow_definitions_source_check CHECK ((octet_length(source) <= 262144)),
     CONSTRAINT workflow_definitions_template_origin_check CHECK (((template_origin IS NULL) OR ((jsonb_typeof(template_origin) = 'object'::text) AND (octet_length((template_origin)::text) <= 1024)))),
     CONSTRAINT workflow_definitions_title_check CHECK (((octet_length(title) BETWEEN 1 AND 256) AND (btrim(title) <> ''::text)))
+);
+
+
+--
+-- Name: workflow_templates; Type: TABLE; Schema: public; Owner: -
+--
+-- A company's own workflow templates (plan company-workflow-templates D1-D10): a snapshot of one
+-- published version's title, description and source, its root workflow_id rebased to the
+-- template's id. Copies record (id, revision) on workflow_definitions without a foreign key, so
+-- deleting a template leaves their provenance. created_by/updated_by follow
+-- workflow_versions.actor_id: informational ids with no foreign key (accounts can be deleted).
+
+CREATE TABLE public.workflow_templates (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    revision bigint NOT NULL,
+    title text NOT NULL,
+    description text NOT NULL,
+    source text NOT NULL,
+    created_from_version_id uuid NOT NULL,
+    source_version_id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    updated_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    PRIMARY KEY (company_id, id),
+    CONSTRAINT workflow_templates_revision_check CHECK ((revision > 0)),
+    CONSTRAINT workflow_templates_id_check CHECK ((id <> '00000000-0000-0000-0000-000000000000'::uuid)),
+    CONSTRAINT workflow_templates_title_check CHECK (((octet_length(title) BETWEEN 1 AND 256) AND (btrim(title) <> ''::text))),
+    CONSTRAINT workflow_templates_description_check CHECK ((octet_length(description) <= 4096)),
+    CONSTRAINT workflow_templates_source_check CHECK ((octet_length(source) <= 262144))
 );
 
 
@@ -11257,6 +11291,14 @@ ALTER TABLE ONLY public.workflow_definition_events
 
 ALTER TABLE ONLY public.workflow_definitions
     ADD CONSTRAINT workflow_definitions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workflow_templates workflow_templates_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workflow_templates
+    ADD CONSTRAINT workflow_templates_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 
 --

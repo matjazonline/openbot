@@ -21,7 +21,7 @@ pub(super) async fn workspace(
             .flatten()
     });
     let pane = if creating {
-        new_pane_html(&ui, company_id, None)
+        new_pane_html(&ui, company_id, None, None).await?
     } else if tools && query.workflow_id.is_none() {
         ui.tools_pane_html(company_id, None, None).await?
     } else {
@@ -78,18 +78,28 @@ pub(super) async fn list_page(ui: Ui, Query(query): Query<ListQuery>) -> AppResu
     })))
 }
 
-pub(super) fn new_pane_html(ui: &Ui, company: Uuid, error: Option<&str>) -> String {
-    pages::workflow_new_pane(&pages::WorkflowNewPane {
+pub(super) async fn new_pane_html(
+    ui: &Ui,
+    company: Uuid,
+    banner: Option<&str>,
+    error: Option<&str>,
+) -> AppResult<String> {
+    let company_templates = ui.company_templates_html(company).await?;
+    Ok(pages::workflow_new_pane(&pages::WorkflowNewPane {
         company_id: company,
         templates: ui.engine.template_catalogue().entries(),
+        company_templates: &company_templates,
+        banner,
         error,
-    })
+    }))
 }
 
-/// GET /ui/workflows/new — the templates and the blank-draft form.
+/// GET /ui/workflows/new — the shipped and company templates and the blank-draft form.
 pub(super) async fn new_pane(ui: Ui, Query(query): Query<CompanyQuery>) -> AppResult<Html<String>> {
     ui.unit_company(query.company_id).await?;
-    Ok(Html(new_pane_html(&ui, query.company_id, None)))
+    Ok(Html(
+        new_pane_html(&ui, query.company_id, None, None).await?,
+    ))
 }
 
 /// A blank draft that compiles: one `data.map` step passing the input through.
@@ -167,7 +177,7 @@ pub(super) async fn create_draft(
             Ok(created(&ui, company, workflow, "Draft created.".into()).await?)
         }
         Err(WorkflowError::App(AppError::BadRequest(message))) => {
-            Ok(Html(new_pane_html(&ui, company, Some(&message))).into_response())
+            Ok(Html(new_pane_html(&ui, company, None, Some(&message)).await?).into_response())
         }
         Err(error) => Err(error),
     }
@@ -202,11 +212,15 @@ pub(super) async fn copy_template(
         )
         .await?),
         Err(WorkflowError::App(AppError::Conflict(message) | AppError::NotFound(message))) => {
-            Ok(Html(new_pane_html(
-                &ui,
-                company,
-                Some(&format!("The template was not copied: {message}")),
-            ))
+            Ok(Html(
+                new_pane_html(
+                    &ui,
+                    company,
+                    None,
+                    Some(&format!("The template was not copied: {message}")),
+                )
+                .await?,
+            )
             .into_response())
         }
         Err(error) => Err(error),

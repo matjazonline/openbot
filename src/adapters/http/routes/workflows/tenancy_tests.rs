@@ -3,8 +3,8 @@
 //! routes have their own tenancy checks in `decision_tests`.
 use super::*;
 
-/// Every company route's answer to `user` acting in `company` on `ids`, by route name: the 22
-/// definition, template, binding, run, tool and grant routes.
+/// Every company route's answer to `user` acting in `company` on `ids`, by route name: the 28
+/// definition, shipped and company template, binding, run, tool and grant routes.
 async fn probe(
     f: &Fixture,
     user: Uuid,
@@ -88,6 +88,83 @@ async fn probe(
                         company,
                         crate::application::workflow::templates::AUTONOMOUS_RESPONSE.to_owned(),
                     )),
+                    body(json!({"revision": 1, "command_key": "probe"})),
+                )
+                .await,
+            )
+            .await
+            .0,
+        ),
+        (
+            "company_templates.list",
+            answer(company_templates::list(s(), by(user), Path(company)).await)
+                .await
+                .0,
+        ),
+        (
+            "company_templates.read",
+            answer(
+                company_templates::read(s(), by(user), Path((company, ids.company_template))).await,
+            )
+            .await
+            .0,
+        ),
+        (
+            "company_templates.create",
+            answer(
+                company_templates::create(
+                    s(),
+                    by(user),
+                    Path(company),
+                    body(json!({"version_id": ids.version, "command_key": "probe"})),
+                )
+                .await,
+            )
+            .await
+            .0,
+        ),
+        (
+            "company_templates.update",
+            answer(
+                company_templates::update(
+                    s(),
+                    by(user),
+                    Path((company, ids.company_template)),
+                    // No version: the template id alone is what this probe names (a foreign
+                    // version is create's probe).
+                    body(
+                        json!({"expected_revision": 1, "title": "Probe", "description": "",
+                        "version_id": null}),
+                    ),
+                )
+                .await,
+            )
+            .await
+            .0,
+        ),
+        (
+            "company_templates.delete",
+            answer(
+                company_templates::delete(
+                    s(),
+                    by(user),
+                    Path((company, ids.company_template)),
+                    Query(company_templates::DeleteQuery {
+                        expected_revision: 1,
+                    }),
+                )
+                .await,
+            )
+            .await
+            .0,
+        ),
+        (
+            "company_templates.copy",
+            answer(
+                company_templates::copy(
+                    s(),
+                    by(user),
+                    Path((company, ids.company_template)),
                     body(json!({"revision": 1, "command_key": "probe"})),
                 )
                 .await,
@@ -241,8 +318,18 @@ async fn workflow_routes_refuse_other_tenants_and_members() {
     for (route, status) in probe(&f, f.owner, f.company, theirs).await {
         let scoped = match route {
             // Company-wide routes answer the owner's own company.
-            "definitions.list" | "templates.list" | "bindings.list" | "runs.list"
+            "definitions.list"
+            | "templates.list"
+            | "company_templates.list"
+            | "bindings.list"
+            | "runs.list"
             | "tools.list" => status == StatusCode::OK,
+            // Another company's template, or a template from its version, is not found.
+            "company_templates.read"
+            | "company_templates.create"
+            | "company_templates.update"
+            | "company_templates.delete"
+            | "company_templates.copy" => status == StatusCode::NOT_FOUND,
             // The shipped catalogue is every company's; a copy names no foreign record.
             "templates.copy" => matches!(
                 status,
@@ -265,6 +352,20 @@ async fn workflow_routes_refuse_other_tenants_and_members() {
     .await;
     assert_eq!(read["revision"], 1, "{read}");
     assert_eq!(read["archived"], false, "{read}");
+    let (_, template) = answer(
+        company_templates::read(
+            f.state(),
+            by(f.stranger),
+            Path((f.other, theirs.company_template)),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (template["revision"].clone(), template["title"].clone()),
+        (json!(1), read["title"].clone()),
+        "{template}"
+    );
     let (_, binding) =
         answer(bindings::read(f.state(), by(f.stranger), Path((f.other, theirs.binding))).await)
             .await;

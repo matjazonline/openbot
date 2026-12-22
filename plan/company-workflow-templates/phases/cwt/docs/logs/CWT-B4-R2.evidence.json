@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "round": "CWT-B4-R2",
+  "artifact": "f467a722b04826c0a2895fcbba0cc4a05323c5f9ad558bc8d2864bcbae7c9a13",
+  "checks": [
+    {
+      "criteria": [
+        "CWT-B4-F1",
+        "CWT-B4-F2",
+        "gates"
+      ],
+      "command": "cargo fmt --all -- --check (after CWT-B4-F1 doc edit and CWT-B4-F2 comment edit)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-R2-gate-fmt.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "CWT-B4-F1",
+        "CWT-B4-F2",
+        "gates"
+      ],
+      "command": "git diff HEAD --check",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-R2-gate-diff-check.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "CWT-B4-F2",
+        "gates"
+      ],
+      "command": "cargo check --locked --offline --all-targets (comment-only edit in test file; no executable code changed since R1)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-R2-gate-check.txt",
+          "sha256": "ea075abaf5e9d7e33b5804c047e6af06ad1b9e514839de7cca9fa51a602ffa1a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4.4",
+        "AC4.5",
+        "AC4.6"
+      ],
+      "command": "cargo test --locked --offline --lib -- company_templates_end_to_end_ blueprint_docs_fields_match_the_parser_both_ways (unaffected executable code from R1)",
+      "fixture": "local PostgreSQL localhost:5432; TEST_DATABASE_URL=openbot_cwt_author (per-test open_bots_own_*)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-author-e2e-run4.txt",
+          "sha256": "9795a1961d896319788a4344bbc457d8d0026c935e2ec6040a04a4281f17f9e0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "AC4.5",
+        "AC4.6",
+        "regression"
+      ],
+      "command": "cargo test --locked --offline --lib -- company_templates_ company_template_ every_workspace_write_refuses_a_cross_origin_cookie_post (unaffected executable code from R1)",
+      "fixture": "local PostgreSQL localhost:5432; TEST_DATABASE_URL=openbot_cwt_author (per-test open_bots_own_*)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-author-all-cwt-run4.txt",
+          "sha256": "6bdc94401327cd04f15fc751f106fe82e1605b92f1475467b1c2998bd6968296"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "scripts/transport-boundary-check.sh (unaffected from R1)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-gate-transport-boundary-run4.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "gates"
+      ],
+      "command": "cargo test --locked --offline --test source_modules (unaffected from R1)",
+      "fixture": "none",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/B4-gate-source-modules-run4.txt",
+          "sha256": "7cfc464891331fef73add2f54b78bf76900e147ce49ee4ef73be558c66155c62"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "final-gate"
+      ],
+      "command": "scripts/check.sh",
+      "fixture": "none",
+      "status": "NOT EXERCISED",
+      "reason": "Scheduled by plan README to run once after Batch 4 review/acceptance"
+    }
+  ]
+}

@@ -188,3 +188,63 @@ async fn native_mcp_private_broker_refuses_public_save_archive_and_publication_w
     .unwrap();
     assert_eq!(versions, 1);
 }
+
+/// company-workflow-templates D3 (batch 1, AC1.10): a broker's version is private to the broker,
+/// so saving it as a company template is not found and stores nothing.
+#[tokio::test]
+async fn company_templates_refuse_native_mcp_broker_versions() {
+    use crate::adapters::workflow_source::WorkflowSourceDecoder;
+    use crate::application::workflow::templates::{
+        CompanyTemplateService, CompanyTemplates, CreateCompanyTemplate, TemplateError,
+    };
+    use crate::application::workflow::{LifecycleAuthorizer, WorkflowActor};
+    use crate::domain::workflow::CompanyTemplateId;
+    let f = Box::pin(McpSetup::new()).await;
+    let p = f.s.f.persistence.as_ref();
+    let company = CompanyId::new(f.s.f.company);
+    p.native_mcp(&f.request(json!({"query":"template source"})))
+        .await
+        .unwrap();
+    let version: Uuid =
+        sqlx::query_scalar("SELECT version_id FROM native_mcp_brokers WHERE company_id = $1")
+            .bind(company.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    let version = VersionId::new(version);
+    assert!(
+        p.published_version_content(company, version)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let service = CompanyTemplateService::new(
+        LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
+        p.clone(),
+        WorkflowSourceDecoder,
+    );
+    let refused = service
+        .create(CreateCompanyTemplate {
+            company,
+            actor: WorkflowActor::authenticated(f.s.f.owner).unwrap(),
+            template: CompanyTemplateId::new(Uuid::new_v4()),
+            version,
+            title: None,
+            description: None,
+        })
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(TemplateError::Application(AppError::NotFound(_)))
+        ),
+        "{refused:?}"
+    );
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workflow_templates WHERE company_id = $1")
+            .bind(company.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}

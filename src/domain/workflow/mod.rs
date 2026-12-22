@@ -43,8 +43,8 @@ pub use graph::{GraphError, ValidatedWorkflow, validate};
 pub use ids::{
     ActionEvidenceId, ActionInvocationId, ActionReconciliationCommandId, ActionRemoteAttemptId,
     ActionRemoteEntryId, ActionRemoteMarkerId, BindingRevision, BindingStateRevision,
-    ChangeWatchPollId, ChangeWatcherId, ChoiceName, CompanyId, DraftRevision, ExecutionId,
-    FailureCode, NameError, ResourceName, RunId, RuntimeResourceId, ScheduleId,
+    ChangeWatchPollId, ChangeWatcherId, ChoiceName, CompanyId, CompanyTemplateId, DraftRevision,
+    ExecutionId, FailureCode, NameError, ResourceName, RunId, RuntimeResourceId, ScheduleId,
     ScheduleOccurrenceId, StepId, TemplateId, TemplateRevision, ToolCallId, TriggerId, TypeName,
     VersionId, WaitId, WebhookDeliveryId, WebhookTriggerId, WorkflowBindingId, WorkflowId,
 };

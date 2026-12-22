@@ -37,17 +37,41 @@ fn stale_cursor() -> AppError {
     AppError::BadRequest("The page cursor no longer names a row; start the listing again".into())
 }
 
-type DefinitionRow = (Uuid, i64, String, bool, Option<Value>);
+#[derive(sqlx::FromRow)]
+struct DefinitionRow {
+    id: Uuid,
+    revision: i64,
+    title: String,
+    archived: bool,
+    template_origin: Option<Value>,
+    company_template_id: Option<Uuid>,
+    company_template_revision: Option<i64>,
+}
+#[derive(sqlx::FromRow)]
+struct DefinitionDetailRow {
+    #[sqlx(flatten)]
+    summary: DefinitionRow,
+    description: String,
+    source: String,
+}
+const DEFINITION_SUMMARY_COLUMNS: &str = "id, revision, title, archived, template_origin, company_template_id, company_template_revision";
 
-fn definition_summary(
-    (workflow, revision, title, archived, origin): DefinitionRow,
-) -> AppResult<DefinitionSummary> {
+fn definition_summary(row: DefinitionRow) -> AppResult<DefinitionSummary> {
+    let company_template = match (row.company_template_id, row.company_template_revision) {
+        (None, None) => None,
+        (Some(template), Some(revision)) => Some(CompanyTemplateOrigin::new(
+            CompanyTemplateId::new(template),
+            TemplateRevision::new(revision_of(revision)?).ok_or_else(invalid)?,
+        )),
+        _ => return Err(invalid()),
+    };
     Ok(DefinitionSummary {
-        workflow: WorkflowId::new(workflow),
-        revision: revision_of(revision)?,
-        title,
-        archived,
-        template_origin: origin,
+        workflow: WorkflowId::new(row.id),
+        revision: revision_of(row.revision)?,
+        title: row.title,
+        archived: row.archived,
+        template_origin: row.template_origin,
+        company_template,
     })
 }
 
@@ -415,12 +439,12 @@ impl WorkflowReads for PostgresPersistence {
                 .ok_or_else(stale_cursor)?,
             ),
         };
-        let rows = sqlx::query_as::<_, DefinitionRow>(
-            "SELECT id, revision, title, archived, template_origin FROM workflow_definitions \
+        let rows = sqlx::query_as::<_, DefinitionRow>(&format!(
+            "SELECT {DEFINITION_SUMMARY_COLUMNS} FROM workflow_definitions \
              WHERE company_id = $1 AND NOT EXISTS(SELECT 1 FROM native_mcp_brokers AS broker WHERE broker.company_id=workflow_definitions.company_id AND broker.workflow_id=workflow_definitions.id) AND ($2::text IS NULL OR (title, id) > ($2, $3)) \
              AND ($5::uuid IS NULL OR workflow_definition_management_role($5, company_id, id) IS NOT NULL) \
-             ORDER BY title, id LIMIT $4",
-        )
+             ORDER BY title, id LIMIT $4"
+        ))
         .bind(company.as_uuid())
         .bind(cursor.as_ref().map(|(title, _)| title.as_str()))
         .bind(cursor.as_ref().map(|(_, id)| *id))
@@ -439,15 +463,20 @@ impl WorkflowReads for PostgresPersistence {
         company: CompanyId,
         workflow: WorkflowId,
     ) -> AppResult<Option<DefinitionDetail>> {
-        let row: Option<(Uuid, i64, String, bool, Option<Value>, String, String)> = sqlx::query_as(
-            "SELECT id, revision, title, archived, template_origin, description, source \
-                 FROM workflow_definitions WHERE company_id = $1 AND id = $2 AND NOT EXISTS(SELECT 1 FROM native_mcp_brokers AS broker WHERE broker.company_id=workflow_definitions.company_id AND broker.workflow_id=workflow_definitions.id)",
-        )
+        let row: Option<DefinitionDetailRow> = sqlx::query_as(&format!(
+            "SELECT {DEFINITION_SUMMARY_COLUMNS}, description, source \
+                 FROM workflow_definitions WHERE company_id = $1 AND id = $2 AND NOT EXISTS(SELECT 1 FROM native_mcp_brokers AS broker WHERE broker.company_id=workflow_definitions.company_id AND broker.workflow_id=workflow_definitions.id)"
+        ))
         .bind(company.as_uuid())
         .bind(workflow.as_uuid())
         .fetch_optional(self.pool())
         .await?;
-        let Some((id, revision, title, archived, origin, description, source)) = row else {
+        let Some(DefinitionDetailRow {
+            summary,
+            description,
+            source,
+        }) = row
+        else {
             return Ok(None);
         };
         let versions: Vec<(Uuid, i64, String, DateTime<Utc>)> = sqlx::query_as(
@@ -461,7 +490,7 @@ impl WorkflowReads for PostgresPersistence {
         .await?;
         let (versions, versions_truncated) = bounded(versions);
         Ok(Some(DefinitionDetail {
-            summary: definition_summary((id, revision, title, archived, origin))?,
+            summary: definition_summary(summary)?,
             description,
             source,
             versions: versions

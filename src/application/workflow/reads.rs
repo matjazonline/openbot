@@ -56,8 +56,10 @@ pub struct DefinitionSummary {
     pub revision: u64,
     pub title: String,
     pub archived: bool,
-    /// The template a copy (or a provisioned assistant) started from, as stored.
+    /// The shipped template a copy (or a provisioned assistant) started from, as stored.
     pub template_origin: Option<Value>,
+    /// The company template a copy started from, which may since have been deleted (D10).
+    pub company_template: Option<crate::application::workflow::templates::CompanyTemplateOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

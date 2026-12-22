@@ -10,6 +10,7 @@ mod agent_picker;
 mod bindings;
 mod catalogue;
 mod channel_response;
+mod company_templates;
 mod editor;
 mod graph;
 mod preview;
@@ -21,6 +22,7 @@ pub use agent_picker::*;
 pub use bindings::*;
 pub use catalogue::*;
 pub use channel_response::*;
+pub use company_templates::*;
 pub use editor::*;
 pub use graph::*;
 pub use preview::*;
@@ -146,10 +148,13 @@ pub fn workflow_empty_pane(message: &str) -> String {
     )
 }
 
-/// The shipped templates and the blank-draft form, for the "New" pane.
+/// The shipped templates, the company's own, and the blank-draft form, for the "New" pane.
 pub struct WorkflowNewPane<'a> {
     pub company_id: Uuid,
     pub templates: &'a [WorkflowTemplate],
+    /// The company's templates, already rendered by [`company_templates_section`].
+    pub company_templates: &'a str,
+    pub banner: Option<&'a str>,
     pub error: Option<&'a str>,
 }
 
@@ -191,12 +196,13 @@ pub fn workflow_new_pane(pane: &WorkflowNewPane<'_>) -> String {
     format!(
         r##"<section id="workflow-pane" class="ui-pane-detail flex min-w-0 flex-1 flex-col overflow-y-auto bg-base-100 px-4 py-4 sm:px-6">
             <h2 class="text-xl font-bold">New workflow</h2>
-            {error}
+            {banner}{error}
             <div class="mt-4 space-y-3">
                 <h3 class="font-semibold">Start from a shipped template</h3>
                 <p class="text-sm opacity-70">A copy is a draft of this company's; the template itself never changes.</p>
                 <ul class="grid gap-3">{templates}</ul>
             </div>
+            {company_templates}
             <form class="mt-8 space-y-3" hx-post="/ui/workflows/new?company_id={company_id}"
                 hx-target="#workflow-pane" hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']">
@@ -213,7 +219,9 @@ pub fn workflow_new_pane(pane: &WorkflowNewPane<'_>) -> String {
                 </button>
             </form>
         </section>"##,
+        banner = pane.banner.map(status_banner).unwrap_or_default(),
         error = form_error_banner(pane.error),
+        company_templates = pane.company_templates,
         key = Uuid::new_v4(),
     )
 }
@@ -257,6 +265,15 @@ pub struct WorkflowHeader<'a> {
     pub archived: bool,
     pub versions: usize,
     pub template: Option<&'a str>,
+    pub company_template: Option<CompanyTemplateOrigin<'a>>,
+}
+
+/// The company template a draft was copied from, as the header names it.
+pub enum CompanyTemplateOrigin<'a> {
+    /// Its current title.
+    Present(&'a str),
+    /// Deleted since the copy was made.
+    Deleted,
 }
 
 /// One workflow's pane: its header, the tab strip and the tab's body. Also swapped in whole by
@@ -289,6 +306,16 @@ pub fn workflow_pane(header: &WorkflowHeader<'_>, tab: WorkflowTab, body: &str) 
             )
         })
         .unwrap_or_default();
+    let company_origin = match &header.company_template {
+        Some(CompanyTemplateOrigin::Present(title)) => format!(
+            " · copied from company template {}",
+            escape_html_text(title)
+        ),
+        Some(CompanyTemplateOrigin::Deleted) => {
+            " · copied from a deleted company template".to_owned()
+        }
+        None => String::new(),
+    };
     format!(
         r##"<section id="workflow-pane" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100">
             <div class="border-b border-base-300 px-4 pt-4 sm:px-6">
@@ -296,7 +323,7 @@ pub fn workflow_pane(header: &WorkflowHeader<'_>, tab: WorkflowTab, body: &str) 
                     <h2 class="min-w-0 truncate text-xl font-bold">{title}</h2>{archived}
                     <a class="btn btn-ghost btn-xs ml-auto" href="/ui/workflow-runs?company_id={company_id}&amp;view=board&amp;workflow_id={workflow}">Runs board</a>
                 </div>
-                <p class="mt-1 text-xs opacity-60">Draft revision {revision} · {versions} published version{plural}{origin}</p>
+                <p class="mt-1 text-xs opacity-60">Draft revision {revision} · {versions} published version{plural}{origin}{company_origin}</p>
                 <nav role="tablist" class="tabs tabs-border mt-3" aria-label="Workflow views">{editor}{sample_tab}{versions_tab}{bindings_tab}{learnings_tab}</nav>
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">{body}</div>

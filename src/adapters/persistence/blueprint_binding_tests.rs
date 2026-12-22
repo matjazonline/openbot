@@ -842,3 +842,106 @@ async fn blueprint_binding_responder_steps_at_the_bound_fit_the_record() {
     );
     assert!(crate::adapters::persistence::workflow::provisioning::oversized(4096).is_none());
 }
+
+/// company-workflow-templates D9 (batch 1, AC1.20): a copy of a company template has no
+/// `template_origin`, so a desk binding on it exports as a procedure, while the shipped
+/// template copy beside it still exports by template name.
+#[tokio::test]
+async fn blueprint_binding_company_template_copy_exports_as_a_procedure() {
+    use crate::application::workflow::templates::{
+        CompanyTemplateService, CopyCompanyTemplate, CreateCompanyTemplate,
+    };
+    use crate::domain::workflow::{CompanyId, CompanyTemplateId, TemplateRevision};
+    let Some(f) = Departments::new().await else {
+        return;
+    };
+    let (_, team) = team(&f).await;
+    let source_workflow = WorkflowId::new(Uuid::new_v4());
+    let version = publish_procedure(&f, source_workflow, None, "Received.").await;
+    let p = &f.persistence;
+    let company = CompanyId::new(f.company);
+    let owner = WorkflowActor::authenticated(f.owner).unwrap();
+    let templates = CompanyTemplateService::new(
+        LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
+        p.clone(),
+        WorkflowSourceDecoder,
+    );
+    let template = CompanyTemplateId::new(Uuid::new_v4());
+    templates
+        .create(CreateCompanyTemplate {
+            company,
+            actor: owner,
+            template,
+            version,
+            title: None,
+            description: None,
+        })
+        .await
+        .unwrap();
+    let copy = WorkflowId::new(Uuid::new_v4());
+    templates
+        .copy(CopyCompanyTemplate {
+            company,
+            actor: owner,
+            template,
+            revision: TemplateRevision::new(1).unwrap(),
+            workflow: copy,
+        })
+        .await
+        .unwrap();
+    let definitions = DefinitionService::new(
+        LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
+        p.clone(),
+        WorkflowSourceDecoder,
+        crate::adapters::persistence::workflow::step_builtins::StepBuiltinPublicationDirectory {
+            persistence: p.clone(),
+        },
+    );
+    definitions
+        .publish(PublishDraft {
+            target: DefinitionTarget {
+                company,
+                actor: owner,
+                workflow: copy,
+            },
+            expected: DraftRevision::new(1).unwrap(),
+            version: VersionId::new(Uuid::new_v4()),
+            key: IdempotencyKey::parse("company-template-copy").unwrap(),
+            practice_moves: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let source = document(copy.as_uuid(), "autonomous", "mentioned", true);
+    planned_apply(&f, f.owner, team, &source, "company-template-copy")
+        .await
+        .unwrap()
+        .unwrap();
+    let origins: Vec<Option<String>> = desk_bindings(&f)
+        .await
+        .into_iter()
+        .map(|row| row.0)
+        .collect();
+    assert_eq!(
+        origins,
+        vec![
+            Some("autonomous-response".into()),
+            Some("role-lead-response".into()),
+            None
+        ]
+    );
+    let document_out = exported(&f, team).await;
+    for expected in [
+        format!("id: {}", copy.as_uuid()),
+        "name: role-lead-response".into(),
+    ] {
+        assert!(
+            document_out.contains(&expected),
+            "{expected} in\n{document_out}"
+        );
+    }
+    assert_eq!(
+        operations(&f, team, &document_out).await,
+        0,
+        "{document_out}"
+    );
+}

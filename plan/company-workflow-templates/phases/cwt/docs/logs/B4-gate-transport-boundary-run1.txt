@@ -1,0 +1,1 @@
+ripgrep (rg) is required
