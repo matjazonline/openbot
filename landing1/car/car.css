@@ -1,0 +1,11 @@
+#fallback {
+  top: 50%;
+  width: 96%;
+  height: 88%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+}
+#touch { color: var(--ink); text-shadow: 0 0 3px white }
+@media (max-width: 768px) {
+  #fallback { top: 56%; height: 66% }
+}

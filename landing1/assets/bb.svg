@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 44" fill="#282b20">
+  <rect width="42" height="44" rx="6" fill="#ffff00"/>
+      <g transform="translate(7 3) skewX(-11)" fill-rule="evenodd">
+        <path id="letter-b" d="M0 0H14L17 3V13L14 16L17 19V29L14 32H0Z M6 6V13H11V6Z M6 19V26H11V19Z"/>
+        <use href="#letter-b" x="19" y="6"/>
+      </g>
+</svg>
